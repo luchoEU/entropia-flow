@@ -1,5 +1,5 @@
 import { clientVersion, clientBinaryVersion, UPDATE_MANIFEST_URL, UPDATE_MANIFEST_DEV_URL, UPDATE_CHECK_INTERVAL, UPDATE_CHECK_INTERVAL_DEV, STORE_WINDOW, STORE_STREAM, STORE_SETTINGS, STORE_VER, STORE_UPDATE_PROGRESS } from './const';
-import { ClientSettings, readClientSettings, saveClientSettings, withInspectorEnabled } from './clientSettings';
+import { ClientSettings, normalizeManifestUrl, readClientSettings, saveClientSettings, withInspectorEnabled } from './clientSettings';
 import { Socket } from './socket';
 import { interpolate } from './utils';
 import { releaseUpdateDialogLock, tryAcquireUpdateDialogLock } from './updateDialogLock';
@@ -28,7 +28,7 @@ async function getManifestUrl(): Promise<string> {
         try {
             const settings = await readClientSettings();
             const override = settings.devManifestUrl || _devManifestUrlOverride;
-            if (override) return `${override}/update-manifest.json`;
+            if (override) return normalizeManifestUrl(override);
         } catch {}
         return UPDATE_MANIFEST_DEV_URL;
     }

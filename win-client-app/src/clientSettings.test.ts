@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach } from "bun:test";
 import {
+    normalizeManifestUrl,
     normalizeClientSettings,
     readClientSettings,
     saveClientSettings,
@@ -20,6 +21,40 @@ describe('client settings', () => {
 
     afterEach(() => {
         (globalThis as any).Neutralino = originalNeutralino;
+    });
+
+    it('should use the complete development manifest URL by default', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const expectedUrl = 'http://127.0.0.1:9147/update-manifest.json';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = normalizeManifestUrl();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toBe(expectedUrl);
+    });
+
+    it('should append the manifest filename to legacy base URLs', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const legacyBaseUrl = 'http://localhost:9147';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = normalizeManifestUrl(legacyBaseUrl);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toBe('http://localhost:9147/update-manifest.json');
     });
 
     it('should default dev tools to disabled when the setting is missing', () => {

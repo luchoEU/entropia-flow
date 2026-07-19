@@ -2,7 +2,7 @@ import { STORE_SETTINGS } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { createDesktopShortcut } from "./shortcut";
 import { copyTextToClipboard } from "./utils";
-import { readClientSettings, saveClientSettings } from "./clientSettings";
+import { normalizeManifestUrl, readClientSettings, saveClientSettings } from "./clientSettings";
 
 const logPathElement = document.getElementById('logPath');
 const logPathFileElement = document.getElementById('logPathFile');
@@ -11,7 +11,6 @@ const wsUriElement = document.getElementById('wsUri');
 const wsStatusElement = document.getElementById('wsStatus');
 const extStatusElement = document.getElementById('extStatus');
 const wsPortElement = document.getElementById('wsPort') as HTMLInputElement;
-const saveButtonElement = document.getElementById('save-btn') as HTMLButtonElement;
 
 async function loadSettings(payload: any) {
     try {
@@ -45,17 +44,14 @@ async function selectLogFile() {
     });
     if (entries.length > 0 && logPathElement) {
         logPathElement.textContent = entries[0].replace(/\//g, '\\');
+        saveSettings();
     }
 }
 
-let saveDisable = true;
 async function saveSettings() {
-    if (saveDisable) return;
     const logPath = logPathElement?.textContent?.trim();
     const wsPort = wsPortElement?.value?.trim();
     sendMessageToMain('set-settings', { logPath, wsPort });
-    if (saveButtonElement) saveButtonElement.textContent = 'Saving...';
-    saveDisable = true;
 }
 
 Neutralino.init();
@@ -66,8 +62,6 @@ Neutralino.events.on('ready', () => {
             Neutralino.app.exit();
         } else {
             loadSettings(payload);
-            if (saveButtonElement) saveButtonElement.textContent = 'Save Settings';
-            saveDisable = false;
         }
     });
 });
@@ -85,7 +79,7 @@ document.getElementById('copyWsUriButton')?.addEventListener('click', async (e) 
     e.stopPropagation();
     copyTextToClipboard(wsUriElement?.textContent, 'copyWsUriPopup');
 });
-document.getElementById('save-btn')?.addEventListener('click', saveSettings);
+wsPortElement?.addEventListener('change', saveSettings);
 document.getElementById('selectLogPathButton')?.addEventListener('click', selectLogFile);
 document.getElementById('createShortcutBtn')?.addEventListener('click', () => createDesktopShortcut());
 
@@ -97,7 +91,7 @@ const devManifestUrlDisplay = document.getElementById('devManifestUrlDisplay') a
 const devManifestUrlText = document.getElementById('devManifestUrlText') as HTMLElement;
 
 function updateUrlDisplay(url: string) {
-    devManifestUrlText.textContent = url || 'not set';
+    devManifestUrlText.textContent = normalizeManifestUrl(url);
 }
 
 async function loadClientSettings() {
@@ -109,12 +103,14 @@ async function loadClientSettings() {
         if (devToolsCheckbox) {
             devToolsCheckbox.checked = settings.devToolsEnabled === true;
         }
-        const url = settings.devManifestUrl || '';
+        const url = normalizeManifestUrl(settings.devManifestUrl);
         devManifestUrlInput.value = url;
         updateUrlDisplay(url);
     } catch {
-        // No settings yet — default to enabled
+        // No settings yet — default to enabled and use the development manifest.
         if (autoUpdateCheckbox) autoUpdateCheckbox.checked = true;
+        devManifestUrlInput.value = normalizeManifestUrl();
+        updateUrlDisplay(normalizeManifestUrl());
     }
 }
 loadClientSettings();
@@ -126,13 +122,13 @@ devManifestUrlDisplay?.addEventListener('click', () => {
 });
 
 async function saveDevManifestUrl() {
-    const url = devManifestUrlInput.value.trim().replace(/\/+$/, '');
+    const url = normalizeManifestUrl(devManifestUrlInput.value);
     devManifestUrlInput.style.display = 'none';
     devManifestUrlDisplay.style.display = '';
     updateUrlDisplay(url);
     try {
         const settings = await readClientSettings();
-        settings.devManifestUrl = url || undefined;
+        settings.devManifestUrl = url;
         await saveClientSettings(settings);
     } catch (err) {
         console.warn('Failed to save dev manifest URL', err);

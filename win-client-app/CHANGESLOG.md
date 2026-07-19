@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # Version 0.2.0-dev.69 - [Unreleased]
 
+### Changed
+- Settings now labels the development endpoint as Manifest URL, starts it with the default development value, and autosaves relay/log changes without a Save Settings button
+- Manifest URL settings now display and persist the complete `/update-manifest.json` URL
+
 ### Fixed
 - Background selections made in Windows stream windows are now persisted with the exact selected value in the extension
 - Stored stream background selections are now retained when the extension restarts

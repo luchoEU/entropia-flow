@@ -10,7 +10,7 @@
         <div class='setting'>
             <label for="logPath">Entropia Universe Game Log</label>
             <p class="select-p">
-                <button class="select-btn">Select Log File</button>
+                <button id="selectLogPathButton" class="select-btn">Select Log File</button>
                 <span id="logPath"/>
             </p>
             <p class="info" title="Current path to game log file">
@@ -48,11 +48,11 @@
                 <span>Enable automatic update checks</span>
             </p>
             <p>
-                Dev Manifest URL:
+                Manifest URL:
                 <span id="devManifestUrlDisplay" style="cursor: pointer;" title="Click to edit">
-                    <span id="devManifestUrlText">not set</span> &#9998;
+                    <span id="devManifestUrlText">http://127.0.0.1:9147/update-manifest.json</span> &#9998;
                 </span>
-                <input type="text" id="devManifestUrl" placeholder="e.g. http://localhost:9147" style="width: 300px; display: none;" />
+                <input type="text" id="devManifestUrl" placeholder="e.g. http://127.0.0.1:9147/update-manifest.json" style="width: 300px; display: none;" />
             </p>
         </div>
         <div class='setting'>
@@ -71,8 +71,6 @@
                 <button id="createShortcutBtn" class="action-btn">Create Desktop Shortcut</button>
             </p>
         </div>
-<button id="save-btn">Loading...</button>
-
         <script src="/js/neutralino.js"></script>
         <script src="/js/settings.js"></script>
     </body>
