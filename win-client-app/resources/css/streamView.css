@@ -82,19 +82,22 @@ body {
 #entropia-flow-client-background {
     padding: 3px;
 }
-#entropia-flow-client-menu {
+#entropia-flow-client-nav #entropia-flow-client-menu {
     position: relative;
+    overflow: visible;
+    z-index: 2;
 }
 #entropia-flow-client-menu-popup {
     display: none;
     font-size: 12px;
     position: absolute;
-    top: -4px;
+    top: calc(100% + 4px);
+    left: 0;
     z-index: 1;
     background-color: lavender;
     padding: 10px;
     border-radius: 13px;
-    text-wrap-mode: nowrap;
+    white-space: nowrap;
 }
 #entropia-flow-client-nav .entropia-flow-client-control {
     display: none;
