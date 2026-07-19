@@ -50,6 +50,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/background/client/streamDataBuilder.test.ts](chrome-extension/src/background/client/streamDataBuilder.test.ts) | Temporal refresh coverage for stream data builder ticking |
 | [chrome-extension/src/view/components/stream/streamAgentStorage.ts](chrome-extension/src/view/components/stream/streamAgentStorage.ts) | LocalStorage trimming and quota-safe persistence for stream agent chat |
 | [chrome-extension/src/view/components/stream/streamAgentStorage.test.ts](chrome-extension/src/view/components/stream/streamAgentStorage.test.ts) | Regression coverage for stream agent storage quota handling |
+| [chrome-extension/src/view/components/common/jotai/JotaiSortableTable.tsx](chrome-extension/src/view/components/common/jotai/JotaiSortableTable.tsx) | Virtualized sortable table with focus-safe live row updates |
+| [chrome-extension/src/view/components/inventory/InventoryByStoreList.test.tsx](chrome-extension/src/view/components/inventory/InventoryByStoreList.test.tsx) | Table integration and input-focus regression coverage |
 
 ## Windows Client
 

@@ -219,21 +219,32 @@ const JotaiSortableTableComponent = function<TItem>(
     [config.columns, columnWidths, itemHeight, renderCell]
   )
 
+  // Keep the row component identity stable. FixedSizeList uses the children
+  // callback as the row component type; recreating it when live data changes
+  // unmounts inputs in the row and drops their focus.
+  const dataItemsRef = React.useRef(data.items)
+  dataItemsRef.current = data.items
+  const renderRowRef = React.useRef(renderRow)
+  renderRowRef.current = renderRow
+  const configRef = React.useRef(config)
+  configRef.current = config
+
   // Virtualized row renderer for FixedSizeList
   const VirtualizedRow = useCallback(
     ({ index, style }: { index: number; style: React.CSSProperties }) => {
-      const item = data.items[index]
+      const item = dataItemsRef.current[index]
+      const currentConfig = configRef.current
       return (
         <div
           style={style}
-          className={`table-row img-hover-container ${config.getRowClass?.(item, index) ?? ''}`}
-          onClick={(e) => config.onRowClick?.(item, index, e)}
+          className={`table-row img-hover-container ${currentConfig.getRowClass?.(item, index) ?? ''}`}
+          onClick={(e) => currentConfig.onRowClick?.(item, index, e)}
         >
-          {renderRow(item, index)}
+          {renderRowRef.current(item, index)}
         </div>
       )
     },
-    [data.items, renderRow, config]
+    []
   )
 
   return (

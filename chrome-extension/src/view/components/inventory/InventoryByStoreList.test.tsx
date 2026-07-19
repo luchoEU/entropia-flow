@@ -22,7 +22,7 @@ import { createComputedTableDataAtom } from '../../application/atoms/tableUtils'
 import { TreeLineData } from '../../application/state/inventory'
 import { JotaiTableConfig, TableUIState } from '../common/jotai/JotaiTableTypes'
 import { Provider } from 'jotai'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { JotaiSortableTable } from '../common/jotai/JotaiSortableTable'
 
 describe('JotaiSortableTable tree hierarchy bug - flat array sorting', () => {
@@ -480,5 +480,48 @@ describe('JotaiSortableTable source atom updates', () => {
 
     expect(screen.getByText('Beta')).toBeTruthy()
     expect(screen.queryByText('Alpha')).toBeNull()
+  })
+
+  it('preserves input focus when live table data refreshes', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    type TestItem = { id: number; name: string }
+    const store = createStore()
+    const itemsAtom = atom<TestItem[]>([{ id: 1, name: 'baseDPP' }])
+    const config: JotaiTableConfig<TestItem> = {
+      title: 'Focus Preservation Table',
+      columns: [{
+        id: 'name',
+        header: 'Name',
+        sortAccessor: item => item.name,
+        renderRow: item => ({
+          type: 'input' as const,
+          inputType: 'text' as const,
+          value: item.name,
+          onChange: () => {}
+        })
+      }]
+    }
+
+    render(
+      <Provider store={store}>
+        <JotaiSortableTable itemsAtom={itemsAtom} config={config} />
+      </Provider>
+    )
+    const input = screen.getByDisplayValue('baseDPP')
+    input.focus()
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    act(() => {
+      store.set(itemsAtom, [{ id: 1, name: 'baseDPP' }])
+    })
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.activeElement).toBe(input)
   })
 })
