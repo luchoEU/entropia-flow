@@ -90,6 +90,39 @@ function filterByFavorites<T extends { n: string }>(items: T[], favoriteNames: s
     return items.filter(item => set.has(item.n))
 }
 
+/**
+ * Keep favorite names visible after an inventory refresh removes all copies.
+ * The placeholder rows are only used by the favorites view; they are not
+ * included in normal owned-item totals or lists.
+ */
+function createFavoritePlaceholder(name: string): ItemOwned {
+    return {
+        data: {
+            id: `favorite:${name}`,
+            n: name,
+            q: '0',
+            v: '0.00',
+            c: 'NOT OWNED',
+        },
+        c: {
+            hidden: {
+                name: false,
+                container: false,
+                value: false,
+                any: false,
+            },
+        },
+    }
+}
+
+function addFavoritePlaceholders(items: ItemOwned[], favoriteNames: string[]): ItemOwned[] {
+    const existingNames = new Set(items.map(item => item.data.n))
+    const placeholders = favoriteNames
+        .filter(name => !existingNames.has(name))
+        .map(createFavoritePlaceholder)
+    return [...items, ...placeholders]
+}
+
 // ─── MU-aware sorting ────────────────────────────────────────────────────────
 // Shared between HunterDashboard and TraderDashboard
 
@@ -196,6 +229,8 @@ export {
     filterByText,
     filterItemsByName,
     filterByFavorites,
+    createFavoritePlaceholder,
+    addFavoritePlaceholders,
     getMuValue,
     sortByMu,
     sortOwnedItems,

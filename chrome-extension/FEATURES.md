@@ -29,6 +29,7 @@ Auction management and player-to-player trading.
 
 - **Currently on Auction** — Active auction listings with status tracking
 - **Favorites to Auction** — Favorite items available for auction (bold if not listed)
+- **Persistent Favorites** — The favorites view keeps starred item names visible with zero quantity when they are no longer in storage or inventory
 - **Inventory Owned** — All owned items available to trade
 - **Trade Messages** — Real-time trade chat log with sortable/filterable table, notification filters with clickable chips (requires Client feature)
 

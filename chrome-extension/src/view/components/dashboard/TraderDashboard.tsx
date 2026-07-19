@@ -27,6 +27,8 @@ import {
     calcTotalWithMarkup,
     filterByText,
     filterByFavorites,
+    createFavoritePlaceholder,
+    addFavoritePlaceholders,
     filterItemsByName,
     sortOwnedItems,
     groupByContainer,
@@ -366,9 +368,8 @@ const TraderDashboard = () => {
                 .filter(name => !auctionItemNames.has(name))
                 .map(name => {
                     const ownedItem = enrichedItems.find(i => i.data.n === name)
-                    return ownedItem ? ownedItem.data : null
+                    return ownedItem ? ownedItem.data : createFavoritePlaceholder(name).data
                 })
-                .filter(Boolean)
             const combined = [...auctionItems, ...favoritesNotOnAuction]
             return filterItemsByName(combined, auctionFilter)
         }
@@ -397,13 +398,20 @@ const TraderDashboard = () => {
         return items
     }, [filteredAuctionItems, auctionSort])
     const allOwnedItems = useMemo(() => sortOwnedItems(enrichedItems, sort, itemsMap), [enrichedItems, sort, itemsMap])
+    const favoriteViewItems = useMemo(() =>
+        addFavoritePlaceholders(allOwnedItems, availableCriteria.name),
+        [allOwnedItems, availableCriteria.name])
+    // Keep saved favorites visible after the inventory becomes empty. The
+    // explicit favorites toggle remains available when owned rows exist.
+    const showFavoritesOnly = onlyFavorites || (allOwnedItems.length === 0 && availableCriteria.name.length > 0)
     const ownedItems = useMemo(() => {
-        let data = filterByText(allOwnedItems.map(i => i.data), ownedFilter)
-        if (onlyFavorites) data = filterByFavorites(data, availableCriteria.name)
+        const sourceItems = showFavoritesOnly ? favoriteViewItems : allOwnedItems
+        let data = filterByText(sourceItems.map(i => i.data), ownedFilter)
+        if (showFavoritesOnly) data = filterByFavorites(data, availableCriteria.name)
         return data
-            .map(d => allOwnedItems.find(i => i.data.n === d.n && i.data.c === d.c)!)
+            .map(d => sourceItems.find(i => i.data.n === d.n && i.data.c === d.c)!)
             .filter(Boolean)
-    }, [allOwnedItems, ownedFilter, onlyFavorites, availableCriteria.name])
+    }, [allOwnedItems, favoriteViewItems, ownedFilter, showFavoritesOnly, availableCriteria.name])
     const containerGroups = useMemo(() => groupByContainer(ownedItems), [ownedItems])
     const ownedTotalPed = useMemo(() =>
         showMarkup ? calcTotalWithMarkup(enrichedItems, itemsMap) : stats.totalValue,
@@ -469,7 +477,7 @@ const TraderDashboard = () => {
     // +3 when markup is on: +MU, MU, Total
     // −1 when tree view hides the container column
     const showContainerColumn = viewMode === 'list'
-    const colCount = 5 + (onlyFavorites ? 1 : 0) + (showMarkup ? 3 : 0) - (showContainerColumn ? 0 : 1)
+    const colCount = 5 + (showFavoritesOnly ? 1 : 0) + (showMarkup ? 3 : 0) - (showContainerColumn ? 0 : 1)
 
     return (
         <div className='dashboard-page'>
@@ -516,7 +524,7 @@ const TraderDashboard = () => {
                 </div>
             </div>}
 
-            {anyInventory && (<>
+            {(anyInventory || availableCriteria.name.length > 0) && (<>
                 {/* ── Stat boxes ── */}
                 <div className='dashboard-stats'>
                     <div className='dashboard-stat'>
@@ -604,7 +612,7 @@ const TraderDashboard = () => {
                             <span className={`storage-view-btn ${viewMode === 'tree' ? 'storage-view-btn-active' : ''}`}
                                 onClick={() => setViewMode('tree')} title='Group by container'>▤</span>
                         </div>
-                        <span className={`dashboard-mu-toggle ${onlyFavorites ? 'active' : ''}`}
+                        <span className={`dashboard-mu-toggle ${showFavoritesOnly ? 'active' : ''}`}
                             onClick={() => setOnlyFavorites(!onlyFavorites)}
                             title='Show only favorite items'>
                             ★
@@ -662,7 +670,7 @@ const TraderDashboard = () => {
                             <table className='dashboard-items-table'>
                                 <thead>
                                     <tr>
-                                        {onlyFavorites && <th style={{ width: '40px' }}></th>}
+                                        {showFavoritesOnly && <th style={{ width: '40px' }}></th>}
                                         <th></th>
                                         <th onClick={() => onStandardSort(0)}>Name{sortArrow(0)}</th>
                                         <th className='dashboard-col-right' onClick={() => onStandardSort(1)}>Qty{sortArrow(1)}</th>
@@ -683,7 +691,7 @@ const TraderDashboard = () => {
                                                     item={item}
                                                     showMarkup={showMarkup}
                                                     showContainer={showContainerColumn}
-                                                    showFavorites={onlyFavorites}
+                                                    showFavorites={showFavoritesOnly}
                                                     isFavorite={availableCriteria.name.includes(item.data.n)}
                                                     onToggleFavorite={handleToggleFavorite}
                                                     onToggleHide={handleToggleHide}
@@ -717,7 +725,7 @@ const TraderDashboard = () => {
                                                                 item={item}
                                                                 showMarkup={showMarkup}
                                                                 showContainer={showContainerColumn}
-                                                                showFavorites={onlyFavorites}
+                                                    showFavorites={showFavoritesOnly}
                                                                 isFavorite={availableCriteria.name.includes(item.data.n)}
                                                                 onToggleFavorite={handleToggleFavorite}
                                                                 onToggleHide={handleToggleHide}

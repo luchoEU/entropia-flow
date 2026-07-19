@@ -10,6 +10,8 @@ import {
     filterByText,
     filterItemsByName,
     filterByFavorites,
+    createFavoritePlaceholder,
+    addFavoritePlaceholders,
     getMuValue,
     sortByMu,
     sortOwnedItems,
@@ -392,6 +394,72 @@ describe('filterByFavorites', () => {
         // ============================================================================
         expect(result).toHaveLength(2)
         expect(result.every(i => i.n === 'Mind Essence')).toBe(true)
+    })
+})
+
+// ─── addFavoritePlaceholders ────────────────────────────────────────────────
+
+describe('addFavoritePlaceholders', () => {
+    it('should keep favorites visible when none are currently owned', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const items: ItemOwned[] = []
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = addFavoritePlaceholders(items, ['Mind Essence', 'Lysterium Ingot'])
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.map(item => item.data.n)).toEqual(['Mind Essence', 'Lysterium Ingot'])
+        expect(result.map(item => item.data.q)).toEqual(['0', '0'])
+        expect(result.map(item => item.data.c)).toEqual(['NOT OWNED', 'NOT OWNED'])
+    })
+
+    it('should not duplicate favorites that are currently owned', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const items = [makeItemOwned({ n: 'Mind Essence' })]
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = addFavoritePlaceholders(items, ['Mind Essence', 'Lysterium Ingot'])
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.map(item => item.data.n)).toEqual(['Mind Essence', 'Lysterium Ingot'])
+        expect(result[0]).toBe(items[0])
+    })
+})
+
+describe('createFavoritePlaceholder', () => {
+    it('should create a zero-quantity item for favorites absent from inventory', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const favoriteName = 'T1 Mining Finder Range Enhancer'
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = createFavoritePlaceholder(favoriteName)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.data).toEqual({
+            id: `favorite:${favoriteName}`,
+            n: favoriteName,
+            q: '0',
+            v: '0.00',
+            c: 'NOT OWNED',
+        })
     })
 })
 
