@@ -13,6 +13,12 @@ import { multiIncludes } from '../../../common/filter'
 
 const NOTIFICATION_ID = "entropiaFlowTrading"
 
+const notifiedMessages = new Set<string>()
+
+export const _resetNotifiedMessagesForTest = () => {
+    notifiedMessages.clear()
+}
+
 // Initial state
 const initialGameLogState: GameLogState = {}
 
@@ -75,9 +81,16 @@ const handleTradeNotifications = async (get: any, set: any, gameLog: GameLogData
 
     for (const t of gameLog.trade) {
         if (t.serial <= trade.lastMessageCheckSerial) {
-            break
+            notifiedMessages.add(`${t.player}:${t.message}`)
+            continue
         }
 
+        const msgKey = `${t.player}:${t.message}`
+        if (notifiedMessages.has(msgKey)) {
+            continue
+        }
+
+        let matched = false
         for (const n of trade.notifications) {
             // Check if trade matches filter by searching in all trade fields
             const tradeStr = `${t.time} ${t.channel} ${t.player} ${t.message}`.toLowerCase()
@@ -87,7 +100,12 @@ const handleTradeNotifications = async (get: any, set: any, gameLog: GameLogData
                     linesByFilter[n.filter] = []
                 }
                 linesByFilter[n.filter].push(t)
+                matched = true
             }
+        }
+
+        if (matched) {
+            notifiedMessages.add(msgKey)
         }
     }
 

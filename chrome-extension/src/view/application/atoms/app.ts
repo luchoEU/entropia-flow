@@ -13,6 +13,8 @@ import { processGameLogAtom } from './gameLog'
 import { setStreamVariablesAtom, setStreamDataAtom, setStreamLayoutsAtom, initializeStreamAtom } from './stream'
 import { createNewSessionAtom } from './activity'
 import { initializeRefinedAtom } from './refined'
+import { setRoleAtom } from './role'
+import { Role } from '../state/role'
 
 export const appLoadingAtom = atom(false)
 export const appInitializedAtom = atom(false)
@@ -103,7 +105,10 @@ export const initializeAppAtom = atom(
         },
         // Notification handler
         async (m: ViewNotification) => {
-          // Handle notifications
+          if (m.notificationId && m.notificationId.startsWith('entropiaFlowTrading')) {
+            set(setRoleAtom, Role.ADVANCED)
+            window.location.hash = '#/trade'
+          }
         },
         // Blueprint list handler
         async () => {
