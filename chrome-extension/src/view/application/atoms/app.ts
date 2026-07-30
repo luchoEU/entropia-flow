@@ -107,7 +107,9 @@ export const initializeAppAtom = atom(
         async (m: ViewNotification) => {
           if (m.notificationId && m.notificationId.startsWith('entropiaFlowTrading')) {
             set(setRoleAtom, Role.ADVANCED)
-            window.location.hash = '#/trade'
+            setTimeout(() => {
+              window.location.hash = '#/trade'
+            }, 100)
           }
         },
         // Blueprint list handler

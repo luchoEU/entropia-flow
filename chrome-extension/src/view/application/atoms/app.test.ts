@@ -68,6 +68,7 @@ describe('Trade Notification Click Handler Tests', () => {
         // ============================================================================
         // Simulate a non-trade notification click
         await notificationHandler({ notificationId: 'someOtherNotification-filter' })
+        await new Promise(resolve => setTimeout(resolve, 150))
 
         // ============================================================================
         // ASSERT
@@ -94,6 +95,7 @@ describe('Trade Notification Click Handler Tests', () => {
         // ============================================================================
         // Simulate a trade notification click
         await notificationHandler({ notificationId: 'entropiaFlowTrading-somefilter' })
+        await new Promise(resolve => setTimeout(resolve, 150))
 
         // ============================================================================
         // ASSERT
