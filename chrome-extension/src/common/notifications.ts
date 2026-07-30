@@ -9,7 +9,7 @@ async function _create(notificationId: string, options: { message: string } & Pa
     chrome.notifications.create(
         notificationId, {
             type: "basic",
-            iconUrl: "img/flow128.png",
+            iconUrl: chrome.runtime.getURL("img/flow128.png"),
             title: "Entropia Flow",
             isClickable: false,
             buttons: [

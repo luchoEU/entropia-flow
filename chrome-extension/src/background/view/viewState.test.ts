@@ -28,7 +28,10 @@ describe('view state', () => {
         const mockRefresh = { getStatus: jest.fn().mockResolvedValue({ class: '', message: '', isMonitoring: false }) }
         const mockGameLog = { getGameLog: jest.fn().mockResolvedValue(undefined) }
         const mockWsClient = { getState: jest.fn().mockResolvedValue({ code: 0, message: 'ok' }) }
-        const mockStreamBuilder = { getVariablesAndData: jest.fn().mockResolvedValue({ variables: {}, renderData: undefined }) }
+        const mockStreamBuilder = {
+            getVariablesAndData: jest.fn().mockResolvedValue({ variables: {}, renderData: undefined }),
+            getSavedLayouts: jest.fn().mockReturnValue({})
+        }
 
         const viewState = new ViewStateManager(
             mockRefresh as any,
