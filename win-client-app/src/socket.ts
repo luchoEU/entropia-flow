@@ -1,3 +1,4 @@
+import { RelayRecovery } from './relayRecovery';
 import { applyDelta } from "clientStream";
 import { clientId, clientVersion, RELAY_NAME, RELAY_PATH, STORE_MESSAGE, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
@@ -10,6 +11,8 @@ const SCREEN_REFRESH_INTERVAL = 5000;
 
 // A global variable to hold our WebSocket connection
 let ws: WebSocket;
+const relayRecovery = new RelayRecovery();
+let exiting = false;
 
 async function sendDataToWindow(name: string, version: number, data: any) {
     await Neutralino.storage.setData(name, JSON.stringify(data));
@@ -55,7 +58,9 @@ function requestScreens() {
 }
 
 async function connectWebSocket() {
+    if (exiting) return;
     await initializeWebSocketData();
+    if (exiting) return;
 
     // Close existing WebSocket without triggering reconnect
     if (ws && ws.readyState !== WebSocket.CLOSED) {
@@ -82,6 +87,7 @@ async function connectWebSocket() {
      * We must immediately identify our app to the relay server.
      */
     ws.onopen = () => {
+        relayRecovery.connected();
         console.log('Connected to WebSocket relay server!');
         // Identify this client so the server knows who we are
         ws.send(JSON.stringify({
@@ -157,9 +163,28 @@ async function connectWebSocket() {
      */
     ws.onclose = (event) => {
         console.log(`Disconnected from WebSocket server (code: ${event.code}). Reconnecting in 3 seconds...`);
+        if (exiting) return;
+        const restartRelay = relayRecovery.connectionFailed();
         // Clear any existing reconnect before scheduling a new one
         if (_reconnectTimeoutId !== null) clearTimeout(_reconnectTimeoutId);
-        _reconnectTimeoutId = setTimeout(connectWebSocket, 3000);
+        _reconnectTimeoutId = setTimeout(async () => {
+            _reconnectTimeoutId = null;
+            if (exiting) return;
+            try {
+                if (restartRelay) {
+                    _settingsVer++;
+                    _settingsData.ws = { ...wsData, clientStatus: 'Restarting relay after 3 failed connections', extensionStatus: 'Unknown' };
+                    await sendDataToWindow('settings', _settingsVer, _settingsData);
+                    await killRelay();
+                    if (exiting) return;
+                    await startRelayIfNotRunning();
+                }
+            } catch (error) {
+                console.error('Relay recovery failed:', error);
+            } finally {
+                await connectWebSocket();
+            }
+        }, 3000);
 
         if (event.wasClean) {
             _settingsData.ws = { ...wsData, clientStatus: 'Disconnected', extensionStatus: 'Unknown' };
@@ -249,6 +274,13 @@ const _pollIntervalId = setInterval(async () => {
                             await Neutralino.storage.setData(STORE_WS_PORT, wsPort.toString());
 
                             // restart relay
+                            ws.onclose = null;
+                            ws.onerror = null;
+                            if (_reconnectTimeoutId !== null) {
+                                clearTimeout(_reconnectTimeoutId);
+                                _reconnectTimeoutId = null;
+                            }
+                            relayRecovery.connected();
                             closeWebSocket();
                             await killRelay();
                             await startRelayIfNotRunning();
@@ -319,6 +351,7 @@ const Socket = {
         _screenRefreshIntervalId = setInterval(requestScreens, SCREEN_REFRESH_INTERVAL);
     },
     exit: async () => {
+        exiting = true;
         // stop polling, reconnect, and update timers
         clearInterval(_pollIntervalId);
         if (_screenRefreshIntervalId !== null) {

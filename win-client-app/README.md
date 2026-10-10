@@ -29,6 +29,7 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 - Reads game log in real time and sends it to the extension
 - Shows 1 or more Stream View as overlay
 - It has a tray icon
+- Automatically restarts the local relay after three consecutive failed WebSocket connections (three seconds between attempts); a successful connection resets the failure count
 - Optional DevTools inspector toggle in Settings for debugging
 
 ## Go: client backend

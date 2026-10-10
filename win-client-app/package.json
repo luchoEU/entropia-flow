@@ -1,6 +1,6 @@
 {
   "name": "entropia-flow-client",
-  "version": "0.2.0-dev.74",
+  "version": "0.2.0-dev.75",
   "description": "Entropia Flow Client",
   "main": "index.js",
   "scripts": {
