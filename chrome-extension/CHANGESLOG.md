@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Version 0.6.2 - [Unreleased]
 
+### Fixed
+- Position client retry controls and status to the right of the Client label and URL input in every role dashboard.
+- Retry the client address displayed in the frontend instead of stale background settings; show a persistent, dismissible retry notice with the time, address, and connection result.
+- Trim surrounding whitespace from client WebSocket URLs and keep the last retry confirmation visible after connection status changes.
+- Show client retry progress and connection errors in all role dashboards, including feedback when the background retry request cannot be delivered.
+
 ### Added
 - Add count tracking to `GameLogSkill` to count how many times a skill has been gained
 

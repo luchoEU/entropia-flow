@@ -9,6 +9,7 @@ import MockStorageArea from "../chrome/mockStorageArea"
 import MockTabManager from "../chrome/mockTab"
 import {
     MSG_NAME_ACTION_VIEW,
+    MSG_NAME_RETRY_WEB_SOCKET,
     MSG_NAME_NEW_INVENTORY,
     MSG_NAME_REFRESH_VIEW,
     MSG_NAME_REGISTER_CONTENT,
@@ -186,6 +187,22 @@ describe('full', () => {
             expect(viewPort.sendMock.mock.calls[0][0]).toBe(MSG_NAME_REFRESH_VIEW)
             expect(viewPort.sendMock.mock.calls[0][1]).toEqual({ last: null, list: [inv], ...STATE_UPDATES_NOW })
         })
+    })
+
+    test('retry uses the visible URL instead of stale background settings', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        await doWiring()
+        webSocketClient.startMock.mockClear()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await viewPortManager.handlers[MSG_NAME_RETRY_WEB_SOCKET]({ url: '  ws://10.211.55.4:6522 ' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(webSocketClient.startMock).toHaveBeenCalledWith('ws://10.211.55.4:6522')
     })
 
     describe('alarm', () => {

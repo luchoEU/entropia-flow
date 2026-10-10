@@ -75,3 +75,12 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/windowBackgroundState.test.ts](win-client-app/src/windowBackgroundState.test.ts) | Bun coverage for the Windows background cycle order |
 | [chrome-extension/src/view/application/atoms/stream.test.ts](chrome-extension/src/view/application/atoms/stream.test.ts) | Startup merge coverage for preserving stream background selections |
 | [win-client-app/resources/img/background.svg](win-client-app/resources/img/background.svg) | Icon asset for the Windows stream background cycling button |
+
+## Client Connection Feedback
+
+| File | Description |
+|------|-------------|
+| [chrome-extension/src/view/components/client/ClientConnectionRetry.tsx](chrome-extension/src/view/components/client/ClientConnectionRetry.tsx) | Dashboard client retry control and live connection feedback |
+| [chrome-extension/src/view/components/client/ClientConnectionRetry.test.tsx](chrome-extension/src/view/components/client/ClientConnectionRetry.test.tsx) | Retry delivery feedback regression coverage |
+
+| [chrome-extension/src/background/client/webSocketClient.test.ts](chrome-extension/src/background/client/webSocketClient.test.ts) | Regression coverage for pasted client URLs with whitespace |

@@ -49,8 +49,8 @@ function setWebSocketUrl(url: string): boolean {
     return messagesClient.send(MSG_NAME_SET_WEB_SOCKET_URL, { url })
 }
 
-function retryWebSocket() {
-    return messagesClient.send(MSG_NAME_RETRY_WEB_SOCKET)
+function retryWebSocket(url?: string) {
+    return messagesClient.send(MSG_NAME_RETRY_WEB_SOCKET, url === undefined ? undefined : { url: url.trim() })
 }
 
 function changeLayoutState(keyOrUpdates: string | Record<string, any>, value?: any): boolean {

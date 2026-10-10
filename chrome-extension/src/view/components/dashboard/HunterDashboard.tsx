@@ -1,10 +1,11 @@
+import ClientConnectionRetry from '../client/ClientConnectionRetry'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import DashboardSection from './DashboardSection'
 import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
 import { useAtomValue, useSetAtom, useAtom } from 'jotai'
 import { statusAtom } from '../../application/atoms/status'
-import { connectionAtom, setConnectionWebSocketAtom, setConnectionStatusAtom } from '../../application/atoms/connection'
+import { connectionAtom, setConnectionWebSocketAtom } from '../../application/atoms/connection'
 import { lastComputedAtom, lastPersistedAtom, setLastShowMarkupAtom, excludeItemAtom, includeItemAtom, lastItemEditModeKeyAtom, resetHunterSessionAtom, undoResetHunterSessionAtom, HunterSessionSnapshot } from '../../application/atoms/last'
 import { streamRenderDataAtom } from '../../application/atoms/stream'
 import { currentGameLogDataAtom } from '../../application/atoms/gameLog'
@@ -16,7 +17,6 @@ import { sortByMu, DashboardSort, MuSortMode } from '../../application/helpers/t
 import { STRING_CONNECTING, URL_MY_ITEMS_PAGE } from '../../../common/const'
 import { dateToString } from '../../../common/date'
 import { unitText, nextUnit, unitDescription, UNIT_PERCENTAGE } from '../../application/state/items'
-import messages from '../../services/api/messages'
 
 export const dashboardStatusCollapsedAtom = atomWithStorage('jotai-v1-dashboard-statusCollapsed', false)
 export const dashboardInventoryExpandedAtom = atomWithStorage('jotai-v1-dashboard-inventoryExpanded', false)
@@ -161,7 +161,6 @@ const HunterDashboard = () => {
     }, [undoReset])
     useEffect(() => () => clearInterval(undoTimerRef.current), [])
     const setWebSocket = useSetAtom(setConnectionWebSocketAtom)
-    const setConnectionStatus = useSetAtom(setConnectionStatusAtom)
 
     const [statusCollapsed, setStatusCollapsed] = useAtom(dashboardStatusCollapsedAtom)
     const [showItems, setShowItems] = useAtom(dashboardItemsExpandedAtom)
@@ -289,12 +288,9 @@ const HunterDashboard = () => {
                                            value={connectionState.client.webSocket}
                                            onChange={(e) => setWebSocket(e.target.value)}
                                            title='WebSocket URL' />
-                                    <span className='dashboard-connection-link'
-                                          onClick={() => { setConnectionStatus('retrying...'); messages.retryWebSocket() }}>
-                                        retry
-                                    </span>
                                 </div>}
                         </div>
+                        <ClientConnectionRetry />
                     </div>
                     <span className='dashboard-connection-collapse' title='Click to collapse connection status'
                           onClick={() => setStatusCollapsed(true)}>▴</span>

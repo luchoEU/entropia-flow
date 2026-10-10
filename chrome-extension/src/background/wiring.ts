@@ -252,8 +252,9 @@ async function wiring(
             // Attempt to reconnect with the new URL
             await webSocketClient.start(m.url)
         },
-        [MSG_NAME_RETRY_WEB_SOCKET]: async () => {
-            const url = await viewSettings.getWebSocketUrl()
+        [MSG_NAME_RETRY_WEB_SOCKET]: async (m: { url?: string }) => {
+            const url = (m.url ?? await viewSettings.getWebSocketUrl()).trim()
+            if (m.url !== undefined) await viewSettings.setWebSocketUrl(url)
             await webSocketClient.start(url)
         },
         [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any }) => {

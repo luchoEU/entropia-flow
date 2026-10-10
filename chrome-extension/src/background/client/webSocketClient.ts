@@ -19,6 +19,8 @@ class WebSocketClient implements IWebSocketClient {
     }
 
     public async start(url: string): Promise<void> {
+        url = url?.trim()
+
         if (this.socket)
             this.socket.close()
 

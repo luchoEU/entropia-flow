@@ -634,6 +634,8 @@ tr:hover .storage-tree-action {
 // Client offline: editable URL + retry
 .dashboard-connection-offline {
     display: flex;
+    flex-wrap: wrap;
+    max-width: 330px;
     align-items: center;
     gap: 4px;
 }
@@ -825,4 +827,37 @@ tr:hover .trader-fav-btn {
     flex-direction: column;
     gap: 2px;
     font-size: 12px;
+}
+
+.dashboard-connection-retry {
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+}
+
+.dashboard-connection-offline > .dashboard-connection-status {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+}
+
+.dashboard-client-retry-feedback {
+    max-width: 360px;
+    margin-left: 6px;
+    min-width: 0;
+}
+
+.dashboard-client-retry-notice {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 6px;
+    padding: 10px;
+    border: 1px solid #90caf9;
+    border-radius: 4px;
+    background: #e3f2fd;
+    color: #263238;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
 }

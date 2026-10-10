@@ -1,15 +1,15 @@
+import ClientConnectionRetry from '../client/ClientConnectionRetry'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { atomWithStorage } from 'jotai/utils'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import DashboardSection from './DashboardSection'
 import { statusAtom } from '../../application/atoms/status'
-import { connectionAtom, setConnectionStatusAtom, setConnectionWebSocketAtom } from '../../application/atoms/connection'
+import { connectionAtom, setConnectionWebSocketAtom } from '../../application/atoms/connection'
 import { historyAtom } from '../../application/atoms/history'
 import { lastComputedAtom, lastPersistedAtom, lastTimestampAtom, excludeItemAtom, includeItemAtom, resetHunterSessionAtom, undoResetHunterSessionAtom, HunterSessionSnapshot } from '../../application/atoms/last'
 import { dashboardStatusCollapsedAtom } from './HunterDashboard'
 import { buildFishingStats, formatDurationPrecise, formatFishingTimeWithDayOffset, summarizeFishingSession } from '../../application/helpers/fishing'
 import { STRING_CONNECTING, URL_MY_ITEMS_PAGE } from '../../../common/const'
-import messages from '../../services/api/messages'
 import { cloneSortList, SORT_VALUE_DESCENDING, nextSortType } from '../../application/helpers/inventory.sort'
 import { sortTypeToColumnIndex } from '../../application/helpers/inventory.sort'
 
@@ -85,7 +85,6 @@ const FishingDashboard = () => {
     const resetSession = useSetAtom(resetHunterSessionAtom)
     const undoReset = useSetAtom(undoResetHunterSessionAtom)
     const setWebSocket = useSetAtom(setConnectionWebSocketAtom)
-    const setConnectionStatus = useSetAtom(setConnectionStatusAtom)
 
     const [statusCollapsed, setStatusCollapsed] = useAtom(dashboardStatusCollapsedAtom)
     const [showLoot, setShowLoot] = useAtom(fishingLootExpandedAtom)
@@ -193,14 +192,9 @@ const FishingDashboard = () => {
                                         onChange={(e) => setWebSocket(e.target.value)}
                                         title='WebSocket URL'
                                     />
-                                    <span
-                                        className='dashboard-connection-link'
-                                        onClick={() => { setConnectionStatus('retrying...'); messages.retryWebSocket() }}
-                                    >
-                                        retry
-                                    </span>
                                 </div>}
                         </div>
+                        <ClientConnectionRetry />
                     </div>
                     <span
                         className='dashboard-connection-collapse'

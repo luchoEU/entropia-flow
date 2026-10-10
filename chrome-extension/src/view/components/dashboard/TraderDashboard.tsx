@@ -1,9 +1,10 @@
+import ClientConnectionRetry from '../client/ClientConnectionRetry'
 import React, { useMemo, useRef, useState } from 'react'
 import DashboardSection from './DashboardSection'
 import { atomWithStorage } from 'jotai/utils'
 import { useAtomValue, useSetAtom, useAtom } from 'jotai'
 import { statusAtom } from '../../application/atoms/status'
-import { connectionAtom, setConnectionWebSocketAtom, setConnectionStatusAtom } from '../../application/atoms/connection'
+import { connectionAtom, setConnectionWebSocketAtom } from '../../application/atoms/connection'
 import { lastComputedAtom } from '../../application/atoms/last'
 import {
     enrichedItemsAtom,
@@ -41,7 +42,6 @@ import { ItemOwned } from '../../application/state/inventory'
 import { ItemData } from '../../../common/state'
 import { STRING_CONNECTING, URL_MY_ITEMS_PAGE } from '../../../common/const'
 import { dashboardStatusCollapsedAtom } from './HunterDashboard'
-import messages from '../../services/api/messages'
 
 // ─── Persisted UI state ──────────────────────────────────────────────────────
 
@@ -318,7 +318,6 @@ const TraderDashboard = () => {
     const connectionState = useAtomValue(connectionAtom)
     const { anyInventory } = useAtomValue(lastComputedAtom)
     const setWebSocket = useSetAtom(setConnectionWebSocketAtom)
-    const setConnectionStatus = useSetAtom(setConnectionStatusAtom)
 
     // Trader-specific atoms
     const enrichedItems = useAtomValue(enrichedItemsAtom)
@@ -512,12 +511,9 @@ const TraderDashboard = () => {
                                            value={connectionState.client.webSocket}
                                            onChange={(e) => setWebSocket(e.target.value)}
                                            title='WebSocket URL' />
-                                    <span className='dashboard-connection-link'
-                                          onClick={() => { setConnectionStatus('retrying...'); messages.retryWebSocket() }}>
-                                        retry
-                                    </span>
                                 </div>}
                         </div>
+                        <ClientConnectionRetry />
                     </div>
                     <span className='dashboard-connection-collapse' title='Click to collapse connection status'
                           onClick={() => setStatusCollapsed(true)}>▴</span>

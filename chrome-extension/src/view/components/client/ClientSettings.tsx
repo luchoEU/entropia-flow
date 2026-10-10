@@ -38,7 +38,7 @@ function EntropiaFlowClient() {
                         show
                         action={() => {
                             setConnectionStatus('retrying connection...')
-                            messages.retryWebSocket()
+                            messages.retryWebSocket(s.client.webSocket)
                         }} />
                 </p>
                 {!s.client.status.startsWith('connected') && <p>
