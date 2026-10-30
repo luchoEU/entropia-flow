@@ -1,4 +1,6 @@
 import { atom } from 'jotai'
+import { advanceCrafterSessionsAtom } from './crafterDetail'
+import { receiveCrafterCatalogAtom } from './crafter'
 import { initializeCraftStateAtom } from './craft'
 import { statusAtom } from './status'
 import { inventoryListAtom } from './history'
@@ -50,8 +52,8 @@ export const initializeAppAtom = atom(
 
             // Extract current inventory items from the latest inventory
             // The first item in the list is the most recent (after reverse)
-            const currentInventory = m.list?.[0]
-            if (currentInventory?.itemlist && currentInventory.itemlist.length > 0) {
+            const currentInventory = m.list.find(inventory => inventory.itemlist !== undefined)
+            if (currentInventory?.itemlist) {
               // Convert ItemData[] to ItemOwned[] format for rawInventoryItemsAtom
               const itemsOwned: ItemOwned[] = currentInventory.itemlist.map((item: ItemData) => ({
                 data: item,
@@ -67,6 +69,7 @@ export const initializeAppAtom = atom(
               set(rawInventoryItemsAtom, itemsOwned)
             }
           }
+          set(advanceCrafterSessionsAtom)
           // Update last inventory timestamp
           if (m.last !== undefined) {
             set(lastTimestampAtom, m.last)
@@ -113,8 +116,8 @@ export const initializeAppAtom = atom(
           }
         },
         // Blueprint list handler
-        async () => {
-          // Handle blueprint list updates
+        async (m) => {
+          set(receiveCrafterCatalogAtom, m)
         }
       )
       // Initialize craft state (blueprints, etc.)

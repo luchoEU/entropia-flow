@@ -19,7 +19,7 @@ class DocumentCache {
 
     async load(accessInfo: SheetAccessInfo, setStage: SetStage): Promise<GoogleSpreadsheet | undefined> {
         const requestedDocId = this._docIdSelector(accessInfo)
-        if (this._docId !== requestedDocId) {
+        if (this._docId !== requestedDocId || !this._doc) {
             this._doc = await getSpreadsheet(requestedDocId, accessInfo, setStage)
             this._docId = requestedDocId
         }

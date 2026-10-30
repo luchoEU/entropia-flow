@@ -41,6 +41,11 @@ const JotaiSortableTableComponent = function<TItem>(
   } = props
   const maxNumberOfLines = props.maxNumberOfLines ?? (fillHeight ? 25 : 10)
 
+  const listRef = React.useRef<FixedSizeList>(null)
+  useEffect(() => {
+    if (props.initialScrollOffset !== undefined) listRef.current?.scrollTo(props.initialScrollOffset)
+  }, [props.initialScrollOffset])
+
   // Create internal UI state atom for this table instance with persistence
   const tableStorageKey = `table-ui-state-${config.title}`
   const uiStateAtomRef = React.useRef(atomWithStorage<TableUIState>(tableStorageKey, {
@@ -72,7 +77,8 @@ const JotaiSortableTableComponent = function<TItem>(
   )
 
   const data = useAtomValue(computedDataAtom)
-  const uiState = useAtomValue(uiStateAtomRef.current)
+  const storedUIState = useAtomValue(uiStateAtomRef.current)
+  const uiState = props.sortState ? { ...storedUIState, ...props.sortState } : storedUIState
   const setUIState = useSetAtom(uiStateAtomRef.current)
 
   // Handle sort by column
@@ -164,15 +170,21 @@ const JotaiSortableTableComponent = function<TItem>(
     return config.columns.map((col, index) => {
       const isCurrentSort = uiState.sortColumn === index
       const sortIcon = isCurrentSort ? (
-        <img
-          src={uiState.sortAscending ? 'img/up.png' : 'img/down.png'}
-          alt={uiState.sortAscending ? 'ascending' : 'descending'}
-        />
+        <span aria-hidden='true'>{uiState.sortAscending ? '▴' : '▾'}</span>
       ) : null
 
       return (
         <div
           key={col.id}
+          role={col.sortAccessor ? 'button' : undefined}
+          tabIndex={col.sortAccessor ? 0 : undefined}
+          aria-label={col.sortAccessor ? `Sort by ${col.header}` : undefined}
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              handleSortColumn(index)
+            }
+          }}
           onClick={() => handleSortColumn(index)}
           style={{
             flex: `0 0 ${columnWidths[index]}px`,
@@ -251,7 +263,7 @@ const JotaiSortableTableComponent = function<TItem>(
     <div className='jotai-sortable-table'>
       <div>
         {/* Search section */}
-        <div className='table-search-section'>
+        {!props.hideSearch && <div className='table-search-section'>
           <div className='search-info'>
             {data.stats.ped && <span>Total value {data.stats.ped} PED for </span>}
             <span>{data.stats.count} </span>
@@ -265,7 +277,7 @@ const JotaiSortableTableComponent = function<TItem>(
             <SearchInput filter={uiState.filter} setFilter={handleFilterChange} />
             {typeof afterSearch === 'function' ? afterSearch(uiState.filter) : afterSearch}
           </div>
-        </div>
+        </div>}
 
         {/* Before table controls */}
         {beforeTable && <div className='table-before-controls'>{beforeTable}</div>}
@@ -285,6 +297,10 @@ const JotaiSortableTableComponent = function<TItem>(
                 <div className='table-empty-state'>No items found</div>
               ) : useFixedSizeList ? (
                 <FixedSizeList
+                  ref={listRef}
+                  initialScrollOffset={props.initialScrollOffset}
+                  onScroll={({ scrollOffset }) => props.onScrollOffsetChange?.(scrollOffset)}
+                  itemKey={index => config.getRowKey?.(data.items[index], index) ?? index}
                   itemCount={data.items.length}
                   itemSize={itemHeight}
                   width={totalWidth}

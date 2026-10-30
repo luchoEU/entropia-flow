@@ -146,7 +146,9 @@ class BudgetSheet {
         }
         for (let column = MATERIAL_COLUMN; column < sheet.columnCount; column++) {
             const get = (row: number) => sheet.getCell(row, column).value
-            info.materials[get(TITLE_ROW)] = {
+            const materialName = get(TITLE_ROW)
+            if (typeof materialName !== 'string' || !materialName.trim()) continue
+            info.materials[materialName] = {
                 unitValue: Number(get(UNIT_VALUE_ROW)),
                 markup: Number(get(MARKUP_ROW)),
                 current: Number(get(CURRENT_ROW)),
@@ -196,6 +198,34 @@ class BudgetSheet {
         }
         await this.addBudget(this.row!)
         this.row!++
+    }
+
+    /** Add missing tracked items and guard retried writes with a stable reason marker. */
+    public async addLineOnce(id: string, data: BudgetLineData, details: BudgetInfoData['materials'] = []): Promise<void> {
+        const marker = `[flow:${id}]`
+        for (let row = START_ROW; row < this.sheet.rowCount; row++) {
+            if (String(this.sheet.getCell(row, REASON_COLUMN).value ?? '').endsWith(marker)) return
+        }
+        const known = new Set<string>()
+        for (let column = PED_COLUMN; column < this.sheet.columnCount; column++) known.add(String(this.sheet.getCell(TITLE_ROW, column).value))
+        const missing = [...new Set(data.materials.filter(item => item.quantity !== 0 && !known.has(item.name)).map(item => item.name))]
+        const additions = missing.map(name => {
+            const item = details.find(item => item.name === name)
+            if (!item || !Number.isFinite(item.unitValue) || item.unitValue < 0) throw new Error(`Missing budget unit value for ${name}. Set its value before recording this entry.`)
+            return item
+        })
+        if (additions.length || this.row! >= this.sheet.rowCount) {
+            const firstColumn = this.sheet.columnCount
+            await this.sheet.resize({ columnCount: firstColumn + additions.length, rowCount: Math.max(this.sheet.rowCount, this.row! + 100) })
+            await this.sheet.loadCells()
+            additions.forEach((item, index) => this.addTitle(firstColumn + index, item.name, item.unitValue, item.markup))
+            const first = this.sheet.getCell(0, PED_COLUMN).a1Column
+            const last = this.sheet.getCell(0, this.sheet.columnCount - 1).a1Column
+            this.sheet.getCell(TOTAL_MU_ROW, BUDGET_COLUMN).formula = `=SUM(${first}${TOTAL_MU_ROW+1}:${last}${TOTAL_MU_ROW+1})`
+            this.sheet.getCell(TOTAL_ROW, BUDGET_COLUMN).formula = `=SUM(${first}${TOTAL_ROW+1}:${last}${TOTAL_ROW+1})`
+            await this.sheet.saveUpdatedCells()
+        }
+        await this.addLine({ ...data, reason: `${data.reason} ${marker}` })
     }
 
     public async addBuyMaterial(materialName: string, materialQuantity: number, ped: number, reason: string): Promise<void> {

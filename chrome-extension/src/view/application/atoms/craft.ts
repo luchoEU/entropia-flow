@@ -18,6 +18,8 @@ import {
 import { STAGE_INITIALIZING } from '../../services/api/sheets/sheetsStages'
 import * as Sort from '../helpers/craftSort'
 import { multiIncludes } from '../../../common/filter'
+import { WebLoadResponse } from '../../../web/loader'
+import { BlueprintWebData } from '../../../web/state'
 import { IWebSource } from '../../../web/sources'
 import { renameNewBlueprintName } from '../../../web/rename'
 import { rawInventoryItemsAtom } from './inventory'
@@ -281,6 +283,10 @@ export const setBlueprintStaredAtom = atom(
   (get, set, name: string, stared: boolean) => {
     const staredState = get(staredAtom)
     const list = staredState.list
+    // Legacy favorites derives rows from stored blueprint entries, even before recipe loading.
+    if (stared && !get(blueprintsAtom)[name]) {
+      set(blueprintsAtom, { ...get(blueprintsAtom), [name]: {} })
+    }
 
     const newList = stared ? (list.includes(name) ? list : [...list, name]) : list.filter((n) => n !== name)
 
@@ -917,20 +923,7 @@ export const fullCraftStateAtom = atom((get) => {
  */
 export const reloadBlueprintAtom = atom(
   null,
-  (get, set, name: string) => {
-    const blueprints = get(blueprintsAtom)
-    const bp = blueprints[name]
-
-    if (bp) {
-      set(blueprintsAtom, {
-        ...blueprints,
-        [name]: {
-          ...bp,
-          web: undefined
-        }
-      })
-    }
-  }
+  (_get, set, name: string) => set(loadCraftBlueprintAtom, name)
 )
 
 /**
@@ -1283,35 +1276,43 @@ export const initializeCraftStateAtom = atom(null, (get, set) => {
  * Write atom to load item data from web
  * Replaces Redux loadItemUsageData action
  */
+const blueprintRequestsAtom = atom<Set<string>>(new Set<string>())
+
 export const loadCraftBlueprintAtom = atom(null, async (get, set, bpName: string) => {
-
-  const { loadFromWebMultiple } = await import('../../../web/loader')
+  if (get(blueprintRequestsAtom).has(bpName)) return
+  set(blueprintRequestsAtom, new Set([...get(blueprintRequestsAtom), bpName]))
+  const update = (response: WebLoadResponse<BlueprintWebData>) => {
+    const blueprints = get(blueprintsAtom)
+    const current = blueprints[bpName]
+    set(blueprintsAtom, {
+      ...blueprints,
+      [bpName]: {
+        ...current,
+        web: { ...current?.web, blueprint: {
+          ...response,
+          data: response.data ?? current?.web?.blueprint?.data
+        } }
+      }
+    })
+  }
+  update({ loading: { source: 'Blueprint sources' } })
   try {
+    const { loadFromWebMultiple } = await import('../../../web/loader')
     const renamedBpName = renameNewBlueprintName(bpName)
-    let names: string[] = renamedBpName !== bpName ? [bpName, renamedBpName] : [bpName]
-
-    for await (const r of loadFromWebMultiple(names, (s: IWebSource, n: string) => s.loadBlueprint(n))) {
+    const names = renamedBpName !== bpName ? [bpName, renamedBpName] : [bpName]
+    for await (const r of loadFromWebMultiple(names, (source: IWebSource, name: string) => source.loadBlueprint(name))) {
       if (renamedBpName !== bpName && r.data?.value.name === renamedBpName) {
         r.data.value.name = bpName
         r.data.value.item.name = itemNameFromBpName(bpName)
       }
-
-      const blueprints = get(blueprintsAtom)
-      const current = blueprints[bpName]
-      const update: BlueprintData = {
-        ...current,
-        web: {
-          ...current?.web,
-          blueprint: r
-        }
-      }
-      set(blueprintsAtom, {
-        ...blueprints,
-        [bpName]: update
-      })
+      update(r)
     }
   } catch (error) {
-    console.error(`Failed to load blueprint ${bpName} data:`, error)
+    update({ errors: [{ message: error instanceof Error ? error.message : 'Blueprint unavailable', href: '' }] })
+  } finally {
+    const requests = new Set(get(blueprintRequestsAtom))
+    requests.delete(bpName)
+    set(blueprintRequestsAtom, requests)
   }
 })
 

@@ -171,3 +171,7 @@ Separate build target using Snabbdom (not React) for game overlay rendering.
 - **Template Rendering** — Mustache templates for HTML and CSS with dynamic data
 - **Custom Assets** — User-defined images, parameters, and template partials
 - **Separate Builds** — Production (`npm run stream`) and dev (`npm run stream-dev`) webpack configs
+
+## Crafter role
+
+Use the Crafter role to search My blueprints or All blueprints from the known catalog, filter favorites, and sort by name, owned quantity, or favorite status. Favorites are shared with Legacy. Blueprint details include recipe editing, accurate TT/markup costs, material-limited attempts, planet inventory and locations, ingredient/product notes and overrides, raw-material breakdowns, recipe chains, residue top-up estimates, inventory sessions, and optional Sheets budgets; browsing the catalog does not require a Windows client connection. Catalog refresh and recipe retry preserve cached data on failure. See [the Crafter specification](docs/crafter-spec.md).

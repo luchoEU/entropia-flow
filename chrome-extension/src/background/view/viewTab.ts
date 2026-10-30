@@ -6,7 +6,7 @@ import {
     MSG_NAME_NOTIFICATION_VIEW,
     MSG_NAME_REFRESH_VIEW
 } from '../../common/const'
-import IPortManager, { IPort } from '../../chrome/IPort'
+import IPortManager, { IPort, IMessageSender } from '../../chrome/IPort'
 import { Component, trace, traceError } from '../../common/trace'
 import ViewStateManager, { ViewState } from './viewState'
 import { ViewBlueprintList } from '../../common/state'
@@ -29,7 +29,7 @@ class ViewTabManager {
     public async onConnect(port: IPort): Promise<void> {
         await this._refreshOne(port)
         if (this.loadBlueprintList) {
-            await this._blueprintList(port)
+            await this.refreshBlueprintList(port)
         }
     }
 
@@ -60,11 +60,21 @@ class ViewTabManager {
         }
     }
 
-    private async _blueprintList(port: IPort): Promise<void> {
-        const list = await loadBlueprintList()
-        if (list) {
-            const data: ViewBlueprintList = { blueprints: list }
-            await this._sendMessage(port, MSG_NAME_BLUEPRINT_LIST, data)
+    private blueprintRequest?: Promise<string[] | undefined>
+
+    public async refreshBlueprintList(port: IMessageSender): Promise<void> {
+        port.send(MSG_NAME_BLUEPRINT_LIST, { loading: true } satisfies ViewBlueprintList)
+        const request = this.blueprintRequest ?? (this.blueprintRequest = loadBlueprintList())
+        try {
+            const list = await request
+            const data: ViewBlueprintList = list?.length
+                ? { blueprints: list, refreshedAt: Date.now() }
+                : { error: 'Blueprint catalog unavailable. Please retry.' }
+            port.send(MSG_NAME_BLUEPRINT_LIST, data)
+        } catch {
+            port.send(MSG_NAME_BLUEPRINT_LIST, { error: 'Blueprint catalog unavailable. Please retry.' } satisfies ViewBlueprintList)
+        } finally {
+            if (this.blueprintRequest === request) this.blueprintRequest = undefined
         }
     }
 

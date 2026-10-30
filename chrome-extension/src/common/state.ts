@@ -70,7 +70,10 @@ interface ViewNotification {
 }
 
 interface ViewBlueprintList {
-    blueprints: string[]
+    blueprints?: string[]
+    loading?: boolean
+    error?: string
+    refreshedAt?: number
 }
 
 let mockDate: number | undefined = undefined

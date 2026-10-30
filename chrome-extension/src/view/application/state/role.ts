@@ -5,6 +5,7 @@ enum Role {
     FISHING = 'fishing',
     TRADER = 'trader',
     COLLECTOR = 'collector',
+    CRAFTER = 'crafter',
     ADVANCED = 'advanced'
 }
 
@@ -16,6 +17,7 @@ const ROLE_TAB_MAP: Record<Role, TabId[]> = {
     [Role.HUNTER]: [],    // No tabs — dashboard only
     [Role.FISHING]: [],   // No tabs — dashboard only
     [Role.TRADER]: [],    // No tabs — dashboard only
+    [Role.CRAFTER]: [],
     [Role.COLLECTOR]: [], // No tabs — dashboard only
     [Role.ADVANCED]: []   // Empty = show all (no filtering)
 }
@@ -25,6 +27,7 @@ const ROLE_LABELS: Record<Role, string> = {
     [Role.FISHING]: 'Angler',
     [Role.TRADER]: 'Trader',
     [Role.COLLECTOR]: 'Collector',
+    [Role.CRAFTER]: 'Crafter',
     [Role.ADVANCED]: 'Legacy'
 }
 
@@ -33,6 +36,7 @@ const ROLE_EMOJIS: Record<Role, string> = {
     [Role.FISHING]: '🎣',
     [Role.TRADER]: '💰',
     [Role.COLLECTOR]: '📦',
+    [Role.CRAFTER]: '⚒️',
     [Role.ADVANCED]: '⚙️'
 }
 

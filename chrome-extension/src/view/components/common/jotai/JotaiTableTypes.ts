@@ -71,6 +71,11 @@ export interface ComputedTableData<TItem = any> {
 export interface JotaiSortableTableProps<TItem = any> {
   /** Jotai atom containing the array of items to display */
   itemsAtom: Atom<TItem[]>
+  /** Externally managed search/sort and scroll restoration for dashboard lists. */
+  hideSearch?: boolean
+  sortState?: { sortColumn: number; sortAscending: boolean }
+  initialScrollOffset?: number
+  onScrollOffsetChange?: (offset: number) => void
   /** Table configuration including columns and callbacks */
   config: JotaiTableConfig<TItem>
   /** Optional: Content to render above the search section */

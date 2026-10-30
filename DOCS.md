@@ -25,6 +25,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/docs/budget-spec.md](chrome-extension/docs/budget-spec.md) | Budget feature spec: materials tracking and Google Sheets integration |
 | [chrome-extension/docs/actions-spec.md](chrome-extension/docs/actions-spec.md) | Actions system spec: activity tracking and timeline display |
 | [chrome-extension/docs/roles-spec.md](chrome-extension/docs/roles-spec.md) | Roles system spec: role-based views, access control, and extensibility |
+| [chrome-extension/docs/crafter-spec.md](chrome-extension/docs/crafter-spec.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [chrome-extension/docs/design-system.md](chrome-extension/docs/design-system.md) | Design system index for the roles UI: rules + links to the HTML reference pages |
 | [chrome-extension/docs/design-system/colors.html](chrome-extension/docs/design-system/colors.html) | Color palette swatches grouped by purpose (status, surface, borders, text) |
 | [chrome-extension/docs/design-system/typography.html](chrome-extension/docs/design-system/typography.html) | Type scale with live samples and specs |
@@ -36,6 +37,22 @@ Quick-reference index of all documentation files in the project.
 
 | File | Description |
 |------|-------------|
+| [chrome-extension/src/view/services/api/sheets/sheetsBudget.crafter.test.ts](chrome-extension/src/view/services/api/sheets/sheetsBudget.crafter.test.ts) | Duplicate export protection and budget output/material column tests |
+| [chrome-extension/src/view/application/atoms/crafterDetail.test.ts](chrome-extension/src/view/application/atoms/crafterDetail.test.ts) | Session refresh/retry, editing persistence, and real budget mapping coverage |
+| [chrome-extension/src/view/application/helpers/crafterDetail.test.ts](chrome-extension/src/view/application/helpers/crafterDetail.test.ts) | Recipe economics, limited uses, planets, transfers, residue, and validation tests |
+| [chrome-extension/src/view/components/dashboard/CrafterBlueprintDetails.tsx](chrome-extension/src/view/components/dashboard/CrafterBlueprintDetails.tsx) | Complete blueprint detail UI: planning, editing, materials, chains, sessions, and budgets |
+| [chrome-extension/src/view/application/atoms/crafterDetail.ts](chrome-extension/src/view/application/atoms/crafterDetail.ts) | Validated recipe/metadata edits, inventory sessions, and Sheets budget actions |
+| [chrome-extension/src/view/application/helpers/crafterDetail.ts](chrome-extension/src/view/application/helpers/crafterDetail.ts) | Recipe costs, markup units, planet inventory, residue, and session math |
+| [chrome-extension/src/view/components/dashboard/CrafterDashboard.tsx](chrome-extension/src/view/components/dashboard/CrafterDashboard.tsx) | Crafter role blueprint search and recipe details, editing, sessions, and budgets |
+| [chrome-extension/src/view/components/dashboard/CrafterDashboard.scss](chrome-extension/src/view/components/dashboard/CrafterDashboard.scss) | Crafter dashboard controls, recipe table, and focus styles |
+| [chrome-extension/src/view/components/dashboard/CrafterDashboard.test.tsx](chrome-extension/src/view/components/dashboard/CrafterDashboard.test.tsx) | Crafter search, favorites, details, and retry integration coverage |
+| [chrome-extension/src/view/application/helpers/crafter.ts](chrome-extension/src/view/application/helpers/crafter.ts) | Blueprint merging, inventory ownership, token search, and sorting |
+| [chrome-extension/src/view/application/helpers/crafter.test.ts](chrome-extension/src/view/application/helpers/crafter.test.ts) | Search scopes, quantity aggregation, limited variants, and unknown ownership coverage |
+| [chrome-extension/src/view/application/atoms/crafter.ts](chrome-extension/src/view/application/atoms/crafter.ts) | Crafter preferences, catalog messaging state, and result derivation |
+| [chrome-extension/src/view/application/atoms/crafter.test.ts](chrome-extension/src/view/application/atoms/crafter.test.ts) | Catalog cache/retry, shared favorites, and recipe refresh regression coverage |
+| [chrome-extension/src/view/services/api/messages.crafter.test.ts](chrome-extension/src/view/services/api/messages.crafter.test.ts) | Catalog request delivery retry coverage during startup |
+| [chrome-extension/src/web/nexus.background.test.ts](chrome-extension/src/web/nexus.background.test.ts) | Catalog API extraction and legacy HTML scraper regression coverage |
+| [chrome-extension/src/background/view/viewTab.crafter.test.ts](chrome-extension/src/background/view/viewTab.crafter.test.ts) | On-demand background catalog success and extraction failure coverage |
 | [chrome-extension/src/view/components/DashboardRouter.tsx](chrome-extension/src/view/components/DashboardRouter.tsx) | Role-to-dashboard routing for simplified modes |
 | [chrome-extension/src/view/components/dashboard/FishingDashboard.tsx](chrome-extension/src/view/components/dashboard/FishingDashboard.tsx) | Fishing role dashboard with loot/decay/excluded sections |
 | [chrome-extension/src/view/application/helpers/fishing.ts](chrome-extension/src/view/application/helpers/fishing.ts) | Fishing stats aggregation and formatting helpers |

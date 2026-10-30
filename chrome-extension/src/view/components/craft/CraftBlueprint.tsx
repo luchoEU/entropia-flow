@@ -11,7 +11,7 @@ import {
 import { itemStringFromName, bpDataFromItemName, itemNameFromBpName } from '../../application/helpers/craft-utils'
 import { BlueprintData, BlueprintSession, CraftState, STEP_DONE, STEP_REFRESH_ERROR, STEP_INACTIVE, STEP_READY, STEP_REFRESH_TO_END, STEP_REFRESH_TO_START, STEP_SAVING, BlueprintMaterial } from '../../application/state/craft'
 import { lastComputedAtom } from '../../application/atoms/last'
-import { blueprintsAtom, activeSessionAtom, editModeBlueprintNameAtom, blueprintAutoCalcAtom, suggestionMaterialsUIAtom, loadBudgetSheetAtom, startCraftingSessionAtom, clearCraftingSessionAtom, endCraftingSessionAtom } from '../../application/atoms/craft'
+import { blueprintsAtom, loadCraftBlueprintAtom, activeSessionAtom, editModeBlueprintNameAtom, blueprintAutoCalcAtom, suggestionMaterialsUIAtom, loadBudgetSheetAtom, startCraftingSessionAtom, clearCraftingSessionAtom, endCraftingSessionAtom } from '../../application/atoms/craft'
 import { isFeatureEnabledAtom } from '../../application/atoms/settings'
 import { StageText } from '../../services/api/sheets/sheetsStages'
 import { ItemsMap, ItemsState } from '../../application/state/items'
@@ -141,7 +141,7 @@ const CraftSingle = ({ bpName, bp, activeSession, message, bpAutoCalc, loadBudge
         sessionTTprofit = 0
         if (markupLoaded)
             sessionMUprofit = 0
-        bp.web?.blueprint.data!.value.materials.forEach((m: BlueprintWebMaterial) => {
+        bp.web?.blueprint.data?.value.materials?.forEach((m: BlueprintWebMaterial) => {
             const diff = bp.session!.diffMaterials!.find(x => x.n == m.name)
             if (diff !== undefined) {
                 session![m.name] = diff.q
@@ -151,7 +151,7 @@ const CraftSingle = ({ bpName, bp, activeSession, message, bpAutoCalc, loadBudge
                 }
             }
         })
-    } else if (bp.budget!.hasPage) {
+    } else if (bp.budget?.hasPage && bp.budget.sheet?.materials) {
         Object.entries(bp.budget!.sheet!.materials).forEach(([k, m]) => {
             if (budgetMap && budgetMap[k] < 0 && !m.buyDone) {
                 if (bought === undefined) {
@@ -439,6 +439,7 @@ const CraftItemDetails = ({name, bpName, bp}: {name: string, bpName: string, bp:
 
 const CraftBlueprint = ({bpName}: {bpName: string}) => {
     const blueprints = useAtomValue(blueprintsAtom)
+    const loadBlueprint = useSetAtom(loadCraftBlueprintAtom)
     const autoCalcData = useAtomValue(blueprintAutoCalcAtom)
     const suggestedMaterials = useAtomValue(suggestionMaterialsUIAtom)
     const activeSession = useAtomValue(activeSessionAtom)
@@ -450,9 +451,8 @@ const CraftBlueprint = ({bpName}: {bpName: string}) => {
     const bpSuggestedMaterials = suggestedMaterials[bpName]
 
     useEffect(() => {
-        if (bp) return // already loaded
-        // TODO: Load blueprint data
-    }, [bpName, bp]);
+        void loadBlueprint(bpName)
+    }, [bpName, loadBlueprint]);
 
     if (!bp) return <></>
 

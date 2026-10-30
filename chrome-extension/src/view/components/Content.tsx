@@ -74,6 +74,8 @@ function ContentPage() {
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<DashboardRouter role={role} />} />
             </>}
+            {role === Role.CRAFTER && <Route path="/dashboard/blueprints/:bpName" element={<DashboardRouter role={role} />} />}
+            {isAdvanced && <Route path="/dashboard/blueprints/:bpName" element={<Navigate to="/" replace />} />}
             {isAdvanced && <Route path="/dashboard" element={<Navigate to="/" replace />} />}
             {tabs.map((tab) => tabShowForRole(tab.id, role, anyInventory, settings) && tab.routes.map((route) =>
                 <Route key={route.path} path={route.path} element={

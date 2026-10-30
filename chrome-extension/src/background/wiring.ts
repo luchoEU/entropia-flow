@@ -10,6 +10,7 @@ import {
     MSG_NAME_REGISTER_CONTENT,
     MSG_NAME_REGISTER_VIEW,
     MSG_NAME_REQUEST_NEW,
+    MSG_NAME_REQUEST_BLUEPRINT_LIST,
     MSG_NAME_REQUEST_SET_LAST,
     PORT_NAME_BACK_CONTENT,
     PORT_NAME_BACK_VIEW,
@@ -230,6 +231,9 @@ async function wiring(
         [MSG_NAME_OPEN_VIEW]: () => viewTabManager.createOrOpenView(),
     }
     viewPortManager.handlers = {
+        [MSG_NAME_REQUEST_BLUEPRINT_LIST]: async (_m, sender) => {
+            if (sender) await viewTabManager.refreshBlueprintList(sender)
+        },
         [MSG_NAME_REQUEST_NEW]: async (m: { tag: any, forced: boolean }) => {
             await refreshManager.manualRefresh(m.tag, m.forced) // manual request by user
         },

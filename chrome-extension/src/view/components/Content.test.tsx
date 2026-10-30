@@ -8,6 +8,8 @@ jest.mock('./dashboard/FishingDashboard', () => ({ __esModule: true, default: ()
 jest.mock('./dashboard/TraderDashboard', () => ({ __esModule: true, default: () => React.createElement('div', null, 'Trader') }))
 jest.mock('./dashboard/CollectorDashboard', () => ({ __esModule: true, default: () => React.createElement('div', null, 'Collector') }))
 
+jest.mock('./dashboard/CrafterDashboard', () => ({ __esModule: true, default: () => React.createElement('div', null, 'Crafter') }))
+
 import DashboardRouter from './DashboardRouter'
 
 describe('DashboardRouter', () => {
@@ -27,4 +29,19 @@ describe('DashboardRouter', () => {
         // ============================================================================
         expect(html).toContain('Fishing')
     })
+})
+
+it('routes the Crafter role to its dashboard', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const element = <DashboardRouter role={Role.CRAFTER} />
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const html = renderToStaticMarkup(element)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(html).toContain('Crafter')
 })

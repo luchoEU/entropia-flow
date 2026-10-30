@@ -37,6 +37,7 @@ interface CraftOptions {
 
 interface CraftingWebData {
     simpleBlueprintList: string[]
+    refreshedAt?: number
 }
 
 interface CraftingUserData {
@@ -74,12 +75,13 @@ interface BlueprintMaterial {
 }
 
 interface BlueprintBudget {
+    url?: string
     loading: boolean
     stage: number
     hasPage: boolean
     errorText?: string
     sheet?: {
-        clickMUCost: number
+        clickMUCost?: number
         total: number
         peds: number
         materials: BlueprintBudgetMaterials

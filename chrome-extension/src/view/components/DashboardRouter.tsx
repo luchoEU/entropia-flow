@@ -1,4 +1,5 @@
 import React from 'react'
+import CrafterDashboard from './dashboard/CrafterDashboard'
 import { Role } from '../application/state/role'
 import HunterDashboard from './dashboard/HunterDashboard'
 import FishingDashboard from './dashboard/FishingDashboard'
@@ -7,6 +8,8 @@ import CollectorDashboard from './dashboard/CollectorDashboard'
 
 function DashboardRouter({ role }: { role: Role }) {
     switch (role) {
+        case Role.CRAFTER:
+            return <CrafterDashboard />
         case Role.FISHING:
             return <FishingDashboard />
         case Role.TRADER:

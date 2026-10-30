@@ -18,6 +18,7 @@ enum Role {
     FISHING = 'fishing',
     TRADER = 'trader',
     COLLECTOR = 'collector',
+    CRAFTER = 'crafter',
     ADVANCED = 'advanced'
 }
 ```
@@ -29,12 +30,13 @@ const ROLE_TAB_MAP: Record<Role, TabId[]> = {
     [Role.HUNTER]: [],      // No tabs — dashboard only
     [Role.FISHING]: [],     // No tabs — dashboard only
     [Role.TRADER]: [],      // No tabs — dashboard only
+    [Role.CRAFTER]: [],    // No tabs — dashboard only
     [Role.COLLECTOR]: [],   // No tabs — dashboard only
     [Role.ADVANCED]: []     // Empty = show all (no filtering)
 }
 ```
 
-- **HUNTER / FISHING / TRADER / COLLECTOR**: Empty array means no tabs are visible; the user sees only the dashboard.
+- **HUNTER / FISHING / TRADER / COLLECTOR / CRAFTER**: Empty array means no tabs are visible; the user sees only the dashboard.
 - **ADVANCED / Legacy**: Treated as a special case in `tabShowForRole()` and `Content.tsx` — all tabs are shown and the dashboard route is redirected back to the Monitor page.
 
 ### Display Labels
@@ -45,6 +47,7 @@ const ROLE_LABELS: Record<Role, string> = {
     [Role.FISHING]: 'Angler',
     [Role.TRADER]: 'Trader',
     [Role.COLLECTOR]: 'Collector',
+    [Role.CRAFTER]: 'Crafter',
     [Role.ADVANCED]: 'Legacy'
 }
 ```
@@ -59,6 +62,7 @@ Defined in `src/view/application/state/role.ts`:
 | Angler | `🎣` |
 | Trader | `💰` |
 | Collector | `📦` |
+| Crafter | `⚒️` |
 | Legacy | `⚙️` |
 
 ## State Management
@@ -99,6 +103,7 @@ In `Content.tsx`, routes are conditionally rendered based on the active role:
 | Angler | `FishingDashboard` |
 | Trader | `TraderDashboard` |
 | Collector | `CollectorDashboard` |
+| Crafter | `CrafterDashboard` |
 | Legacy | `HunterDashboard` fallback today, while the route stays on the legacy full-access UI |
 
 ## Current Roles
@@ -211,6 +216,12 @@ The looted table is grouped inside the grid into:
 
 These sections are sortable at the row level using the same table header interaction as the Hunter dashboard.
 
+### Crafter
+
+A dashboard-only blueprint browser with My blueprints and All blueprints scopes, token-based name search, favorites shared with Legacy, and sortable virtualized results. Blueprint details with costs, editing, material inspection, recipe chains, planet inventory, sessions, and optional Sheets budgets load on demand at `/dashboard/blueprints/:bpName`. Returning to results restores filters, sort, and scroll. Other roles redirect away from Crafter details.
+
+The catalog loads through background messaging with cache preservation and retry. Inventory ownership is distinct from catalog membership; unavailable inventory displays unknown ownership. See the [Crafter specification](crafter-spec.md) for behavior, data boundaries, and validation criteria.
+
 ### Legacy
 
 Legacy full-access mode. This is the default role, preserving the original extension experience and showing the full tab set.
@@ -228,7 +239,7 @@ The role selector renders differently per role:
 
 | Role | UI |
 |------|-----|
-| **Hunter / Angler / Trader / Collector** | Role badges for the non-legacy modes plus a `Legacy` button to switch back |
+| **Hunter / Angler / Trader / Collector / Crafter** | Role badges for the non-legacy modes plus a `Legacy` button to switch back |
 | **Legacy** | A single `Legacy` badge with a hover-revealed `Roles` action to return to the previous role |
 
 Role changes update `roleAtom` via `setRoleAtom`, which persists the selection to localStorage.
@@ -240,6 +251,8 @@ Role changes update `roleAtom` via `setRoleAtom`, which persists the selection t
 ```typescript
 function DashboardRouter({ role }: { role: Role }) {
     switch (role) {
+        case Role.CRAFTER:
+            return <CrafterDashboard />
         case Role.FISHING:
             return <FishingDashboard />
         case Role.TRADER:

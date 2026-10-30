@@ -1,7 +1,7 @@
 import { ChromeMessagesClient } from "../../../chrome/chromeMessages"
 import { LOCAL_STORAGE, SYNC_STORAGE } from "../../../chrome/chromeStorageArea"
 import { PortHandler } from "../../../chrome/IPort"
-import { MSG_NAME_REFRESH_VIEW, MSG_NAME_REGISTER_VIEW, MSG_NAME_REQUEST_NEW, MSG_NAME_REQUEST_SET_LAST, PORT_NAME_BACK_VIEW, MSG_NAME_SET_WEB_SOCKET_URL, MSG_NAME_RETRY_WEB_SOCKET, MSG_NAME_ACTION_VIEW, MSG_NAME_NOTIFICATION_VIEW, MSG_NAME_BLUEPRINT_LIST, MSG_NAME_STORAGE_CHANGED, MSG_NAME_SET_SHOWING_LAYOUT_ID, MSG_NAME_REQUEST_CHANGE_MONITORING, MSG_NAME_CHANGE_LAYOUT_STATE, MSG_NAME_RESTORE_GAME_LOG } from "../../../common/const"
+import { MSG_NAME_REQUEST_BLUEPRINT_LIST, MSG_NAME_REFRESH_VIEW, MSG_NAME_REGISTER_VIEW, MSG_NAME_REQUEST_NEW, MSG_NAME_REQUEST_SET_LAST, PORT_NAME_BACK_VIEW, MSG_NAME_SET_WEB_SOCKET_URL, MSG_NAME_RETRY_WEB_SOCKET, MSG_NAME_ACTION_VIEW, MSG_NAME_NOTIFICATION_VIEW, MSG_NAME_BLUEPRINT_LIST, MSG_NAME_STORAGE_CHANGED, MSG_NAME_SET_SHOWING_LAYOUT_ID, MSG_NAME_REQUEST_CHANGE_MONITORING, MSG_NAME_CHANGE_LAYOUT_STATE, MSG_NAME_RESTORE_GAME_LOG } from "../../../common/const"
 import { GameLogData } from "../../../background/client/gameLogData"
 import { traceId } from "../../../common/trace"
 
@@ -61,10 +61,21 @@ function restoreGameLog(gameLog: GameLogData): boolean {
     return messagesClient.send(MSG_NAME_RESTORE_GAME_LOG, { gameLog })
 }
 
+// Startup storage notifications may occupy the client's single pending-message slot.
+// Allow that slot to drain before reporting a catalog request delivery failure.
+async function requestBlueprintList(): Promise<boolean> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+        if (messagesClient?.send(MSG_NAME_REQUEST_BLUEPRINT_LIST)) return true
+        if (attempt < 4) await new Promise(resolve => setTimeout(resolve, 250))
+    }
+    return false
+}
+
 traceId('V')
 
 export default {
     initMessageClient,
+    requestBlueprintList,
     requestRefresh,
     requestSetLast,
     requestTimerOn,
