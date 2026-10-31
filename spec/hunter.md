@@ -1,0 +1,62 @@
+# Hunter specification: stream data and auction separation
+**Status:** Final contract for the planned stream-based Hunter dashboard and auction separation. | **Version:** 2.0.0 | **Last modified:** 2026-10-31
+
+## Stream-based Hunter dashboard
+
+Hunter uses common stream data and shared formula outputs for:
+
+- Session differences and totals
+- Auction activity
+- Game-log statistics and player-specific globals
+- Existing stream hunt metrics, where available
+
+Preserve these dashboard capabilities:
+
+- Item filtering, sorting, and grouping
+- Markup display and editing
+- Item inclusion and exclusion
+- Session reset and undo
+
+The dashboard must not read or modify domain data directly. Read domain data through stream variables and shared formula outputs, and use stream actions for every domain-data change. Local view state may hold presentation choices such as filters, sorting, grouping, and expansion.
+
+| Interaction | Responsibility |
+| --- | --- |
+| Filter, sort, group, or expand displayed data | Update local view state. |
+| Include or exclude an item | Invoke a stream action. |
+| Edit markup | Invoke a stream action. |
+| Reset or undo a session | Invoke a stream action. |
+
+Display action failures without pretending the requested change succeeded. Refresh the view from stream data after an action; do not mutate domain data in the dashboard as a shortcut.
+
+The dashboard consumes the editable default inventory-change module. Document the outputs Hunter requires in the module editor. Show a clear unavailable/error state rather than stale or fabricated results when the module:
+
+- Is disabled or deleted
+- Fails to run
+- Produces missing or invalid outputs
+
+Let the user repair or restore the default without automatically overwriting their source.
+
+## Auction separation
+
+For each consecutive snapshot comparison since the session baseline, if one or more items leave the `AUCTION` container as sales:
+
+- Put those item changes in an auction entry.
+- Assign the entire PED Card change from that update to the entry, even when other changes are mixed in.
+- Count the PED change once per update, including when several auction items leave; record zero if there is no PED Card change.
+
+An auction-to-carried transfer is not a sale merely because an item left auction.
+
+Exclude the separated auction item changes and associated PED Card changes from Hunter's hunting changes and hunting delta; show them together separately. Other changes in the update remain in the hunting calculation. Preserve the user's exclusions and markup behavior for the remaining items. Retain enough per-update detail to avoid attributing PED changes from unrelated updates to an auction. If history is incomplete and a consecutive comparison cannot be made reliably, report the limitation instead of inventing an attribution.
+
+## Acceptance coverage
+
+- Hunter uses shared stream data and formula outputs while preserving the dashboard capabilities listed above.
+- Domain changes invoke stream actions and update the display from refreshed stream data. Filtering and sorting remain local view state.
+- Missing or invalid required module outputs are visibly reported. Editing the module refreshes Hunter independently of the selected layout.
+- A mixed update with one or multiple auction sales separates all sale items and one full PED Card change; unrelated changes stay in Hunter.
+- Auction tests cover no PED change, negative PED change, transfers, and updates without sales.
+
+## Related specs
+
+- [Stream](stream.md)
+- [Roles](roles.md)

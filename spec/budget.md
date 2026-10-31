@@ -1,4 +1,5 @@
 # Budget Feature Specification
+**Status:** Final contract for material budgeting and Sheets integration. | **Version:** 1.0.0 | **Last modified:** 2026-10-31
 
 ## Overview
 
@@ -255,3 +256,8 @@ groupTotal = sum(item.total for item in group)
 - Calculated fields (`c`) stripped before save
 - Restored on app initialization
 - Merged with `initialState` to handle schema changes
+
+## Related specs
+
+- [Crafter](crafter.md)
+- [Actions](actions.md)

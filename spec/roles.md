@@ -1,4 +1,5 @@
 # Roles Feature Specification
+**Status:** Final contract for role selection, routing, and role dashboards. | **Version:** 1.0.1 | **Last modified:** 2026-10-31
 
 ## Overview
 
@@ -120,6 +121,8 @@ A dashboard-only view for hunting sessions. No tab bar is shown.
 
 #### Hunter calculations
 
+The following describes the current implementation. The planned migration to shared stream formulas, including auction separation, is specified in [hunter.md](hunter.md).
+
 The Hunter dashboard uses the current inventory comparison plus the hunt stream state:
 
 - `lastComputedAtom` from `src/view/application/atoms/last.ts` provides the current inventory delta, current diff rows, and `itemsTotalPed`.
@@ -218,9 +221,21 @@ These sections are sortable at the row level using the same table header interac
 
 ### Crafter
 
-A dashboard-only blueprint browser with My blueprints and All blueprints scopes, token-based name search, favorites shared with Legacy, and sortable virtualized results. Blueprint details with costs, editing, material inspection, recipe chains, planet inventory, sessions, and optional Sheets budgets load on demand at `/dashboard/blueprints/:bpName`. Returning to results restores filters, sort, and scroll. Other roles redirect away from Crafter details.
+The dashboard-only blueprint browser provides:
 
-The catalog loads through background messaging with cache preservation and retry. Inventory ownership is distinct from catalog membership; unavailable inventory displays unknown ownership. See the [Crafter specification](crafter-spec.md) for behavior, data boundaries, and validation criteria.
+- My blueprints and All blueprints scopes
+- Token-based name search and favorites shared with Legacy
+- Sortable virtualized results
+
+Blueprint details load on demand at `/dashboard/blueprints/:bpName` and include:
+
+- Costs and editing
+- Material inspection and recipe chains
+- Planet inventory, sessions, and optional Sheets budgets
+
+Returning to results restores filters, sort, and scroll. Other roles redirect away from Crafter details.
+
+The catalog loads through background messaging with cache preservation and retry. Inventory ownership is distinct from catalog membership; unavailable inventory displays unknown ownership. See the [Crafter specification](crafter.md) for behavior, data boundaries, and validation criteria.
 
 ### Legacy
 
@@ -291,3 +306,9 @@ To add a new role:
 | `src/view/components/dashboard/HunterDashboard.scss` | Hunter dashboard and role selector styles |
 | `src/view/components/Navigation.tsx` | Role selector UI |
 | `src/view/components/Content.tsx` | DashboardRouter, role-based routing |
+
+## Related specs
+
+- [Hunter](hunter.md)
+- [Crafter](crafter.md)
+- [Design System](design-system.md)

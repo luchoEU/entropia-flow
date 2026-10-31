@@ -1,8 +1,17 @@
 # Design System — Roles UI
+**Status:** Final contract for the visual language of role dashboards. | **Version:** 1.0.1 | **Last modified:** 2026-10-31
 
-Visual language for the **Hunter**, **Angler**, **Trader**, **Collector**, and **Crafter** role dashboards. The legacy *Advanced* view is intentionally out of scope — it predates the new roles and uses its own navigation chrome.
+Visual language for these role dashboards:
 
-Source of truth: [`src/view/components/dashboard/HunterDashboard.scss`](../src/view/components/dashboard/HunterDashboard.scss). This page is a read-only mirror; when SCSS changes, update the HTML references below.
+- Hunter
+- Angler
+- Trader
+- Collector
+- Crafter
+
+The legacy *Advanced* view is intentionally out of scope — it predates the new roles and uses its own navigation chrome.
+
+Source of truth: [`src/view/components/dashboard/HunterDashboard.scss`](../chrome-extension/src/view/components/dashboard/HunterDashboard.scss). This page is a read-only mirror; when SCSS changes, update the HTML references below.
 
 ## Design Rules
 
@@ -26,3 +35,9 @@ High-fidelity, self-contained HTML pages — open any file directly in a browser
 | [Spacing & Elevation](design-system/spacing.html) | Spacing scale, radii, card / glow shadows, layout metrics. |
 | [Components](design-system/components.html) | Live gallery: pills, cards, stats, connection card, items table, MU editor, trader detail panel, storage tree, filters. |
 | [Icons](design-system/icons.html) | All Unicode glyphs used in the UI and when each applies. |
+
+## Related specs
+
+- [Roles](roles.md)
+- [Crafter](crafter.md)
+- [Hunter](hunter.md)

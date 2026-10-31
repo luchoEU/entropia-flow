@@ -1,4 +1,5 @@
 # Actions System Specification
+**Status:** Final contract for activity inference and the actions timeline. | **Version:** 1.0.0 | **Last modified:** 2026-10-31
 
 ## Overview
 
@@ -231,3 +232,8 @@ Test scenarios include:
 - Chip extraction with inserter decay
 - Item movements
 - Unknown changes handling
+
+## Related specs
+
+- [Roles](roles.md)
+- [Stream](stream.md)

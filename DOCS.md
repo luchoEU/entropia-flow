@@ -11,6 +11,8 @@ Quick-reference index of all documentation files in the project.
 | [README.md](README.md) | Project overview, description, and getting started |
 | [CLAUDE.md](CLAUDE.md) | Agent guidelines: testing workflow, commit rules, planning mode |
 | [AGENTS.md](AGENTS.md) | Agent guidelines and operational constraints |
+| [spec/AGENTS.md](spec/AGENTS.md) | Required specification structure and example |
+| [spec/CLAUDE.md](spec/CLAUDE.md) | Symlink to specification writing instructions |
 | [NOTES.md](NOTES.md) | Project notes and references to agent memory |
 
 ## Chrome Extension
@@ -22,16 +24,18 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/FEATURES.md](chrome-extension/FEATURES.md) | Feature catalog: inventory, crafting, trading, streaming overlays |
 | [chrome-extension/CHANGESLOG.md](chrome-extension/CHANGESLOG.md) | Changelog following Keep a Changelog format |
 | [chrome-extension/TODO.md](chrome-extension/TODO.md) | Known bugs and pending tasks |
-| [chrome-extension/docs/budget-spec.md](chrome-extension/docs/budget-spec.md) | Budget feature spec: materials tracking and Google Sheets integration |
-| [chrome-extension/docs/actions-spec.md](chrome-extension/docs/actions-spec.md) | Actions system spec: activity tracking and timeline display |
-| [chrome-extension/docs/roles-spec.md](chrome-extension/docs/roles-spec.md) | Roles system spec: role-based views, access control, and extensibility |
-| [chrome-extension/docs/crafter-spec.md](chrome-extension/docs/crafter-spec.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
-| [chrome-extension/docs/design-system.md](chrome-extension/docs/design-system.md) | Design system index for the roles UI: rules + links to the HTML reference pages |
-| [chrome-extension/docs/design-system/colors.html](chrome-extension/docs/design-system/colors.html) | Color palette swatches grouped by purpose (status, surface, borders, text) |
-| [chrome-extension/docs/design-system/typography.html](chrome-extension/docs/design-system/typography.html) | Type scale with live samples and specs |
-| [chrome-extension/docs/design-system/spacing.html](chrome-extension/docs/design-system/spacing.html) | Spacing scale, border radii, shadows, and layout metrics |
-| [chrome-extension/docs/design-system/components.html](chrome-extension/docs/design-system/components.html) | Live component gallery: pills, cards, stats, tables, MU editor, trader panel, storage tree |
-| [chrome-extension/docs/design-system/icons.html](chrome-extension/docs/design-system/icons.html) | Unicode glyph set used across the roles UI |
+| [spec/budget.md](spec/budget.md) | Budget feature spec: materials tracking and Google Sheets integration |
+| [spec/actions.md](spec/actions.md) | Actions system spec: activity tracking and timeline display |
+| [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
+| [spec/stream.md](spec/stream.md) | Planned shared formula modules and inventory history stream data |
+| [spec/hunter.md](spec/hunter.md) | Planned stream-based Hunter dashboard and auction separation |
+| [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
+| [spec/design-system.md](spec/design-system.md) | Design system index for the roles UI: rules + links to the HTML reference pages |
+| [spec/design-system/colors.html](spec/design-system/colors.html) | Color palette swatches grouped by purpose (status, surface, borders, text) |
+| [spec/design-system/typography.html](spec/design-system/typography.html) | Type scale with live samples and specs |
+| [spec/design-system/spacing.html](spec/design-system/spacing.html) | Spacing scale, border radii, shadows, and layout metrics |
+| [spec/design-system/components.html](spec/design-system/components.html) | Live component gallery: pills, cards, stats, tables, MU editor, trader panel, storage tree |
+| [spec/design-system/icons.html](spec/design-system/icons.html) | Unicode glyph set used across the roles UI |
 
 ## Chrome Extension Source References
 

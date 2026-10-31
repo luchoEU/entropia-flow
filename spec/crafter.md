@@ -1,6 +1,5 @@
 # Crafter Role Specification
-
-Status: Implemented. Crafter is available in the role selector with owned/catalog search, shared favorites, full blueprint planning/editing, material details, inventory sessions, optional Sheets budgets, and catalog refresh/retry.
+**Status:** Final contract for the Crafter role; implemented behavior is described below. | **Version:** 1.0.1 | **Last modified:** 2026-10-31
 
 ## Purpose
 
@@ -40,7 +39,13 @@ The legacy ownership helper selects inventory names containing `Blueprint` (`src
 
 Use the existing [roles design system](design-system.md): light surfaces, compact typography, role pills, restrained cards, and Unicode controls. Show the shared inventory/client status; catalog browsing remains available without a connected Windows client or loaded inventory.
 
-The list has a title, labeled search input, scope selector, optional favorites filter, result count, catalog status, and sortable results. Keep one results table rather than two independently filtered lists.
+The list includes:
+
+- A title and labeled search input
+- A scope selector and optional favorites filter
+- A result count and catalog status
+- Sortable results
+ Keep one results table rather than two independently filtered lists.
 
 ### Search and filters
 
@@ -58,7 +63,12 @@ A favorite missing from both catalog and inventory is not injected into All blue
 
 ### Results
 
-Each row shows blueprint name, ownership status, aggregate owned quantity, favorite control, and a detail action. Quantity zero means unowned only when inventory is available; otherwise show `Unknown` ownership and `—` quantity. Inventory quantities represent the imported inventory data, not a validated remaining-click count for limited blueprints.
+Each row shows:
+
+- Blueprint name
+- Ownership status and aggregate owned quantity
+- Favorite control and detail action
+ Quantity zero means unowned only when inventory is available; otherwise show `Unknown` ownership and `—` quantity. Inventory quantities represent the imported inventory data, not a validated remaining-click count for limited blueprints.
 
 Use the existing sortable/virtualized table infrastructure. Favorite buttons must be reachable by keyboard, have accessible names and pressed state, and must not trigger row navigation. Show focus controls as well as hover controls. Label search and scope controls, and announce loading/error and result-count changes accessibly.
 
@@ -102,7 +112,18 @@ All capabilities listed in the Legacy comparison are included in the detail impl
 
 ### Recipe planning and costs
 
-Show material type, precise unit TT, quantity per attempt, available quantity, per-material attempts, row TT cost, saved markup with its unit, and row cost including markup. Totals show TT and markup cost per attempt, material-limited attempts, limiting ingredients, and executable attempts when blueprint ownership and uses are known. Zero-quantity optional materials do not limit attempts. Unknown prices stay unknown, rather than becoming zero.
+Show the following for each material:
+
+- Material type and precise unit TT
+- Quantity per attempt, available quantity, and per-material attempts
+- Row TT cost, saved markup with its unit, and row cost including markup
+
+Totals show:
+
+- TT and markup cost per attempt
+- Material-limited attempts and limiting ingredients
+- Executable attempts when blueprint ownership and uses are known
+ Zero-quantity optional materials do not limit attempts. Unknown prices stay unknown, rather than becoming zero.
 
 Each recipe markup cell has a Hunter-style pencil action visible on row hover or keyboard focus (always visible on touch). Inline editing supports live recalculation, cycling the unit, Save/Enter, and Cancel/Escape. Cancel restores both the original value and unit. Blank resets to the default TT price, and invalid or negative values are not saved. Editing an unset markup starts with 100%.
 
@@ -120,7 +141,13 @@ Show residue top-up PED and units for one successful output using explicit targe
 
 ### Material and product details
 
-Make every ingredient and the product expandable. Include saved markup and its unit, editable notes, local type/value override Save/Reset, raw-material breakdown with load/retry/source states, inventory locations, and a source link when supplied by the loader. Reuse shared item state so changes appear in other roles. Changing or clearing an override must immediately recalculate the recipe.
+Make every ingredient and the product expandable. Include:
+
+- Saved markup and its unit, and editable notes
+- Local type/value override Save/Reset
+- Raw-material breakdown with load/retry/source states
+- Inventory locations and a source link when supplied by the loader
+ Reuse shared item state so changes appear in other roles. Changing or clearing an override must immediately recalculate the recipe.
 
 For craftable ingredients, list matching blueprints from the loaded catalog and owned names. Follow a recipe without losing the parent; maintain a breadcrumb trail with Back. Guard self-references and cycles, and let the user return directly to search. Lazy-load only selected recipes/materials.
 
@@ -130,13 +157,23 @@ Initialize a draft from effective recipe materials. Support material-name sugges
 
 ### Crafting sessions
 
-Start and End request a fresh inventory through the background. Enter active state only after a newer inventory snapshot arrives; keep errors and a bounded timeout visible with Retry/Clear. Allow one active crafting session across blueprints. Persist baseline, final snapshot, timestamps, locked markup prices, exclusions, and export identity so reloads do not erase a session.
+Start and End request a fresh inventory through the background. Enter active state only after a newer inventory snapshot arrives; keep errors and a bounded timeout visible with Retry/Clear. Allow one active crafting session across blueprints. Persist the following so reloads do not erase a session:
+
+- Baseline, final snapshot, and timestamps
+- Locked markup prices and exclusions
+- Export identity
+
 
 While active, compare the latest inventory against the refreshed baseline. Aggregate by canonical item name across locations, so storage transfers do not create profit. Include changed quantities and TT values, including decay with unchanged quantity, output, and byproducts. Let users exclude unrelated changes. TT profit is the sum of included value changes; markup profit prices those changes with the shared markup semantics locked at session start. Label the totals as inventory change, since unrelated trades/actions also affect the snapshot. Exclude blueprint names from default session totals to avoid treating QR changes as craft costs. End freezes results. Clear removes the session only, without resetting the global Hunter/Angler baseline.
 
 ### Google Sheets budgets
 
-Keep integration behind the existing Budget feature and configured Sheets credentials. Show useful configuration guidance otherwise. Provide explicit Create and Refresh actions, stage/error/retry states, source URL, actual sheet totals, cash balance, and per-material budget balance/markup. Build new sheets from real effective recipe unit values; refuse creation with missing values. Read values using `BudgetSheet.getInfo()` rather than placeholders. Preserve previous budget data on failure.
+Keep integration behind the existing Budget feature and configured Sheets credentials. Show useful configuration guidance otherwise. Provide:
+
+- Explicit Create and Refresh actions and stage/error/retry states
+- Source URL and actual sheet totals
+- Cash balance and per-material budget balance/markup
+ Build new sheets from real effective recipe unit values; refuse creation with missing values. Read values using `BudgetSheet.getInfo()` rather than placeholders. Preserve previous budget data on failure.
 
 Provide material Buy/Sell/Move ledger controls with quantity, PED amount, and explicit sale fee input. These record budget entries and never perform in-game trades or move game items. Buying records positive material quantity and negative cash, selling negative quantity and positive proceeds minus fee, and moving records material quantity with zero cash. Export a completed session only on explicit action. Persist transaction drafts and stable entry identities across reloads; a New transaction action clears the completed entry for the next record; scan sheet entry markers to avoid adding the same session or retried transaction twice. New byproduct/material columns are added with known unit values; value-only session changes remain explicit in the exported summary, without inventing cash movements. Sheet writes must be user-triggered, never caused by browsing or inventory refresh.
 
@@ -159,3 +196,9 @@ For implementation, add AAA tests for pure search/merge/ownership helpers, deriv
 ### Expanded detail validation
 
 Cover markup units, unknown/zero values, fractional material quantities, multiple bottlenecks, limited-use input, planet/container cycles, storage transfers, residue inputs, override persistence, and recipe validation with AAA helper/state tests. Component tests cover material expansion, editing and cancel/reset, source links, chains, sessions with refresh success/failure/retry/timeout, and visible budget configuration/errors. Mock Sheets in automated tests; do not write to a real account during verification. Test that session and transaction retry identities prevent duplicate writes. Run the build and full suite, then visually check the detail on desktop and a narrow viewport.
+
+## Related specs
+
+- [Roles](roles.md)
+- [Budget](budget.md)
+- [Design System](design-system.md)
