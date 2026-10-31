@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # Version 0.2.0-dev.75 - [Unreleased]
 
+### Added
+- Settings can store and clear a Gemini API key, select a model, and open Google AI Studio for the layout agent
+
 ### Fixed
 - Client now restarts the local relay after three consecutive connection failures instead of only reconnecting indefinitely
 

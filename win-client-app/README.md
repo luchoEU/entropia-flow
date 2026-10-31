@@ -31,6 +31,7 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 - It has a tray icon
 - Automatically restarts the local relay after three consecutive failed WebSocket connections (three seconds between attempts); a successful connection resets the failure count
 - Optional DevTools inspector toggle in Settings for debugging
+- Settings can store or clear a Gemini API key, select a model, and open Google AI Studio for future layout agent use.
 - Operating mode selection in Settings; switching modes restarts the client. Standalone account sign-in uses the existing WebView2 Runtime and requires Windows validation.
 - Standalone game-log history and inventory refresh timing are stored locally per avatar.
 

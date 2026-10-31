@@ -167,6 +167,55 @@ describe('client settings', () => {
         expect(result.devToolsEnabled).toBe(false);
     });
 
+    it('persists, reads, and clears the Gemini key without losing other settings', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let stored = JSON.stringify({ autoUpdateEnabled: false, operatingMode: 'standalone' });
+        (globalThis as any).Neutralino.storage.getData = async () => stored;
+        (globalThis as any).Neutralino.storage.setData = async (_key: string, data: string) => { stored = data; };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = await readClientSettings();
+        await saveClientSettings({ ...initial, geminiApiKey: '  test-key  ' });
+        const saved = await readClientSettings();
+        await saveClientSettings({ ...saved, geminiApiKey: '' });
+        const cleared = await readClientSettings();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.geminiApiKey).toBe('test-key');
+        expect(cleared.geminiApiKey).toBe('');
+        expect(cleared.autoUpdateEnabled).toBe(false);
+        expect(cleared.operatingMode).toBe('standalone');
+    });
+
+    it('defaults the Gemini model and persists a selected model', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let stored = JSON.stringify({ autoUpdateEnabled: true, geminiApiKey: 'test-key' });
+        (globalThis as any).Neutralino.storage.getData = async () => stored;
+        (globalThis as any).Neutralino.storage.setData = async (_key: string, data: string) => { stored = data; };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = await readClientSettings();
+        await saveClientSettings({ ...initial, geminiModel: 'gemini-2.5-flash' });
+        const saved = await readClientSettings();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial.geminiModel).toBe('gemini-3.5-flash');
+        expect(saved.geminiModel).toBe('gemini-2.5-flash');
+        expect(saved.geminiApiKey).toBe('test-key');
+    });
+
     it('should persist client settings with the dev tools flag included', async () => {
         // ============================================================================
         // ARRANGE

@@ -65,6 +65,24 @@
             </p>            
         </div>
         <div class='setting'>
+            <label for="geminiApiKey">Gemini API key</label>
+            <input type="password" id="geminiApiKey" autocomplete="off" spellcheck="false" />
+            <button id="saveGeminiApiKey" type="button">Save key</button>
+            <button id="clearGeminiApiKey" type="button">Clear key</button>
+            <button id="getGeminiApiKey" type="button">Get key ↗</button>
+            <p class="info">Stored locally for the layout agent.</p>
+            <p id="geminiApiKeyStatus" class="info" role="status" aria-live="polite"></p>
+            <p><label for="geminiModel">Model</label>
+                <select id="geminiModel">
+                    <option value="gemini-3.5-flash">Gemini 3.5 Flash (Default)</option>
+                    <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
+                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</option>
+                    <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                </select>
+            </p>
+            <p id="geminiModelStatus" class="info" role="status" aria-live="polite"></p>
+        </div>
+        <div class='setting'>
             <label>Auto-Update</label>
             <p>
                 <input type="checkbox" id="autoUpdateCheckbox" />

@@ -12,6 +12,8 @@ interface ClientSettings {
     devManifestUrl?: string;
     devToolsEnabled?: boolean;
     operatingMode?: OperatingMode;
+    geminiApiKey?: string;
+    geminiModel?: string;
 }
 
 type OperatingMode = 'extension' | 'standalone';
@@ -20,6 +22,7 @@ const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
     autoUpdateEnabled: true,
     devToolsEnabled: false,
     operatingMode: 'extension',
+    geminiModel: 'gemini-3.5-flash',
 };
 
 function normalizeClientSettings(settings?: Partial<ClientSettings> | null): ClientSettings {
@@ -28,6 +31,8 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
         ...(settings ?? {}),
         devToolsEnabled: settings?.devToolsEnabled === true,
         operatingMode: settings?.operatingMode === 'standalone' ? 'standalone' : 'extension',
+        geminiApiKey: typeof settings?.geminiApiKey === 'string' ? settings.geminiApiKey.trim() : '',
+        geminiModel: typeof settings?.geminiModel === 'string' && settings.geminiModel.trim() ? settings.geminiModel : DEFAULT_CLIENT_SETTINGS.geminiModel,
     };
 }
 
