@@ -4,6 +4,8 @@ import { emptyTemporalValue } from "../../common/state"
 import { StreamDataBuilder, IApiStorage } from "./streamDataBuilder"
 import { Feature } from "../../view/application/state/settings"
 import { exportToSavedLayout, savedToExportLayout } from '../../stream/data.convert'
+import globalsLayout from "../../view/application/helpers/layout/globals.entropiaflow.layout.json"
+import skillsLayout from "../../view/application/helpers/layout/skills.entropiaflow.layout.json"
 import huntLayout from "../../view/application/helpers/layout/hunt.entropiaflow.layout.json"
 
 describe('stream data builder temporal refresh', () => {
@@ -372,5 +374,31 @@ describe('bundled layout parameters', () => {
         expect(huntLayout.dependencies).toContain('inventoryChanges')
         expect(result.renderData.layoutData.hunt['!error']).toBeUndefined()
         expect(result.renderData.layoutData.hunt).toMatchObject({ deltaNow: '5.00', dpp: '2.80', deltaBackColor1: 'green' })
+    })
+
+    test('globals and skills formulas read parameters directly', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: { globals: globalsLayout, skills: skillsLayout }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [
+            { name: 'global', value: [] }, { name: 'raw', value: [] }, { name: 'avatar', value: 'Player' }, { name: 'skill', value: [] }
+        ] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.globals['!error']).toBeUndefined()
+        expect(renderData.layoutData.skills['!error']).toBeUndefined()
+        expect(renderData.layoutData.globals.isAll).toBe(true)
+        expect(renderData.layoutData.skills.totalRow).toMatchObject({ count: 0, value: '0.0000' })
     })
 })
