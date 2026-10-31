@@ -23,6 +23,7 @@ import { modeAtom } from '../application/atoms/mode'
 import { roleAtom } from '../application/atoms/role'
 import { Role } from '../application/state/role'
 import StreamTrashPage from './stream/StreamTrashPage'
+import { SharedModuleEditor } from './stream/SharedModulesEditor'
 import DashboardRouter from './DashboardRouter'
 import { tabShowForRole } from '../application/helpers/navigation'
 
@@ -59,6 +60,7 @@ function ContentPage() {
         { id: TabId.STREAM, routes: [
             { path: TabId.STREAM, component: StreamPage },
             { path: `${TabId.STREAM}/layout/:layoutId`, component: StreamPage },
+            { path: `${TabId.STREAM}/module/:moduleId`, component: SharedModuleEditor },
             { path: `${TabId.STREAM}/trash`, component: StreamTrashPage }
         ] },
         { id: TabId.CLIENT, routes: [ { path: TabId.CLIENT, component: ClientPage } ] },

@@ -88,7 +88,6 @@ function StreamLayoutChooser() {
 
     return (
         <>
-        <SharedModulesEditor />
         <JotaiSortableTableSection
             selector={STREAM_TABULAR_CHOOSER}
             title="Layouts"
@@ -98,6 +97,7 @@ function StreamLayoutChooser() {
             afterSearch={afterSearch}
             itemHeight={64}
         />
+        <SharedModulesEditor />
         </>
     )
 }

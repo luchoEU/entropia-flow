@@ -15,7 +15,7 @@ const mustache = {
 Prism.languages.insertBefore('css', 'selector', { mustache });
 Prism.languages.insertBefore('markup', 'tag', { mustache });
 
-const CodeEditor = (p: { language: 'html'|'css'|'javascript', readOnly: boolean, value: string, dispatchChange: (value: string) => any }) => {
+const CodeEditor = (p: { language: 'html'|'css'|'javascript', readOnly: boolean, value: string, dispatchChange: (value: string) => any, textareaId?: string }) => {
     const prismLanguage = p.language === 'css' ? 'css' : p.language === 'javascript' ? 'javascript' : 'markup';
     const highlightCode = (code: string) => code && Prism.highlight(code, Prism.languages[prismLanguage], prismLanguage)
 
@@ -35,6 +35,7 @@ const CodeEditor = (p: { language: 'html'|'css'|'javascript', readOnly: boolean,
             overflow: 'auto',
         }}>
             <Editor
+                textareaId={p.textareaId}
                 value={p.value}
                 onValueChange={handleChange}
                 highlight={highlightCode}

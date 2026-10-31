@@ -81,7 +81,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/inventoryAuction.test.ts](chrome-extension/src/view/application/helpers/inventoryAuction.test.ts) | Auction attribution and incomplete-history coverage |
 | [chrome-extension/src/background/client/sharedFormulaModules.ts](chrome-extension/src/background/client/sharedFormulaModules.ts) | Shared formula dependency evaluation and error isolation |
 | [chrome-extension/src/background/client/sharedFormulaModules.test.ts](chrome-extension/src/background/client/sharedFormulaModules.test.ts) | Shared formula dependency and error coverage |
-| [chrome-extension/src/view/components/stream/SharedModulesEditor.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.tsx) | Shared formula module editor |
+| [chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx) | Shared module list and editor coverage |
+| [chrome-extension/src/view/components/stream/SharedModulesEditor.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.tsx) | Shared formula module list and editor |
 | [chrome-extension/src/view/services/api/messages.test.ts](chrome-extension/src/view/services/api/messages.test.ts) | Confirmed stream action message coverage |
 | [chrome-extension/src/view/application/atoms/streamActions.ts](chrome-extension/src/view/application/atoms/streamActions.ts) | Stream domain actions for inclusion, markup, reset, and undo |
 | [chrome-extension/src/view/application/atoms/streamActions.test.ts](chrome-extension/src/view/application/atoms/streamActions.test.ts) | Stream action success and persistence failure coverage |
