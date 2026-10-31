@@ -1,4 +1,4 @@
-import { StreamComputedLayoutDataSet, StreamRenderData, StreamSavedLayoutSet, StreamStateVariablesSet } from '../../../stream/data'
+import { SharedFormulaModule, StreamComputedLayoutDataSet, StreamRenderData, StreamSavedLayoutSet, StreamStateVariablesSet } from '../../../stream/data'
 
 const STREAM_TABULAR_CHOOSER = '[stream] chooser'
 const STREAM_TABULAR_VARIABLES = '[stream] variables'
@@ -7,6 +7,7 @@ const STREAM_TABULAR_PARAMETERS = '[stream] parameters'
 const STREAM_TABULAR_TRASH = '[stream] trash'
 
 interface StreamStateIn {
+    modules?: SharedFormulaModule[]
     advanced: boolean // show advanced editor
     defaultAuthor: string
     view: string[]

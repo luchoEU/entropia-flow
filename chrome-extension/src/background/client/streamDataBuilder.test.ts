@@ -123,3 +123,37 @@ describe('stream data builder next background', () => {
         expect(apiStorage.saveLayoutMock).toHaveBeenCalledWith('hunt', expect.objectContaining({ backgroundType: 5 }))
     })
 })
+
+describe('shared module stream data', () => {
+    test('recomputes shared outputs independently of the selected layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        const layouts = Object.fromEntries(['first', 'second'].map(id => [id, {
+            name: id, backgroundType: 0, htmlTemplate: '{{shared.value}}', author: 'test', lastModified: 0,
+            formulaJavaScript: 'var local = shared.value;'
+        }]))
+        const state = { layouts, modules: [{ id: 'shared', name: 'Shared', source: 'var output = { value: 1 };', enabled: true, dependencies: [] }] }
+        api.loadStreamMock.mockResolvedValue(state as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+        await builder.updateShowingLayoutId('first')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await builder.getVariablesAndData()
+        state.modules[0].source = 'var output = { value: 2 };'
+        await builder.updateState('stream')
+        const updated = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.renderData.commonData.shared).toEqual({ value: 1 })
+        expect(updated.renderData.commonData.shared).toEqual({ value: 2 })
+        expect(updated.renderData.layoutData.first.local).toBe(2)
+        expect(updated.renderData.layoutData.second.local).toBe(2)
+    })
+})

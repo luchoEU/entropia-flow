@@ -82,6 +82,19 @@ class ChromeMessagesClient implements IMessageSender {
         })
     }
 
+    /** Send only when connected; unlike send(), never queue an action for later. */
+    public sendConnected(name: string, data?: object): boolean {
+        if (!this.port) return false
+        try {
+            this.port.postMessage({ name, ...data })
+            return true
+        } catch (error) {
+            this.port = undefined
+            traceError(Component.ChromeMessagesClient, 'send exception:', error)
+            return false
+        }
+    }
+
     public send(name: string, data?: object): boolean {
         if (!this.port) {
             if (!this.pendingMesssage) {

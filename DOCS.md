@@ -27,8 +27,8 @@ Quick-reference index of all documentation files in the project.
 | [spec/budget.md](spec/budget.md) | Budget feature spec: materials tracking and Google Sheets integration |
 | [spec/actions.md](spec/actions.md) | Actions system spec: activity tracking and timeline display |
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
-| [spec/stream.md](spec/stream.md) | Planned shared formula modules and inventory history stream data |
-| [spec/hunter.md](spec/hunter.md) | Planned stream-based Hunter dashboard and auction separation |
+| [spec/stream.md](spec/stream.md) | Shared formula modules and inventory history stream data |
+| [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/design-system.md](spec/design-system.md) | Design system index for the roles UI: rules + links to the HTML reference pages |
 | [spec/design-system/colors.html](spec/design-system/colors.html) | Color palette swatches grouped by purpose (status, surface, borders, text) |
@@ -69,6 +69,24 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/state/role.test.ts](chrome-extension/src/view/application/state/role.test.ts) | Role model coverage including Fishing |
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
 | [chrome-extension/src/background/client/streamDataBuilder.test.ts](chrome-extension/src/background/client/streamDataBuilder.test.ts) | Temporal refresh coverage for stream data builder ticking |
+| [chrome-extension/src/stream/defaultFormulaModules.ts](chrome-extension/src/stream/defaultFormulaModules.ts) | Default user-owned shared inventory module and initialization |
+| [chrome-extension/src/stream/defaultFormulaModules.test.ts](chrome-extension/src/stream/defaultFormulaModules.test.ts) | Default module migration and edit preservation coverage |
+| [chrome-extension/src/view/components/dashboard/HunterDashboard.test.tsx](chrome-extension/src/view/components/dashboard/HunterDashboard.test.tsx) | Hunter module errors and auction display coverage |
+| [chrome-extension/src/view/application/helpers/hunterStreamData.ts](chrome-extension/src/view/application/helpers/hunterStreamData.ts) | Hunter shared-module output validation |
+| [chrome-extension/src/view/application/helpers/hunterStreamData.test.ts](chrome-extension/src/view/application/helpers/hunterStreamData.test.ts) | Hunter unavailable and malformed output coverage |
+| [chrome-extension/src/view/application/helpers/inventorySessionChanges.ts](chrome-extension/src/view/application/helpers/inventorySessionChanges.ts) | Shared legacy inventory session comparison |
+| [chrome-extension/src/view/application/helpers/inventorySessionChanges.test.ts](chrome-extension/src/view/application/helpers/inventorySessionChanges.test.ts) | Shared session comparison and exclusion coverage |
+| [chrome-extension/src/view/application/helpers/inventoryAuction.ts](chrome-extension/src/view/application/helpers/inventoryAuction.ts) | Consecutive inventory comparisons and auction attribution |
+| [chrome-extension/src/view/application/helpers/inventoryAuction.test.ts](chrome-extension/src/view/application/helpers/inventoryAuction.test.ts) | Auction attribution and incomplete-history coverage |
+| [chrome-extension/src/background/client/sharedFormulaModules.ts](chrome-extension/src/background/client/sharedFormulaModules.ts) | Shared formula dependency evaluation and error isolation |
+| [chrome-extension/src/background/client/sharedFormulaModules.test.ts](chrome-extension/src/background/client/sharedFormulaModules.test.ts) | Shared formula dependency and error coverage |
+| [chrome-extension/src/view/components/stream/SharedModulesEditor.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.tsx) | Shared formula module editor |
+| [chrome-extension/src/view/services/api/messages.test.ts](chrome-extension/src/view/services/api/messages.test.ts) | Confirmed stream action message coverage |
+| [chrome-extension/src/view/application/atoms/streamActions.ts](chrome-extension/src/view/application/atoms/streamActions.ts) | Stream domain actions for inclusion, markup, reset, and undo |
+| [chrome-extension/src/view/application/atoms/streamActions.test.ts](chrome-extension/src/view/application/atoms/streamActions.test.ts) | Stream action success and persistence failure coverage |
+| [chrome-extension/src/chrome/chromeStorageArea.test.ts](chrome-extension/src/chrome/chromeStorageArea.test.ts) | Chrome storage completion and failure coverage |
+| [chrome-extension/src/background/inventory/lastDeltaVariablesBuilder.test.ts](chrome-extension/src/background/inventory/lastDeltaVariablesBuilder.test.ts) | Scalar delta and removed variable coverage |
+| [chrome-extension/src/background/inventory/inventoryVariablesBuilder.test.ts](chrome-extension/src/background/inventory/inventoryVariablesBuilder.test.ts) | Raw inventory history stream variable coverage |
 | [chrome-extension/src/view/components/stream/streamAgentStorage.ts](chrome-extension/src/view/components/stream/streamAgentStorage.ts) | LocalStorage trimming and quota-safe persistence for stream agent chat |
 | [chrome-extension/src/view/components/stream/streamAgentStorage.test.ts](chrome-extension/src/view/components/stream/streamAgentStorage.test.ts) | Regression coverage for stream agent storage quota handling |
 | [chrome-extension/src/view/application/atoms/app.test.ts](chrome-extension/src/view/application/atoms/app.test.ts) | Trade notification click handler coverage for role switching and navigation |

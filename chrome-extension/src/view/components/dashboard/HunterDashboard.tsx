@@ -6,17 +6,17 @@ import { atomWithStorage } from 'jotai/utils'
 import { useAtomValue, useSetAtom, useAtom } from 'jotai'
 import { statusAtom } from '../../application/atoms/status'
 import { connectionAtom, setConnectionWebSocketAtom } from '../../application/atoms/connection'
-import { lastComputedAtom, lastPersistedAtom, setLastShowMarkupAtom, excludeItemAtom, includeItemAtom, lastItemEditModeKeyAtom, resetHunterSessionAtom, undoResetHunterSessionAtom, HunterSessionSnapshot } from '../../application/atoms/last'
+import { HunterSessionSnapshot } from '../../application/atoms/last'
 import { streamRenderDataAtom } from '../../application/atoms/stream'
-import { currentGameLogDataAtom } from '../../application/atoms/gameLog'
-import { inventoryListAtom } from '../../application/atoms/history'
-import { getItemAtom, setItemBuyMarkupAtom, setItemMarkupUnitAtom, itemsMapAtom } from '../../application/atoms/items'
+import { streamActionAtom } from '../../application/atoms/streamActions'
 import { cloneSortList, SORT_VALUE_DESCENDING, nextSortType, sortTypeToColumnIndex } from '../../application/helpers/inventory.sort'
 import { getValueWithMarkup } from '../../application/helpers/items'
 import { sortByMu, DashboardSort, MuSortMode } from '../../application/helpers/trader'
 import { STRING_CONNECTING, URL_MY_ITEMS_PAGE } from '../../../common/const'
 import { dateToString } from '../../../common/date'
-import { unitText, nextUnit, unitDescription, UNIT_PERCENTAGE } from '../../application/state/items'
+import { unitText, nextUnit, unitDescription, UNIT_PERCENTAGE, ItemState, ItemsMap, MarkupUnit } from '../../application/state/items'
+import { GameLogGlobal } from '../../../background/client/gameLogData'
+import { readHunterChanges } from '../../application/helpers/hunterStreamData'
 
 export const dashboardStatusCollapsedAtom = atomWithStorage('jotai-v1-dashboard-statusCollapsed', false)
 export const dashboardInventoryExpandedAtom = atomWithStorage('jotai-v1-dashboard-inventoryExpanded', false)
@@ -49,100 +49,81 @@ function getDeltaClass(delta: number | undefined) {
     return ''
 }
 
-const DashboardItemRow = ({ item, showMarkup, exclude, include }: {
+const DashboardItemRow = ({ item, material, showMarkup, exclude, include, saveMarkup }: {
     item: { key: number, n: string, q: string, v: string, e?: boolean },
+    material?: ItemState,
     showMarkup: boolean,
     exclude: (key: number) => void,
-    include: (key: number) => void
+    include: (key: number) => void,
+    saveMarkup: (name: string, value: string, unit: MarkupUnit) => Promise<boolean>
 }) => {
-    const itemAtom = useMemo(() => getItemAtom(item.n), [item.n])
-    const material = useAtomValue(itemAtom)
-    const valueMU = showMarkup && material?.markup?.value
-        ? getValueWithMarkup(item.q, item.v, material) : undefined
-
-    const editModeKey = useAtomValue(lastItemEditModeKeyAtom)
-    const setEditModeKey = useSetAtom(lastItemEditModeKeyAtom)
-    const setMarkup = useSetAtom(setItemBuyMarkupAtom)
-    const setUnit = useSetAtom(setItemMarkupUnitAtom)
-    const isEditing = editModeKey === item.key
-    const editStartValue = useRef('')
-
-    return (
-        <tr className={item.e ? 'dashboard-item-excluded' : ''}>
-            <td>
-                {item.e
-                    ? <span className='dashboard-item-action' title='Include this item' onClick={() => include(item.key)}>+</span>
-                    : <span className='dashboard-item-action' title='Exclude this item' onClick={() => exclude(item.key)}>✕</span>}
-            </td>
-            <td>{item.n}</td>
-            <td className='dashboard-col-right'>{item.q}</td>
-            <td className='dashboard-col-right'>{item.v}</td>
-            {showMarkup && <>
-                <td className='dashboard-col-right'>
-                    {valueMU !== undefined ? (valueMU - parseFloat(item.v || '0')).toFixed(2) : '—'}
-                </td>
-                <td className='dashboard-mu-cell dashboard-col-right'>
-                    {isEditing ? (
-                        <div className='dashboard-mu-edit'>
-                            <input type='text' value={material?.markup?.value || ''}
-                                   onChange={(e) => setMarkup(item.n, e.target.value)} autoFocus />
-                            <span className='dashboard-mu-unit'
-                                  title={`Unit: ${unitDescription(material?.markup?.unit ?? UNIT_PERCENTAGE)}`}
-                                  onClick={() => setUnit(item.n, nextUnit(material?.markup?.unit ?? UNIT_PERCENTAGE))}>
-                                {unitText(material?.markup?.unit ?? UNIT_PERCENTAGE)}
-                            </span>
-                            <span className='dashboard-item-action' style={{visibility: 'visible'}}
-                                  onClick={() => setEditModeKey(undefined)}>✓</span>
-                            <span className='dashboard-item-action' style={{visibility: 'visible'}}
-                                  onClick={() => { setMarkup(item.n, editStartValue.current); setEditModeKey(undefined) }}>✕</span>
-                        </div>
-                    ) : (
-                        <span className='dashboard-mu-display'>
-                            <span className='dashboard-mu-value'>
-                                {material?.markup?.value
-                                    ? `${material.markup.value}${unitText(material?.markup?.unit ?? UNIT_PERCENTAGE)}`
-                                    : '—'}
-                            </span>
-                            <span className='dashboard-mu-edit-btn' title='Edit markup'
-                                  onClick={() => {
-                                      editStartValue.current = material?.markup?.value || ''
-                                      if (!material?.markup?.value) {
-                                          setMarkup(item.n, '100')
-                                      }
-                                      setEditModeKey(item.key)
-                                  }}>✎</span>
-                        </span>
-                    )}
-                </td>
-                <td className='dashboard-col-right'>
-                    {valueMU !== undefined ? valueMU.toFixed(2) : item.v}
-                </td>
-            </>}
-        </tr>
-    )
+    const [editing, setEditing] = useState(false)
+    const [value, setValue] = useState('')
+    const [unit, setUnit] = useState<MarkupUnit>(UNIT_PERCENTAGE)
+    const valueMU = showMarkup && material?.markup?.value ? getValueWithMarkup(item.q, item.v, material) : undefined
+    return <tr className={item.e ? 'dashboard-item-excluded' : ''}>
+        <td>{item.e
+            ? <span className='dashboard-item-action' title='Include this item' onClick={() => include(item.key)}>+</span>
+            : <span className='dashboard-item-action' title='Exclude this item' onClick={() => exclude(item.key)}>✕</span>}</td>
+        <td>{item.n}</td><td className='dashboard-col-right'>{item.q}</td><td className='dashboard-col-right'>{item.v}</td>
+        {showMarkup && <>
+            <td className='dashboard-col-right'>{valueMU !== undefined ? (valueMU - parseFloat(item.v || '0')).toFixed(2) : '—'}</td>
+            <td className='dashboard-mu-cell dashboard-col-right'>{editing
+                ? <div className='dashboard-mu-edit'>
+                    <input type='text' value={value} onChange={e => setValue(e.target.value)} autoFocus />
+                    <span className='dashboard-mu-unit' title={`Unit: ${unitDescription(unit)}`} onClick={() => setUnit(nextUnit(unit))}>{unitText(unit)}</span>
+                    <span className='dashboard-item-action' style={{ visibility: 'visible' }} onClick={async () => { if (await saveMarkup(item.n, value, unit)) setEditing(false) }}>✓</span>
+                    <span className='dashboard-item-action' style={{ visibility: 'visible' }} onClick={() => setEditing(false)}>✕</span>
+                </div>
+                : <span className='dashboard-mu-display'><span className='dashboard-mu-value'>{material?.markup?.value ? `${material.markup.value}${unitText(material.markup.unit ?? UNIT_PERCENTAGE)}` : '—'}</span>
+                    <span className='dashboard-mu-edit-btn' title='Edit markup' onClick={() => { setValue(material?.markup?.value ?? '100'); setUnit(material?.markup?.unit ?? UNIT_PERCENTAGE); setEditing(true) }}>✎</span></span>}</td>
+            <td className='dashboard-col-right'>{valueMU !== undefined ? valueMU.toFixed(2) : item.v}</td>
+        </>}
+    </tr>
 }
 
 const HunterDashboard = () => {
     const statusData = useAtomValue(statusAtom)
     const connectionState = useAtomValue(connectionAtom)
-    const { anyInventory, delta, diff, itemsTotalPed } = useAtomValue(lastComputedAtom)
-    const huntData = useAtomValue(streamRenderDataAtom).layoutData['entropiaflow.hunt']
-    const gameLog = useAtomValue(currentGameLogDataAtom)
-    const inventoryList = useAtomValue(inventoryListAtom)
-    const persisted = useAtomValue(lastPersistedAtom)
-    const setShowMarkup = useSetAtom(setLastShowMarkupAtom)
-    const itemsMap = useAtomValue(itemsMapAtom)
-    const exclude = useSetAtom(excludeItemAtom)
-    const include = useSetAtom(includeItemAtom)
-    const resetSession = useSetAtom(resetHunterSessionAtom)
-    const undoReset = useSetAtom(undoResetHunterSessionAtom)
+    const streamData = useAtomValue(streamRenderDataAtom)
+    const common = streamData.commonData
+    const huntData = streamData.layoutData['entropiaflow.hunt']
+    const errors = (common.sharedModuleErrors ?? {}) as Record<string, string>
+    const moduleState = readHunterChanges(common.inventoryChanges, errors.inventoryChanges)
+    const changes = moduleState.value
+    const diff = changes?.huntingDiff
+    const [showMarkup, setShowMarkup] = useState(false)
+    const delta = changes ? (showMarkup ? changes.huntingDeltaWithMarkup : changes.huntingDeltaNoMarkup) : undefined
+    const markups = (common.inventoryMarkups ?? {}) as Record<string, any>
+    const itemsMap: ItemsMap = Object.fromEntries(Object.entries(markups).map(([name, markup]) => [name, { markup }]))
+    const itemsTotalPed = delta === undefined ? 0 : delta - ((common.inventorySessionSettings as any)?.peds ?? []).reduce((sum: number, ped: any) => sum + Number(ped.value || 0), 0)
+    const runStreamAction = useSetAtom(streamActionAtom)
+    const [actionError, setActionError] = useState('')
+    const changeInclusion = async (key: number, type: 'include' | 'exclude') => {
+        const item = diff?.find(row => row.key === key)
+        if (!item) { setActionError('The item is no longer available.'); return }
+        const result = await runStreamAction(type === 'include' ? { type: 'include', name: item.n } : { type: 'exclude', name: item.n })
+        setActionError('error' in result ? result.error : '')
+    }
+    const exclude = (key: number) => { void changeInclusion(key, 'exclude') }
+    const include = (key: number) => { void changeInclusion(key, 'include') }
+    const saveMarkup = async (name: string, value: string, unit: MarkupUnit) => {
+        const result = await runStreamAction({ type: 'markup', name, value, unit })
+        setActionError('error' in result ? result.error : '')
+        return result.ok
+    }
     const [undoState, setUndoState] = useState<{ snapshot: HunterSessionSnapshot, remaining: number } | null>(null)
     const undoTimerRef = useRef<ReturnType<typeof setInterval>>(undefined)
     const snapshotRef = useRef<HunterSessionSnapshot>(undefined)
     const doReset = useCallback(async () => {
-        const snapshot = await resetSession()
-        snapshotRef.current = snapshot
-        setUndoState({ snapshot, remaining: 5 })
+        const result = await runStreamAction({ type: 'reset' })
+        if ('error' in result || !result.snapshot) {
+            setActionError('error' in result ? result.error : 'Session reset did not return an undo snapshot')
+            return
+        }
+        setActionError('')
+        snapshotRef.current = result.snapshot
+        setUndoState({ snapshot: result.snapshot, remaining: 5 })
         clearInterval(undoTimerRef.current)
         undoTimerRef.current = setInterval(() => {
             setUndoState(prev => {
@@ -153,12 +134,16 @@ const HunterDashboard = () => {
                 return { ...prev, remaining: prev.remaining - 1 }
             })
         }, 1000)
-    }, [resetSession])
-    const doUndo = useCallback(() => {
+    }, [runStreamAction])
+    const doUndo = useCallback(async () => {
+        if (!snapshotRef.current) return
         clearInterval(undoTimerRef.current)
-        if (snapshotRef.current) undoReset(snapshotRef.current)
+        const result = await runStreamAction({ type: 'undo', snapshot: snapshotRef.current })
+        if ('error' in result) { setActionError(result.error); return }
+        clearInterval(undoTimerRef.current)
         setUndoState(null)
-    }, [undoReset])
+        setActionError('')
+    }, [runStreamAction])
     useEffect(() => () => clearInterval(undoTimerRef.current), [])
     const setWebSocket = useSetAtom(setConnectionWebSocketAtom)
 
@@ -189,8 +174,8 @@ const HunterDashboard = () => {
         ? ((parseFloat(cached.loot) / parseFloat(cached.decay)) * 100).toFixed(1) + '%'
         : '--'
 
-    const killCount = gameLog.stats?.killsStats?.count ?? 0
-    const hasSessionData = killCount > 0 || (diff != null && diff.length > 0)
+    const killCount = (common.killsStats as any)?.count ?? 0
+    const hasSessionData = killCount > 0 || (diff != null && diff.length > 0) || (changes?.auctionChanges.length ?? 0) > 0
     const allItems = useMemo(() => {
         if (sort.mode === 'standard') {
             return cloneSortList(diff ?? [], sort.sortType)
@@ -213,19 +198,19 @@ const HunterDashboard = () => {
         const totals: Record<ItemCategory, number> = { looted: 0, decayed: 0, excluded: 0 }
         for (const cat of ['looted', 'decayed', 'excluded'] as ItemCategory[]) {
             totals[cat] = groupedItems[cat].reduce((sum, item) =>
-                sum + (persisted.showMarkup
+                sum + (showMarkup
                     ? getValueWithMarkup(item.q, item.v, itemsMap[item.n])
                     : parseFloat(item.v || '0')), 0)
         }
         return totals
-    }, [groupedItems, persisted.showMarkup, itemsMap])
+    }, [groupedItems, showMarkup, itemsMap])
 
     const toggleTreeGroup = (group: ItemCategory) => {
         setTreeExpanded(prev => ({ ...prev, [group]: !prev[group] }))
     }
 
-    const avatarName = inventoryList.length > 0 ? inventoryList[0].avatarName : undefined
-    const allGlobals = avatarName ? (gameLog.global ?? []).filter(g => g.player === avatarName) : []
+    const avatarName = common.inventoryAvatarName as string
+    const allGlobals = avatarName && Array.isArray(common.global) ? (common.global as unknown as GameLogGlobal[]).filter(g => g.player === avatarName) : []
     const globalFilterLower = globalFilter.toLowerCase()
     const globals = globalFilterLower
         ? allGlobals.filter(g => g.name?.toLowerCase().includes(globalFilterLower))
@@ -258,6 +243,7 @@ const HunterDashboard = () => {
 
     return (
         <div className='dashboard-page'>
+            {actionError && <div role='alert'>{actionError}</div>}
             {!statusCollapsed && <div className='dashboard-card'>
                 <div className='dashboard-connection'>
                     <div className='dashboard-connection-item' title={itemsConnected
@@ -296,7 +282,9 @@ const HunterDashboard = () => {
                           onClick={() => setStatusCollapsed(true)}>▴</span>
                 </div>
             </div>}
-            {anyInventory && (<>
+            {moduleState.error && <div role='alert'>{moduleState.error}</div>}
+            {(common.inventoryChanges as any)?.available === false && Array.isArray(common.inventoryHistory) && <button onClick={doReset}>Start session</button>}
+            {changes && (<>
                 <div className='dashboard-reset-row'>
                     {undoState
                         ? <>
@@ -356,8 +344,8 @@ const HunterDashboard = () => {
                             <span className={`storage-view-btn ${itemsViewMode === 'tree' ? 'storage-view-btn-active' : ''}`}
                                 onClick={() => setItemsViewMode('tree')} title='Tree view'>▤</span>
                         </div>
-                        <span className={`dashboard-mu-toggle ${persisted.showMarkup ? 'active' : ''}`}
-                            onClick={() => setShowMarkup(!persisted.showMarkup)}
+                        <span className={`dashboard-mu-toggle ${showMarkup ? 'active' : ''}`}
+                            onClick={() => setShowMarkup(!showMarkup)}
                             title='Toggle markup values'>
                             MU
                         </span>
@@ -383,7 +371,7 @@ const HunterDashboard = () => {
                                         <th onClick={() => onStandardSort(0)}>Name{sortArrow(0)}</th>
                                         <th className='dashboard-col-right' onClick={() => onStandardSort(1)}>Qty{sortArrow(1)}</th>
                                         <th className='dashboard-col-right' onClick={() => onStandardSort(2)}>Value{sortArrow(2)}</th>
-                                        {persisted.showMarkup && <>
+                                        {showMarkup && <>
                                             <th className='dashboard-col-right' onClick={() => onMuSort('mu-ped')}>+MU{sortArrow('mu-ped')}</th>
                                             <th className='dashboard-col-right'>MU</th>
                                             <th className='dashboard-col-right' onClick={() => onMuSort('total')}>Total{sortArrow('total')}</th>
@@ -396,7 +384,9 @@ const HunterDashboard = () => {
                                             <DashboardItemRow
                                                 key={item.key}
                                                 item={item}
-                                                showMarkup={persisted.showMarkup}
+                                                material={itemsMap[item.n]}
+                                                saveMarkup={saveMarkup}
+                                                showMarkup={showMarkup}
                                                 exclude={exclude}
                                                 include={include}
                                             />
@@ -404,7 +394,7 @@ const HunterDashboard = () => {
                                         : (['looted', 'decayed', 'excluded'] as ItemCategory[]).map(cat => {
                                             const groupItems = groupedItems[cat]
                                             if (groupItems.length === 0) return null
-                                            const colCount = persisted.showMarkup ? 7 : 4
+                                            const colCount = showMarkup ? 7 : 4
                                             return (
                                                 <React.Fragment key={cat}>
                                                     <tr className='dashboard-tree-group' onClick={() => toggleTreeGroup(cat)}>
@@ -420,7 +410,9 @@ const HunterDashboard = () => {
                                                         <DashboardItemRow
                                                             key={item.key}
                                                             item={item}
-                                                            showMarkup={persisted.showMarkup}
+                                                            material={itemsMap[item.n]}
+                                                            saveMarkup={saveMarkup}
+                                                            showMarkup={showMarkup}
                                                             exclude={exclude}
                                                             include={include}
                                                         />
@@ -434,6 +426,14 @@ const HunterDashboard = () => {
                         )}
                     </>
                 </DashboardSection>
+                {changes.auctionChanges.length > 0 && <DashboardSection
+                    title='AUCTION' count={changes.auctionChanges.length} countLabel='updates'
+                    total={`${changes.auctionChanges.reduce((sum, entry) => sum + entry.pedChange, 0).toFixed(2)} PED`}
+                    expanded={true} onToggle={() => {}}>
+                    <table className='dashboard-items-table'><thead><tr><th>Time</th><th>Items sold</th><th>PED Card change</th></tr></thead><tbody>
+                        {changes.auctionChanges.map(entry => <tr key={entry.historyIndex}><td>{dateToString(entry.timestamp)}</td><td>{entry.items.map(item => `${item.n} (${item.q})`).join(', ')}</td><td>{entry.pedChange.toFixed(2)}</td></tr>)}
+                    </tbody></table>
+                </DashboardSection>}
                 <DashboardSection
                     title='GLOBALS'
                     total={`${globalsTotalPed.toFixed(0)} PED`}

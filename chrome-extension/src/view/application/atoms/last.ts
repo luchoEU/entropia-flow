@@ -343,6 +343,7 @@ export interface HunterSessionSnapshot {
     persisted: PersistedLastState
     gameLog: GameLogData
     lastTimestamp: number
+    markups?: Record<string, import('../state/items').ItemStateMarkupData>
 }
 
 // Reset hunter session: set current inventory as baseline, clear game log, and preserve blacklist

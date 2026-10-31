@@ -7,6 +7,7 @@ import { BackgroundType } from '../../../stream/background'
 import { exportToSavedLayout } from '../../../stream/data.convert'
 import { STORAGE_VIEW_STREAM } from '../../../common/const'
 import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
+import { initialSharedModules } from '../../../stream/defaultFormulaModules'
 import defaultLayout from '../helpers/layout/default.entropiaflow.layout.json'
 import huntLayout from '../helpers/layout/hunt.entropiaflow.layout.json'
 import lootLayout from '../helpers/layout/loot.entropiaflow.layout.json'
@@ -24,6 +25,7 @@ function loadBuiltinLayout(layout: StreamExportLayout, stared: boolean = false):
 
 // Initial state
 const initialStateIn: StreamStateIn = {
+    modules: initialSharedModules(),
     advanced: false,
     defaultAuthor: undefined!,
     view: [ 'entropiaflow.default' ],
@@ -122,7 +124,7 @@ export async function initializeStreamFromStorage(): Promise<void> {
           layouts[id] = mergeBuiltinLayoutWithStoredData(builtin, layouts[id])
         }
       }
-      cachedStreamData = { ...storedState, layouts }
+      cachedStreamData = { ...storedState, layouts, modules: initialSharedModules(storedState.modules) }
     }
   } catch (error) {
     console.error('Failed to initialize stream state from storage:', error)

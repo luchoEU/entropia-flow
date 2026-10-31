@@ -1,5 +1,5 @@
 # Hunter specification: stream data and auction separation
-**Status:** Final contract for the planned stream-based Hunter dashboard and auction separation. | **Version:** 2.0.0 | **Last modified:** 2026-10-31
+**Status:** Final contract for the stream-based Hunter dashboard and auction separation. | **Version:** 2.0.1 | **Last modified:** 2026-10-31
 
 ## Stream-based Hunter dashboard
 

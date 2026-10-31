@@ -11,6 +11,7 @@ import { streamChooserItemsAtom, StreamChooserLine } from "../../application/ato
 import { createStreamChooserConfig } from "../../application/configs/streamTableConfigs"
 import { setStreamStaredAtom, removeStreamLayoutAtom } from "../../application/atoms/stream"
 import StreamViewLayout from "./StreamViewLayout"
+import SharedModulesEditor from "./SharedModulesEditor"
 
 /**
  * Preview component that reads streamRenderDataAtom directly
@@ -86,6 +87,8 @@ function StreamLayoutChooser() {
     ), [handleAddLayout, handleImport, handleTrash, hasTrash])
 
     return (
+        <>
+        <SharedModulesEditor />
         <JotaiSortableTableSection
             selector={STREAM_TABULAR_CHOOSER}
             title="Layouts"
@@ -95,6 +98,7 @@ function StreamLayoutChooser() {
             afterSearch={afterSearch}
             itemHeight={64}
         />
+        </>
     )
 }
 

@@ -26,6 +26,7 @@ import {
     MSG_NAME_RETRY_WEB_SOCKET,
     MSG_NAME_CHANGE_LAYOUT_STATE,
     MSG_NAME_RESTORE_GAME_LOG,
+    MSG_NAME_STREAM_ACTION_RESULT,
 } from '../common/const'
 import ContentTabManager from './content/contentTab'
 import InventoryManager from './inventory/inventory'
@@ -105,7 +106,7 @@ async function wiring(
 
     // stream
     const lastDeltaBuilder = new LastDeltaVariablesBuilder(viewSettings, inventoryManager)
-    const inventoryBuilder = new InventoryVariablesBuilder(inventoryManager)
+    const inventoryBuilder = new InventoryVariablesBuilder(inventoryManager, viewSettings)
     const statusBuilder = new StatusVariablesBuilder(refreshManager, inventoryManager)
     const backgroundBuilder = new BackgroundVariablesBuilder(getLogoUrl)
     const layoutBuilder = new LayoutVariablesBuilder()
@@ -237,13 +238,17 @@ async function wiring(
         [MSG_NAME_REQUEST_NEW]: async (m: { tag: any, forced: boolean }) => {
             await refreshManager.manualRefresh(m.tag, m.forced) // manual request by user
         },
-        [MSG_NAME_REQUEST_SET_LAST]: async (m: { tag: any, last: number }) => {
-            await viewSettings.setLast(m.last)
-            if (m.tag)
-                await inventoryStorage.tag(m.last, m.tag)
-            viewStateManager.reload()
-            if (m.tag?.last)
-                gameLogHistory.clearSession()
+        [MSG_NAME_REQUEST_SET_LAST]: async (m: { tag: any, last: number, requestId?: number }) => {
+            try {
+                await viewSettings.setLast(m.last)
+                if (m.tag) await inventoryStorage.tag(m.last, m.tag)
+                if (m.tag?.last) await gameLogHistory.clearSession()
+                await viewStateManager.reload()
+                return m.requestId === undefined ? undefined : { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
+            } catch (error) {
+                if (m.requestId === undefined) throw error
+                return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, error: error instanceof Error ? error.message : String(error) }
+            }
         },
         [MSG_NAME_REQUEST_CHANGE_MONITORING]: async (m: { isMonitoring: boolean }) => {
             await refreshManager.setMonitoring(m.isMonitoring)
@@ -264,8 +269,14 @@ async function wiring(
         [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any }) => {
             await streamDataBuilder.changeState(m.key, m.value)
         },
-        [MSG_NAME_RESTORE_GAME_LOG]: async (m: { gameLog: any }) => {
-            await gameLogHistory.setGameLog(m.gameLog)
+        [MSG_NAME_RESTORE_GAME_LOG]: async (m: { gameLog: any, requestId?: number }) => {
+            try {
+                await gameLogHistory.setGameLog(m.gameLog)
+                return m.requestId === undefined ? undefined : { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
+            } catch (error) {
+                if (m.requestId === undefined) throw error
+                return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, error: error instanceof Error ? error.message : String(error) }
+            }
         }
     }
 

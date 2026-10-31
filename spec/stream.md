@@ -1,5 +1,5 @@
 # Stream specification: shared formulas and inventory history
-**Status:** Final contract for planned shared formula modules and inventory history. | **Version:** 1.1.0 | **Last modified:** 2026-10-31
+**Status:** Final contract for shared formula modules and inventory history. | **Version:** 1.1.5 | **Last modified:** 2026-10-31
 
 ## User-defined formula modules
 
@@ -29,6 +29,8 @@ Document the required output contract in the module editor. If a required module
 
 ## Raw inventory history
 
+Current implementation exposes `inventoryHistory`, `inventorySessionBoundary`, `inventorySessionSettings`, `inventoryMarkups`, and `inventoryAvatarName`. Shared modules can call `inventoryUpdateComparisons(inventoryHistory, inventorySessionBoundary)` for per-update auction attribution and an incomplete-history flag. The editable default inventory-change module provides legacy session differences, per-update auction comparisons, and hunting changes consumed by Hunter.
+
 Expose `inventoryHistory` in common stream data. It must contain the session baseline and each valid inventory snapshot through the latest, with enough original item and snapshot information to apply the same comparison rules as the legacy History page. Preserve the following:
 
 - Item names, quantities, PED values, and containers
@@ -46,6 +48,8 @@ Provide an editable user-owned default module that derives session inventory dif
 Remove the built-in common `deltaItems` stream variable once the shared formula replacement is available. It currently contains only non-excluded rows; consumers that need those semantics must filter the replacement accordingly. Audit bundled layouts and update them. Custom layouts may reference the removed name: provide a migration notice and instructions to reference the shared module output, without silently changing the meaning of an existing name. Do not change the semantics of existing shared delta variables for other roles or layouts as a side effect of the Hunter migration.
 
 ## Stream actions
+
+Stream actions support inclusion, exclusion, markup, session reset, and undo. Reset and undo require background acknowledgement and report failures.
 
 Expose stream actions for domain-data changes needed by stream consumers, including Hunter. Reuse existing actions where they provide the required behavior; extend the action interface where necessary. At minimum, support:
 

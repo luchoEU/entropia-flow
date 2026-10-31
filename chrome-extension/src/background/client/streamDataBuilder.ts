@@ -15,6 +15,8 @@ import { ItemsState } from "../../view/application/state/items";
 import { StreamStateIn } from "../../view/application/state/stream";
 import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
+import { initialSharedModules } from "../../stream/defaultFormulaModules";
+import { evaluateSharedModules } from "./sharedFormulaModules";
 import { SettingsState } from "../../view/application/state/settings";
 
 interface IApiStorage {
@@ -158,7 +160,9 @@ class StreamDataBuilder {
         }
         if (name === STORAGE_VIEW_STREAM || !this._builderState.layouts)
         {
-            const layouts = (await this.apiStorage.loadStream())?.layouts;
+            const stream = await this.apiStorage.loadStream();
+            const layouts = stream?.layouts;
+            this._builderState.modules = initialSharedModules(stream?.modules);
             this._builderState.layouts = layouts;
             if (layouts) {
                 this._builderState.computed = Object.fromEntries(
@@ -231,6 +235,8 @@ class StreamDataBuilder {
             .filter(([, value]) => typeof value === 'string' && value.startsWith('=') && parseFormula(value.slice(1)).usedVariables.has('backDark')));
         const vObjNoBackDark = Object.fromEntries(Object.entries(vObj).filter(([k]) => !Object.keys(backDarkFormulaObj).includes(k)));
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
+        const moduleResults = evaluateSharedModules(this._builderState.modules ?? [], commonData);
+        Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = Object.entries(layouts).map(([id, layout]) => {
             const parameters = Object.fromEntries(layout.parameters?.map(v => [v.name, v.value]) ?? []);
             const state = layout.state ?? {};

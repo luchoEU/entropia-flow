@@ -1,11 +1,13 @@
 import { ChromeMessagesClient } from "../../../chrome/chromeMessages"
 import { LOCAL_STORAGE, SYNC_STORAGE } from "../../../chrome/chromeStorageArea"
 import { PortHandler } from "../../../chrome/IPort"
-import { MSG_NAME_REQUEST_BLUEPRINT_LIST, MSG_NAME_REFRESH_VIEW, MSG_NAME_REGISTER_VIEW, MSG_NAME_REQUEST_NEW, MSG_NAME_REQUEST_SET_LAST, PORT_NAME_BACK_VIEW, MSG_NAME_SET_WEB_SOCKET_URL, MSG_NAME_RETRY_WEB_SOCKET, MSG_NAME_ACTION_VIEW, MSG_NAME_NOTIFICATION_VIEW, MSG_NAME_BLUEPRINT_LIST, MSG_NAME_STORAGE_CHANGED, MSG_NAME_SET_SHOWING_LAYOUT_ID, MSG_NAME_REQUEST_CHANGE_MONITORING, MSG_NAME_CHANGE_LAYOUT_STATE, MSG_NAME_RESTORE_GAME_LOG } from "../../../common/const"
+import { MSG_NAME_REQUEST_BLUEPRINT_LIST, MSG_NAME_REFRESH_VIEW, MSG_NAME_REGISTER_VIEW, MSG_NAME_REQUEST_NEW, MSG_NAME_REQUEST_SET_LAST, PORT_NAME_BACK_VIEW, MSG_NAME_SET_WEB_SOCKET_URL, MSG_NAME_RETRY_WEB_SOCKET, MSG_NAME_ACTION_VIEW, MSG_NAME_NOTIFICATION_VIEW, MSG_NAME_BLUEPRINT_LIST, MSG_NAME_STORAGE_CHANGED, MSG_NAME_SET_SHOWING_LAYOUT_ID, MSG_NAME_REQUEST_CHANGE_MONITORING, MSG_NAME_CHANGE_LAYOUT_STATE, MSG_NAME_RESTORE_GAME_LOG, MSG_NAME_STREAM_ACTION_RESULT } from "../../../common/const"
 import { GameLogData } from "../../../background/client/gameLogData"
 import { traceId } from "../../../common/trace"
 
 let messagesClient: ChromeMessagesClient
+let nextActionRequestId = 0
+const pendingActions = new Map<number, (error?: string) => void>()
 
 function initMessageClient(refreshViewHandler: PortHandler, dispatchHandler: PortHandler, notificationHandler: PortHandler, blueprintListHandler: PortHandler) {
     messagesClient = new ChromeMessagesClient(
@@ -14,7 +16,10 @@ function initMessageClient(refreshViewHandler: PortHandler, dispatchHandler: Por
             [MSG_NAME_REFRESH_VIEW]: refreshViewHandler,
             [MSG_NAME_ACTION_VIEW]: dispatchHandler,
             [MSG_NAME_NOTIFICATION_VIEW]: notificationHandler,
-            [MSG_NAME_BLUEPRINT_LIST]: blueprintListHandler
+            [MSG_NAME_BLUEPRINT_LIST]: blueprintListHandler,
+            [MSG_NAME_STREAM_ACTION_RESULT]: async (message: any) => {
+                pendingActions.get(message.requestId)?.(message.error)
+            }
         }
     )
     LOCAL_STORAGE.onStorageChanged = (name: string) => {
@@ -61,6 +66,32 @@ function restoreGameLog(gameLog: GameLogData): boolean {
     return messagesClient.send(MSG_NAME_RESTORE_GAME_LOG, { gameLog })
 }
 
+
+function requestConfirmed(name: string, data: object): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const requestId = ++nextActionRequestId
+        const timer = setTimeout(() => { pendingActions.delete(requestId); reject(new Error('The background did not confirm the action')) }, 10000)
+        pendingActions.set(requestId, error => {
+            clearTimeout(timer)
+            pendingActions.delete(requestId)
+            if (error) reject(new Error(error)); else resolve()
+        })
+        if (!messagesClient?.sendConnected(name, { ...data, requestId })) {
+            clearTimeout(timer)
+            pendingActions.delete(requestId)
+            reject(new Error('The background is not connected'))
+        }
+    })
+}
+
+function requestSetLastConfirmed(addTag: boolean, last: number): Promise<void> {
+    return requestConfirmed(MSG_NAME_REQUEST_SET_LAST, { tag: addTag ? { last: true } : undefined, last })
+}
+
+function restoreGameLogConfirmed(gameLog: GameLogData): Promise<void> {
+    return requestConfirmed(MSG_NAME_RESTORE_GAME_LOG, { gameLog })
+}
+
 // Startup storage notifications may occupy the client's single pending-message slot.
 // Allow that slot to drain before reporting a catalog request delivery failure.
 async function requestBlueprintList(): Promise<boolean> {
@@ -78,6 +109,8 @@ export default {
     requestBlueprintList,
     requestRefresh,
     requestSetLast,
+    requestSetLastConfirmed,
+    restoreGameLogConfirmed,
     requestTimerOn,
     requestTimerOff,
     setShowingLayoutId,

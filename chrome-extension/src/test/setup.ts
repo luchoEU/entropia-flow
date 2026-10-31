@@ -5,18 +5,19 @@ global.TextDecoder = TextDecoder as any;
 
 // Mock Chrome API for tests
 (global as any).chrome = {
+  runtime: {},
   storage: {
     local: {
       get: jest.fn(() => Promise.resolve({})),
-      set: jest.fn(() => Promise.resolve()),
-      remove: jest.fn(() => Promise.resolve()),
-      clear: jest.fn(() => Promise.resolve())
+      set: jest.fn((_value, callback) => { callback?.(); return Promise.resolve() }),
+      remove: jest.fn((_value, callback) => { callback?.(); return Promise.resolve() }),
+      clear: jest.fn((callback) => { callback?.(); return Promise.resolve() })
     },
     sync: {
       get: jest.fn(() => Promise.resolve({})),
-      set: jest.fn(() => Promise.resolve()),
-      remove: jest.fn(() => Promise.resolve()),
-      clear: jest.fn(() => Promise.resolve())
+      set: jest.fn((_value, callback) => { callback?.(); return Promise.resolve() }),
+      remove: jest.fn((_value, callback) => { callback?.(); return Promise.resolve() }),
+      clear: jest.fn((callback) => { callback?.(); return Promise.resolve() })
     }
   }
 };

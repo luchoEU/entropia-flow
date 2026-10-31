@@ -69,6 +69,14 @@ type StreamComputedLayoutDataSet = Record<string, StreamComputedLayoutData> // i
 type StreamRenderLayoutSet = Record<string, StreamRenderLayout> // id => layout
 type StreamSavedLayoutSet = Record<string, StreamSavedLayout> // id => layout
 
+interface SharedFormulaModule {
+    id: string
+    name: string
+    source: string
+    enabled: boolean
+    dependencies: string[]
+}
+
 interface StreamStateVariablesSet
 {
     single: Record<string, StreamStateVariable[]> // source => variables
@@ -97,6 +105,7 @@ type StreamRenderObject = { [name: string]: StreamRenderValue }
 type StreamRenderValue = string | number | boolean | StreamRenderObject | StreamRenderValue[]
 
 export {
+    SharedFormulaModule,
     StreamBaseVariable,
     StreamStateVariable,
     StreamUserImageVariable,

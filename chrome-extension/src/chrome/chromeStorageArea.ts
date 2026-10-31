@@ -23,42 +23,52 @@ class ChromeStorageArea implements IStorageArea {
     }
 
     async set(name: string, value: any): Promise<void> {
-        this.area.set({ [name]: value }, () => {
-            const error = chrome.runtime.lastError;
-            if (error) {
-                const errorMessage = error.message || 'Unknown error occurred';
-                traceError(Component.ChromeStorageArea, `set value in '${name}' length ${JSON.stringify(value).length} error ${errorMessage}:`, error)
-                throw new Error(errorMessage)
-            }
-            if (this.onStorageChanged)
-                this.onStorageChanged(name)
+        await new Promise<void>((resolve, reject) => {
+            this.area.set({ [name]: value }, () => {
+                const error = chrome.runtime.lastError
+                if (error) {
+                    const message = error.message || 'Unknown error occurred'
+                    traceError(Component.ChromeStorageArea, `set value in '${name}' length ${JSON.stringify(value).length} error ${message}:`, error)
+                    reject(new Error(message))
+                    return
+                }
+                this.onStorageChanged?.(name)
+                resolve()
+            })
         })
     }
 
     async remove(name: string): Promise<void> {
-        this.area.remove(name, () => {
-            const error = chrome.runtime.lastError;
-            if (error) {
-                const errorMessage = error.message || 'Unknown error occurred';
-                traceError(Component.ChromeStorageArea, `remove value in '${name}' error ${errorMessage}:`, error)
-                throw new Error(errorMessage)
-            }
-            if (this.onStorageChanged)
-                this.onStorageChanged(name)
+        await new Promise<void>((resolve, reject) => {
+            this.area.remove(name, () => {
+                const error = chrome.runtime.lastError
+                if (error) {
+                    const message = error.message || 'Unknown error occurred'
+                    traceError(Component.ChromeStorageArea, `remove value in '${name}' error ${message}:`, error)
+                    reject(new Error(message))
+                    return
+                }
+                this.onStorageChanged?.(name)
+                resolve()
+            })
         })
     }
 
     async clear(): Promise<void> {
-        this.area.clear(() => {
-            const error = chrome.runtime.lastError;
-            if (error) {
-                const errorMessage = error.message || 'Unknown error occurred';
-                traceError(Component.ChromeStorageArea, `clear error ${errorMessage}:`, error)
-                throw new Error(errorMessage)
-            }
-            //this.onStorageChanged() // TODO: call once per name
+        await new Promise<void>((resolve, reject) => {
+            this.area.clear(() => {
+                const error = chrome.runtime.lastError
+                if (error) {
+                    const message = error.message || 'Unknown error occurred'
+                    traceError(Component.ChromeStorageArea, `clear error ${message}:`, error)
+                    reject(new Error(message))
+                    return
+                }
+                resolve()
+            })
         })
     }
+
 }
 
 const LOCAL_STORAGE = new ChromeStorageArea(chrome.storage.local)

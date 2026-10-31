@@ -90,8 +90,7 @@ function _getLastVariables(delta: number | undefined, deltaNoMarkup: number | un
         { name: 'deltaNoMarkup', value: (deltaNoMarkup || 0).toFixed(2) },
         { name: 'deltaWithMarkup', value: (deltaWithMarkup || 0).toFixed(2) },
         { name: 'deltaBackColor', value: "=IF(delta > 0, 'green', delta < 0, 'red', 'black')", description: 'delta background color' },
-        { name: 'deltaWord', value: "=IF(delta > 0, 'Profit', delta < 0, 'Loss')", description: 'delta word' },
-        { name: 'deltaItems', value: diff?.filter(d => !d.e).map(d => ({ name: d.n, quantity: Number(d.q), value: Number(d.v), container: d.c })) ?? [], description: 'delta items' }
+        { name: 'deltaWord', value: "=IF(delta > 0, 'Profit', delta < 0, 'Loss')", description: 'delta word' }
     ]
 }
 
