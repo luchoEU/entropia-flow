@@ -31,6 +31,47 @@ Quick-reference index of all documentation files in the project.
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
+| [win-client-app/src/standaloneStorage.ts](win-client-app/src/standaloneStorage.ts) | Namespaced Neutralino storage adapter for shared background data |
+| [win-client-app/src/standaloneStorage.test.ts](win-client-app/src/standaloneStorage.test.ts) | Standalone storage isolation and error coverage |
+| [win-client-app/src/standaloneAlarm.ts](win-client-app/src/standaloneAlarm.ts) | Desktop timer adapter for shared background services |
+| [win-client-app/src/standaloneAlarm.test.ts](win-client-app/src/standaloneAlarm.test.ts) | Timer repetition, long backoff, and cancellation coverage |
+| [win-client-app/src/standaloneRefresh.ts](win-client-app/src/standaloneRefresh.ts) | Standalone inventory refresh coordination and cancellation |
+| [win-client-app/src/standaloneRefresh.test.ts](win-client-app/src/standaloneRefresh.test.ts) | Refresh timing, backoff, authentication, and cancellation coverage |
+| [win-client-app/src/standaloneBackend.ts](win-client-app/src/standaloneBackend.ts) | Per-avatar backend connecting shared account readers and inventory history |
+| [win-client-app/src/standaloneBackend.test.ts](win-client-app/src/standaloneBackend.test.ts) | Shared account reader and per-avatar persistence integration coverage |
+| [chrome-extension/src/background/inventory/inventoryStorage.ts](chrome-extension/src/background/inventory/inventoryStorage.ts) | Shared inventory history persistence and non-destructive read errors |
+| [chrome-extension/src/content/accountReaders.test.ts](chrome-extension/src/content/accountReaders.test.ts) | Shared account-reader transport and rate-limit coverage |
+| [chrome-extension/src/content/accountInventory.ts](chrome-extension/src/content/accountInventory.ts) | Shared inventory and balance composition for account transports |
+| [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts and state for both runtimes |
+| [chrome-extension/src/stream/defaultLayouts.test.ts](chrome-extension/src/stream/defaultLayouts.test.ts) | Shared default layout and independent state coverage |
+| [win-client-app/src/standaloneStreamStorage.ts](win-client-app/src/standaloneStreamStorage.ts) | Standalone storage adapter for shared stream state and layouts |
+| [win-client-app/src/standaloneStreamStorage.test.ts](win-client-app/src/standaloneStreamStorage.test.ts) | Default layouts and persistent stream state coverage |
+| [win-client-app/src/modeRouting.ts](win-client-app/src/modeRouting.ts) | Isolation of extension traffic in standalone mode |
+| [win-client-app/src/modeRouting.test.ts](win-client-app/src/modeRouting.test.ts) | Operating-mode relay routing coverage |
+| [chrome-extension/src/stream/standaloneStream.ts](chrome-extension/src/stream/standaloneStream.ts) | Shared stream publisher for the standalone client |
+| [chrome-extension/src/stream/standaloneStream.test.ts](chrome-extension/src/stream/standaloneStream.test.ts) | Standalone stream output and favorite-action integration coverage |
+| [chrome-extension/src/stream/ReactToSnabb.test.ts](chrome-extension/src/stream/ReactToSnabb.test.ts) | Overlay conversion of multi-root layouts to Snabbdom nodes |
+| [win-client-app/src/menuSelector.test.ts](win-client-app/src/menuSelector.test.ts) | DOM integration coverage for layout menu selectors |
+| [chrome-extension/webpack.standalone.js](chrome-extension/webpack.standalone.js) | Standalone stream publisher bundle configuration |
+| [win-client-app/src/standaloneStreamRuntime.ts](win-client-app/src/standaloneStreamRuntime.ts) | Standalone stream lifecycle and overlay command routing |
+| [win-client-app/src/standaloneStreamRuntime.test.ts](win-client-app/src/standaloneStreamRuntime.test.ts) | Stream publisher lifecycle and local command routing tests |
+| [win-client-app/relay/logtarget.go](win-client-app/relay/logtarget.go) | Game-log destination selection by client mode |
+| [win-client-app/relay/logtarget_test.go](win-client-app/relay/logtarget_test.go) | Game-log mode routing coverage |
+| [win-client-app/relay/accountsession.go](win-client-app/relay/accountsession.go) | In-memory authenticated account request boundary |
+| [win-client-app/relay/accountsession_test.go](win-client-app/relay/accountsession_test.go) | Account request restriction and sign-out coverage |
+| [win-client-app/relay/accountworker.go](win-client-app/relay/accountworker.go) | Private process-pipe protocol for standalone account requests |
+| [win-client-app/relay/accountparent_windows.go](win-client-app/relay/accountparent_windows.go) | Account worker parent-process lifetime monitoring on Windows |
+| [win-client-app/relay/accountparent_nonwindows.go](win-client-app/relay/accountparent_nonwindows.go) | Non-Windows account worker parent-monitor stub |
+| [win-client-app/relay/accountworker_test.go](win-client-app/relay/accountworker_test.go) | Account worker protocol and secret-isolation coverage |
+| [win-client-app/relay/accountlogin.go](win-client-app/relay/accountlogin.go) | Private native sign-in host and session verification handoff |
+| [win-client-app/relay/accountlogin_test.go](win-client-app/relay/accountlogin_test.go) | Native login pipe and verification-retry coverage |
+| [win-client-app/src/standaloneAccountWorker.ts](win-client-app/src/standaloneAccountWorker.ts) | Private child-process transport for standalone account operations |
+| [win-client-app/src/standaloneAccountWorker.test.ts](win-client-app/src/standaloneAccountWorker.test.ts) | Account worker transport, operation restrictions, and cancellation tests |
+| [win-client-app/src/standaloneAccountController.ts](win-client-app/src/standaloneAccountController.ts) | Standalone sign-in, monitoring, and account lifecycle coordination |
+| [win-client-app/src/standaloneAccountController.test.ts](win-client-app/src/standaloneAccountController.test.ts) | Account activation and cancellation lifecycle coverage |
+| [win-client-app/login/AccountLogin.cs](win-client-app/login/AccountLogin.cs) | Isolated WebView2 account sign-in window |
+| [win-client-app/script/build-login.js](win-client-app/script/build-login.js) | Verified WebView2 SDK download and Windows login host build |
+| [win-client-app/script/build-stream.js](win-client-app/script/build-stream.js) | Isolated Windows stream bundle build for shared workspaces |
 | [spec/design-system.md](spec/design-system.md) | Design system index for the roles UI: rules + links to the HTML reference pages |
 | [spec/design-system/colors.html](spec/design-system/colors.html) | Color palette swatches grouped by purpose (status, surface, borders, text) |
 | [spec/design-system/typography.html](spec/design-system/typography.html) | Type scale with live samples and specs |

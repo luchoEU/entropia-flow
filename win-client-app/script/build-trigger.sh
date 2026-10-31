@@ -10,7 +10,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TRIGGER_FILE="$PROJECT_DIR/.build-trigger"
 RESULT_FILE="$PROJECT_DIR/.build-result"
 LOG_FILE="$PROJECT_DIR/.build-log"
-TIMEOUT=300  # seconds
+TIMEOUT=900  # seconds; clean Windows dependency installs can take several minutes
 POLL_INTERVAL=2  # seconds
 
 # Clean previous results

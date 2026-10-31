@@ -26,11 +26,13 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 
 ## Features
 
-- Reads game log in real time and sends it to the extension
+- Reads the game log in real time and routes it to the active client mode
 - Shows 1 or more Stream View as overlay
 - It has a tray icon
 - Automatically restarts the local relay after three consecutive failed WebSocket connections (three seconds between attempts); a successful connection resets the failure count
 - Optional DevTools inspector toggle in Settings for debugging
+- Operating mode selection in Settings; switching modes restarts the client. Standalone account sign-in uses the existing WebView2 Runtime and requires Windows validation.
+- Standalone game-log history and inventory refresh timing are stored locally per avatar.
 
 ## Go: client backend
 

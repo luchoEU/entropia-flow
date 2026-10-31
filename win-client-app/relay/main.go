@@ -20,7 +20,7 @@ func getLogger() *lumberjack.Logger {
 
 	return &lumberjack.Logger{
 		Filename:   logPath,
-		MaxSize:    5,  // MB
+		MaxSize:    5, // MB
 		MaxBackups: 0,
 		MaxAge:     30, // days
 		Compress:   false,
@@ -28,8 +28,22 @@ func getLogger() *lumberjack.Logger {
 }
 
 func main() {
+	accountWorker := flag.Bool("account-worker", false, "Run the standalone account worker")
 	portPtr := flag.Int("port", 0, "The port for the WebSocket relay server to listen on")
 	flag.Parse()
+	if *accountWorker {
+		if err := watchAccountWorkerParent(); err != nil {
+			os.Exit(1)
+		}
+		session, err := newAccountSession(nil)
+		if err != nil {
+			os.Exit(1)
+		}
+		if err := runAccountWorker(os.Stdin, os.Stdout, session, runAccountLogin); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	port := *portPtr // Dereference the pointer to get the actual port value
 
 	logFile := getLogger()

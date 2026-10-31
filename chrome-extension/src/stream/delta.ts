@@ -2,8 +2,8 @@ function getDelta<T extends object>(source: T | undefined, final: T): Partial<T>
     if (source === undefined)
         return final;
 
-    function f(src: object, end: object): object | undefined {
-        const res = { };
+    function f(src: Record<string, any>, end: Record<string, any>): object | undefined {
+        const res: Record<string, any> = { };
         Object.entries(src).forEach(([k, v]) => {
             if (end[k] === undefined) {
                 res[k] = null;
@@ -27,8 +27,8 @@ function applyDelta<T extends object>(source: T | undefined, delta: Partial<T>):
     if (source === undefined)
         return delta as T
 
-    function f(src: object, dif: object): object {
-        const res = { ...src }
+    function f(src: Record<string, any>, dif: Record<string, any>): object {
+        const res: Record<string, any> = { ...src }
         Object.entries(dif).forEach(([k, v]) => {
             if (v === null)
                 delete res[k]

@@ -1,6 +1,7 @@
 import { ChromeMessagesClient } from "../chrome/chromeMessages"
-import { AFTER_MANUAL_WAIT_SECONDS, CLASS_ERROR, MSG_NAME_LOADING, MSG_NAME_NEW_INVENTORY, MSG_NAME_OPEN_VIEW, MSG_NAME_CONTENT_SET_MONITORING, MSG_NAME_REFRESH_ITEMS_AJAX, MSG_NAME_CONTENT_SET_SLEEP_MODE, MSG_NAME_REFRESH_WAKE_UP, MSG_NAME_REGISTER_CONTENT, MSG_NAME_REMAINING_SECONDS, PORT_NAME_BACK_CONTENT, MSG_NAME_MONITORING_CHANGED } from "../common/const"
-import { Inventory, makeLogInventory } from "../common/state"
+import { AFTER_MANUAL_WAIT_SECONDS, MSG_NAME_LOADING, MSG_NAME_NEW_INVENTORY, MSG_NAME_OPEN_VIEW, MSG_NAME_CONTENT_SET_MONITORING, MSG_NAME_REFRESH_ITEMS_AJAX, MSG_NAME_CONTENT_SET_SLEEP_MODE, MSG_NAME_REFRESH_WAKE_UP, MSG_NAME_REGISTER_CONTENT, MSG_NAME_REMAINING_SECONDS, PORT_NAME_BACK_CONTENT, MSG_NAME_MONITORING_CHANGED } from "../common/const"
+import { Inventory } from "../common/state"
+import { AccountInventory } from './accountInventory'
 import { BalanceReader } from "./balanceReader"
 import { ContentTimer } from "./contentTimer"
 import ContentUI from "./contentUi"
@@ -9,8 +10,7 @@ import { LeaderBridge } from "./leaderBridge"
 import { PlayerReader } from "./playerReader"
 
 export class ContentCore {
-    private itemReader!: ItemsReader
-    private balanceReader!: BalanceReader
+    private accountInventory!: AccountInventory
     private playerReader!: PlayerReader
     private contentUI!: ContentUI
     private timer!: ContentTimer
@@ -56,8 +56,7 @@ export class ContentCore {
     // ==============================
 
     private initCore() {
-        this.itemReader = new ItemsReader()
-        this.balanceReader = new BalanceReader()
+        this.accountInventory = new AccountInventory(new ItemsReader(), new BalanceReader())
         this.playerReader = new PlayerReader()
 
         this.contentUI = new ContentUI(
@@ -123,29 +122,7 @@ export class ContentCore {
     }
 
     private async requestItems(fromHtml: boolean): Promise<Inventory> {
-        const inventory = fromHtml
-            ? await this.itemReader.requestItemsHtml()
-            : await this.itemReader.requestItemsAjax()
-
-        if (inventory.log) return inventory
-
-        const balance = fromHtml
-            ? await this.balanceReader.requestBalanceHtml()
-            : await this.balanceReader.requestBalanceAjax()
-
-        if (balance.errorText) {
-            return makeLogInventory(CLASS_ERROR, balance.errorText)
-        }
-
-        inventory.itemlist?.push({
-            id: "0",
-            n: "PED Card",
-            q: "1",
-            v: balance.accountBalance?.toString() ?? "0",
-            c: "CARRIED"
-        })
-
-        return inventory
+        return this.accountInventory.request(fromHtml)
     }
 
     private broadcastLoading(loading: boolean) {

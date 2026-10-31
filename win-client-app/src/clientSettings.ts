@@ -11,11 +11,15 @@ interface ClientSettings {
     updateDismissed?: UpdateDismissed;
     devManifestUrl?: string;
     devToolsEnabled?: boolean;
+    operatingMode?: OperatingMode;
 }
+
+type OperatingMode = 'extension' | 'standalone';
 
 const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
     autoUpdateEnabled: true,
     devToolsEnabled: false,
+    operatingMode: 'extension',
 };
 
 function normalizeClientSettings(settings?: Partial<ClientSettings> | null): ClientSettings {
@@ -23,6 +27,7 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
         ...DEFAULT_CLIENT_SETTINGS,
         ...(settings ?? {}),
         devToolsEnabled: settings?.devToolsEnabled === true,
+        operatingMode: settings?.operatingMode === 'standalone' ? 'standalone' : 'extension',
     };
 }
 
@@ -54,7 +59,7 @@ function withInspectorEnabled(options: Neutralino.window.WindowOptions, settings
     };
 }
 
-export type { ClientSettings };
+export type { ClientSettings, OperatingMode };
 export {
     DEFAULT_CLIENT_SETTINGS,
     normalizeClientSettings,

@@ -1,4 +1,4 @@
-import { JSX } from 'react';
+import { Fragment, isValidElement, JSX } from 'react';
 import { VNode, VNodeData, h } from 'snabbdom';
 
 // Function to recursively convert a React element to a Snabbdom VNode
@@ -20,11 +20,18 @@ function reactElementToVNode(reactElement: JSX.Element): VNode | null {
   // Convert props from React to Snabbdom format
   const snabbdomProps: VNodeData = {
     props: { ...props },
+    attrs: {},
     style: props.style
   };
   if (snabbdomProps.props) {
     delete snabbdomProps.props.children;
     delete snabbdomProps.props.style;
+    for (const [name, value] of Object.entries(snabbdomProps.props)) {
+      if (name.startsWith('data-') || name.startsWith('aria-')) {
+        snabbdomProps.attrs![name] = value as string;
+        delete snabbdomProps.props[name];
+      }
+    }
 
     // Convert inner HTML
     if (props.dangerouslySetInnerHTML) {
@@ -34,10 +41,15 @@ function reactElementToVNode(reactElement: JSX.Element): VNode | null {
   }
 
   // Convert children recursively
-  const snabbdomChildren = (Array.isArray(children)
-    ? children.map(reactElementToVNode)
-    : [reactElementToVNode(children)])
-      .filter(c => c !== null);
+  const convertChildren = (child: any): any[] => {
+    if (Array.isArray(child)) return child.flatMap(convertChildren);
+    if (isValidElement(child) && child.type === Fragment) {
+      return convertChildren((child.props as { children?: any }).children);
+    }
+    const converted = reactElementToVNode(child);
+    return converted === null ? [] : [converted];
+  };
+  const snabbdomChildren = convertChildren(children);
 
   // Create Snabbdom VNode
   return h(type, snabbdomProps, snabbdomChildren);

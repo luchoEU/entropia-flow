@@ -1,5 +1,5 @@
 function encodeHTML(str: string): string {
-    const map = {
+    const map: Record<string, string> = {
         '&': '&amp;',
         '<': '&lt;',
         '>': '&gt;',

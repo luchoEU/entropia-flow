@@ -18,6 +18,7 @@ rsrc_windows_amd64.syso
 EntropiaFlowClient-relay.exe
 relay/tesseract.exe
 relay/*.dll
+relay/login/
 
 # Build server trigger/result files
 .build-trigger

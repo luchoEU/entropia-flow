@@ -22,6 +22,7 @@ type LogWatcher struct {
 	done         chan struct{}
 	lastPosition int64
 	lastErrorMsg string
+	logTarget    string
 }
 
 // registerLogWatcher creates the LogWatcher instance and registers its message handler.
@@ -43,6 +44,9 @@ func (lw *LogWatcher) HandleMessage(msg RelayMessage) {
 	case "set-path":
 		lw.handleSetPath(msg)
 	case "start":
+		lw.mutex.Lock()
+		lw.logTarget = logDestination(msg.Payload)
+		lw.mutex.Unlock()
 		lw.start()
 	case "stop":
 		lw.stop()
@@ -280,7 +284,7 @@ func (lw *LogWatcher) processNewLines(filePath string) {
 	// If we found any new lines, join them with \n and send as a single message.
 	if len(newLines) > 0 {
 		allNewLines := strings.Join(newLines, "\n")
-		lw.sendToExtension(allNewLines)
+		lw.sendLog(allNewLines)
 	}
 
 	// Update the position to the end of what was just read.
@@ -292,12 +296,18 @@ func (lw *LogWatcher) processNewLines(filePath string) {
 	}
 }
 
-// sendToExtension constructs the message and uses the router to send it.
-func (lw *LogWatcher) sendToExtension(lineText string) {
+// sendLog routes to the selected client mode.
+func (lw *LogWatcher) sendLog(lineText string) {
+	lw.mutex.Lock()
+	target := lw.logTarget
+	lw.mutex.Unlock()
+	if target == "" {
+		target = "chrome-extension"
+	}
 	msg := RelayMessage{
 		MessageType: "log",
 		From:        "logwatcher",
-		To:          "chrome-extension",
+		To:          target,
 		Payload:     lineText,
 	}
 	lw.server.router.RouteMessage(msg)

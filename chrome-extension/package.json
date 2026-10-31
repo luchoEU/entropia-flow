@@ -18,6 +18,7 @@
         "stream-types": "tsc --project tsconfig.stream-types.json",
         "stream": "npm run stream-types && webpack --config webpack.stream.prod.js",
         "stream-dev": "npm run stream-types && webpack --config webpack.stream.dev.js",
+        "stream-standalone": "webpack --config webpack.standalone.js",
         "stream-single": "webpack --config webpack.stream.singlefile.js",
         "test": "jest"
     },

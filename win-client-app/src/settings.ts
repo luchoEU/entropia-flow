@@ -11,6 +11,14 @@ const wsUriElement = document.getElementById('wsUri');
 const wsStatusElement = document.getElementById('wsStatus');
 const extStatusElement = document.getElementById('extStatus');
 const wsPortElement = document.getElementById('wsPort') as HTMLInputElement;
+const accountSettings = document.getElementById('accountSettings') as HTMLElement;
+const accountStatus = document.getElementById('accountStatus') as HTMLElement;
+const accountLastUpdate = document.getElementById('accountLastUpdate') as HTMLElement;
+const accountSignIn = document.getElementById('accountSignIn') as HTMLButtonElement;
+const accountSignOut = document.getElementById('accountSignOut') as HTMLButtonElement;
+const accountRefresh = document.getElementById('accountRefresh') as HTMLButtonElement;
+const accountMonitoring = document.getElementById('accountMonitoring') as HTMLInputElement;
+const accountInterval = document.getElementById('accountInterval') as HTMLInputElement;
 
 async function loadSettings(payload: any) {
     try {
@@ -25,6 +33,24 @@ async function loadSettings(payload: any) {
             wsUriElement.textContent = payload.ws.uri;
             wsStatusElement.textContent = payload.ws.clientStatus;
             extStatusElement.textContent = payload.ws.extensionStatus;
+        }
+        if (payload?.account && accountStatus) {
+            const account = payload.account;
+            const label = account.status === 'signing-in' ? 'Signing in…'
+                : account.status === 'sign-in-required' ? 'Sign in required'
+                : account.status === 'refreshing' ? 'Refreshing inventory…'
+                : account.status === 'waiting' ? 'Waiting for next refresh'
+                : account.status === 'connected' ? 'Connected'
+                : account.status === 'paused' ? 'Monitoring paused'
+                : account.status === 'error' ? 'Refresh failed'
+                : 'Signed out';
+            accountStatus.textContent = [label, account.avatar, account.message].filter(Boolean).join(' — ');
+            accountLastUpdate.textContent = account.lastUpdated ? `Last inventory: ${new Date(account.lastUpdated).toLocaleString()}` : 'No inventory synced yet.';
+            accountSignIn.disabled = account.status === 'signing-in';
+            accountSignOut.disabled = !account.avatar && account.status !== 'signing-in';
+            accountRefresh.disabled = !account.avatar || !account.monitoring || ['signing-in', 'refreshing', 'sign-in-required'].includes(account.status);
+            accountMonitoring.checked = account.monitoring === true;
+            if (document.activeElement !== accountInterval) accountInterval.value = String(account.intervalSeconds ?? 60);
         }
     } catch (err) {
         console.warn('Could not load settings', err);
@@ -89,6 +115,8 @@ const devToolsCheckbox = document.getElementById('devToolsCheckbox') as HTMLInpu
 const devManifestUrlInput = document.getElementById('devManifestUrl') as HTMLInputElement;
 const devManifestUrlDisplay = document.getElementById('devManifestUrlDisplay') as HTMLElement;
 const devManifestUrlText = document.getElementById('devManifestUrlText') as HTMLElement;
+const operatingMode = document.getElementById('operatingMode') as HTMLSelectElement;
+const modeStatus = document.getElementById('modeStatus') as HTMLElement;
 
 function updateUrlDisplay(url: string) {
     devManifestUrlText.textContent = normalizeManifestUrl(url);
@@ -97,6 +125,10 @@ function updateUrlDisplay(url: string) {
 async function loadClientSettings() {
     try {
         const settings = await readClientSettings();
+        if (operatingMode) operatingMode.value = settings.operatingMode ?? 'extension';
+        if (accountSettings) accountSettings.hidden = settings.operatingMode !== 'standalone';
+        if (modeStatus) modeStatus.textContent = settings.operatingMode === 'standalone'
+            ? 'Using standalone mode.' : 'Using the extension connection.';
         if (autoUpdateCheckbox) {
             autoUpdateCheckbox.checked = settings.autoUpdateEnabled !== false;
         }
@@ -114,6 +146,38 @@ async function loadClientSettings() {
     }
 }
 loadClientSettings();
+
+accountSignIn?.addEventListener('click', () => { void sendMessageToMain('account-sign-in', {}); });
+accountSignOut?.addEventListener('click', () => { void sendMessageToMain('account-sign-out', {}); });
+accountRefresh?.addEventListener('click', () => { void sendMessageToMain('account-refresh', {}); });
+accountMonitoring?.addEventListener('change', () => {
+    void sendMessageToMain('account-monitoring', { enabled: accountMonitoring.checked });
+});
+accountInterval?.addEventListener('change', () => {
+    const seconds = Number(accountInterval.value);
+    if (!Number.isFinite(seconds) || seconds < 60) {
+        accountStatus.textContent = 'The refresh interval must be at least 60 seconds.';
+        return;
+    }
+    void sendMessageToMain('account-interval', { seconds });
+});
+
+operatingMode?.addEventListener('change', async () => {
+    const previous = await readClientSettings();
+    const selected = operatingMode.value === 'standalone' ? 'standalone' : 'extension';
+    if (selected === previous.operatingMode) return;
+    operatingMode.disabled = true;
+    modeStatus.textContent = 'Restarting client…';
+    try {
+        await saveClientSettings({ ...previous, operatingMode: selected });
+        await sendMessageToMain('restart-for-mode', {});
+    } catch {
+        await saveClientSettings(previous).catch(() => {});
+        operatingMode.value = previous.operatingMode ?? 'extension';
+        operatingMode.disabled = false;
+        modeStatus.textContent = 'Could not change the mode. Please try again.';
+    }
+});
 
 devManifestUrlDisplay?.addEventListener('click', () => {
     devManifestUrlDisplay.style.display = 'none';

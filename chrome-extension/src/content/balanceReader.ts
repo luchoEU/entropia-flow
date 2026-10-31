@@ -1,4 +1,4 @@
-import { URL_MY_BALANCE_DATA } from "../common/const";
+import { STRING_PLEASE_LOG_IN, URL_MY_BALANCE_DATA } from "../common/const";
 import { Component, traceError } from "../common/trace";
 
 /// BALANCE READER ///
@@ -9,6 +9,8 @@ interface Balance {
 }
 
 class BalanceReader {
+    constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init)) {}
+
     public async requestBalanceHtml(): Promise<Balance> {
         const span = document.querySelector("span.stat-value") as HTMLSpanElement
         if (!span)
@@ -30,8 +32,10 @@ class BalanceReader {
                 },
                 body: null
             };
-            const res = await fetch(URL_MY_BALANCE_DATA, options)
-            if (res.ok) {
+            const res = await this.request(URL_MY_BALANCE_DATA, options)
+            if (res.status === 401) {
+                json = { errorText: STRING_PLEASE_LOG_IN }
+            } else if (res.ok) {
                 const data = await res.json()
                 if (data.statusCode == 200) {
                     json = { accountBalance: data.accountBalance }

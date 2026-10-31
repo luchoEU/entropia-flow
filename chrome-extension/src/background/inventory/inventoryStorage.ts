@@ -161,7 +161,7 @@ class InventoryStorage {
             }
         } catch (e) {
             traceError(Component.InventoryStorage, 'readFromStorage exception:', e)
-            this.area.clear()
+            throw e
         }
 
         return list

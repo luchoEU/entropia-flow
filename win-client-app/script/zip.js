@@ -17,6 +17,7 @@ const zip = new AdmZip();
 zip.addLocalFile(path.join(distDir, exeFiles[0]), "/", "EntropiaFlowClient.exe");
 zip.addLocalFile(path.join(distDir, "resources.neu"), "/");
 zip.addLocalFile("relay/EntropiaFlowClient-relay.exe", "/relay");
+zip.addLocalFolder("relay/login", "/relay/login");
 if (fs.existsSync("relay/tesseract.exe")) {
     zip.addLocalFile("relay/tesseract.exe", "/relay");
     zip.addLocalFolder("relay/tessdata", "/relay/tessdata");

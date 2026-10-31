@@ -1,0 +1,88 @@
+import { IApiStorage, StreamDataBuilder } from '../background/client/streamDataBuilder'
+import { InventoryVariablesBuilder } from '../background/inventory/inventoryVariablesBuilder'
+import { LastDeltaVariablesBuilder } from '../background/inventory/lastDeltaVariablesBuilder'
+import { LayoutVariablesBuilder } from '../background/client/layoutVariablesBuilder'
+import { GameLogVariablesBuilder } from '../background/client/gameLogVariablesBuilder'
+import GameLogHistory from '../background/client/gameLogHistory'
+import GameLogStorage from '../background/client/gameLogStorage'
+import GameLogParser from '../background/client/gameLogParser'
+import InventoryManager from '../background/inventory/inventory'
+import InventoryStorage from '../background/inventory/inventoryStorage'
+import ViewSettings from '../background/settings/viewSettings'
+import type IStorageArea from '../chrome/IStorageArea'
+import { BackgroundVariablesBuilder } from './backgroundVariablesBuilder'
+import { getLogoUrl } from './backgroundGetLogo'
+import { Role, ROLES } from '../view/application/state/role'
+
+/** Runs the same layout and game-log builders used by the extension. */
+class StandaloneStream {
+    private readonly builder: StreamDataBuilder
+    private readonly parser = new GameLogParser()
+    private readonly gameLog = new GameLogHistory()
+
+    constructor(
+        api: IApiStorage,
+        inventory: InventoryManager,
+        settings: ViewSettings,
+        getLogoUrl: (dark: boolean) => string,
+        send: (delta: any) => Promise<void>,
+        private readonly gameLogStorage?: GameLogStorage
+    ) {
+        const gameLog = this.gameLog
+        if (gameLogStorage) gameLog.subscribeOnChanged(data => gameLogStorage.set(data))
+        const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
+        this.builder = new StreamDataBuilder(api)
+        this.builder.setRoles(ROLES.filter(role => role !== Role.ADVANCED))
+        this.builder.addBuilder(new LastDeltaVariablesBuilder(settings, inventory))
+        this.builder.addBuilder(new InventoryVariablesBuilder(inventory, settings))
+        this.builder.addBuilder(new BackgroundVariablesBuilder(getLogoUrl))
+        this.builder.addBuilder(new LayoutVariablesBuilder())
+        this.builder.addBuilder(gameLogBuilder)
+        this.builder.addTemporalBuilder(gameLogBuilder)
+        this.builder.sendClientData = send
+        this.parser.onLines = lines => { void gameLog.onLines(lines) }
+    }
+
+    async initialize(): Promise<void> {
+        const savedLog = await this.gameLogStorage?.get()
+        if (savedLog) await this.gameLog.setGameLog(savedLog)
+        await this.builder.updateState(undefined!)
+        await this.builder.loadFavorites()
+    }
+
+    setUsedLayouts(ids: string[]): void {
+        this.builder.setUsedLayouts(ids)
+    }
+
+    async toggleFavorite(role: string, layoutId: string): Promise<void> {
+        await this.builder.toggleFavorite(role, layoutId)
+    }
+
+    async setBackground(layoutId: string, backgroundType: number): Promise<void> {
+        await this.builder.setBackground(layoutId, backgroundType)
+    }
+
+    async changeState(key: string, value: any): Promise<void> {
+        await this.builder.changeState(key, value)
+    }
+
+    async onGameLog(message: string): Promise<void> {
+        await this.parser.onMessage(message)
+    }
+
+    async tick(now?: number): Promise<boolean> {
+        return this.builder.tick(now)
+    }
+}
+
+function createStandaloneStream(
+    api: IApiStorage,
+    inventoryArea: IStorageArea,
+    send: (delta: any) => Promise<void>,
+    inventoryManager?: InventoryManager
+): StandaloneStream {
+    return new StandaloneStream(api, inventoryManager ?? new InventoryManager(new InventoryStorage(inventoryArea)),
+        new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea))
+}
+
+export { StandaloneStream, createStandaloneStream }

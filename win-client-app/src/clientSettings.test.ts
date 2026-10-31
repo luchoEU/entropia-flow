@@ -23,6 +23,26 @@ describe('client settings', () => {
         (globalThis as any).Neutralino = originalNeutralino;
     });
 
+    it('defaults existing settings to extension mode and preserves standalone mode', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const existing = { autoUpdateEnabled: true };
+        const standalone = { autoUpdateEnabled: true, operatingMode: 'standalone' as const };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const oldSettings = normalizeClientSettings(existing);
+        const newSettings = normalizeClientSettings(standalone);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(oldSettings.operatingMode).toBe('extension');
+        expect(newSettings.operatingMode).toBe('standalone');
+    });
+
     it('should use the complete development manifest URL by default', () => {
         // ============================================================================
         // ARRANGE

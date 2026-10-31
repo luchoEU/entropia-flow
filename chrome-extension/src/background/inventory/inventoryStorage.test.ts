@@ -255,3 +255,58 @@ describe('inventory storage custom limit', () => {
         expect(byDays).toEqual([true, false, false, false, false]);
     })
 })
+
+describe('inventory storage read failures', () => {
+    it('preserves stored data and reports a corrupt inventory', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = new TestStorageArea()
+        area.storage[`${STORAGE_INVENTORY_STRINGS_}N`] = 1
+        area.storage[`${STORAGE_INVENTORY_STRINGS_}1`] = '[invalid'
+        area.storage.otherSettings = 'keep'
+        const inventory = new InventoryStorage(area)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const read = inventory.get()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(read).rejects.toThrow()
+        expect(area.storage.otherSettings).toBe('keep')
+        expect(area.storage[`${STORAGE_INVENTORY_STRINGS_}1`]).toBe('[invalid')
+    })
+
+    it('retries loading after a temporary storage read failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = new TestStorageArea()
+        const existing = new InventoryStorage(area)
+        await existing.add(makeInv(1, '1'))
+        const get = area.get.bind(area)
+        let fail = true
+        area.get = async name => {
+            if (fail) throw new Error('Storage temporarily unavailable')
+            return get(name)
+        }
+        const inventory = new InventoryStorage(area)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = inventory.get()
+        await expect(first).rejects.toThrow('Storage temporarily unavailable')
+        fail = false
+        const history = await inventory.get()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(history).toHaveLength(1)
+        expect(history[0].itemlist?.[0].n).toBe('item-1')
+    })
+})

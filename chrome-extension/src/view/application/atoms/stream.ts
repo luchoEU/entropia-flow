@@ -8,36 +8,11 @@ import { exportToSavedLayout } from '../../../stream/data.convert'
 import { STORAGE_VIEW_STREAM } from '../../../common/const'
 import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
 import { initialSharedModules } from '../../../stream/defaultFormulaModules'
+import { createInitialStreamState } from '../../../stream/defaultLayouts'
 import defaultLayout from '../helpers/layout/default.entropiaflow.layout.json'
-import huntLayout from '../helpers/layout/hunt.entropiaflow.layout.json'
-import lootLayout from '../helpers/layout/loot.entropiaflow.layout.json'
-import globalsLayout from '../helpers/layout/globals.entropiaflow.layout.json'
-import skillsLayout from '../helpers/layout/skills.entropiaflow.layout.json'
-
-// Helper function to load builtin layouts
-function loadBuiltinLayout(layout: StreamExportLayout, stared: boolean = false): StreamSavedLayout {
-    return {
-        ...exportToSavedLayout(layout),
-        readonly: true,
-        stared,
-    }
-}
 
 // Initial state
-const initialStateIn: StreamStateIn = {
-    modules: initialSharedModules(),
-    advanced: false,
-    defaultAuthor: undefined!,
-    view: [],
-    layouts: {
-        ['entropiaflow.default']: loadBuiltinLayout(defaultLayout),
-        ['entropiaflow.hunt']: loadBuiltinLayout(huntLayout),
-        ['entropiaflow.loot']: loadBuiltinLayout(lootLayout),
-        ['entropiaflow.globals']: loadBuiltinLayout(globalsLayout),
-        ['entropiaflow.skills']: loadBuiltinLayout(skillsLayout),
-    },
-    trashLayouts: {},
-}
+const initialStateIn: StreamStateIn = createInitialStreamState()
 
 const emptyRenderData: StreamRenderData = {
     layoutData: {},

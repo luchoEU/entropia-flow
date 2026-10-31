@@ -7,9 +7,19 @@ import { Component, traceError } from '../common/trace'
 //// ITEMS READER ////
 
 class ItemsReader {
-    private loadFromHtml = true
+    private loadFromHtml: boolean
+
+    constructor(
+        private readonly request: typeof fetch = (input, init) => fetch(input, init),
+        initialHtmlRequired = true
+    ) {
+        this.loadFromHtml = initialHtmlRequired
+    }
 
     private async _getJson(res: Response): Promise<Inventory> {
+        if (res.status === 401) {
+            return makeLogInventory(CLASS_ERROR, STRING_PLEASE_LOG_IN)
+        }
         if (res.ok) {
             const data = await res.json()
 
@@ -86,11 +96,11 @@ class ItemsReader {
                 },
                 body: null
             };
-            const res = await fetch(URL_MY_ITEMS_DATA, options)
+            const res = await this.request(URL_MY_ITEMS_DATA, options)
             json = await this._getJson(res)
         } catch (e) {
-            traceError(Component.ItemsReader, 'json exception:', e)
-            json = makeLogInventory(CLASS_ERROR, STRING_PLEASE_LOG_IN)
+            traceError(Component.ItemsReader, 'Inventory refresh failed')
+            json = makeLogInventory(CLASS_ERROR, 'Inventory refresh failed. Please retry.')
         }
         return json
     }

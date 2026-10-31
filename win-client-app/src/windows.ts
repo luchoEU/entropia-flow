@@ -2,7 +2,7 @@ import { STORE_WINDOW } from "./const";
 import { sendInitMessageToWindow } from "./messages";
 import { sendMessageToRelay } from "./socket";
 import { interpolate } from "./utils";
-import { readClientSettings, withInspectorEnabled } from "./clientSettings";
+import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 
 const usedLayouts: Record<number, string> = {};
 let _gcIntervalId: ReturnType<typeof setInterval>;
@@ -26,8 +26,8 @@ async function layoutChanged(pid: number, layoutId: string) {
     sendUsedLayouts();
 }
 
-async function openGameWindow() {
-    const clientSettings = await readClientSettings();
+async function openGameWindow(savedSettings?: ClientSettings) {
+    const clientSettings = savedSettings ?? await readClientSettings();
     await Neutralino.window.create('/streamView.html', withInspectorEnabled({
         title: 'Entropia Flow Client',
         icon: '/resources/img/appIcon.png',
@@ -66,7 +66,10 @@ async function identifyWindow(pid: number) {
 async function openLastGameWindows() {
     // restore windows from last time
     const storeWindowKeyStart = interpolate(STORE_WINDOW, '');
-    const winKeys = await Neutralino.storage.getKeys();
+    const [winKeys, clientSettings] = await Promise.all([
+        Neutralino.storage.getKeys(),
+        readClientSettings(),
+    ]);
     _initWindowData = (await Promise.all(winKeys.filter(key => key.startsWith(storeWindowKeyStart))
         .map(async key => {
             const data = await Neutralino.storage.getData(key);
@@ -82,9 +85,9 @@ async function openLastGameWindows() {
             .slice(-5);                                             // open up to 5, in case there was a problem in last run that opened too many windows
     }
     if (_initWindowData.length === 0) {
-        openGameWindow();
+        openGameWindow(clientSettings);
     } else {
-        _initWindowData.forEach(openGameWindow);
+        _initWindowData.forEach(() => { void openGameWindow(clientSettings); });
     }
 
     // garbage collect old windows every 60 seconds

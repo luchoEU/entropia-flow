@@ -23,8 +23,8 @@ function receiveUpdates(key: string, interval: number, callback: (data: any) => 
     }, interval);
 }
 
-function sendMessageToMain(type: string, payload: any, to: string = 'entropia-flow-client') {
-    Neutralino.storage.setData(interpolate(STORE_MESSAGE, Math.floor(Math.random() * 1000000).toString()), JSON.stringify({ type, payload, to }));
+function sendMessageToMain(type: string, payload: any, to: string = 'entropia-flow-client'): Promise<void> {
+    return Neutralino.storage.setData(interpolate(STORE_MESSAGE, Math.floor(Math.random() * 1000000).toString()), JSON.stringify({ type, payload, to }));
 }
 
 function sendInitMessageToWindow(pid: number, payload?: any) {

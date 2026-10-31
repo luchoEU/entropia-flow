@@ -8,6 +8,29 @@
     </head>
     <body>
         <div class='setting'>
+            <label for="operatingMode">Operating mode</label>
+            <select id="operatingMode">
+                <option value="extension">Extension-connected</option>
+                <option value="standalone">Standalone</option>
+            </select>
+            <p class="info">Changing the mode restarts the client.</p>
+            <p id="modeStatus" class="info" role="status" aria-live="polite"></p>
+        </div>
+        <div class='setting' id="accountSettings" hidden>
+            <label>Entropia account</label>
+            <p id="accountStatus" role="status" aria-live="polite">Signed out</p>
+            <p id="accountLastUpdate" class="info"></p>
+            <p>
+                <button id="accountSignIn">Sign in</button>
+                <button id="accountSignOut" disabled>Sign out</button>
+                <button id="accountRefresh" disabled>Refresh inventory</button>
+            </p>
+            <p><label for="accountMonitoring"><input type="checkbox" id="accountMonitoring" checked> Monitor inventory</label></p>
+            <p><label for="accountInterval">Refresh interval (seconds)</label>
+                <input type="number" id="accountInterval" min="60" step="1" value="60">
+            </p>
+        </div>
+        <div class='setting'>
             <label for="logPath">Entropia Universe Game Log</label>
             <p class="select-p">
                 <button id="selectLogPathButton" class="select-btn">Select Log File</button>

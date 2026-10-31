@@ -1,10 +1,16 @@
 import { RelayRecovery } from './relayRecovery';
-import { applyDelta } from "clientStream";
+import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, RELAY_NAME, RELAY_PATH, STORE_MESSAGE, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
 import { identifyWindow, layoutChanged, openGameWindow, sendUsedLayouts } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
+import { readClientSettings, type OperatingMode } from './clientSettings';
+import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
+import { StandaloneStorage } from './standaloneStorage';
+import { StandaloneStreamStorage } from './standaloneStreamStorage';
+import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRuntime';
+import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
@@ -13,6 +19,16 @@ const SCREEN_REFRESH_INTERVAL = 5000;
 let ws: WebSocket;
 const relayRecovery = new RelayRecovery();
 let exiting = false;
+let operatingMode: OperatingMode = 'extension';
+let standaloneStream: StandaloneStreamRuntime | undefined;
+let standaloneAccount: StandaloneAccountController | undefined;
+let streamGeneration = 0;
+
+const nativeStorage = {
+    getData: (key: string) => Neutralino.storage.getData(key),
+    setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string),
+    getKeys: () => Neutralino.storage.getKeys(),
+};
 
 async function sendDataToWindow(name: string, version: number, data: any) {
     await Neutralino.storage.setData(name, JSON.stringify(data));
@@ -47,6 +63,30 @@ let _settingsVer = 0;
 let _settingsData: SettingsData = {};
 let _streamVer = 0;
 let _streamData: StreamData = {};
+
+async function setStandaloneStream(avatar?: string, manager?: unknown): Promise<void> {
+    const generation = ++streamGeneration;
+    await standaloneStream?.stop();
+    if (exiting || generation !== streamGeneration) return;
+    _streamData = {};
+    await sendDataToWindow('stream', ++_streamVer, _streamData);
+    if (exiting || generation !== streamGeneration) return;
+    const stream = new StandaloneStreamRuntime(
+        loadStreamLibrary,
+        new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')),
+        new StandaloneStorage(nativeStorage, avatar ?? 'signed-out'),
+        async delta => {
+            if (exiting || generation !== streamGeneration) return;
+            _streamData = applyDelta(_streamData, delta);
+            await sendDataToWindow('stream', ++_streamVer, _streamData);
+        },
+        manager,
+    );
+    standaloneStream = stream;
+    await stream.start();
+    if (exiting || generation !== streamGeneration) { await stream.stop(); return; }
+    sendUsedLayouts();
+}
 
 // Function to establish and manage the WebSocket connection
 let closeWebSocket: () => void;
@@ -103,7 +143,7 @@ async function connectWebSocket() {
 
         sendMessageToRelay("version", clientVersion); // this will request all data for layouts
         requestScreens();
-        sendMessageToRelay("start", null, "logwatcher");
+        sendMessageToRelay("start", { mode: operatingMode }, "logwatcher");
         sendUsedLayouts();
     };
 
@@ -113,6 +153,7 @@ async function connectWebSocket() {
      */
     ws.onmessage = (event) => {
         const message = parseAndLogMessage(event.data);
+        if (!acceptRelayMessage(operatingMode, message)) return;
         switch (message.type) {
             case "version":
                 sendMessageToRelay("version", clientVersion); // reply with client version
@@ -131,6 +172,12 @@ async function connectWebSocket() {
                 };
                 sendDataToWindow('settings', _settingsVer, _settingsData);
                 break;
+            case 'log':
+                if (operatingMode === 'standalone' && typeof message.data === 'string') {
+                    void standaloneStream?.command('log', message.data)
+                        .catch(error => console.error('Standalone game log processing failed', error));
+                }
+                break;
             case "stream":
                 _streamVer++;
                 _streamData = applyDelta(_streamData, message.data);
@@ -139,7 +186,7 @@ async function connectWebSocket() {
             case "server-status":
                 if (_settingsData.ws) {
                     _settingsVer++;
-                    _settingsData.ws.extensionStatus = message.data.connectedClients.includes('chrome-extension') ? 'Connected' : 'Disconnected';
+                    _settingsData.ws.extensionStatus = operatingMode === 'standalone' ? 'Not used in standalone mode' : message.data.connectedClients.includes('chrome-extension') ? 'Connected' : 'Disconnected';
                     sendDataToWindow('settings', _settingsVer, _settingsData);
                 }
                 break;
@@ -209,6 +256,10 @@ async function connectWebSocket() {
 // A helper function to send data TO the extension
 // This is the "sender" part of the loop
 function sendMessageToRelay(type: string, payload: any, to = "chrome-extension") {
+    if (!allowRelayDestination(operatingMode, to)) {
+        void standaloneStream?.command(type, payload).catch(error => console.error('Standalone stream action failed', error));
+        return;
+    }
     if (ws && ws.readyState === WebSocket.OPEN) {
         const message = {
             type: type,
@@ -262,6 +313,26 @@ const _pollIntervalId = setInterval(async () => {
                         break;
                     case "set-dev-manifest-url":
                         Updater.setDevManifestUrl(message.payload.url);
+                        break;
+                    case 'restart-for-mode':
+                        await Socket.exit();
+                        await Neutralino.app.restartProcess();
+                        await Neutralino.app.exit();
+                        break;
+                    case 'account-sign-in':
+                        if (operatingMode === 'standalone') void standaloneAccount?.signIn();
+                        break;
+                    case 'account-sign-out':
+                        if (operatingMode === 'standalone') void standaloneAccount?.signOut().catch(() => standaloneAccount?.reportError());
+                        break;
+                    case 'account-refresh':
+                        if (operatingMode === 'standalone') void standaloneAccount?.refresh().catch(() => standaloneAccount?.reportError());
+                        break;
+                    case 'account-monitoring':
+                        if (operatingMode === 'standalone') await standaloneAccount?.setMonitoring(message.payload.enabled === true).catch(() => standaloneAccount?.reportError());
+                        break;
+                    case 'account-interval':
+                        if (operatingMode === 'standalone') await standaloneAccount?.setInterval(Number(message.payload.seconds)).catch(() => standaloneAccount?.reportError());
                         break;
                     case "set-settings":
                         const logPath = message.payload.logPath;
@@ -343,15 +414,40 @@ async function killRelay() {
 
 const Socket = {
     init: async () => {
+        operatingMode = (await readClientSettings()).operatingMode ?? 'extension';
         // clear kill signal
         Neutralino.storage.setData(STORE_STREAM, null!);
         Neutralino.storage.setData(STORE_SETTINGS, null!);
+        if (operatingMode === 'standalone') {
+            try {
+                standaloneAccount = new StandaloneAccountController({
+                    settings: new StandaloneStorage(nativeStorage, 'account-settings'),
+                    makeWorker: () => new StandaloneAccountWorker(),
+                    makeBackend: (avatar, worker, onStatus, onInventory) => new StandaloneBackend({
+                        avatarName: avatar, storage: nativeStorage, request: worker.request, onStatus, onInventory,
+                    }),
+                    setStream: setStandaloneStream,
+                    onState: state => {
+                        _settingsData.account = state;
+                        void sendDataToWindow('settings', ++_settingsVer, _settingsData);
+                    },
+                });
+                await standaloneAccount.initialize();
+                await setStandaloneStream();
+            } catch (error) {
+                console.error('Standalone stream could not start', error);
+            }
+        }
+        if (exiting) return;
         await startRelayIfNotRunning();
         await connectWebSocket();
         _screenRefreshIntervalId = setInterval(requestScreens, SCREEN_REFRESH_INTERVAL);
     },
     exit: async () => {
         exiting = true;
+        ++streamGeneration;
+        await standaloneAccount?.stop();
+        await standaloneStream?.stop();
         // stop polling, reconnect, and update timers
         clearInterval(_pollIntervalId);
         if (_screenRefreshIntervalId !== null) {
@@ -366,7 +462,7 @@ const Socket = {
         // send kill signal
         await sendDataToWindow(STORE_STREAM, Infinity, { kill: true });
         await sendDataToWindow(STORE_SETTINGS, Infinity, { kill: true });
-        closeWebSocket();
+        closeWebSocket?.();
         await killRelay();
     }
 }

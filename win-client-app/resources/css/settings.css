@@ -42,7 +42,8 @@ label {
 
 /* ─── Inputs ──────────────────────────────────────────────────────────────── */
 input[type="text"],
-input[type="number"] {
+input[type="number"],
+select {
     box-sizing: border-box;
     font-family: inherit;
     font-size: 12px;

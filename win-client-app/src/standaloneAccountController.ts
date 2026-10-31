@@ -1,0 +1,154 @@
+import { StandaloneAccountWorker, type AccountStatus } from './standaloneAccountWorker';
+import { StandaloneBackend } from './standaloneBackend';
+import { StandaloneStorage } from './standaloneStorage';
+import type { Inventory } from '../../chrome-extension/src/common/state';
+import type { RefreshStatus } from './standaloneRefresh';
+
+interface AccountState {
+    status: string;
+    avatar?: string;
+    message?: string;
+    lastUpdated?: number;
+    monitoring: boolean;
+    intervalSeconds: number;
+}
+
+interface AccountWorker {
+    start(): Promise<void>;
+    stop(): Promise<void>;
+    signIn(): Promise<AccountStatus>;
+    request: typeof fetch;
+}
+
+interface AccountBackend {
+    loadInventory(): Promise<Inventory[]>;
+    getInventoryManager(): unknown;
+    start(intervalSeconds: number): Promise<void>;
+    stop(): Promise<void>;
+    setInterval(intervalSeconds: number): Promise<void>;
+    requestRefresh(): Promise<void>;
+}
+
+interface AccountOptions {
+    settings: StandaloneStorage;
+    makeWorker(): AccountWorker;
+    makeBackend(avatar: string, worker: AccountWorker, status: (value: RefreshStatus, message?: string) => void, inventory: (value: Inventory[]) => void): AccountBackend;
+    setStream(avatar?: string, manager?: unknown): Promise<void>;
+    onState(state: AccountState): void;
+}
+
+class StandaloneAccountController {
+    private worker?: AccountWorker;
+    private backend?: AccountBackend;
+    private generation = 0;
+    private signingIn = false;
+    private state: AccountState = { status: 'signed-out', monitoring: true, intervalSeconds: 60 };
+
+    constructor(private readonly options: AccountOptions) {}
+
+    async initialize(): Promise<void> {
+        const saved = await this.options.settings.get('monitoring') as { enabled?: boolean; intervalSeconds?: number } | undefined;
+        this.state.monitoring = saved?.enabled !== false;
+        this.state.intervalSeconds = typeof saved?.intervalSeconds === 'number' && Number.isFinite(saved.intervalSeconds) && saved.intervalSeconds >= 60 ? saved.intervalSeconds : 60;
+        this.publish();
+    }
+
+    private publish(update: Partial<AccountState> = {}): void {
+        this.state = { ...this.state, ...update };
+        this.options.onState({ ...this.state });
+    }
+
+    async signIn(): Promise<void> {
+        if (this.signingIn) return;
+        this.signingIn = true;
+        const generation = ++this.generation;
+        let worker: AccountWorker | undefined;
+        try {
+            await this.backend?.stop();
+            this.backend = undefined;
+            await this.worker?.stop();
+            if (generation !== this.generation) return;
+            worker = this.options.makeWorker();
+            this.worker = worker;
+            this.publish({ status: 'signing-in', avatar: undefined, message: undefined });
+            await worker.start();
+            if (generation !== this.generation) { await worker.stop(); return; }
+            const account = await worker.signIn();
+            if (generation !== this.generation) { await worker.stop(); return; }
+            if (account.status !== 'connected') throw new Error('Sign-in was not completed');
+            const backend = this.options.makeBackend(account.avatar, worker,
+                (status, message) => {
+                    if (generation === this.generation) this.publish({ status, message });
+                },
+                list => {
+                    if (generation !== this.generation) return;
+                    const latest = [...list].reverse().find(item => !item.log && Array.isArray(item.itemlist));
+                    if (latest) this.publish({ lastUpdated: latest.meta.date });
+                });
+            this.backend = backend;
+            const history = await backend.loadInventory();
+            if (generation !== this.generation) { await backend.stop(); return; }
+            const latest = [...history].reverse().find(item => !item.log && Array.isArray(item.itemlist));
+            await this.options.setStream(account.avatar, backend.getInventoryManager());
+            if (generation !== this.generation) { await backend.stop(); return; }
+            this.publish({ status: this.state.monitoring ? 'waiting' : 'paused', avatar: account.avatar, lastUpdated: latest?.meta.date, message: undefined });
+            if (this.state.monitoring) await backend.start(this.state.intervalSeconds);
+        } catch {
+            await this.backend?.stop().catch(() => {});
+            await worker?.stop().catch(() => {});
+            if (generation === this.generation) {
+                this.worker = undefined;
+                this.backend = undefined;
+                await this.options.setStream().catch(() => {});
+                this.publish({ status: 'signed-out', avatar: undefined, message: 'Sign-in was cancelled or could not be completed.' });
+            }
+        } finally {
+            this.signingIn = false;
+        }
+    }
+
+    async signOut(): Promise<void> {
+        ++this.generation;
+        await this.backend?.stop();
+        this.backend = undefined;
+        await this.worker?.stop();
+        this.worker = undefined;
+        await this.options.setStream();
+        this.publish({ status: 'signed-out', avatar: undefined, lastUpdated: undefined, message: undefined });
+    }
+
+    async setMonitoring(enabled: boolean): Promise<void> {
+        await this.options.settings.set('monitoring', { enabled, intervalSeconds: this.state.intervalSeconds });
+        this.publish({ monitoring: enabled });
+        if (this.backend) {
+            if (enabled) await this.backend.start(this.state.intervalSeconds);
+            else await this.backend.stop();
+        }
+    }
+
+    async setInterval(seconds: number): Promise<void> {
+        if (!Number.isFinite(seconds) || seconds < 60) throw new Error('Refresh interval must be at least 60 seconds');
+        if (this.backend) await this.backend.setInterval(seconds);
+        await this.options.settings.set('monitoring', { enabled: this.state.monitoring, intervalSeconds: seconds });
+        this.publish({ intervalSeconds: seconds });
+    }
+
+    async refresh(): Promise<void> {
+        await this.backend?.requestRefresh();
+    }
+
+    reportError(): void {
+        this.publish({ status: 'error', message: 'Account action failed. Please try again.' });
+    }
+
+    async stop(): Promise<void> {
+        ++this.generation;
+        await this.backend?.stop();
+        this.backend = undefined;
+        await this.worker?.stop();
+        this.worker = undefined;
+    }
+}
+
+export { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend };
+export type { AccountState };
