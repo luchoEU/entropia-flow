@@ -132,6 +132,62 @@ describe('client layout design system', () => {
         dom.window.close();
     });
 
+    it('omits a legacy mockup section from the preview while retaining the saved specification and reference', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM();
+        const parser = new dom.window.DOMParser();
+        const source = '<h1>Design</h1><p>Purpose</p><h2>Mockup</h2><section><p>Example composition</p></section><h2>Notes</h2><p>Keep this</p>';
+        const theme = { variables: { '--color-text': '#ffffff' }, css: '' };
+        const system = { palettes: [{ id: 'one', name: 'One', colors: { '--color-text': '#ffffff' } }], exampleMarkup: '<button class="flow-button">Real button</button>' };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const preview = designSystemSpecification(source, 'Design', theme, parser, system);
+        const doc = parser.parseFromString(preview, 'text/html');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(doc.body.textContent).not.toContain('Example composition');
+        expect([...doc.querySelectorAll('h2')].map(heading => heading.textContent)).not.toContain('Mockup');
+        expect(doc.body.textContent).toContain('Purpose');
+        expect(doc.body.textContent).toContain('Keep this');
+        expect(doc.querySelector('[data-palette="one"]')).not.toBeNull();
+        expect(doc.querySelector('[data-reference="components"] .flow-button')?.textContent).toBe('Real button');
+        expect(source).toContain('Example composition');
+        dom.window.close();
+    });
+
+    it('renders custom component examples in named table rows', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM();
+        const parser = new dom.window.DOMParser();
+        const source = '<p>Description</p>';
+        const theme = { variables: { '--color-text': '#ffffff' }, css: '.custom-meter { color: red }' };
+        const system = { palettes: [{ id: 'one', name: 'One', colors: theme.variables }], exampleMarkup: '<button class="flow-button">Action</button>', customComponents: { meter: { className: 'custom-meter', css: '.custom-meter{color:red}', exampleMarkup: '<div class="custom-meter">Meter example</div>' } } };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const doc = parser.parseFromString(designSystemSpecification(source, 'Name', theme, parser, system), 'text/html');
+        const row = doc.querySelector('[data-component="custom:meter"]');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(row?.querySelector('th')?.textContent).toBe('meter');
+        expect(row?.querySelector('td .custom-meter')?.textContent).toBe('Meter example');
+        expect(doc.body.textContent).toContain('Description');
+        dom.window.close();
+    });
+
     it('refreshes labeled palette swatches from the design system being previewed', async () => {
         // ============================================================================
         // ARRANGE
@@ -162,7 +218,7 @@ describe('client layout design system', () => {
         expect(dark.querySelector('h4')?.textContent).toBe('Changed dark');
         expect(dark.getAttribute('style')).toContain('--color-accent: #112233');
         expect(dark.querySelector('[data-color="--color-custom"]')?.textContent).toContain('--color-custom');
-        expect(doc.querySelector('[data-palette="active"] [data-color="--color-custom"]')).not.toBeNull();
+        expect(doc.querySelector('[data-palette="active"]')).toBeNull();
         dom.window.close();
     });
 

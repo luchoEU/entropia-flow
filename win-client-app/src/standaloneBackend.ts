@@ -3,6 +3,7 @@ import { ItemsReader } from '../../chrome-extension/src/content/itemsReader';
 import { BalanceReader } from '../../chrome-extension/src/content/balanceReader';
 import InventoryManager from '../../chrome-extension/src/background/inventory/inventory';
 import InventoryStorage from '../../chrome-extension/src/background/inventory/inventoryStorage';
+import ViewSettings from '../../chrome-extension/src/background/settings/viewSettings';
 import type { Inventory } from '../../chrome-extension/src/common/state';
 import type IAlarmManager from '../../chrome-extension/src/chrome/IAlarmManager';
 import { StandaloneAlarm } from './standaloneAlarm';
@@ -19,7 +20,7 @@ interface StandaloneBackendOptions {
     avatarName: string;
     storage: BackendStorage;
     request: typeof fetch;
-    onStatus(status: RefreshStatus, message?: string): void;
+    onStatus(status: RefreshStatus, message?: string, nextRefreshAt?: number): void;
     onInventory(inventory: Inventory[]): void;
     alarm?: IAlarmManager;
     now?: () => number;
@@ -28,6 +29,7 @@ interface StandaloneBackendOptions {
 /** Per-avatar standalone services, independent of the account login mechanism. */
 class StandaloneBackend {
     private readonly manager: InventoryManager;
+    private readonly viewSettings: ViewSettings;
     private readonly refresh: StandaloneRefresh;
 
     constructor(private readonly options: StandaloneBackendOptions) {
@@ -37,6 +39,7 @@ class StandaloneBackend {
         }
         const area = new StandaloneStorage(options.storage, avatar);
         this.manager = new InventoryManager(new InventoryStorage(area));
+        this.viewSettings = new ViewSettings(area);
         this.refresh = new StandaloneRefresh({
             alarm: options.alarm ?? new StandaloneAlarm(),
             request: async signal => {
@@ -45,7 +48,11 @@ class StandaloneBackend {
             },
             save: async inventory => {
                 inventory.avatarName = avatar;
-                const list = await this.manager.onNew(inventory, 0);
+                const boundary = await this.viewSettings.getLast();
+                const list = await this.manager.onNew(inventory, boundary);
+                // Only a newly obtained, valid snapshot can start a fresh session.
+                // Never replace an existing boundary, even if its snapshot is missing.
+                if (!boundary) await this.viewSettings.setLast(inventory.meta.date);
                 options.onInventory(list);
             },
             onStatus: options.onStatus,
@@ -64,6 +71,10 @@ class StandaloneBackend {
 
     getInventoryManager(): InventoryManager {
         return this.manager;
+    }
+
+    getViewSettings(): ViewSettings {
+        return this.viewSettings;
     }
 
     async start(intervalSeconds: number): Promise<void> {

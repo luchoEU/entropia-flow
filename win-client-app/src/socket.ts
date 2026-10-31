@@ -1,3 +1,4 @@
+import { WindowDataPublisher } from './windowDataPublisher';
 import { VoiceRequestOrder } from './voiceRequestOrder';
 import { RelayRecovery } from './relayRecovery';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
@@ -34,13 +35,12 @@ const nativeStorage = {
     getKeys: () => Neutralino.storage.getKeys(),
 };
 
-async function sendDataToWindow(name: string, version: number, data: any) {
-    await Neutralino.storage.setData(name, JSON.stringify(data));
-    await Neutralino.storage.setData(interpolate(STORE_VER, name), version.toString());
+const windowDataPublisher = new WindowDataPublisher((key, value) => Neutralino.storage.setData(key, value));
+function sendDataToWindow(name: string, version: number, data: any): Promise<void> {
+    return windowDataPublisher.send(name, version, data);
 }
 
-sendDataToWindow('screens', 0, {});
-sendDataToWindow('stream', 0, {});
+void sendDataToWindow('screens', 0, {});
 
 let wsData: { port: number, uri: string };
 async function initializeWebSocketData() {
@@ -68,7 +68,7 @@ let _settingsData: SettingsData = {};
 let _streamVer = 0;
 let _streamData: StreamData = {};
 
-async function setStandaloneStream(avatar?: string, manager?: unknown): Promise<void> {
+async function setStandaloneStream(avatar?: string, manager?: unknown, viewSettings?: unknown): Promise<void> {
     const generation = ++streamGeneration;
     await standaloneStream?.stop();
     if (exiting || generation !== streamGeneration) return;
@@ -99,6 +99,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown): Promise<
             if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
             return createDesignGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.5-flash')(system, messages, input, signal);
         },
+        viewSettings,
     );
     standaloneStream = stream;
     await stream.start();
@@ -492,9 +493,10 @@ async function killRelay() {
 const Socket = {
     init: async () => {
         operatingMode = (await readClientSettings()).operatingMode ?? 'extension';
-        // clear kill signal
-        Neutralino.storage.setData(STORE_STREAM, null!);
-        Neutralino.storage.setData(STORE_SETTINGS, null!);
+        // Replace a previous exit signal before publishing the new stream.
+        // Await the reset so it cannot erase a newer standalone snapshot.
+        await sendDataToWindow(STORE_STREAM, ++_streamVer, {});
+        await Neutralino.storage.setData(STORE_SETTINGS, null!);
         if (operatingMode === 'standalone') {
             try {
                 standaloneAccount = new StandaloneAccountController({
@@ -513,6 +515,8 @@ const Socket = {
                 await setStandaloneStream();
             } catch (error) {
                 console.error('Standalone stream could not start', error);
+                _settingsData.streamError = 'Standalone stream could not start. Please restart the client or check its logs.';
+                await sendDataToWindow('settings', ++_settingsVer, _settingsData);
             }
         }
         if (exiting) return;

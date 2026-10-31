@@ -4,8 +4,8 @@ import { Inventory } from "../../common/state"
 
 class ViewSettings {
     private storage: IStorageArea
-    private last: number | null
-    private webSocketUrl: string | null
+    private last: number | null | undefined
+    private webSocketUrl: string | null | undefined
     public onChanged?: () => Promise<void>
 
     constructor(storage: IStorageArea) {

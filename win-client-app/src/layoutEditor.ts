@@ -1,6 +1,6 @@
 import { setupLiveVoice } from './liveVoiceControl';
 import { applyDocumentTheme, buildClientTheme, themedSpecification, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
-import { setupLayoutWindowChrome } from './layoutWindowChrome';
+import { setEditorReadonly, setupLayoutWindowChrome } from './layoutWindowChrome';
 import { getLayoutSpecification } from '../../chrome-extension/src/stream/defaultLayouts';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
@@ -24,6 +24,7 @@ let stopThemeWatch: (() => void) | undefined;
 let localError = '';
 let lastMessages = '';
 let stopVoice: (() => void) | undefined;
+let wasReadonly = false;
 let poll: ReturnType<typeof setInterval> | undefined;
 
 function send(type: string, payload: unknown) { return sendMessageToMain(type, payload, 'chrome-extension'); }
@@ -46,6 +47,7 @@ async function openChat() {
         center: true, hidden: false, exitProcessOnClose: true,
     } as any, settings));
 }
+function editControl<T extends HTMLElement>(element: T): T { element.dataset.editorEdit = ''; element.hidden = true; return element; }
 function renderShell() {
     if (!chat) setupLayoutWindowChrome(document, app, {
         close: () => Neutralino.app.exit(),
@@ -57,22 +59,23 @@ function renderShell() {
     app.classList.add('flow-panel', 'flow-text');
     const heading = document.createElement('h1'); heading.classList.add('flow-heading'); heading.id = 'title'; heading.textContent = chat ? 'Layout conversation' : 'Layout specification'; app.append(heading);
     const status = document.createElement('div'); status.id = 'status'; status.textContent = 'Loading…'; app.append(status);
+    const notice = document.createElement('p'); notice.dataset.editorReadonly = ''; notice.hidden = true; notice.textContent = 'Read-only. Clone this layout to edit it.'; app.append(notice);
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
     if (chat) {
-        toolbar.append(button('Clear conversation', () => send('clear-layout-conversation', { id })));
+        toolbar.append(editControl(button('Clear conversation', () => send('clear-layout-conversation', { id }))));
         const messages = document.createElement('div'); messages.id = 'messages'; app.append(messages);
-        const form = document.createElement('form');
+        const form = editControl(document.createElement('form'));
         const input = document.createElement('textarea'); input.placeholder = 'Describe the layout or ask for a change…'; input.setAttribute('aria-label', 'Message');
         const submit = document.createElement('button'); submit.classList.add('flow-button'); submit.textContent = 'Send'; submit.type = 'submit';
         form.append(input, submit); form.addEventListener('submit', event => { event.preventDefault(); const text = input.value.trim(); if (text) { localError = ''; input.value = ''; void send('layout-agent-message', { id, input: text }).catch(showError); } }); app.append(form);
     } else {
-        const chatButton = button('Open chat', openChat); chatButton.id = 'open-chat'; toolbar.append(chatButton);
-        const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; toolbar.append(voice);
-        const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(voiceStatus);
+        const chatButton = button('Open chat', openChat); chatButton.id = 'open-chat'; toolbar.append(editControl(chatButton));
+        const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; toolbar.append(editControl(voice));
+        const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(editControl(voiceStatus));
         stopVoice = setupLiveVoice(voice, voiceStatus, 'layout', () => id, () => storage.loadLayoutConversation(id));
         const undo = button('Undo', () => send('undo-layout', { id })); undo.id = 'undo';
         const redo = button('Redo', () => send('redo-layout', { id })); redo.id = 'redo';
-        toolbar.append(undo, redo, button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })));
+        toolbar.append(editControl(undo), editControl(redo), button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })));
         const frame = document.createElement('iframe'); frame.id = 'spec'; frame.title = 'Layout specification'; frame.setAttribute('sandbox', ''); app.append(frame);
     }
 }
@@ -82,6 +85,9 @@ async function refresh() {
     if (!layout) { showError('This layout is no longer available.'); return; }
     document.title = chat ? `${layout.name} conversation` : `${layout.name} specification`;
     document.getElementById('title')!.textContent = document.title;
+    if (layout.readonly && !wasReadonly) stopVoice?.();
+    wasReadonly = !!layout.readonly;
+    setEditorReadonly(app, wasReadonly);
     const status = await storage.loadLayoutAgentStatus(id);
     document.getElementById('status')!.textContent = localError || (status.state === 'error' ? `Error: ${status.detail ?? 'Please retry.'}` : status.state === 'updating' ? 'Updating…' : 'Ready');
     if (chat) {
@@ -98,10 +104,6 @@ async function refresh() {
             container.scrollTop = container.scrollHeight;
         }
     } else {
-        for (const control of ['open-chat', 'voice', 'undo', 'redo']) {
-            const element = document.getElementById(control) as HTMLButtonElement;
-            if (element) element.disabled = !!layout.readonly;
-        }
         const spec = getLayoutSpecification(id, layout) || (layout.readonly ? '<h1>Specification unavailable</h1><p>Clone this layout to describe and edit it.</p>' : '<h1>Describe your layout</h1><p>Open chat or start voice to describe its goal, the data to show, and its appearance.</p>');
         if (spec !== lastSpec) { lastSpec = spec; (document.getElementById('spec') as HTMLIFrameElement).srcdoc = currentTheme ? themedSpecification(spec, currentTheme) : spec; }
     }

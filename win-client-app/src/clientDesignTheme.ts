@@ -1,4 +1,4 @@
-import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, matchPalette, type DesignState, type DesignSystem } from './overlayDesignSystems';
+import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, STANDARD_COMPONENT_CLASSES, matchPalette, type DesignState, type DesignSystem } from './overlayDesignSystems';
 import { StandaloneStorage } from './standaloneStorage';
 
 export interface ClientTheme { variables: Record<string, string>; css: string }
@@ -105,16 +105,29 @@ export function designSystemSpecification(source: string, name: string, theme: C
     const heading = doc.body.firstElementChild;
     const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
     if (heading?.tagName === 'H1' && normalize(heading.textContent ?? '') === normalize(name)) heading.remove();
+    // Omit legacy authored mockup sections from the preview without changing saved HTML.
+    for (const title of Array.from(doc.body.querySelectorAll('h1,h2,h3,h4,h5,h6'))) {
+        if (!title.isConnected || !/^mock[ -]?up$/i.test((title.textContent ?? '').trim())) continue;
+        const level = Number(title.tagName.slice(1));
+        let next = title.nextSibling;
+        while (next) {
+            const following = next.nextSibling;
+            if (next.nodeType === 1 && /^H[1-6]$/.test((next as Element).tagName) && Number((next as Element).tagName.slice(1)) <= level) break;
+            next.parentNode?.removeChild(next);
+            next = following;
+        }
+        title.remove();
+    }
     if (system) {
         const style = doc.createElement('style');
-        style.textContent = `.generated-reference{margin-top:2rem}.generated-reference h2{margin-top:1.5rem}.generated-palettes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.75rem}.generated-palette{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:.35rem;padding:.75rem}.generated-palette h4{margin:0 0 .6rem}.generated-colors{display:grid;gap:.3rem}.generated-color{display:flex;align-items:center;gap:.4rem}.generated-color code{font-size:.8em;overflow-wrap:anywhere}.generated-swatch{display:inline-block;width:1.5rem;height:1.5rem;flex:none;border:1px solid var(--color-border);border-radius:.2rem}.generated-examples{display:grid;gap:.75rem}.generated-spacing-content{outline:1px dashed var(--color-accent)}.generated-spacing-content span{outline:1px dashed var(--color-accent)}.generated-components{display:grid;gap:.75rem;justify-items:start}.generated-components>*{max-width:100%}`;
+        style.textContent = `.generated-reference{margin-top:2rem}.generated-reference>h2{margin-top:1.5rem}.generated-palettes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.75rem}.generated-palette{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:.35rem;padding:.75rem}.generated-palette h4{margin:0 0 .6rem}.generated-colors{display:grid;gap:.3rem}.generated-color{display:flex;align-items:center;gap:.4rem}.generated-color code{font-size:.8em;overflow-wrap:anywhere}.generated-swatch{display:inline-block;width:1.5rem;height:1.5rem;flex:none;border:1px solid var(--color-border);border-radius:.2rem}.generated-examples{display:grid;gap:.75rem}.generated-spacing-content{outline:1px dashed var(--color-accent)}.generated-spacing-content span{outline:1px dashed var(--color-accent)}.generated-control-table{width:100%;border-collapse:collapse}.generated-control-table>tbody>tr>th,.generated-control-table>tbody>tr>td{padding:.65rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--color-border)}.generated-control-table>tbody>tr>th{width:10rem}.generated-control-table>tbody>tr>td>*{max-width:100%}`;
         doc.head.append(style);
         const reference = doc.createElement('section'); reference.className = 'generated-reference'; reference.setAttribute('aria-label', 'Generated visual style reference');
         reference.innerHTML = `<h2>Visual style reference</h2><h3>Palette colors</h3><p>Swatches show the current palette values.</p><div class="generated-palettes"></div><section data-reference="typography"><h3>Typography</h3><div class="generated-examples"><h2 class="flow-heading">Heading</h2><p class="flow-text">Body text <strong>and emphasis</strong></p><span class="flow-label">Label</span><span class="flow-muted">Muted supporting text</span></div></section><section data-reference="spacing"><h3>Spacing</h3><p>The outlines show the actual spacing of the shared panel and labeled-value components.</p><div class="generated-examples"><div class="flow-panel"><div class="generated-spacing-content">Panel content and padding</div></div><div class="flow-labeled-value generated-spacing-content"><span class="flow-value-label">Label</span><span class="flow-value">42</span><span class="flow-unit">PED</span></div></div></section><section data-reference="borders"><h3>Borders and corners</h3><div class="generated-examples"><div class="flow-panel">Panel border and corners</div><hr class="flow-separator"><table class="flow-table"><thead><tr><th>Table border</th></tr></thead><tbody><tr><td>Example</td></tr></tbody></table></div></section><section data-reference="components"><h3>Components</h3><p>Examples use the design system’s shared markup and styles.</p><div class="generated-components"></div></section>`;
         const palettes = reference.querySelector('.generated-palettes')!;
-        const addPalette = (id: string, label: string, colors: Record<string, string>, active = false) => {
+        const addPalette = (id: string, label: string, colors: Record<string, string>) => {
             const section = doc.createElement('section'); section.className = 'generated-palette'; section.dataset.palette = id;
-            if (!active) for (const [key, value] of Object.entries(colors)) section.style.setProperty(key, value);
+            for (const [key, value] of Object.entries(colors)) section.style.setProperty(key, value);
             const title = doc.createElement('h4'); title.textContent = label; section.append(title);
             const list = doc.createElement('div'); list.className = 'generated-colors';
             for (const color of Object.keys(colors)) {
@@ -124,10 +137,36 @@ export function designSystemSpecification(source: string, name: string, theme: C
             }
             section.append(list); palettes.append(section);
         };
-        addPalette('active', 'Active palette', theme.variables, true);
         for (const palette of system.palettes) addPalette(palette.id, palette.name, palette.colors);
         const components = reference.querySelector('.generated-components')!;
-        components.innerHTML = system.exampleMarkup + Object.values(system.customComponents ?? {}).map(component => component.exampleMarkup).join('');
+        const examples = doc.createElement('template'); examples.innerHTML = system.exampleMarkup;
+        const table = doc.createElement('table'); table.className = 'flow-table generated-control-table';
+        const head = doc.createElement('thead'); head.innerHTML = '<tr><th scope="col">Component</th><th scope="col">Example</th></tr>'; table.append(head);
+        const rows = doc.createElement('tbody'); table.append(rows);
+        const labels: Record<string, string> = {
+            'flow-heading': 'Heading', 'flow-text': 'Text', 'flow-label': 'Label', 'flow-labeled-value': 'Labeled value',
+            'flow-panel': 'Panel', 'flow-list': 'List', 'flow-table': 'Table', 'flow-progress': 'Progress indicator',
+            'flow-button': 'Button', 'flow-status': 'Status indicator', 'flow-image': 'Image', 'flow-separator': 'Separator',
+            'flow-media': 'Audio/video media', 'flow-toggle': 'Toggle', 'flow-badge': 'Badge', 'flow-select': 'Select',
+        };
+        const addRow = (id: string, label: string, example: Node | null) => {
+            const row = doc.createElement('tr'); row.dataset.component = id;
+            const name = doc.createElement('th'); name.scope = 'row'; name.textContent = label;
+            const cell = doc.createElement('td');
+            if (example) cell.append(example.cloneNode(true)); else cell.textContent = 'Example unavailable';
+            row.append(name, cell); rows.append(row);
+        };
+        for (const component of STANDARD_COMPONENT_CLASSES) {
+            const found = examples.content.querySelectorAll(`.${component}`);
+            const preview = doc.createDocumentFragment();
+            for (const element of Array.from(found)) preview.append(element.cloneNode(true));
+            addRow(component, labels[component], found.length ? preview : null);
+        }
+        for (const [name, component] of Object.entries(system.customComponents ?? {})) {
+            const custom = doc.createElement('template'); custom.innerHTML = component.exampleMarkup;
+            addRow(`custom:${name}`, name, custom.content);
+        }
+        components.append(table);
         doc.body.append(reference);
     }
     return `<!doctype html>${doc.documentElement.outerHTML}`;

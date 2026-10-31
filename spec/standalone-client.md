@@ -81,7 +81,7 @@ Use the WebView2 Runtime already required by the Windows client. If it is unavai
 
 Do not assume session cookies alone are sufficient: verify the actual login, initial inventory, subsequent refresh, expiry, and restart behavior, including any tokens or page initialization required by the site. Preserve the existing handling of rate limits and refresh intervals; avoid concurrent duplicate refreshes. Recover from transient network failures without requiring a new login unless authentication has actually expired. Do not bypass site authentication or access controls.
 
-Persist the monitoring state and chosen interval. The interval control must respect the extension's existing minimum wait and longer backoffs for rate limits or access blocks. Pausing stops automatic inventory refreshes; resuming follows those same timing rules.
+Persist the monitoring state and chosen interval. After a successful sign-in, start the initial inventory refresh immediately when no saved or in-memory wait applies; otherwise honor the existing deadline. The interval control must respect the extension's existing minimum wait and longer backoffs for rate limits or access blocks. Pausing stops automatic inventory refreshes; resuming follows those same timing rules. Settings show a live countdown only when a real next refresh is scheduled, including a retry after a temporary failure; hide it while paused, refreshing, signed out, authentication is required, or scheduling has failed.
 
 The user enters credentials only into the account site's login interface. The application must not record passwords, authentication tokens, or cookies in logs, diagnostics, or UI. Restrict persisted session data to the local user and clear it on sign out. Keep native application privileges and the authenticated account page separated; expose only the narrow communication needed for account monitoring.
 
@@ -97,6 +97,8 @@ Confirm login with an authenticated request and identify the account before sele
 | Account integration | Obtain inventory and balance through the authenticated session, parse responses with existing rules where applicable, and communicate status and results to the background services. |
 | Local data | Persist standalone settings, inventory history, role data, and layouts under separate Neutralino storage keys. Validate storage capacity and update performance; protect account-session secrets separately. |
 | Client communication | Reuse existing local messaging and relay mechanisms where suitable to connect the interface, services, game-log reader, and overlays. Maintain a single authoritative inventory and avoid duplicate processing. |
+
+For a standalone avatar with no selected inventory session boundary, the first successful new inventory refresh selects that snapshot as the baseline. Do not infer a start from older history, replace an existing boundary, or create a baseline from failed refreshes. Retain the selected snapshot during history pruning and publish the boundary to the running stream. Store it in the avatar's own namespace. If a previously selected baseline is missing from history, preserve the boundary and report the session as unavailable rather than silently starting a new session. Standalone session reset controls are not yet available.
 
 Existing interfaces in `chrome-extension/src/background/wiring.ts` provide a starting point for desktop adapters. Preserve the existing client security boundaries when hosting remote account content.
 

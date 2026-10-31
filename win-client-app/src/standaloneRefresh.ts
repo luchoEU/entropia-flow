@@ -8,7 +8,7 @@ interface RefreshDependencies {
     alarm: IAlarmManager;
     request(signal: AbortSignal): Promise<Inventory>;
     save(inventory: Inventory): Promise<void>;
-    onStatus(status: RefreshStatus, message?: string): void;
+    onStatus(status: RefreshStatus, message?: string, nextRefreshAt?: number): void;
     now(): number;
     loadDeadline?(): Promise<number | undefined>;
     saveDeadline?(deadline: number): Promise<void>;
@@ -22,6 +22,12 @@ class StandaloneRefresh {
     private generation = 0;
     private abort?: AbortController;
     private pending?: Promise<void>;
+    private status: RefreshStatus = 'paused';
+    private message?: string;
+
+    private report(status: RefreshStatus, message?: string, nextRefreshAt?: number): void {
+        this.status = status; this.message = message; this.deps.onStatus(status, message, nextRefreshAt);
+    }
 
     constructor(private readonly deps: RefreshDependencies) {
         deps.alarm.listen(async () => {
@@ -32,16 +38,23 @@ class StandaloneRefresh {
 
     async start(intervalSeconds: number): Promise<void> {
         this.validateInterval(intervalSeconds);
-        await this.stop();
+        const stopping = this.stop();
+        const generation = this.generation;
+        await stopping;
+        if (generation !== this.generation) return;
         const savedDeadline = await this.deps.loadDeadline?.();
+        if (generation !== this.generation) return;
         if (typeof savedDeadline === 'number' && Number.isFinite(savedDeadline)) {
             this.nextAllowed = Math.max(this.nextAllowed, savedDeadline);
         }
         this.running = true;
         this.intervalSeconds = intervalSeconds;
-        this.nextAllowed = Math.max(this.nextAllowed, this.deps.now() + MIN_REFRESH_SECONDS * 1000);
-        this.deps.onStatus('waiting');
-        await this.schedule();
+        if (this.nextAllowed <= this.deps.now()) {
+            await this.refresh();
+        } else {
+            this.report('waiting');
+            await this.schedule();
+        }
     }
 
     async setInterval(intervalSeconds: number): Promise<void> {
@@ -61,11 +74,11 @@ class StandaloneRefresh {
 
     async stop(): Promise<void> {
         this.running = false;
-        ++this.generation;
+        const generation = ++this.generation;
         this.abort?.abort();
         await this.deps.alarm.end();
         await this.pending;
-        this.deps.onStatus('paused');
+        if (generation === this.generation) this.report('paused');
     }
 
     async refresh(manual = false): Promise<void> {
@@ -89,7 +102,20 @@ class StandaloneRefresh {
     }
 
     private async runRefresh(generation: number, controller: AbortController, manual: boolean): Promise<void> {
-        this.deps.onStatus('refreshing');
+        this.report('refreshing');
+        // Reserve the minimum wait before contacting the service so a crash or
+        // cancellation cannot immediately trigger another request on restart.
+        this.nextAllowed = this.deps.now() + Math.max(this.intervalSeconds, MIN_REFRESH_SECONDS, manual ? AFTER_MANUAL_WAIT_SECONDS : 0) * 1000;
+        try {
+            await this.deps.saveDeadline?.(this.nextAllowed);
+        } catch {
+            if (this.isCurrent(generation)) {
+                this.running = false;
+                this.report('error', 'Could not save refresh timing. Please retry.');
+            }
+            return;
+        }
+        if (!this.isCurrent(generation)) return;
         try {
             const inventory = await this.deps.request(controller.signal);
             if (!this.isCurrent(generation)) return;
@@ -97,21 +123,21 @@ class StandaloneRefresh {
                 const message = inventory.log?.message || 'Invalid inventory response';
                 if (message === STRING_PLEASE_LOG_IN) {
                     this.running = false;
-                    this.deps.onStatus('sign-in-required', message);
+                    this.report('sign-in-required', message);
                     return;
                 }
                 this.nextAllowed = this.deps.now() + Math.max(this.intervalSeconds, inventory.waitSeconds ?? 0, manual ? AFTER_MANUAL_WAIT_SECONDS : 0) * 1000;
-                this.deps.onStatus('error', message);
+                this.report('error', message);
             } else {
                 await this.deps.save(inventory);
                 if (!this.isCurrent(generation)) return;
                 this.nextAllowed = this.deps.now() + Math.max(this.intervalSeconds, inventory.waitSeconds ?? 0, manual ? AFTER_MANUAL_WAIT_SECONDS : 0) * 1000;
-                this.deps.onStatus('connected');
+                this.report('connected');
             }
         } catch {
             if (!this.isCurrent(generation)) return;
             this.nextAllowed = this.deps.now() + Math.max(this.intervalSeconds, manual ? AFTER_MANUAL_WAIT_SECONDS : 0) * 1000;
-            this.deps.onStatus('error', 'Inventory refresh failed. Please retry.');
+            this.report('error', 'Inventory refresh failed. Please retry.');
         }
         if (this.isCurrent(generation)) await this.schedule();
     }
@@ -126,10 +152,21 @@ class StandaloneRefresh {
             await this.deps.saveDeadline?.(this.nextAllowed);
         } catch (error) {
             this.running = false;
-            this.deps.onStatus('error', 'Could not save refresh timing. Please retry.');
+            this.report('error', 'Could not save refresh timing. Please retry.');
             throw error;
         }
-        if (this.running) await this.deps.alarm.start(Math.max(1, Math.ceil((this.nextAllowed - this.deps.now()) / 1000)));
+        if (this.running) {
+            const seconds = Math.max(1, Math.ceil((this.nextAllowed - this.deps.now()) / 1000));
+            const deadline = this.deps.now() + seconds * 1000;
+            try {
+                await this.deps.alarm.start(seconds);
+                if (this.running) this.report(this.status, this.message, deadline);
+            } catch (error) {
+                this.running = false;
+                this.report('error', 'Could not schedule the next refresh. Please retry.');
+                throw error;
+            }
+        }
     }
 }
 

@@ -27,6 +27,13 @@ export function designSystemHistoryButtons(doc: Document, onAction: (command: st
     });
 }
 
+/** Hide editing controls and announce the read-only state without affecting viewing. */
+export function setEditorReadonly(root: ParentNode, readonly: boolean): void {
+    for (const element of Array.from(root.querySelectorAll<HTMLElement>('[data-editor-edit]'))) element.hidden = readonly;
+    const notice = root.querySelector<HTMLElement>('[data-editor-readonly]');
+    if (notice) notice.hidden = !readonly;
+}
+
 type Size = { width: number; height: number };
 interface ChromeApi {
     close(): Promise<void>;

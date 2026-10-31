@@ -1,4 +1,4 @@
-import { LatestRenderQueue, StreamAvailability } from './streamAvailability';
+import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
 import { styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
 import { render as clientRender, applyDelta } from "clientStream";
@@ -144,9 +144,8 @@ let _clientTheme: DesignState | undefined;
 let _stopThemeWatch: (() => void) | undefined;
 function setStandaloneMenu(value: boolean) {
     _standaloneMenu = value;
-    const wasWaiting = _availability.waiting;
     _availability.setMode(value);
-    if (!wasWaiting && _availability.waiting) void renderWaiting();
+    if (_availability.waiting) void renderWaiting();
     if (!_stopThemeWatch) _stopThemeWatch = watchClientDesignTheme(state => {
         _clientTheme = state;
         if (!_availability.waiting && _lastData.layouts[_layoutId]) { _lastActionLayoutId = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); }
@@ -191,8 +190,7 @@ let _lastData: StreamWindowRenderData = {
                     <div style="margin: 10px;">
                         <div style="font-size: 20px; font-weight: bold;">Entropia Flow</div>
                         <div style="font-size: 14px; margin-left: 10px;">
-                            {{#uri}}Waiting for connection...{{/uri}}
-                            {{^uri}}Loading...{{/uri}}
+                            {{waitingMessage}}
                         </div>
                     </div>
                     {{#uri}}
@@ -662,7 +660,8 @@ function settingsChanged(payload: SettingsData) {
 
 async function renderWaiting() {
     _availability.waiting = true;
-    receive({ commonData: { uri: _settings.ws?.uri, img: { logo: '/img/flow128.png', copy: '/img/copy.png', loading: '/img/loading.gif' } } });
+    const waiting = waitingPresentation(_standaloneMenu, _settings.ws?.uri, _settings.streamError);
+    receive({ commonData: { uri: waiting.uri ?? null, waitingMessage: waiting.message, img: { logo: '/img/flow128.png', copy: '/img/copy.png', loading: '/img/loading.gif' } } });
     await render({ layoutId: WAITING_LAYOUT_ID });
 }
 

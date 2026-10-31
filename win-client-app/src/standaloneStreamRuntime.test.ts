@@ -3,6 +3,8 @@ import { StandaloneStreamRuntime } from './standaloneStreamRuntime';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { StandaloneStorage } from './standaloneStorage';
 import { OverlayDesignSystems } from './overlayDesignSystems';
+import { StandaloneBackend } from './standaloneBackend';
+import { URL_MY_ITEMS_DATA } from '../../chrome-extension/src/common/const';
 import { createStandaloneStream } from '../../chrome-extension/src/stream/standaloneStream';
 
 describe('standalone stream runtime', () => {
@@ -46,6 +48,49 @@ describe('standalone stream runtime', () => {
         expect(sent.some(delta => delta.layouts?.copy?.name === 'Copy')).toBe(true);
         expect(sent.some(delta => delta.layouts?.copy?.cssTemplate?.includes('--color-text:'))).toBe(true);
         expect(sent.some(delta => delta.layouts?.['entropiaflow.default']?.cssTemplate?.includes('--color-text:'))).toBe(true);
+    });
+
+    it('publishes a new baseline to an already running standalone stream', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const alarm = { listen: () => {}, start: async () => {}, end: async () => true,
+            getTimeLeft: async () => undefined, isActive: async () => true };
+        const request: typeof fetch = async input => ({ ok: true, status: 200, json: async () => input === URL_MY_ITEMS_DATA
+            ? { items: [{ id: 1, name: 'Test Item', quantity: 1, value: 2.5, container: 'Storage' }] }
+            : { statusCode: 200, accountBalance: 10 } }) as Response;
+        const backend = new StandaloneBackend({ avatarName: 'First Full Avatar', storage, request, alarm,
+            onStatus: () => {}, onInventory: () => {} });
+        const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+        await api.createLayout('baseline-test', { name: 'Baseline', author: '', lastModified: 1,
+            backgroundType: 0, htmlTemplate: '{{inventorySessionBoundary}}', cssTemplate: '' });
+        const sent: any[] = [];
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+            new StandaloneStorage(storage, 'First Full Avatar'), async delta => { sent.push(delta); },
+            backend.getInventoryManager(), undefined, undefined, undefined, backend.getViewSettings());
+        await runtime.start();
+        await runtime.command('used-layouts', ['baseline-test', 'entropiaflow.hunt']);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await backend.start(60);
+        await new Promise(resolve => setTimeout(resolve, 400));
+        const inventory = await backend.loadInventory();
+        await runtime.stop();
+        await backend.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent.some(delta => delta.commonData?.inventorySessionBoundary === inventory[0].meta.date)).toBe(true);
+        expect(sent.some(delta => delta.layoutData?.['entropiaflow.hunt']?.huntingAvailable === true)).toBe(true);
     });
 
     it('records voice in each entity conversation and returns the completed editing result', async () => {

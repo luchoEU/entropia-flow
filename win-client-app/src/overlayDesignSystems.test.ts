@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, REQUIRED_COLORS, matchPalette } from './overlayDesignSystems';
+import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, REQUIRED_COLORS, STANDARD_COMPONENT_CLASSES, matchPalette } from './overlayDesignSystems';
 import { buildClientTheme, designSystemSpecification } from './clientDesignTheme';
 
 function area() {
@@ -55,19 +55,18 @@ describe('overlay design systems', () => {
         // ACT
         // ============================================================================
         const paletteSamples = [...doc.querySelectorAll('[data-palette]')];
-        const activeSamples = doc.querySelector('[data-palette="active"]')!;
 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(paletteSamples.map((sample: Element) => sample.getAttribute('data-palette'))).toEqual(['active', 'dark', 'light']);
+        expect(paletteSamples.map((sample: Element) => sample.getAttribute('data-palette'))).toEqual(['dark', 'light']);
+        expect(doc.querySelector('[data-palette="active"]')).toBeNull();
         for (const color of REQUIRED_COLORS) {
             for (const palette of paletteSamples) {
                 const swatch = palette.querySelector(`[data-color="${color}"]`);
                 expect(swatch?.textContent).toContain(color);
                 expect(swatch?.querySelector('[style]')?.getAttribute('style')).toContain(`var(${color})`);
             }
-            expect(activeSamples.querySelector(`[data-color="${color}"]`)).not.toBeNull();
         }
         expect(doc.querySelector('[data-reference="typography"] .flow-heading')).not.toBeNull();
         expect(doc.querySelector('[data-reference="typography"] .flow-text')).not.toBeNull();
@@ -76,6 +75,15 @@ describe('overlay design systems', () => {
         expect(doc.querySelector('[data-reference="borders"] .flow-panel')).not.toBeNull();
         expect(doc.querySelector('[data-reference="components"] .flow-button')).not.toBeNull();
         expect(doc.querySelector('[data-reference="components"] .flow-table')).not.toBeNull();
+        const rows = [...doc.querySelectorAll('table.generated-control-table > tbody > tr')];
+        expect(rows).toHaveLength(STANDARD_COMPONENT_CLASSES.length);
+        expect(rows.every(row => row.querySelector('th')?.textContent && row.querySelector('td > *'))).toBe(true);
+        expect(doc.querySelector('[data-component="flow-button"] td .flow-button')).not.toBeNull();
+        expect(doc.querySelector('[data-component="flow-select"] td .flow-select')).not.toBeNull();
+        expect(doc.querySelectorAll('[data-component="flow-media"] td .flow-media')).toHaveLength(2);
+        expect(doc.querySelectorAll('[data-component="flow-separator"] td .flow-separator')).toHaveLength(2);
+        expect(doc.body.textContent).not.toContain('Hunt overview');
+        expect(system.specification).not.toContain('Mockup');
         expect(system.exampleMarkup).toContain('flow-button');
         dom.window.close();
     });
@@ -129,6 +137,32 @@ describe('overlay design systems', () => {
         expect(notices).toEqual([]);
     });
 
+
+    it('keeps a valid palette when the background changes and rematches when a system is selected', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        const layouts = { one: { backgroundType: 0 } };
+        await manager.resolve(layouts);
+        const initially = (await manager.load()).layoutPalettes.one;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        layouts.one.backgroundType = 1;
+        await manager.resolve(layouts);
+        const afterBackground = (await manager.load()).layoutPalettes.one;
+        await manager.select(DEFAULT_SYSTEM_ID, layouts);
+        const afterSelection = (await manager.load()).layoutPalettes.one;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initially).toBe('light');
+        expect(afterBackground).toBe('light');
+        expect(afterSelection).toBe('dark');
+    });
 
     it('retains custom-component styling and reports it when switching systems', async () => {
         // ============================================================================

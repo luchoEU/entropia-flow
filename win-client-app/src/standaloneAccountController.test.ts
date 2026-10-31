@@ -19,17 +19,18 @@ describe('standalone account controller', () => {
         // ============================================================================
         const f = fixture();
         const manager = {};
+        const viewSettings = {};
         let started = 0;
         let stopped = 0;
         const worker = { start: async () => {}, stop: async () => { stopped++; }, signIn: async () => ({ status: 'connected' as const, avatar: 'Full Avatar Name' }), request: fetch };
         const backend = {
-            loadInventory: async () => [], getInventoryManager: () => manager,
+            loadInventory: async () => [], getInventoryManager: () => manager, getViewSettings: () => viewSettings,
             start: async (seconds: number) => { started = seconds; }, stop: async () => {},
             setInterval: async () => {}, requestRefresh: async () => {},
         };
         const controller = new StandaloneAccountController({
             settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend,
-            setStream: async (avatar, value) => { f.streams.push([avatar, value]); },
+            setStream: async (avatar, value, settings) => { f.streams.push([avatar, value, settings]); },
             onState: state => f.states.push(state),
         });
         await controller.initialize();
@@ -44,10 +45,39 @@ describe('standalone account controller', () => {
         // ASSERT
         // ============================================================================
         expect(started).toBe(60);
-        expect(f.streams).toEqual([['Full Avatar Name', manager], [undefined, undefined]]);
+        expect(f.streams).toEqual([['Full Avatar Name', manager, viewSettings], [undefined, undefined, undefined]]);
         expect(f.states.some(state => state.avatar === 'Full Avatar Name')).toBe(true);
         expect(f.states.at(-1).status).toBe('signed-out');
         expect(stopped).toBe(1);
+    });
+
+    it('starts inventory monitoring without waiting for slow stream initialization', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const f = fixture();
+        let release!: () => void; let streamStarted!: () => void; let refreshStarted = false;
+        const blockedStream = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { streamStarted = resolve; });
+        const worker = { start: async () => {}, stop: async () => {}, signIn: async () => ({ status: 'connected' as const, avatar: 'Full Avatar Name' }), request: fetch };
+        const backend = { loadInventory: async () => [], getInventoryManager: () => ({}),
+            start: async () => { refreshStarted = true; }, stop: async () => {}, setInterval: async () => {}, requestRefresh: async () => {} };
+        const controller = new StandaloneAccountController({ settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend,
+            setStream: async () => { streamStarted(); await blockedStream; }, onState: state => f.states.push(state) });
+        await controller.initialize();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const signingIn = controller.signIn();
+        await started;
+        const beganWhileStreamBlocked = refreshStarted;
+        release(); await signingIn;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beganWhileStreamBlocked).toBe(true);
     });
 
     it('ignores a verified result arriving after sign-out', async () => {

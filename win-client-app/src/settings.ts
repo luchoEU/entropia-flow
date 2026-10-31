@@ -1,3 +1,4 @@
+import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
 import { applyAccountControls } from "./accountControls";
 import { GeminiKeyAutosave, GeminiModelSelector } from "./geminiModels";
 import { STORE_SETTINGS } from "./const";
@@ -16,6 +17,14 @@ const wsPortElement = document.getElementById('wsPort') as HTMLInputElement;
 const accountSettings = document.getElementById('accountSettings') as HTMLElement;
 const accountStatus = document.getElementById('accountStatus') as HTMLElement;
 const accountLastUpdate = document.getElementById('accountLastUpdate') as HTMLElement;
+const accountNextRefresh = document.getElementById('accountNextRefresh') as HTMLElement;
+let currentAccount: CountdownState | undefined;
+function updateAccountCountdown() {
+    if (!accountNextRefresh) return;
+    const text = accountRefreshCountdown(currentAccount, Date.now());
+    accountNextRefresh.textContent = text; accountNextRefresh.hidden = !text;
+}
+const countdownTimer = setInterval(updateAccountCountdown, 1000);
 const accountSignIn = document.getElementById('accountSignIn') as HTMLButtonElement;
 const accountSignOut = document.getElementById('accountSignOut') as HTMLButtonElement;
 const accountRefresh = document.getElementById('accountRefresh') as HTMLButtonElement;
@@ -38,6 +47,7 @@ async function loadSettings(payload: any) {
         }
         if (payload?.account && accountStatus) {
             const account = payload.account;
+            currentAccount = account; updateAccountCountdown();
             const label = account.status === 'signing-in' ? 'Signing in…'
                 : account.status === 'sign-in-required' ? 'Sign in required'
                 : account.status === 'refreshing' ? 'Refreshing inventory…'
@@ -95,6 +105,7 @@ Neutralino.events.on('ready', () => {
 
 window.addEventListener('beforeunload', () => {
     if (_settingsIntervalId) clearInterval(_settingsIntervalId);
+    clearInterval(countdownTimer);
 });
 
 

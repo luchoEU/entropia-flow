@@ -87,6 +87,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/updateProgressView.test.ts](win-client-app/src/updateProgressView.test.ts) | Update progress control and accessible status coverage |
 | [win-client-app/src/windowSizePreference.ts](win-client-app/src/windowSizePreference.ts) | Overlay user-resize preference tracking |
 | [win-client-app/src/windowSizePreference.test.ts](win-client-app/src/windowSizePreference.test.ts) | Overlay resize, minimization, and restoration coverage |
+| [win-client-app/src/accountRefreshCountdown.ts](win-client-app/src/accountRefreshCountdown.ts) | Scheduled account refresh countdown formatting |
+| [win-client-app/src/accountRefreshCountdown.test.ts](win-client-app/src/accountRefreshCountdown.test.ts) | Countdown timing and unavailable-state coverage |
 | [win-client-app/src/accountControls.ts](win-client-app/src/accountControls.ts) | Account action visibility and sign-in cancellation presentation |
 | [win-client-app/src/accountControls.test.ts](win-client-app/src/accountControls.test.ts) | Account action visibility across session states |
 | [win-client-app/src/geminiModels.ts](win-client-app/src/geminiModels.ts) | Gemini model discovery and Settings selection state |
@@ -106,6 +108,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/voiceRequestOrder.test.ts](win-client-app/src/voiceRequestOrder.test.ts) | Out-of-order voice cancellation coverage |
 | [win-client-app/src/liveVoiceProtocol.ts](win-client-app/src/liveVoiceProtocol.ts) | Gemini Live token, session, and audio wire helpers |
 | [win-client-app/src/liveVoiceProtocol.test.ts](win-client-app/src/liveVoiceProtocol.test.ts) | Live voice authentication and protocol coverage |
+| [win-client-app/src/windowDataPublisher.ts](win-client-app/src/windowDataPublisher.ts) | Ordered publication of shared window data and versions |
+| [win-client-app/src/windowDataPublisher.test.ts](win-client-app/src/windowDataPublisher.test.ts) | Startup publication race and recovery coverage |
 | [win-client-app/src/streamAvailability.ts](win-client-app/src/streamAvailability.ts) | Stream window loading and connection-state coordination |
 | [win-client-app/src/streamAvailability.test.ts](win-client-app/src/streamAvailability.test.ts) | Startup and disconnect availability regression coverage |
 | [win-client-app/src/modeRouting.ts](win-client-app/src/modeRouting.ts) | Isolation of extension traffic in standalone mode |

@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'bun:test';
+import { WindowDataPublisher } from './windowDataPublisher';
+
+describe('window data publication', () => {
+    it('reproduces how overlapping startup writes can replace real layouts with an old empty stream', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values = new Map<string, string>();
+        let release!: () => void;
+        const delayed = new Promise<void>(resolve => { release = resolve; });
+        const write = async (key: string, value: string) => {
+            if (key === 'stream' && value === '{}') await delayed;
+            values.set(key, value);
+        };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const old = write('stream', '{}');
+        await write('stream', JSON.stringify({ layouts: { hunt: {} } }));
+        release(); await old;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(values.get('stream')).toBe('{}');
+    });
+
+    it('publishes each stream and version in order even when the first storage write is delayed', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values = new Map<string, string>(); const writes: string[] = [];
+        let release!: () => void;
+        const delayed = new Promise<void>(resolve => { release = resolve; });
+        const publisher = new WindowDataPublisher(async (key, value) => {
+            if (key === 'stream' && value === '{}') await delayed;
+            values.set(key, value); writes.push(`${key}:${value}`);
+        });
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = publisher.send('stream', 1, {});
+        const current = publisher.send('stream', 2, { layouts: { hunt: {} } });
+        release(); await Promise.all([initial, current]);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(JSON.parse(values.get('stream')!)).toEqual({ layouts: { hunt: {} } });
+        expect(values.get('streamVer')).toBe('2');
+        expect(writes).toEqual(['stream:{}', 'streamVer:1', 'stream:{"layouts":{"hunt":{}}}', 'streamVer:2']);
+    });
+
+    it('allows a later publication after an earlier storage write fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let calls = 0; const values = new Map<string, string>();
+        const publisher = new WindowDataPublisher(async (key, value) => {
+            if (++calls === 1) throw new Error('Storage temporarily unavailable');
+            values.set(key, value);
+        });
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const failed = publisher.send('stream', 1, {});
+        const next = publisher.send('stream', 2, { layouts: {} });
+        const results = await Promise.allSettled([failed, next]);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results.map(result => result.status)).toEqual(['rejected', 'fulfilled']);
+        expect(values.get('streamVer')).toBe('2');
+    });
+});

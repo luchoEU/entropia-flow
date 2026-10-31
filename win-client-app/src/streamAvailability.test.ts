@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { LatestRenderQueue, StreamAvailability } from './streamAvailability';
+import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
 
 const ready = { layouts: { hunt: { name: 'Hunt' } } };
 const standaloneSettings = { ws: { port: 1, uri: 'ws://example', clientStatus: 'Connected', extensionStatus: 'Not used in standalone mode' } };
@@ -92,6 +92,26 @@ describe('stream window availability', () => {
         // ============================================================================
         expect(beforeMode).toBe(false);
         expect(state.waiting).toBe(false);
+    });
+    it('distinguishes standalone startup and failure from a missing extension connection', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const uri = 'ws://example:6522';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const standalone = waitingPresentation(true, uri);
+        const failed = waitingPresentation(true, uri, 'Standalone stream could not start.');
+        const extension = waitingPresentation(false, uri);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(standalone).toEqual({ message: 'Starting standalone stream…', uri: undefined });
+        expect(failed).toEqual({ message: 'Standalone stream could not start.', uri: undefined });
+        expect(extension).toEqual({ message: 'Waiting for connection...', uri });
     });
     it('renders the newest state when an update arrives during an active render', async () => {
         // ============================================================================

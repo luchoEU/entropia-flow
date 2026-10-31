@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { setupLayoutWindowChrome, specificationWindowOptions, designSystemWindowOptions, designSystemWindowUrl, designSystemChatUrl, designSystemHistoryButtons } from './layoutWindowChrome';
+import { setEditorReadonly, setupLayoutWindowChrome, specificationWindowOptions, designSystemWindowOptions, designSystemWindowUrl, designSystemChatUrl, designSystemHistoryButtons } from './layoutWindowChrome';
 
 describe('layout specification window', () => {
     it('uses a borderless overlay window and exposes accessible close and resize controls', async () => {
@@ -98,6 +98,61 @@ describe('layout specification window', () => {
         dom.window.close();
     });
 
+
+    it('lets the focused design preview fill the space left by the controls', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const { readFileSync } = require('fs');
+        const css = readFileSync(`${import.meta.dir}/../resources/css/layoutEditor.css`, 'utf8');
+        const dom = new JSDOM(`<html class="spec-overlay design-overlay design-focused"><head><style>${css}</style></head><body><main id="app"><header class="spec-window-bar">Title</header><div class="toolbar">Controls</div><div role="status">Status</div><iframe id="design-preview"></iframe></main></body></html>`);
+        const doc = dom.window.document;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const app = dom.window.getComputedStyle(doc.getElementById('app'));
+        const preview = dom.window.getComputedStyle(doc.getElementById('design-preview'));
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(app.display).toBe('flex');
+        expect(app.flexDirection).toBe('column');
+        expect(app.overflow).toBe('hidden');
+        expect(preview.flexGrow).toBe('1');
+        expect(preview.minHeight).toBe('0');
+        expect(preview.height).not.toContain('190px');
+        dom.window.close();
+    });
+
+    it('hides editing controls for read-only items while keeping viewing and cloning available', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<main><p data-editor-readonly hidden>Read-only. Clone to edit.</p><button data-editor-edit hidden>Open chat</button><button data-editor-edit hidden>Start voice</button><button data-editor-edit hidden>Undo</button><button data-editor-edit hidden>Redo</button><button data-editor-edit hidden>Clear conversation</button><form data-editor-edit hidden><textarea></textarea></form><button>Open overlay</button><button>Clone</button></main>');
+        const root = dom.window.document.querySelector('main')!;
+        const controls = [...root.querySelectorAll('[data-editor-edit]')] as HTMLElement[];
+        const notice = root.querySelector('[data-editor-readonly]') as HTMLElement;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        setEditorReadonly(root, true);
+        const readOnly = { visible: !notice.hidden, allHidden: controls.every(control => control.hidden) };
+        setEditorReadonly(root, false);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(readOnly).toEqual({ visible: true, allHidden: true });
+        expect(notice.hidden).toBe(true);
+        expect(controls.every(control => !control.hidden)).toBe(true);
+        expect([...root.querySelectorAll('button:not([data-editor-edit])')].every(button => !button.hidden)).toBe(true);
+        dom.window.close();
+    });
 
     it('opens the separate chat for the same design system and dispatches accessible history actions', () => {
         // ============================================================================

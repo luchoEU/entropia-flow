@@ -1,6 +1,6 @@
 import { setupLiveVoice } from './liveVoiceControl';
 import { applyDocumentTheme, buildClientTheme, designSystemSpecification, watchClientDesignTheme } from './clientDesignTheme';
-import { designSystemChatUrl, designSystemHistoryButtons, setupLayoutWindowChrome } from './layoutWindowChrome';
+import { designSystemChatUrl, designSystemHistoryButtons, setEditorReadonly, setupLayoutWindowChrome } from './layoutWindowChrome';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, type DesignState } from './overlayDesignSystems';
@@ -40,6 +40,7 @@ async function openChat() {
         center: true, hidden: false, exitProcessOnClose: true,
     } as any, settings));
 }
+function editControl<T extends HTMLElement>(element: T): T { element.dataset.editorEdit = ''; element.hidden = true; return element; }
 function setup() {
     if (chat) document.body.classList.add('design-chat');
     else if (focused) document.documentElement.classList.add('design-focused');
@@ -53,6 +54,7 @@ function setup() {
     app.classList.add('flow-panel', 'flow-text');
     const title = document.createElement('h1'); title.classList.add('flow-heading'); title.id = 'title'; title.hidden = focused && !chat; title.textContent = 'Overlay design systems'; app.append(title);
     const status = document.createElement('div'); status.id = 'status'; app.append(status);
+    const notice = document.createElement('p'); notice.dataset.editorReadonly = ''; notice.hidden = true; notice.textContent = 'Read-only. Clone this design system to edit it.'; app.append(notice);
     if (!focused && !chat) {
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
     toolbar.append(button('Create', async () => { const id = crypto.randomUUID(); pendingActiveId = id; await send('create-design-system', { id, name: 'New design system' }); }));
@@ -67,18 +69,18 @@ function setup() {
     const editTitle = document.createElement('h2'); editTitle.id = 'edit-title'; app.append(editTitle);
     }
     if (!chat) {
-        const actions = document.createElement('div'); actions.className = 'toolbar'; app.append(actions);
+        const actions = editControl(document.createElement('div')); actions.className = 'toolbar'; app.append(actions);
         const open = button('Open chat', openChat); open.id = 'open-chat'; actions.append(open);
         actions.append(...designSystemHistoryButtons(document, command => { localError = ''; void send(command, { id: activeId }).catch(error); }));
         actions.append(button('Clear conversation', () => send('clear-design-conversation', { id: activeId })));
         const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; actions.append(voice);
-        const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(voiceStatus);
+        const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(editControl(voiceStatus));
         stopVoice = setupLiveVoice(voice, voiceStatus, 'design', () => activeId, () => manager.conversation(activeId));
         const preview = document.createElement('iframe'); preview.id = 'design-preview'; preview.title = 'Design system specification'; preview.setAttribute('sandbox', ''); app.append(preview);
     }
     if (chat || !focused) {
         const messages = document.createElement('div'); messages.id = 'design-messages'; app.append(messages);
-        const form = document.createElement('form'); const input = document.createElement('textarea'); input.id = 'input'; input.placeholder = 'Describe a design change…'; input.setAttribute('aria-label', 'Design system message');
+        const form = editControl(document.createElement('form')); const input = document.createElement('textarea'); input.id = 'input'; input.placeholder = 'Describe a design change…'; input.setAttribute('aria-label', 'Design system message');
         const submit = document.createElement('button'); submit.classList.add('flow-button'); submit.id = 'send'; submit.textContent = 'Send'; submit.type = 'submit'; form.append(input, submit);
         form.addEventListener('submit', event => { event.preventDefault(); const text = input.value.trim(); if (text) { localError = ''; input.value = ''; void send('design-agent-message', { id: activeId, input: text }).catch(error); } }); app.append(form);
     }
@@ -123,6 +125,7 @@ async function refresh() {
     const key = JSON.stringify([state.systems, state.trash, state.selectedId, state.layoutPalettes, streamState.layouts, activeId]);
     if (!focused && !chat && key !== lastList) { lastList = key; populate(state, streamState.layouts); }
     const system = state.systems[activeId];
+    setEditorReadonly(app, !!system.readonly);
     if (voiceSystemId !== activeId || system.readonly) { stopVoice?.(); voiceSystemId = activeId; }
     document.title = chat ? `${system.name} conversation` : system.name;
     document.getElementById('title')!.textContent = chat ? `${system.name} conversation` : system.name;

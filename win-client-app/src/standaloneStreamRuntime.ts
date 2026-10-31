@@ -21,7 +21,7 @@ interface StreamPublisher {
 }
 
 interface StreamLibrary {
-    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown): StreamPublisher;
+    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown, viewSettings?: unknown): StreamPublisher;
 }
 
 function loadStreamLibrary(): Promise<StreamLibrary> {
@@ -59,6 +59,7 @@ class StandaloneStreamRuntime {
         private readonly generateLayout?: GenerateLayout,
         private readonly designSystems?: OverlayDesignSystems,
         private readonly generateDesign?: GenerateDesign,
+        private readonly viewSettings?: unknown,
     ) {}
 
     async start(): Promise<void> {
@@ -68,7 +69,7 @@ class StandaloneStreamRuntime {
         if (!this.active || generation !== this.generation) return;
         this.publisher = library.createStandaloneStream(this.api, this.inventory, async delta => {
             if (this.active) await this.publish(delta);
-        }, this.inventoryManager);
+        }, this.inventoryManager, this.viewSettings);
         await this.publisher.initialize();
         for (const id of Object.keys((await this.api.loadStream()).layouts)) {
             if ((await this.api.loadLayoutAgentStatus(id)).state === 'updating') await this.api.setLayoutAgentStatus(id, { state: 'ready' });

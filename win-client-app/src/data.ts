@@ -1,6 +1,7 @@
 interface ScreenData { }
 
 interface SettingsData {
+    streamError?: string;
     ws?: { port: number, uri: string, clientStatus: string, extensionStatus: string },
     log?: { path: string, status: string }
     account?: {
@@ -8,6 +9,7 @@ interface SettingsData {
         avatar?: string;
         message?: string;
         lastUpdated?: number;
+        nextRefreshAt?: number;
         monitoring: boolean;
         intervalSeconds: number;
     };

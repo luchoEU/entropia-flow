@@ -36,8 +36,7 @@ const standardMarkup = `<h2 class="flow-heading">Heading</h2><p class="flow-text
 <audio class="flow-media" controls></audio><video class="flow-media" controls></video><span class="flow-media-fallback">Media unavailable</span>
 <label class="flow-toggle"><input type="checkbox"><span class="flow-toggle-label">Enabled</span></label><span class="flow-badge">3</span>
 <label class="flow-select"><span class="flow-select-label">Option</span><select><option>One</option></select></label>`;
-const defaultSpecification = `<h1>Entropia Flow</h1><p>A clear, compact overlay style.</p><h2>Mockup</h2>
-<section class="flow-panel"><header class="flow-panel-header"><strong class="flow-panel-title">Hunt overview</strong><span class="flow-badge">Live</span></header><div class="flow-panel-content"><p class="flow-text">A compact overview of a session.</p><div class="flow-labeled-value"><span class="flow-value-label">Return</span><span class="flow-value">96.4</span><span class="flow-unit">%</span></div><div class="flow-progress"><span class="flow-progress-label">Goal</span><progress value="7" max="10">70%</progress><span class="flow-progress-value">7 / 10</span></div><button class="flow-button" type="button">View details</button></div></section>`;
+const defaultSpecification = `<h1>Entropia Flow</h1><p>A clear, compact overlay style.</p>`;
 const defaultSystem: DesignSystem = {
     id: DEFAULT_SYSTEM_ID, name: 'Entropia Flow', readonly: true, defaultPaletteId: 'dark',
     specification: defaultSpecification,

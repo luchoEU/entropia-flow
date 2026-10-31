@@ -100,10 +100,11 @@ function createStandaloneStream(
     api: IApiStorage,
     inventoryArea: IStorageArea,
     send: (delta: any) => Promise<void>,
-    inventoryManager?: InventoryManager
+    inventoryManager?: InventoryManager,
+    viewSettings?: ViewSettings
 ): StandaloneStream {
     return new StandaloneStream(api, inventoryManager ?? new InventoryManager(new InventoryStorage(inventoryArea)),
-        new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea))
+        viewSettings ?? new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea))
 }
 
 export { StandaloneStream, createStandaloneStream }

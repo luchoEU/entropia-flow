@@ -9,6 +9,7 @@ interface AccountState {
     avatar?: string;
     message?: string;
     lastUpdated?: number;
+    nextRefreshAt?: number;
     monitoring: boolean;
     intervalSeconds: number;
 }
@@ -23,6 +24,7 @@ interface AccountWorker {
 interface AccountBackend {
     loadInventory(): Promise<Inventory[]>;
     getInventoryManager(): unknown;
+    getViewSettings?(): unknown;
     start(intervalSeconds: number): Promise<void>;
     stop(): Promise<void>;
     setInterval(intervalSeconds: number): Promise<void>;
@@ -32,8 +34,8 @@ interface AccountBackend {
 interface AccountOptions {
     settings: StandaloneStorage;
     makeWorker(): AccountWorker;
-    makeBackend(avatar: string, worker: AccountWorker, status: (value: RefreshStatus, message?: string) => void, inventory: (value: Inventory[]) => void): AccountBackend;
-    setStream(avatar?: string, manager?: unknown): Promise<void>;
+    makeBackend(avatar: string, worker: AccountWorker, status: (value: RefreshStatus, message?: string, nextRefreshAt?: number) => void, inventory: (value: Inventory[]) => void): AccountBackend;
+    setStream(avatar?: string, manager?: unknown, viewSettings?: unknown): Promise<void>;
     onState(state: AccountState): void;
 }
 
@@ -70,15 +72,15 @@ class StandaloneAccountController {
             if (generation !== this.generation) return;
             worker = this.options.makeWorker();
             this.worker = worker;
-            this.publish({ status: 'signing-in', avatar: undefined, message: undefined });
+            this.publish({ status: 'signing-in', avatar: undefined, message: undefined, nextRefreshAt: undefined });
             await worker.start();
             if (generation !== this.generation) { await worker.stop(); return; }
             const account = await worker.signIn();
             if (generation !== this.generation) { await worker.stop(); return; }
             if (account.status !== 'connected') throw new Error('Sign-in was not completed');
             const backend = this.options.makeBackend(account.avatar, worker,
-                (status, message) => {
-                    if (generation === this.generation) this.publish({ status, message });
+                (status, message, nextRefreshAt) => {
+                    if (generation === this.generation) this.publish({ status, message, nextRefreshAt });
                 },
                 list => {
                     if (generation !== this.generation) return;
@@ -89,10 +91,13 @@ class StandaloneAccountController {
             const history = await backend.loadInventory();
             if (generation !== this.generation) { await backend.stop(); return; }
             const latest = [...history].reverse().find(item => !item.log && Array.isArray(item.itemlist));
-            await this.options.setStream(account.avatar, backend.getInventoryManager());
-            if (generation !== this.generation) { await backend.stop(); return; }
             this.publish({ status: this.state.monitoring ? 'waiting' : 'paused', avatar: account.avatar, lastUpdated: latest?.meta.date, message: undefined });
-            if (this.state.monitoring) await backend.start(this.state.intervalSeconds);
+            // Start eligible account refreshes while the local stream is initializing.
+            await Promise.all([
+                this.options.setStream(account.avatar, backend.getInventoryManager(), backend.getViewSettings?.()),
+                this.state.monitoring ? backend.start(this.state.intervalSeconds) : Promise.resolve(),
+            ]);
+            if (generation !== this.generation) { await backend.stop(); return; }
         } catch {
             await this.backend?.stop().catch(() => {});
             await worker?.stop().catch(() => {});
@@ -114,7 +119,7 @@ class StandaloneAccountController {
         await this.worker?.stop();
         this.worker = undefined;
         await this.options.setStream();
-        this.publish({ status: 'signed-out', avatar: undefined, lastUpdated: undefined, message: undefined });
+        this.publish({ status: 'signed-out', avatar: undefined, lastUpdated: undefined, message: undefined, nextRefreshAt: undefined });
     }
 
     async setMonitoring(enabled: boolean): Promise<void> {
@@ -138,7 +143,7 @@ class StandaloneAccountController {
     }
 
     reportError(): void {
-        this.publish({ status: 'error', message: 'Account action failed. Please try again.' });
+        this.publish({ status: 'error', message: 'Account action failed. Please try again.', nextRefreshAt: undefined });
     }
 
     async stop(): Promise<void> {

@@ -33,6 +33,12 @@ class StreamAvailability {
     }
 }
 
+/** Describe the actual source of an unavailable stream without inventing a connection. */
+function waitingPresentation(standalone: boolean, uri?: string, error?: string): { message: string; uri: string | undefined } {
+    if (standalone) return { message: error || 'Starting standalone stream…', uri: undefined };
+    return { message: uri ? 'Waiting for connection...' : 'Loading...', uri };
+}
+
 /** Apply the most recent render request after any in-progress render completes. */
 class LatestRenderQueue<T> {
     private pending: { value: T } | undefined;
@@ -57,4 +63,4 @@ class LatestRenderQueue<T> {
         }
     }
 }
-export { StreamAvailability, LatestRenderQueue };
+export { StreamAvailability, LatestRenderQueue, waitingPresentation };

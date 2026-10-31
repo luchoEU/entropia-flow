@@ -5,7 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-# Unreleased
+# Version 0.2.0-dev.96 - [Unreleased]
+
+### Fixed
+- Standalone hunting starts a session from the first successful new inventory snapshot and preserves its baseline across refreshes.
+
+# Version 0.2.0-dev.95 - [Unreleased]
+
+### Changed
+- Read-only layout and design-system specifications hide editing controls and explain how to clone for editing.
+
+# Version 0.2.0-dev.94 - [Unreleased]
+
+### Changed
+- Design-system specifications omit the separate mockup and show styled component examples in a named table.
+
+# Version 0.2.0-dev.93 - [Unreleased]
+
+### Added
+- Account settings show the actual scheduled inventory refresh countdown.
+
+### Fixed
+- Eligible accounts refresh inventory immediately after sign-in while respecting saved backoffs.
+- Standalone startup publishes window data in order so an older empty update cannot replace the layout menu.
+
+# Version 0.2.0-dev.92 - [Unreleased]
+
+### Changed
+- The design-system reference shows named palettes without a redundant active-palette card.
+
+### Fixed
+- Design-system specification previews fill their resizable window without an empty band.
+
+# Version 0.2.0-dev.91 - [Unreleased]
 
 ### Added
 - The built-in design specification now visually demonstrates palettes, typography, spacing, borders, and components.
