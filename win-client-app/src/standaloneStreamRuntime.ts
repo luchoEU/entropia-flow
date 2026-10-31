@@ -47,6 +47,7 @@ class StandaloneStreamRuntime {
     private active = false;
     private generation = 0;
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
+    private readonly voiceEdits = new Map<string, { sessionId: string }>();
     private readonly designAgents = new Map<string, StandaloneDesignAgent>();
 
     constructor(
@@ -83,7 +84,9 @@ class StandaloneStreamRuntime {
     async command(type: string, payload: any): Promise<boolean> {
         if (!this.active || !this.publisher) return false;
         switch (type) {
-            case 'layout-agent-message': {
+            case 'layout-agent-message':
+            case 'voice-layout-edit':
+            case 'voice-layout-record': {
                 if (!this.generateLayout || typeof payload?.id !== 'string' || typeof payload?.input !== 'string') throw new Error('Layout agent is unavailable');
                 let agent = this.layoutAgents.get(payload.id);
                 if (!agent) {
@@ -95,9 +98,21 @@ class StandaloneStreamRuntime {
                         async (layoutId, layout) => { if (!this.publisher) throw new Error('Standalone stream is unavailable'); await this.publisher.validateLayout(layoutId, layout); });
                     this.layoutAgents.set(id, agent);
                 }
-                void agent.send(payload.input);
+                if (type === 'voice-layout-record') {
+                    if (payload.role !== 'user' && payload.role !== 'assistant') throw new Error('Invalid voice message');
+                    await agent.record({ role: payload.role, text: payload.input });
+                } else if (type === 'voice-layout-edit') {
+                    const key = `layout:${payload.id}`; const token = { sessionId: payload.sessionId }; this.voiceEdits.set(key, token);
+                    try {
+                        const result = await agent.send(payload.input);
+                        if (!result) throw new Error('The editing agent did not complete the request.');
+                        payload.respond(result.explanation);
+                    } finally { if (this.voiceEdits.get(key) === token) this.voiceEdits.delete(key); }
+                } else { this.voiceEdits.delete(`layout:${payload.id}`); void agent.send(payload.input); }
                 return true;
             }
+            case 'voice-layout-cancel': { const key = `layout:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.layoutAgents.get(payload.id)?.cancel(); } return true; }
+            case 'voice-design-cancel': { const key = `design:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.designAgents.get(payload.id)?.cancel(); } return true; }
             case 'clear-layout-conversation': await this.api.saveLayoutConversation(payload.id, []); break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
             case 'toggle-favorite': await this.publisher.toggleFavorite(payload.role, payload.layoutId); break;
@@ -126,7 +141,9 @@ class StandaloneStreamRuntime {
                     throw error;
                 }
                 break;
-            case 'design-agent-message': {
+            case 'design-agent-message':
+            case 'voice-design-edit':
+            case 'voice-design-record': {
                 if (!this.designSystems || !this.generateDesign || typeof payload?.id !== 'string' || typeof payload?.input !== 'string') throw new Error('Design agent is unavailable');
                 let agent = this.designAgents.get(payload.id);
                 if (!agent) {
@@ -136,7 +153,18 @@ class StandaloneStreamRuntime {
                         async () => { await this.refreshDesignStyles(); await this.tick(); });
                     this.designAgents.set(id, agent);
                 }
-                void agent.send(payload.input); return true;
+                if (type === 'voice-design-record') {
+                    if (payload.role !== 'user' && payload.role !== 'assistant') throw new Error('Invalid voice message');
+                    await agent.record({ role: payload.role, text: payload.input });
+                } else if (type === 'voice-design-edit') {
+                    const key = `design:${payload.id}`; const token = { sessionId: payload.sessionId }; this.voiceEdits.set(key, token);
+                    try {
+                        const result = await agent.send(payload.input);
+                        if (!result) throw new Error('The editing agent did not complete the request.');
+                        payload.respond(result.explanation);
+                    } finally { if (this.voiceEdits.get(key) === token) this.voiceEdits.delete(key); }
+                } else { this.voiceEdits.delete(`design:${payload.id}`); void agent.send(payload.input); }
+                return true;
             }
             case 'clear-design-conversation':
                 if (!this.designSystems) throw new Error('Design systems are unavailable');

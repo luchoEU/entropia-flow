@@ -48,6 +48,50 @@ describe('standalone stream runtime', () => {
         expect(sent.some(delta => delta.layouts?.['entropiaflow.default']?.cssTemplate?.includes('--color-text:'))).toBe(true);
     });
 
+    it('records voice in each entity conversation and returns the completed editing result', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+        const designs = new OverlayDesignSystems(new StandaloneStorage(storage, 'design-systems'));
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+            new StandaloneStorage(storage, 'signed-out'), async () => {}, undefined,
+            async () => ({ explanation: 'Layout updated', changes: { specification: '<h1>Changed</h1>' } }), designs,
+            async () => ({ explanation: 'Design updated', changes: { specification: '<h1>Changed design</h1>' } }));
+        await runtime.start();
+        await runtime.command('clone-layout', { sourceId: 'entropiaflow.default', id: 'layout-copy', name: 'Copy', lastModified: 1 });
+        await runtime.command('clone-design-system', { sourceId: 'entropiaflow.default', id: 'design-copy', name: 'Copy' });
+        const answers: string[] = [];
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('voice-layout-record', { id: 'layout-copy', role: 'user', input: 'Improve the layout' });
+        await runtime.command('voice-layout-edit', { id: 'layout-copy', input: 'Improve the layout', respond: (answer: string) => answers.push(answer) });
+        await runtime.command('voice-design-record', { id: 'design-copy', role: 'assistant', input: 'I can update that.' });
+        await runtime.command('voice-design-edit', { id: 'design-copy', input: 'Improve the design', respond: (answer: string) => answers.push(answer) });
+        await expect(runtime.command('voice-layout-record', { id: 'entropiaflow.default', role: 'user', input: 'Change it' })).rejects.toThrow('read-only');
+        await expect(runtime.command('voice-design-edit', { id: 'entropiaflow.default', input: 'Change it', respond: () => {} })).rejects.toThrow('did not complete');
+        const layoutMessages = await api.loadLayoutConversation('layout-copy');
+        const designMessages = await designs.conversation('design-copy');
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(answers).toEqual(['Layout updated', 'Design updated']);
+        expect(layoutMessages.map(message => message.text)).toContain('Improve the layout');
+        expect(designMessages.map(message => message.text)).toContain('I can update that.');
+        expect((await api.loadStream()).layouts['layout-copy'].specification).toBe('<h1>Changed</h1>');
+        expect((await designs.load()).systems['design-copy'].specification).toBe('<h1>Changed design</h1>');
+    });
+
     it('permanently deletes only the requested trashed layout and design system', async () => {
         // ============================================================================
         // ARRANGE

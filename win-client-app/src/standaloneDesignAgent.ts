@@ -15,7 +15,14 @@ class StandaloneDesignAgent {
         const result = this.queue.then(operation); this.queue = result.then(() => {}, () => {}); return result;
     }
     cancel(): void { ++this.generation; this.current?.abort(); this.current = undefined; }
-    async send(input: string): Promise<void> {
+    async record(message: DesignMessage): Promise<void> {
+        await this.serialize(async () => {
+            const messages = await this.storage.conversation(this.id);
+            messages.push(message);
+            await this.storage.saveConversation(this.id, messages);
+        });
+    }
+    async send(input: string): Promise<DesignResult | undefined> {
         if (!input.trim()) return;
         const interrupted = !!this.current; this.current?.abort();
         const abort = new AbortController(); this.current = abort; const generation = ++this.generation;
@@ -47,6 +54,7 @@ class StandaloneDesignAgent {
                 if (result.action || result.changes) await this.updated();
             });
             if (current()) this.status('ready');
+            return current() ? result : undefined;
         } catch (error) {
             if (current()) this.status('error', error instanceof Error ? error.message : String(error));
         } finally { if (current()) this.current = undefined; }

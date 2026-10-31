@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'bun:test';
+import { createLiveToken, liveSetup, liveUrl, pcm16 } from './liveVoiceProtocol';
+
+describe('Gemini Live voice protocol', () => {
+    it('requests a short-lived token without putting the API key in a URL or error', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const calls: any[] = [];
+        const fetcher = (async (...args: any[]) => { calls.push(args); return { ok: true, json: async () => ({ name: 'short lived' }) }; }) as typeof fetch;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const token = await createLiveToken('private-key', fetcher);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calls[0][0]).not.toContain('private-key');
+        expect(calls[0][1].headers['x-goog-api-key']).toBe('private-key');
+        expect(liveUrl(token)).toContain('access_token=short%20lived');
+        expect(liveUrl(token)).not.toContain('private-key');
+    });
+
+    it('sets up a native audio session with the editing tool and encodes little-endian PCM', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const history = [{ role: 'user' as const, text: 'Make it blue' }];
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const config = liveSetup('layout', history);
+        const audio = pcm16(new Float32Array([-1, 0, 1]));
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(config.setup.generationConfig.responseModalities).toEqual(['AUDIO']);
+        expect(config.setup.tools[0].functionDeclarations[0].name).toBe('edit_entity');
+        expect(config.setup.systemInstruction.parts[0].text).toContain('Make it blue');
+        expect([...audio]).toEqual([0, 128, 0, 0, 255, 127]);
+    });
+});

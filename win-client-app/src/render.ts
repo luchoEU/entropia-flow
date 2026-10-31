@@ -1,3 +1,4 @@
+import { LatestRenderQueue, StreamAvailability } from './streamAvailability';
 import { styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
 import { render as clientRender, applyDelta } from "clientStream";
@@ -143,9 +144,12 @@ let _clientTheme: DesignState | undefined;
 let _stopThemeWatch: (() => void) | undefined;
 function setStandaloneMenu(value: boolean) {
     _standaloneMenu = value;
+    const wasWaiting = _availability.waiting;
+    _availability.setMode(value);
+    if (!wasWaiting && _availability.waiting) void renderWaiting();
     if (!_stopThemeWatch) _stopThemeWatch = watchClientDesignTheme(state => {
         _clientTheme = state;
-        if (_lastData.layouts[_layoutId]) { _lastActionLayoutId = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); }
+        if (!_availability.waiting && _lastData.layouts[_layoutId]) { _lastActionLayoutId = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); }
     }, error => console.warn('Could not load layout design system', error));
     if (canRefreshMenu(_layoutId, _lastData.layoutData)) _reRenderMenu();
 }
@@ -261,7 +265,6 @@ let _lastData: StreamWindowRenderData = {
                 container.querySelector('[data-back-designs]')?.addEventListener('click', event => { event.stopPropagation(); setDesigning(false); });
                 container.querySelector('[data-design-create]')?.addEventListener('click', event => { event.stopPropagation(); void designCommand('create-design-system-editor', {}, 'entropia-flow-client'); });
                 container.querySelector('[data-design-import]')?.addEventListener('click', event => { event.stopPropagation(); void importDesignSystem(); });
-                container.querySelector('[data-design-palettes]')?.addEventListener('click', event => { event.stopPropagation(); void designCommand('open-design-systems', {}, 'entropia-flow-client'); });
                 const searchInput = container.querySelector('.menu-search') as HTMLInputElement
                 searchInput?.addEventListener('input', () => {
                     if (_menuState.designing) _menuState.designSearch = searchInput.value.toLowerCase()
@@ -486,6 +489,7 @@ function _setupButtons() {
 }
 
 function _reRenderMenu() {
+    if (_availability.waiting) return;
     _lastActionLayoutId = undefined
     render({ layoutId: MENU_LAYOUT_ID, minimized: _minimized })
 }
@@ -559,7 +563,10 @@ function dispatchOnClick(action: string) {
 
 let _requestedLayout: string | undefined = undefined;
 let _disableRender = false
-async function render(s: { layoutId: string, scale?: number, minimized?: boolean }) {
+type RenderRequest = { layoutId: string, scale?: number, minimized?: boolean };
+const renderQueue = new LatestRenderQueue<RenderRequest>(renderNow);
+function render(s: RenderRequest): Promise<void> { return renderQueue.request(s); }
+async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
     if (_requestedLayout !== s.layoutId) {
         _requestedLayout = s.layoutId;
@@ -644,36 +651,36 @@ let _lastActionLayoutId: string | undefined;
 let _layoutId = MENU_LAYOUT_ID;
 //let _scale = 1;
 let _minimized = false;
-let _waiting = false;
+const _availability = new StreamAvailability();
 let _settings: SettingsData = {};
 
 function settingsChanged(payload: SettingsData) {
     _settings = payload;
-    if (_waiting || _settings.ws?.extensionStatus !== 'Connected') {
-        renderWaiting();
-    }
+    _availability.onSettings(payload);
+    if (_availability.waiting) void renderWaiting();
 }
 
 async function renderWaiting() {
-    _waiting = true;
+    _availability.waiting = true;
     receive({ commonData: { uri: _settings.ws?.uri, img: { logo: '/img/flow128.png', copy: '/img/copy.png', loading: '/img/loading.gif' } } });
-    render({ layoutId: WAITING_LAYOUT_ID });
+    await render({ layoutId: WAITING_LAYOUT_ID });
 }
 
 function streamChanged(payload: any) {
-    if (payload.kill) {
+    if (payload?.kill) {
         Neutralino.app.exit();
+        return;
     }
-
-    if (typeof payload !== 'object' || Object.keys(payload).length === 0) {
-        renderWaiting();
-    } else {
-        _waiting = false;
-        if (payload.layouts) _lastData.layouts = replaceRemoteLayouts(_lastData.layouts, payload.layouts);
-        receive(payload);
-        if (payload.layouts) _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);
-        render({ layoutId: _layoutId, minimized: _minimized })
+    _availability.onStream(payload);
+    if (!payload || typeof payload !== 'object' || Object.keys(payload).length === 0) {
+        void renderWaiting();
+        return;
     }
+    if (payload.layouts) _lastData.layouts = replaceRemoteLayouts(_lastData.layouts, payload.layouts);
+    receive(payload);
+    if (payload.layouts) _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);
+    if (_availability.waiting) void renderWaiting();
+    else void render({ layoutId: _layoutId, minimized: _minimized });
 }
 
 let _storeIntervalId: number = 0;
@@ -710,7 +717,7 @@ async function setInitData(initData: WindowData) {
     _minimized = initData.minimized;
     await Neutralino.window.move(initData.x, initData.y);
     await Neutralino.window.setSize({ width: initData.width, height: initData.height });
-    if (!_waiting) {
+    if (!_availability.waiting) {
         render({ layoutId: _layoutId, minimized: _minimized });
     }
 }
@@ -749,7 +756,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     await Neutralino.storage.setData(initKey, null!);
     storeWindowData();
 
-    await renderWaiting();
+    if (_availability.waiting) await renderWaiting();
 });
 
 export {

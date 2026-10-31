@@ -27,3 +27,9 @@ html.spec-overlay { background: transparent; }
 /* Keep the design-system manager scrollable within its layout-style window. */
 .design-overlay #app { height: 100vh; overflow-y: auto; }
 .design-overlay .spec-window-bar { position: sticky; top: 0; z-index: 2; background: var(--color-background, #1c2839); }
+
+/* The focused design specification and separate conversation use the available window height. */
+.design-focused #design-preview { height: calc(100vh - 190px); min-height: 220px; }
+body.design-chat #design-messages { height: calc(100vh - 220px); min-height: 120px; }
+
+#status:empty { min-height: 0; }

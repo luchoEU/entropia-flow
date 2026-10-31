@@ -14,6 +14,19 @@ export function designSystemWindowUrl(id?: string): string {
     return id ? `/designSystems.html?id=${encodeURIComponent(id)}` : '/designSystems.html';
 }
 
+export function designSystemChatUrl(id: string): string {
+    return `/designSystems.html?mode=chat&id=${encodeURIComponent(id)}`;
+}
+
+export function designSystemHistoryButtons(doc: Document, onAction: (command: string) => void): HTMLButtonElement[] {
+    return [['Undo', '↶', 'undo-design-system'], ['Redo', '↷', 'redo-design-system']].map(([label, icon, command]) => {
+        const button = doc.createElement('button'); button.type = 'button'; button.classList.add('flow-button');
+        button.id = label.toLowerCase(); button.title = label; button.setAttribute('aria-label', label);
+        const symbol = doc.createElement('span'); symbol.setAttribute('aria-hidden', 'true'); symbol.textContent = icon;
+        button.append(symbol); button.addEventListener('click', () => onAction(command)); return button;
+    });
+}
+
 type Size = { width: number; height: number };
 interface ChromeApi {
     close(): Promise<void>;

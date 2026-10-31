@@ -34,7 +34,15 @@ class StandaloneLayoutAgent {
         this.current = undefined;
     }
 
-    async send(input: string): Promise<void> {
+    async record(message: ConversationMessage): Promise<void> {
+        await this.serialize(async () => {
+            const messages = await this.storage.loadLayoutConversation(this.id);
+            messages.push(message);
+            await this.storage.saveLayoutConversation(this.id, messages);
+        });
+    }
+
+    async send(input: string): Promise<AgentResult | undefined> {
         if (!input.trim()) return;
         const interrupted = !!this.current;
         this.current?.abort();
@@ -74,6 +82,7 @@ class StandaloneLayoutAgent {
                 if (result.action || result.changes) await this.updated();
             });
             if (current()) this.status('ready');
+            return current() ? result : undefined;
         } catch (error) {
             if (current()) this.status('error', error instanceof Error ? error.message : String(error));
         } finally {

@@ -271,7 +271,8 @@ describe('layout menu rendering', () => {
             for (const [id, layout] of Object.entries(createInitialStreamState().layouts)) {
                 const styled = { ...styleClientLayout(id, layout, theme), backgroundType: undefined };
                 await render({ viewId: id, data: {}, layout: styled } as any, () => {});
-                results.push(!!document.querySelector('.layout-root .flow-text') && !!document.querySelector('style')?.textContent?.includes('--color-text:'));
+                const css = document.querySelector('style')?.textContent ?? '';
+                results.push(!!document.querySelector('.layout-root .flow-text') && css.includes('--color-text:') && css.includes('::-webkit-scrollbar-thumb'));
             }
             // ============================================================================
             // ASSERT
@@ -306,6 +307,7 @@ describe('layout menu rendering', () => {
         expect(doc.querySelector('[data-back-designs]')).not.toBeNull();
         expect(doc.querySelector('[data-design-create]')).not.toBeNull();
         expect(doc.querySelector('[data-design-import]')).not.toBeNull();
+        expect(doc.querySelector('[data-design-palettes]')).toBeNull();
         expect(builtin.querySelector('[data-design-view="builtin"] .icon-document')).not.toBeNull();
         expect(builtin.querySelector('[data-design-delete]')).toBeNull();
         expect(builtin.querySelector('[data-design-edit]')).toBeNull();
@@ -351,6 +353,36 @@ describe('layout menu rendering', () => {
             globalThis.requestAnimationFrame = previousAnimationFrame;
             dom.window.close();
         }
+    });
+
+    it('shows each trash section only when it contains items', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const Mustache = require('../../chrome-extension/node_modules/mustache');
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const layouts = { one: { name: 'One' } };
+        const systems = { one: { name: 'One' } };
+        const renderMenu = (state: any, data: any) => new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData(state, data, true)));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const emptyLayouts = renderMenu({ activeRole: 'all', searchQuery: '', managing: true }, { layouts });
+        const emptySystems = renderMenu({ activeRole: 'all', searchQuery: '', designing: true }, { layouts, designSystems: systems });
+        const fullLayouts = renderMenu({ activeRole: 'all', searchQuery: '', managing: true }, { layouts, trashLayouts: { old: { name: 'Old' } } });
+        const fullSystems = renderMenu({ activeRole: 'all', searchQuery: '', designing: true }, { layouts, designSystems: systems, designTrash: { old: { name: 'Old' } } });
+        const filteredLayouts = renderMenu({ activeRole: 'all', searchQuery: '', manageSearch: 'missing', managing: true }, { layouts, trashLayouts: { old: { name: 'Old' } } });
+        const filteredSystems = renderMenu({ activeRole: 'all', searchQuery: '', designSearch: 'missing', designing: true }, { layouts, designSystems: systems, designTrash: { old: { name: 'Old' } } });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(emptyLayouts.window.document.querySelector('.trash-heading')).toBeNull();
+        expect(emptySystems.window.document.querySelector('.trash-heading')).toBeNull();
+        expect(fullLayouts.window.document.querySelector('[data-restore="old"]')).not.toBeNull();
+        expect(fullSystems.window.document.querySelector('[data-design-restore="old"]')).not.toBeNull();
+        expect(filteredLayouts.window.document.querySelector('.trash-heading')).not.toBeNull();
+        expect(filteredSystems.window.document.querySelector('.trash-heading')).not.toBeNull();
+        for (const dom of [emptyLayouts, emptySystems, fullLayouts, fullSystems, filteredLayouts, filteredSystems]) dom.window.close();
     });
 
     it('routes design-system icon actions to the intended commands', () => {

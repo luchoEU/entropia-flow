@@ -1,3 +1,4 @@
+import { VoiceRequestOrder } from './voiceRequestOrder';
 import { RelayRecovery } from './relayRecovery';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, RELAY_NAME, RELAY_PATH, STORE_MESSAGE, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
@@ -298,6 +299,7 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
 
 let waitingForIdentify = false;
 const messageKeyStart = interpolate(STORE_MESSAGE, '');
+const voiceRequestOrder = new VoiceRequestOrder();
 let _pollingMessages = false;
 const _pollIntervalId = setInterval(async () => {
     if (_pollingMessages) return; // prevent overlapping executions
@@ -311,11 +313,29 @@ const _pollIntervalId = setInterval(async () => {
             const message = parseAndLogMessage(messageJson, 'window');
             if (message.to === clientId) {
                 switch (message.type) {
+                    case 'voice-request': {
+                        const { id, kind, action, input, role, requestId, sessionId, sequence } = message.payload ?? {};
+                        if (operatingMode !== 'standalone' || !standaloneStream || typeof id !== 'string' ||
+                            !['layout', 'design'].includes(kind) || !['edit', 'record', 'cancel'].includes(action) ||
+                            typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId) ||
+                            typeof sessionId !== 'string' || !/^[a-f0-9-]{36}$/.test(sessionId) || !Number.isSafeInteger(sequence) || sequence < 1) break;
+                        const runtime = standaloneStream;
+                        void (async () => {
+                            let answer = 'Saved.';
+                            try {
+                                if (action === 'edit' && !voiceRequestOrder.begin(sessionId, sequence)) throw new Error('Voice edit was cancelled');
+                                const shouldCancel = action !== 'cancel' || voiceRequestOrder.cancel(sessionId, sequence);
+                                const handled = !shouldCancel || await runtime.command(`voice-${kind}-${action}`, { id, input, role, sessionId, respond: (value: string) => { answer = value; } });
+                                if (!handled) throw new Error('Voice agent unavailable');
+                                await Neutralino.storage.setData(`voice-result-${requestId}`, JSON.stringify({ result: answer }));
+                            } catch {
+                                await Neutralino.storage.setData(`voice-result-${requestId}`, JSON.stringify({ error: 'The editing request could not be completed.' }));
+                            } finally { if (action === 'edit') voiceRequestOrder.finish(sessionId, sequence); }
+                        })();
+                        break;
+                    }
                     case 'open-layout-manager':
                         if (operatingMode === 'standalone') await openLayoutManagerWindow();
-                        break;
-                    case 'open-design-systems':
-                        if (operatingMode === 'standalone') await openDesignSystemsWindow();
                         break;
                     case 'open-design-system':
                         if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openDesignSystemsWindow(message.payload.id);

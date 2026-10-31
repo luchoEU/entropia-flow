@@ -97,6 +97,17 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/standaloneLayoutAgent.test.ts](win-client-app/src/standaloneLayoutAgent.test.ts) | Agent result, undo, and interruption coverage |
 | [win-client-app/src/standaloneStreamStorage.ts](win-client-app/src/standaloneStreamStorage.ts) | Standalone storage adapter for shared stream state, layout persistence, lifecycle operations, conversation, and undo/redo history |
 | [win-client-app/src/standaloneStreamStorage.test.ts](win-client-app/src/standaloneStreamStorage.test.ts) | Default layouts, persistent stream state, layout lifecycle, conversation, and undo/redo coverage |
+| [win-client-app/src/liveVoiceSession.test.ts](win-client-app/src/liveVoiceSession.test.ts) | Live speech, editing responses, and interruption coverage |
+| [win-client-app/src/liveVoiceSession.ts](win-client-app/src/liveVoiceSession.ts) | Realtime microphone, playback, and live-session lifecycle |
+| [win-client-app/src/liveVoiceBridge.ts](win-client-app/src/liveVoiceBridge.ts) | Local voice-to-editing-agent request bridge |
+| [win-client-app/src/liveVoiceControl.test.ts](win-client-app/src/liveVoiceControl.test.ts) | Voice-control errors and retry coverage |
+| [win-client-app/src/liveVoiceControl.ts](win-client-app/src/liveVoiceControl.ts) | Voice controls and explicit Google data-sharing status |
+| [win-client-app/src/voiceRequestOrder.ts](win-client-app/src/voiceRequestOrder.ts) | Voice edit and cancellation ordering |
+| [win-client-app/src/voiceRequestOrder.test.ts](win-client-app/src/voiceRequestOrder.test.ts) | Out-of-order voice cancellation coverage |
+| [win-client-app/src/liveVoiceProtocol.ts](win-client-app/src/liveVoiceProtocol.ts) | Gemini Live token, session, and audio wire helpers |
+| [win-client-app/src/liveVoiceProtocol.test.ts](win-client-app/src/liveVoiceProtocol.test.ts) | Live voice authentication and protocol coverage |
+| [win-client-app/src/streamAvailability.ts](win-client-app/src/streamAvailability.ts) | Stream window loading and connection-state coordination |
+| [win-client-app/src/streamAvailability.test.ts](win-client-app/src/streamAvailability.test.ts) | Startup and disconnect availability regression coverage |
 | [win-client-app/src/modeRouting.ts](win-client-app/src/modeRouting.ts) | Isolation of extension traffic in standalone mode |
 | [win-client-app/src/modeRouting.test.ts](win-client-app/src/modeRouting.test.ts) | Operating-mode relay routing coverage |
 | [chrome-extension/src/stream/standaloneStream.ts](chrome-extension/src/stream/standaloneStream.ts) | Shared stream publisher for the standalone client and layout refresh |

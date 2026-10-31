@@ -22,7 +22,7 @@ export const MENU_HTML_TEMPLATE = `
   <div class="menu-header">
     {{#standalone}}{{#choosing}}<button class="menu-item-action" data-manage-layouts>Manage layouts</button><button class="menu-item-action" data-design-systems>Design systems</button>{{/choosing}}{{/standalone}}
     {{#managing}}<div class="manage-toolbar"><button data-back-layouts>← Back</button><button data-create-layout>New layout</button><button data-import-layout>Import</button></div>{{/managing}}
-    {{#designing}}<div class="manage-toolbar"><button data-back-designs>← Back</button><button data-design-create>New design system</button><button data-design-import>Import</button><button data-design-palettes>Palette settings</button></div>{{/designing}}
+    {{#designing}}<div class="manage-toolbar"><button data-back-designs>← Back</button><button data-design-create>New design system</button><button data-design-import>Import</button></div>{{/designing}}
     <input class="menu-search flow-text" type="text" aria-label="{{#designing}}Filter design systems{{/designing}}{{^designing}}Filter layouts{{/designing}}" placeholder="{{#designing}}Filter design systems...{{/designing}}{{^designing}}Filter layouts...{{/designing}}" value="{{searchQuery}}">
   </div>
   {{#choosing}}
@@ -49,13 +49,13 @@ export const MENU_HTML_TEMPLATE = `
       {{^readonly}}<button class="menu-item-fav menu-icon-action" data-delete="{{id}}" aria-label="Move {{name}} to trash" title="Move {{name}} to trash"><span aria-hidden="true">&#128465;&#65038;</span></button>{{/readonly}}
     </span></div>{{/layouts}}
     </div>
-    <div class="trash-heading">Trash</div><div class="manage-list">
+    {{#hasTrash}}<div class="trash-heading">Trash</div><div class="manage-list">
     {{#trash}}<div class="manage-row" data-trash-row="{{id}}"><span class="manage-name">{{name}}</span><span class="manage-actions">
       <button class="menu-item-fav menu-icon-action" data-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}"><span aria-hidden="true">&#8630;</span></button>
       <button class="menu-item-fav menu-icon-action" data-purge="{{id}}" aria-label="Permanently delete {{name}}" title="Permanently delete {{name}}"><span aria-hidden="true">&#10005;&#65038;</span></button>
     </span></div>{{/trash}}
-    {{^trash}}<div class="manage-empty">Trash is empty</div>{{/trash}}
-    </div>
+    {{^trash}}<div class="manage-empty">No matching trashed layouts</div>{{/trash}}
+    </div>{{/hasTrash}}
   </div>
   {{/managing}}
   {{#designing}}
@@ -70,13 +70,13 @@ export const MENU_HTML_TEMPLATE = `
       <button class="menu-item-fav menu-icon-action" data-design-export="{{id}}" aria-label="Export {{name}}" title="Export {{name}}"><span aria-hidden="true">&#8681;</span></button>
       {{^readonly}}<button class="menu-item-fav menu-icon-action" data-design-delete="{{id}}" aria-label="Move {{name}} to trash{{#selected}}; switches to the default system{{/selected}}" title="Move {{name}} to trash{{#selected}}; switches to the default system{{/selected}}"><span aria-hidden="true">&#128465;&#65038;</span></button>{{/readonly}}
     </span></div>{{/designs}}
-    </div><div class="trash-heading">Trash</div><div class="manage-list">
+    </div>{{#hasDesignTrash}}<div class="trash-heading">Trash</div><div class="manage-list">
     {{#designTrash}}<div class="manage-row" data-design-trash="{{id}}"><span class="manage-name">{{name}}</span><span class="manage-actions">
       <button class="menu-item-fav menu-icon-action" data-design-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}"><span aria-hidden="true">&#8630;</span></button>
       <button class="menu-item-fav menu-icon-action" data-design-purge="{{id}}" aria-label="Permanently delete {{name}}" title="Permanently delete {{name}}"><span aria-hidden="true">&#10005;&#65038;</span></button>
     </span></div>{{/designTrash}}
-    {{^designTrash}}<div class="manage-empty">Trash is empty</div>{{/designTrash}}
-    </div>
+    {{^designTrash}}<div class="manage-empty">No matching trashed design systems</div>{{/designTrash}}
+    </div>{{/hasDesignTrash}}
   </div>
   {{/designing}}
   <div class="menu-footer"><span class="menu-description"></span></div>
@@ -295,7 +295,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         .filter(system => !searchQuery || system.name.toLowerCase().includes(searchQuery)).sort((a, b) => a.name.localeCompare(b.name));
     const menuSize = data.menuSize;
     const hasMenuSize = !!menuSize && Number.isFinite(menuSize.width) && Number.isFinite(menuSize.height) && menuSize.width > 0 && menuSize.height > 0;
-    return { layouts, roles, searchQuery, standalone, managing, designing, choosing, designs, designTrash, designNotice: data.designNotice ?? '', trash, notice: data.notice ?? '', hasMenuSize,
+    return { layouts, roles, searchQuery, standalone, managing, designing, choosing, designs, designTrash, hasDesignTrash: Object.keys(data.designTrash ?? {}).length > 0, designNotice: data.designNotice ?? '', trash, hasTrash: Object.keys(data.trashLayouts ?? {}).length > 0, notice: data.notice ?? '', hasMenuSize,
         menuWidth: hasMenuSize ? Math.round(menuSize!.width) : undefined,
         menuHeight: hasMenuSize ? Math.round(menuSize!.height) : undefined };
 

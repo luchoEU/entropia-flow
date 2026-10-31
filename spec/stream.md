@@ -43,3 +43,9 @@ Actions must report success or failure and cause affected stream variables and f
 - [Stream formula modules](stream-formula-module.md)
 - [Hunter](hunter.md)
 - [Roles](roles.md)
+
+The bundled hunting layout requires a finite inventory snapshot timestamp before calculating inventory-based hunting totals. When the timestamp is missing or invalid, it displays an unavailable message and leaves those totals blank; independently computed damage per second remains available.
+
+## Windows stream startup
+
+A stream window remains in its loading state until actual layout data is available. Once ready, unrelated settings updates and late window initialization must not replace the stream with loading. Standalone mode does not depend on extension connection status; extension mode returns to waiting when its connection is lost or stream data is reset. Render requests arriving during an in-progress render must eventually display the latest state.

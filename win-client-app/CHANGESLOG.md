@@ -5,9 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-# Version 0.2.0-dev.88 - [Unreleased]
+# Unreleased
+
+### Added
+- The built-in design specification now visually demonstrates palettes, typography, spacing, borders, and components.
+- Layout and design-system editors support Gemini Live voice conversations with a separate editing agent.
+
+### Fixed
+- Design-system previews avoid duplicate names, hide idle status, and theme sandboxed scrollbars.
+- Stream windows no longer return to loading during startup when valid standalone layouts are already available.
+
+# Version 0.2.0-dev.90 - [Unreleased]
 
 ### Changed
+- Design-system specifications show the system name and open their persistent conversation in a separate chat window.
+
+# Version 0.2.0-dev.89 - [Unreleased]
+
+### Changed
+- Layout-style windows and overlays use palette-aware scrollbar tracks and thumbs.
+- Layout and design-system menus hide the trash section while it is empty.
+- Removed the redundant Palette settings button from the design-system menu; palette controls remain in the manager.
 - The overlay menu lists design systems with specification, selection, transfer, and trash actions.
 - Selected design systems now style bundled overlays, the layout menu, and layout-style editor and design-system windows.
 - The design-system manager opens in a draggable, resizable layout-style window.
@@ -21,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standalone layout choices show names and favorites; layout management actions are available in Manage layouts.
 
 ### Fixed
+- The hunting overlay shows an unavailable state when an inventory timestamp is missing or invalid.
 - The layout menu fills its manually resized window instead of leaving unused transparent space.
 - User-resized overlays retain their chosen size across redraws, minimization, and restoration.
 - Variables search now retains its text and caret across overlay refreshes without carrying it into other layouts.

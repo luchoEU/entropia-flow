@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, REQUIRED_COLORS, matchPalette } from './overlayDesignSystems';
+import { buildClientTheme, designSystemSpecification } from './clientDesignTheme';
 
 function area() {
     const values = new Map<string, unknown>();
@@ -36,6 +37,47 @@ describe('overlay design systems', () => {
         expect(state.histories.copy.undo).toHaveLength(1);
         expect(state.histories.imported).toBeUndefined();
         expect(transfer).not.toContain('conversation');
+    });
+
+    it('shows both palettes and real styled typography, spacing, borders and components in the built-in specification', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const manager = new OverlayDesignSystems(area());
+        const system = (await manager.load()).systems[DEFAULT_SYSTEM_ID];
+        const dom = new JSDOM();
+        const parser = new dom.window.DOMParser();
+        const state = await manager.load();
+        const doc = parser.parseFromString(designSystemSpecification(system.specification, system.name, buildClientTheme(state), parser, system), 'text/html');
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const paletteSamples = [...doc.querySelectorAll('[data-palette]')];
+        const activeSamples = doc.querySelector('[data-palette="active"]')!;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(paletteSamples.map((sample: Element) => sample.getAttribute('data-palette'))).toEqual(['active', 'dark', 'light']);
+        for (const color of REQUIRED_COLORS) {
+            for (const palette of paletteSamples) {
+                const swatch = palette.querySelector(`[data-color="${color}"]`);
+                expect(swatch?.textContent).toContain(color);
+                expect(swatch?.querySelector('[style]')?.getAttribute('style')).toContain(`var(${color})`);
+            }
+            expect(activeSamples.querySelector(`[data-color="${color}"]`)).not.toBeNull();
+        }
+        expect(doc.querySelector('[data-reference="typography"] .flow-heading')).not.toBeNull();
+        expect(doc.querySelector('[data-reference="typography"] .flow-text')).not.toBeNull();
+        expect(doc.querySelector('[data-reference="spacing"] .flow-panel')).not.toBeNull();
+        expect(doc.querySelector('[data-reference="spacing"] .flow-labeled-value')).not.toBeNull();
+        expect(doc.querySelector('[data-reference="borders"] .flow-panel')).not.toBeNull();
+        expect(doc.querySelector('[data-reference="components"] .flow-button')).not.toBeNull();
+        expect(doc.querySelector('[data-reference="components"] .flow-table')).not.toBeNull();
+        expect(system.exampleMarkup).toContain('flow-button');
+        dom.window.close();
     });
 
     it('protects built-ins and falls back on deletion without changing backgrounds', async () => {

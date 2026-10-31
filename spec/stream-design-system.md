@@ -24,7 +24,7 @@ The required palette variables are:
 
 ## Specification and implementation
 
-Each design system has an HTML specification containing a description, a mockup, and a visual style reference. The reference covers palettes, typography, spacing, borders, and components, and may also include icons, imagery, and interaction states.
+Each design system has an HTML specification containing a description and mockup. The preview appends a visual style reference generated deterministically from current design-system data and shared CSS, rather than asking an agent to author it. It shows every color of every palette as a labeled swatch, renders typography in the actual chosen fonts, illustrates actual component spacing and borders, and shows the system’s reusable component examples. The generated reference updates when palette data, CSS, or example markup changes without rewriting the saved specification. The authored specification may also include icons, imagery, and interaction states.
 
 The system is implemented in HTML and CSS. Its mockup can reuse its shared CSS. Standard components have a common purpose and markup contract across systems, while their appearance can be customized; custom components are also allowed. Reusable example markup is adapted by the agent and uses the system's shared CSS. If a newly selected system lacks a custom component used by a layout, retain that component's styling as a fallback and notify the user; the agent can adapt it on request.
 
@@ -49,11 +49,15 @@ Standard components use stable names and have documented HTML structure and name
 | Badge | Compact label or count, with optional icon. |
 | Select | Label, options, and disabled state; selection uses layout state. |
 
+### Scrolling
+
+Layout-style Neutralino windows and their scrollable content use a consistent design-system scrollbar in both axes. The track follows the active surface color, the thumb uses a contrasting muted text or border color, and its hover state uses the accent color. The selected system may customize the styling. The control remains usable with mouse, keyboard, and touch, and styling does not change scrolling behavior. About, Settings, and standard update windows retain their established presentation.
+
 Charts remain custom components.
 
 ## Management and transfer
 
-The overlay layout menu provides an in-place design-system list styled like the layout management view, with one row per system and accessible icon actions for selecting, viewing the specification, editing editable systems, cloning, exporting, and moving editable systems to trash. It provides create, import, palette settings, trash restore and permanent-delete actions, and a way back to layout selection. Opening a system specification or editor opens its selected system in a borderless, transparent Neutralino layout-style window, with a draggable title area, close control, and mouse- and keyboard-accessible resizing. Its manager, specification preview, palette controls, chat, and voice actions remain available in this window; design-system data and conversation histories stay independent from layout data and histories. It supports selecting, creating, editing, cloning, importing, exporting, and deleting systems, as well as managing trash. Built-in systems are read-only and cannot be deleted, but can be cloned. A designated built-in default system is the fallback. Moving a design system to trash is immediate and reversible. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
+The overlay layout menu provides an in-place design-system list styled like the layout management view, with one row per system and accessible icon actions for selecting, viewing the specification, editing editable systems, cloning, exporting, and moving editable systems to trash. It provides create and import actions, a way back to layout selection, and trash restore and permanent-delete actions when trash contains systems. Opening a system specification or editor opens its selected system in a borderless, transparent Neutralino layout-style window, with a draggable title area, close control, and mouse- and keyboard-accessible resizing. The specification window identifies the design system once by name, without repeating an identical leading specification heading, and shows its specification with controls for opening chat, starting voice input, clearing the conversation, and undoing or redoing changes. Idle status is unobtrusive; show updating and errors when present. The sandboxed specification preview and its scrollbars follow the selected design-system palette. Undo and redo use accessible icon buttons. Chat opens in a separate window and shares the system’s persistent conversation with voice input. Management and palette controls remain available independently; design-system data and conversation histories stay independent from layout data and histories. It supports selecting, creating, editing, cloning, importing, exporting, and deleting systems, as well as managing trash. Built-in systems are read-only and cannot be deleted, but can be cloned. A designated built-in default system is the fallback. Moving a design system to trash is immediate and reversible. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
 
 Deleting the selected editable system switches to the built-in default, preserves each layout's background, and selects matching palettes as described below. Explain this effect before deletion. Deleted systems move to trash, where they can be restored or permanently deleted. Restoring a system does not silently reselect it.
 
@@ -67,6 +71,10 @@ Export and import use a versioned representation of the complete system. Import 
 - Palette and background suitability metadata can support recommendations, such as light or dark suitability. Recommendations never restrict the combinations a user can choose.
 - When the global design system changes, preserve each layout's background and automatically select its best matching palette. Prioritize suitability for that background, then visual similarity to the previously selected palette. Use a consistent default to resolve ties or missing metadata. The user can subsequently change the palette.
 - If no palette is suitable, select the best available palette using those matching rules and notify the user. If a selected palette is missing, replace it using the same rules. If the selected system is missing, fall back to the designated built-in default, preserve backgrounds, match palettes, and notify the user.
+
+## Live voice conversation
+
+An editable design system supports the same Gemini Live voice interaction as a layout: explicit microphone and Google data-sharing disclosure, visible start/stop and status, realtime speech with interruption, and a voice-facing model that delegates changes and undo/redo to the existing design editing agent. Spoken and typed turns share the persistent conversation for that system. The voice model must report backend results accurately; read-only systems cannot start editing voice. Microphone, network, and model failures remain visible without replacing the last working system, and credentials must not be logged or included in conversation.
 
 ## Acceptance
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { applyDocumentTheme, buildClientTheme, decorateBundledLayout, styleClientLayout, themedSpecification, watchClientDesignTheme } from './clientDesignTheme';
+import { applyDocumentTheme, buildClientTheme, decorateBundledLayout, styleClientLayout, themeCss, themedSpecification, designSystemSpecification, watchClientDesignTheme } from './clientDesignTheme';
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneStorage } from './standaloneStorage';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
@@ -97,10 +97,74 @@ describe('client layout design system', () => {
         expect(parsed.body.classList.contains('flow-panel')).toBe(true);
         expect(parsed.body.textContent).toContain('Original');
         expect(parsed.querySelector('style')?.textContent).toContain('--color-surface');
+        expect(parsed.querySelector('style')?.textContent).toContain('::-webkit-scrollbar-thumb');
         expect(source).not.toContain('flow-panel');
         dom.window.close();
     });
 
+
+    it('themes the sandboxed design preview and removes only a duplicated leading name', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM();
+        const parser = new dom.window.DOMParser();
+        const source = '<h1>Entropia Flow</h1><p>Keep this specification</p><h2>Details</h2>';
+        const theme = { variables: { '--color-surface': '#112233', '--color-text-muted': '#aabbcc', '--color-accent': '#123456' }, css: '.example{color:red}' };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = parser.parseFromString(designSystemSpecification(source, 'Entropia Flow', theme, parser), 'text/html');
+        const other = parser.parseFromString(designSystemSpecification('<h1>Unique heading</h1><p>Text</p>', 'Entropia Flow', theme, parser), 'text/html');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.querySelector('h1')).toBeNull();
+        expect(result.body.textContent).toContain('Keep this specification');
+        expect(result.querySelector('h2')?.textContent).toBe('Details');
+        expect(other.querySelector('h1')?.textContent).toBe('Unique heading');
+        expect(result.querySelector('style')?.textContent).toContain('::-webkit-scrollbar-thumb');
+        expect(result.querySelector('style')?.textContent).toContain('--color-surface:#112233');
+        expect(source).toContain('<h1>Entropia Flow</h1>');
+        dom.window.close();
+    });
+
+    it('refreshes labeled palette swatches from the design system being previewed', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM();
+        const parser = new dom.window.DOMParser();
+        const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);
+        const state = await manager.load();
+        const system = structuredClone(state.systems[state.selectedId]);
+        system.palettes[0].name = 'Changed dark';
+        system.palettes[0].colors['--color-accent'] = '#112233';
+        system.palettes[0].colors['--color-custom'] = '#445566';
+        system.palettes = [system.palettes[0]];
+        const theme = { variables: system.palettes[0].colors, css: system.css };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const html = designSystemSpecification(system.specification, system.name, theme, parser, system);
+        const doc = parser.parseFromString(html, 'text/html');
+        const dark = doc.querySelector('[data-palette="dark"]')!;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(doc.querySelector('[data-palette="light"]')).toBeNull();
+        expect(dark.querySelector('h4')?.textContent).toBe('Changed dark');
+        expect(dark.getAttribute('style')).toContain('--color-accent: #112233');
+        expect(dark.querySelector('[data-color="--color-custom"]')?.textContent).toContain('--color-custom');
+        expect(doc.querySelector('[data-palette="active"] [data-color="--color-custom"]')).not.toBeNull();
+        dom.window.close();
+    });
 
     it('restyles a bundled overlay and the client menu when the selected system changes', async () => {
         // ============================================================================
@@ -165,6 +229,31 @@ describe('client layout design system', () => {
         } finally {
             stop(); (globalThis as any).Neutralino = oldNeutralino;
         }
+    });
+
+
+    it('themes scrollbar tracks and thumbs for overlays and layout-style windows', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);
+        const theme = buildClientTheme(await manager.load());
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const overlay = themeCss(theme, '.layout-root');
+        const windowCss = themeCss(theme, ':root');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const css of [overlay, windowCss]) {
+            expect(css).toContain('scrollbar-color:var(--color-text-muted) var(--color-surface)');
+            expect(css).toContain('::-webkit-scrollbar-thumb');
+            expect(css).toContain('::-webkit-scrollbar-track');
+            expect(css).toContain('var(--color-accent)');
+        }
+        expect(overlay).toContain('.layout-root *::-webkit-scrollbar-thumb');
+        expect(windowCss).toContain(':root *::-webkit-scrollbar-thumb');
     });
 
 });

@@ -1,9 +1,11 @@
-import { applyDocumentTheme, buildClientTheme, watchClientDesignTheme } from './clientDesignTheme';
-import { setupLayoutWindowChrome } from './layoutWindowChrome';
+import { setupLiveVoice } from './liveVoiceControl';
+import { applyDocumentTheme, buildClientTheme, designSystemSpecification, watchClientDesignTheme } from './clientDesignTheme';
+import { designSystemChatUrl, designSystemHistoryButtons, setupLayoutWindowChrome } from './layoutWindowChrome';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, type DesignState } from './overlayDesignSystems';
 import { sendMessageToMain } from './messages';
+import { readClientSettings, withInspectorEnabled } from './clientSettings';
 
 Neutralino.init();
 const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
@@ -11,14 +13,17 @@ const manager = new OverlayDesignSystems(new StandaloneStorage(native, 'design-s
 const stream = new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
 const app = document.getElementById('app')!;
 let localError = '';
-const requestedId = new URLSearchParams(location.search).get('id');
+const params = new URLSearchParams(location.search);
+const requestedId = params.get('id');
+const chat = params.get('mode') === 'chat';
+const focused = !!requestedId;
 let activeId = requestedId || DEFAULT_SYSTEM_ID;
-let scrollToRequested = !!requestedId;
 let pendingActiveId: string | undefined;
+let voiceSystemId: string | undefined;
 let lastList = '';
 let lastMessages = '';
 let lastPreview = '';
-let recognition: any;
+let stopVoice: (() => void) | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 let stopThemeWatch: (() => void) | undefined;
 function send(type: string, payload: unknown) { return sendMessageToMain(type, payload, 'chrome-extension'); }
@@ -27,20 +32,18 @@ function button(label: string, action: () => void | Promise<void>): HTMLButtonEl
     const element = document.createElement('button'); element.classList.add('flow-button'); element.textContent = label;
     element.addEventListener('click', () => { localError = ''; void Promise.resolve(action()).catch(error); }); return element;
 }
-function setupVoice(voice: HTMLButtonElement) {
-    const Speech = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
-    if (!Speech) { voice.disabled = true; voice.title = 'Voice input is unavailable in this browser'; return; }
-    recognition = new Speech();
-    recognition.onresult = (event: any) => {
-        const input = Array.from(event.results as ArrayLike<any>).map((result: any) => result[0].transcript).join(' ').trim();
-        if (input) void send('design-agent-message', { id: activeId, input }).catch(error);
-    };
-    recognition.onerror = (event: any) => error(event.error || 'Voice input failed');
-    recognition.onend = () => { voice.textContent = 'Start voice'; voice.dataset.listening = ''; };
-    voice.addEventListener('click', () => { if (voice.dataset.listening) recognition.stop(); else { recognition.start(); voice.dataset.listening = 'yes'; voice.textContent = 'Stop voice'; } });
+async function openChat() {
+    const settings = await readClientSettings();
+    const url = designSystemChatUrl(activeId);
+    await Neutralino.window.create(url, withInspectorEnabled({
+        title: 'Design system conversation', width: 480, height: 650, minWidth: 300, minHeight: 300,
+        center: true, hidden: false, exitProcessOnClose: true,
+    } as any, settings));
 }
 function setup() {
-    setupLayoutWindowChrome(document, app, {
+    if (chat) document.body.classList.add('design-chat');
+    else if (focused) document.documentElement.classList.add('design-focused');
+    if (!chat) setupLayoutWindowChrome(document, app, {
         close: () => Neutralino.app.exit(),
         setDragRegion: async id => { await Neutralino.window.setDraggableRegion(id); },
         getSize: async () => { const size = await Neutralino.window.getSize(); return { width: size.width ?? 850, height: size.height ?? 760 }; },
@@ -48,8 +51,9 @@ function setup() {
         onError: error,
     }, { title: 'Overlay design systems', label: 'design systems', minWidth: 400, minHeight: 350, className: 'design-overlay' });
     app.classList.add('flow-panel', 'flow-text');
-    const title = document.createElement('h1'); title.classList.add('flow-heading'); title.textContent = 'Overlay design systems'; app.append(title);
+    const title = document.createElement('h1'); title.classList.add('flow-heading'); title.id = 'title'; title.hidden = focused && !chat; title.textContent = 'Overlay design systems'; app.append(title);
     const status = document.createElement('div'); status.id = 'status'; app.append(status);
+    if (!focused && !chat) {
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
     toolbar.append(button('Create', async () => { const id = crypto.randomUUID(); pendingActiveId = id; await send('create-design-system', { id, name: 'New design system' }); }));
     const file = document.createElement('input'); file.type = 'file'; file.accept = '.json,application/json'; file.hidden = true; app.append(file);
@@ -61,14 +65,23 @@ function setup() {
     const palettesTitle = document.createElement('h2'); palettesTitle.textContent = 'Layout palettes'; app.append(palettesTitle);
     const palettes = document.createElement('div'); palettes.id = 'palettes'; app.append(palettes);
     const editTitle = document.createElement('h2'); editTitle.id = 'edit-title'; app.append(editTitle);
-    const actions = document.createElement('div'); actions.className = 'toolbar'; app.append(actions);
-    actions.append(button('Undo', () => send('undo-design-system', { id: activeId })), button('Redo', () => send('redo-design-system', { id: activeId })), button('Clear conversation', () => send('clear-design-conversation', { id: activeId })));
-    const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; actions.append(voice); setupVoice(voice);
-    const preview = document.createElement('iframe'); preview.id = 'design-preview'; preview.title = 'Design system specification'; preview.setAttribute('sandbox', ''); app.append(preview);
-    const messages = document.createElement('div'); messages.id = 'design-messages'; app.append(messages);
-    const form = document.createElement('form'); const input = document.createElement('textarea'); input.id = 'input'; input.placeholder = 'Describe a design change…'; input.setAttribute('aria-label', 'Design system message');
-    const submit = document.createElement('button'); submit.classList.add('flow-button'); submit.id = 'send'; submit.textContent = 'Send'; submit.type = 'submit'; form.append(input, submit);
-    form.addEventListener('submit', event => { event.preventDefault(); const text = input.value.trim(); if (text) { localError = ''; input.value = ''; void send('design-agent-message', { id: activeId, input: text }).catch(error); } }); app.append(form);
+    }
+    if (!chat) {
+        const actions = document.createElement('div'); actions.className = 'toolbar'; app.append(actions);
+        const open = button('Open chat', openChat); open.id = 'open-chat'; actions.append(open);
+        actions.append(...designSystemHistoryButtons(document, command => { localError = ''; void send(command, { id: activeId }).catch(error); }));
+        actions.append(button('Clear conversation', () => send('clear-design-conversation', { id: activeId })));
+        const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; actions.append(voice);
+        const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(voiceStatus);
+        stopVoice = setupLiveVoice(voice, voiceStatus, 'design', () => activeId, () => manager.conversation(activeId));
+        const preview = document.createElement('iframe'); preview.id = 'design-preview'; preview.title = 'Design system specification'; preview.setAttribute('sandbox', ''); app.append(preview);
+    }
+    if (chat || !focused) {
+        const messages = document.createElement('div'); messages.id = 'design-messages'; app.append(messages);
+        const form = document.createElement('form'); const input = document.createElement('textarea'); input.id = 'input'; input.placeholder = 'Describe a design change…'; input.setAttribute('aria-label', 'Design system message');
+        const submit = document.createElement('button'); submit.classList.add('flow-button'); submit.id = 'send'; submit.textContent = 'Send'; submit.type = 'submit'; form.append(input, submit);
+        form.addEventListener('submit', event => { event.preventDefault(); const text = input.value.trim(); if (text) { localError = ''; input.value = ''; void send('design-agent-message', { id: activeId, input: text }).catch(error); } }); app.append(form);
+    }
 }
 function populate(state: DesignState, layouts: Record<string, { name: string }>) {
     const systems = document.getElementById('systems')!; systems.replaceChildren();
@@ -101,27 +114,37 @@ function populate(state: DesignState, layouts: Record<string, { name: string }>)
 }
 async function refresh() {
     const state = await manager.load(); const streamState = await stream.loadStream();
-    const status = await manager.notice(); document.getElementById('status')!.textContent = localError || status || 'Ready';
+    const status = await manager.notice(); document.getElementById('status')!.textContent = localError || (status === 'Ready' ? '' : status) || '';
     if (pendingActiveId && state.systems[pendingActiveId]) { activeId = pendingActiveId; pendingActiveId = undefined; }
-    if (!state.systems[activeId]) activeId = state.selectedId in state.systems ? state.selectedId : DEFAULT_SYSTEM_ID;
+    if (!state.systems[activeId]) {
+        if (focused || chat) { error('This design system is no longer available.'); return; }
+        activeId = state.selectedId in state.systems ? state.selectedId : DEFAULT_SYSTEM_ID;
+    }
     const key = JSON.stringify([state.systems, state.trash, state.selectedId, state.layoutPalettes, streamState.layouts, activeId]);
-    if (key !== lastList) { lastList = key; populate(state, streamState.layouts); }
-    const system = state.systems[activeId]; document.getElementById('edit-title')!.textContent = `${system.name} specification and conversation`;
-    if (scrollToRequested) { scrollToRequested = false; document.getElementById('edit-title')!.scrollIntoView({ block: 'start' }); }
-    (document.getElementById('input') as HTMLTextAreaElement).disabled = !!system.readonly;
-    (document.getElementById('send') as HTMLButtonElement).disabled = !!system.readonly;
-    (document.getElementById('voice') as HTMLButtonElement).disabled = !!system.readonly || !recognition;
+    if (!focused && !chat && key !== lastList) { lastList = key; populate(state, streamState.layouts); }
+    const system = state.systems[activeId];
+    if (voiceSystemId !== activeId || system.readonly) { stopVoice?.(); voiceSystemId = activeId; }
+    document.title = chat ? `${system.name} conversation` : system.name;
+    document.getElementById('title')!.textContent = chat ? `${system.name} conversation` : system.name;
+    const drag = document.getElementById('spec-drag-region'); if (drag) drag.textContent = system.name;
+    const editTitle = document.getElementById('edit-title'); if (editTitle) editTitle.textContent = `${system.name} specification`;
+    for (const id of ['input', 'send', 'undo', 'redo']) {
+        const control = document.getElementById(id) as HTMLInputElement | HTMLButtonElement | null;
+        if (control) control.disabled = !!system.readonly;
+    }
+    const voice = document.getElementById('voice') as HTMLButtonElement | null;
+    if (voice) voice.disabled = !!system.readonly;
     const palette = system.palettes.find(item => item.id === system.defaultPaletteId)!;
-    const style = Object.entries(palette.colors).map(([name, value]) => `${name}:${value};`).join('');
     const customCss = Object.values(system.customComponents ?? {}).map(component => component.css).join('\n');
-    const preview = `<style>:root{${style}}${system.css}\n${customCss}</style>${system.specification}`;
-    if (preview !== lastPreview) { lastPreview = preview; (document.getElementById('design-preview') as HTMLIFrameElement).srcdoc = preview; }
+    const preview = designSystemSpecification(system.specification, system.name, { variables: palette.colors, css: `${system.css}\n${customCss}` }, undefined, system);
+    const frame = document.getElementById('design-preview') as HTMLIFrameElement | null;
+    if (frame && preview !== lastPreview) { lastPreview = preview; frame.srcdoc = preview; }
     const conversation = await manager.conversation(activeId); const messagesKey = JSON.stringify([activeId, conversation]);
-    if (messagesKey !== lastMessages) {
+    if (document.getElementById('design-messages') && messagesKey !== lastMessages) {
         lastMessages = messagesKey; const box = document.getElementById('design-messages')!; box.replaceChildren();
         for (const message of conversation) { const row = document.createElement('div'); row.className = `message ${message.role}`; const role = document.createElement('strong'); role.textContent = message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Agent' : 'Note'; const text = document.createElement('span'); text.textContent = message.text; row.append(role, text); box.append(row); }
         box.scrollTop = box.scrollHeight;
     }
 }
 Neutralino.events.on('ready', () => { setup(); stopThemeWatch = watchClientDesignTheme(state => applyDocumentTheme(document, buildClientTheme(state)), error); void refresh().catch(error); timer = setInterval(() => { void refresh().catch(error); }, 500); });
-window.addEventListener('beforeunload', () => { if (timer) clearInterval(timer); stopThemeWatch?.(); recognition?.stop(); });
+window.addEventListener('beforeunload', () => { if (timer) clearInterval(timer); stopThemeWatch?.(); stopVoice?.(); });

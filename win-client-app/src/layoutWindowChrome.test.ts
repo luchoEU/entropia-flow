@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { setupLayoutWindowChrome, specificationWindowOptions, designSystemWindowOptions, designSystemWindowUrl } from './layoutWindowChrome';
+import { setupLayoutWindowChrome, specificationWindowOptions, designSystemWindowOptions, designSystemWindowUrl, designSystemChatUrl, designSystemHistoryButtons } from './layoutWindowChrome';
 
 describe('layout specification window', () => {
     it('uses a borderless overlay window and exposes accessible close and resize controls', async () => {
@@ -98,6 +98,36 @@ describe('layout specification window', () => {
         dom.window.close();
     });
 
+
+    it('opens the separate chat for the same design system and dispatches accessible history actions', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<main></main>');
+        const doc = dom.window.document as Document;
+        const commands: string[] = [];
+        const id = 'system & special';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const buttons = designSystemHistoryButtons(doc, command => commands.push(command));
+        doc.querySelector('main')!.append(...buttons);
+        buttons[0].click(); buttons[1].click();
+        const url = new URL(designSystemChatUrl(id), 'http://localhost');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(url.pathname).toBe('/designSystems.html');
+        expect(url.searchParams.get('mode')).toBe('chat');
+        expect(url.searchParams.get('id')).toBe(id);
+        expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Undo', 'Redo']);
+        expect(buttons.every(button => button.querySelector('[aria-hidden="true"]'))).toBe(true);
+        expect(commands).toEqual(['undo-design-system', 'redo-design-system']);
+        dom.window.close();
+    });
 
     it('opens the requested design-system specification using a safely encoded id', () => {
         // ============================================================================

@@ -425,6 +425,59 @@ describe('bundled layout parameters', () => {
         expect(Number(inventory.huntingDeltaNoMarkup).toFixed(2)).toBe('NaN')
     })
 
+    test('demonstrates that an absent inventory timestamp throws when read directly', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const readTimestamp = new Function('return inventoryTime')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const read = () => readTimestamp()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(read).toThrow(ReferenceError)
+    })
+
+    test('shows unavailable hunting totals when the inventory timestamp is absent or invalid', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const timestamps = [undefined, null, NaN]
+        const results: any[] = []
+        for (const timestamp of timestamps) {
+            const api = new MockApiStorage()
+            api.loadLastMock.mockResolvedValue({})
+            api.loadItemsMock.mockResolvedValue({})
+            api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
+                { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 5; var huntingDeltaWithMarkup = 6;' }
+            ] } as any)
+            const builder = new StreamDataBuilder(api as IApiStorage)
+            builder.addBuilder({ getName: () => 'test', getVariables: async () => [
+                ...(timestamp === undefined ? [] : [{ name: 'inventoryTime', value: timestamp }]),
+                { name: 'loot', value: [] }, { name: 'inventorySessionSettings', value: { showMarkup: false } },
+                ...['damageInflicted', 'targetDodgedAttack', 'targetEvadedAttack', 'lootStats', 'killsStats'].map(name => ({ name, value: emptyTemporalValue() }))
+            ] as any })
+            await builder.updateState('stream')
+            results.push((await builder.getVariablesAndData()).renderData.layoutData.hunt)
+        }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const messages = results.map(data => renderHtmlTemplate(huntLayout.htmlTemplate, data))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results.every(data => data['!error'] === undefined && data.huntingAvailable === false && data.deltaNow === '' && data.dpp === '')).toBe(true)
+        expect(results.every(data => data.huntingError.includes('Inventory timestamp unavailable') && data.dps === '0.0')).toBe(true)
+        expect(messages.every(html => html.includes('Inventory timestamp unavailable') && !html.includes('NaN'))).toBe(true)
+    })
+
     test('shows an unavailable hunting state instead of NaN when inventory totals are missing', async () => {
         // ============================================================================
         // ARRANGE

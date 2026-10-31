@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'bun:test';
+import { LatestRenderQueue, StreamAvailability } from './streamAvailability';
+
+const ready = { layouts: { hunt: { name: 'Hunt' } } };
+const standaloneSettings = { ws: { port: 1, uri: 'ws://example', clientStatus: 'Connected', extensionStatus: 'Not used in standalone mode' } };
+
+describe('stream window availability', () => {
+    it('reproduces the old standalone settings check that returned to loading after the menu appeared', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const waiting = false;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const oldWouldWait = waiting || standaloneSettings.ws.extensionStatus !== 'Connected';
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(oldWouldWait).toBe(true);
+    });
+
+    it('keeps ready standalone data visible across settings updates and late window initialization', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = new StreamAvailability();
+        state.setMode(true);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = state.waiting;
+        state.onStream(ready);
+        state.onSettings(standaloneSettings);
+        const lateInitialization = state.waiting;
+        state.onSettings({ ws: { ...standaloneSettings.ws, clientStatus: 'Disconnected' } });
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial).toBe(true);
+        expect(lateInitialization).toBe(false);
+        expect(state.waiting).toBe(false);
+    });
+
+    it('waits for layouts and returns to waiting on actual extension disconnect or stream reset', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = new StreamAvailability();
+        state.setMode(false);
+        state.onStream({ commonData: { uri: 'real data' } });
+        const incomplete = state.waiting;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        state.onStream(ready);
+        const connected = state.waiting;
+        state.onSettings({ ws: { port: 1, uri: 'ws://example', clientStatus: 'Connected', extensionStatus: 'Disconnected' } });
+        const disconnected = state.waiting;
+        state.onStream(ready);
+        const recovered = state.waiting;
+        state.onStream({});
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([incomplete, connected, disconnected, recovered, state.waiting]).toEqual([true, false, true, false, true]);
+    });
+
+    it('defers connection decisions until operating mode is known', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = new StreamAvailability();
+        state.onStream(ready);
+        const settings = { ws: { port: 1, uri: 'ws://example', clientStatus: 'Disconnected', extensionStatus: 'Unknown' } };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        state.onSettings(settings);
+        const beforeMode = state.waiting;
+        state.setMode(true);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeMode).toBe(false);
+        expect(state.waiting).toBe(false);
+    });
+    it('renders the newest state when an update arrives during an active render', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let finish!: () => void;
+        const blocked = new Promise<void>(resolve => { finish = resolve; });
+        const rendered: string[] = [];
+        const queue = new LatestRenderQueue<string>(async value => {
+            rendered.push(value);
+            if (value === 'loading') await blocked;
+        });
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = queue.request('loading');
+        queue.request('intermediate');
+        queue.request('menu');
+        finish();
+        await first;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rendered).toEqual(['loading', 'menu']);
+    });
+
+});

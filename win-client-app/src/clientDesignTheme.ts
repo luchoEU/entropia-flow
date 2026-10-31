@@ -1,4 +1,4 @@
-import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, matchPalette, type DesignState } from './overlayDesignSystems';
+import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, matchPalette, type DesignState, type DesignSystem } from './overlayDesignSystems';
 import { StandaloneStorage } from './standaloneStorage';
 
 export interface ClientTheme { variables: Record<string, string>; css: string }
@@ -17,7 +17,16 @@ export function buildClientTheme(state: DesignState, layoutId?: string, backgrou
 
 export function themeCss(theme: ClientTheme, scope: string): string {
     const variables = Object.entries(theme.variables).map(([name, value]) => `${name}:${value};`).join('');
-    return `${scope}{${variables}}\n${theme.css}`;
+    const scrollbars = `
+${scope}, ${scope} * { scrollbar-width: thin; scrollbar-color:var(--color-text-muted) var(--color-surface); }
+${scope}:hover, ${scope} *:hover { scrollbar-color:var(--color-accent) var(--color-surface); }
+${scope}::-webkit-scrollbar, ${scope} *::-webkit-scrollbar { width: 10px; height: 10px; }
+${scope}::-webkit-scrollbar-track, ${scope} *::-webkit-scrollbar-track,
+${scope}::-webkit-scrollbar-corner, ${scope} *::-webkit-scrollbar-corner { background: var(--color-surface); }
+${scope}::-webkit-scrollbar-thumb, ${scope} *::-webkit-scrollbar-thumb { background: var(--color-text-muted); border: 2px solid var(--color-surface); border-radius: 6px; }
+${scope}::-webkit-scrollbar-thumb:hover, ${scope} *::-webkit-scrollbar-thumb:hover { background: var(--color-accent); }
+`;
+    return `${scope}{${variables}}\n${scrollbars}\n${theme.css}`;
 }
 
 const bundledIds = new Set(['entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables']);
@@ -81,10 +90,45 @@ export function applyDocumentTheme(doc: Document, theme: ClientTheme): void {
 /** Style an inert specification document without rewriting its persisted HTML. */
 export function themedSpecification(source: string, theme: ClientTheme, parser: DOMParser = new DOMParser()): string {
     const parsed = parser.parseFromString(source, 'text/html');
+    if (!parsed.querySelector('meta[charset]')) { const charset = parsed.createElement('meta'); charset.setAttribute('charset', 'utf-8'); parsed.head.prepend(charset); }
     parsed.body.classList.add('flow-panel', 'flow-text');
     const style = parsed.createElement('style');
-    style.textContent = (`${themeCss(theme, ':root')}\nbody{background:var(--color-surface);color:var(--color-text);}`)
+    style.textContent = (`body{font-family:system-ui,sans-serif;}\n${themeCss(theme, ':root')}\nbody{background:var(--color-surface);color:var(--color-text);}`)
         .replace(/<\/style/gi, '<\\/style');
     parsed.head.append(style);
     return `<!doctype html>${parsed.documentElement.outerHTML}`;
+}
+
+/** Add a deterministic, live reference without rewriting the saved specification. */
+export function designSystemSpecification(source: string, name: string, theme: ClientTheme, parser: DOMParser = new DOMParser(), system?: Pick<DesignSystem, 'palettes' | 'exampleMarkup' | 'customComponents'>): string {
+    const doc = parser.parseFromString(themedSpecification(source, theme, parser), 'text/html');
+    const heading = doc.body.firstElementChild;
+    const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    if (heading?.tagName === 'H1' && normalize(heading.textContent ?? '') === normalize(name)) heading.remove();
+    if (system) {
+        const style = doc.createElement('style');
+        style.textContent = `.generated-reference{margin-top:2rem}.generated-reference h2{margin-top:1.5rem}.generated-palettes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.75rem}.generated-palette{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:.35rem;padding:.75rem}.generated-palette h4{margin:0 0 .6rem}.generated-colors{display:grid;gap:.3rem}.generated-color{display:flex;align-items:center;gap:.4rem}.generated-color code{font-size:.8em;overflow-wrap:anywhere}.generated-swatch{display:inline-block;width:1.5rem;height:1.5rem;flex:none;border:1px solid var(--color-border);border-radius:.2rem}.generated-examples{display:grid;gap:.75rem}.generated-spacing-content{outline:1px dashed var(--color-accent)}.generated-spacing-content span{outline:1px dashed var(--color-accent)}.generated-components{display:grid;gap:.75rem;justify-items:start}.generated-components>*{max-width:100%}`;
+        doc.head.append(style);
+        const reference = doc.createElement('section'); reference.className = 'generated-reference'; reference.setAttribute('aria-label', 'Generated visual style reference');
+        reference.innerHTML = `<h2>Visual style reference</h2><h3>Palette colors</h3><p>Swatches show the current palette values.</p><div class="generated-palettes"></div><section data-reference="typography"><h3>Typography</h3><div class="generated-examples"><h2 class="flow-heading">Heading</h2><p class="flow-text">Body text <strong>and emphasis</strong></p><span class="flow-label">Label</span><span class="flow-muted">Muted supporting text</span></div></section><section data-reference="spacing"><h3>Spacing</h3><p>The outlines show the actual spacing of the shared panel and labeled-value components.</p><div class="generated-examples"><div class="flow-panel"><div class="generated-spacing-content">Panel content and padding</div></div><div class="flow-labeled-value generated-spacing-content"><span class="flow-value-label">Label</span><span class="flow-value">42</span><span class="flow-unit">PED</span></div></div></section><section data-reference="borders"><h3>Borders and corners</h3><div class="generated-examples"><div class="flow-panel">Panel border and corners</div><hr class="flow-separator"><table class="flow-table"><thead><tr><th>Table border</th></tr></thead><tbody><tr><td>Example</td></tr></tbody></table></div></section><section data-reference="components"><h3>Components</h3><p>Examples use the design system’s shared markup and styles.</p><div class="generated-components"></div></section>`;
+        const palettes = reference.querySelector('.generated-palettes')!;
+        const addPalette = (id: string, label: string, colors: Record<string, string>, active = false) => {
+            const section = doc.createElement('section'); section.className = 'generated-palette'; section.dataset.palette = id;
+            if (!active) for (const [key, value] of Object.entries(colors)) section.style.setProperty(key, value);
+            const title = doc.createElement('h4'); title.textContent = label; section.append(title);
+            const list = doc.createElement('div'); list.className = 'generated-colors';
+            for (const color of Object.keys(colors)) {
+                const row = doc.createElement('div'); row.className = 'generated-color'; row.dataset.color = color;
+                const swatch = doc.createElement('span'); swatch.className = 'generated-swatch'; swatch.setAttribute('aria-hidden', 'true'); swatch.setAttribute('style', `background:var(${color})`);
+                const label = doc.createElement('code'); label.textContent = color; row.append(swatch, label); list.append(row);
+            }
+            section.append(list); palettes.append(section);
+        };
+        addPalette('active', 'Active palette', theme.variables, true);
+        for (const palette of system.palettes) addPalette(palette.id, palette.name, palette.colors);
+        const components = reference.querySelector('.generated-components')!;
+        components.innerHTML = system.exampleMarkup + Object.values(system.customComponents ?? {}).map(component => component.exampleMarkup).join('');
+        doc.body.append(reference);
+    }
+    return `<!doctype html>${doc.documentElement.outerHTML}`;
 }
