@@ -58,5 +58,6 @@ Exclude the separated auction item changes and associated PED Card changes from 
 
 ## Related specs
 
+- [Stream formula modules](stream-formula-module.md)
 - [Stream](stream.md)
 - [Roles](roles.md)

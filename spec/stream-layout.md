@@ -1,0 +1,100 @@
+# Stream Layout Specification
+**Status:** Layout contract for existing behavior and standalone agent-led editing. | **Version:** 2.0.0 | **Last modified:** 2026-10-31
+
+## Purpose
+
+A stream layout defines an overlay's content, appearance, data calculations, and configuration. Layouts can be selected and displayed in the Stream view and in client overlay windows. This contract describes the existing layout behavior and adds a Specification field describing the layout's intended result.
+
+## Layout fields
+
+A layout's ID is the key under which it is stored, rather than a field in the saved layout object. The fields below are present in the existing saved model except for `specification`, which is new.
+
+| Field | Type | Purpose |
+| --- | --- | --- |
+| `name` | string | Display name. |
+| `author` | string | Layout author. |
+| `lastModified` | number | Last-modified timestamp. |
+| `backgroundType` | number | Selected background type. |
+| `description` | string, optional | Short description of the layout. |
+| `roles` | string array, optional | Roles associated with the layout. |
+| `dependencies` | string array, optional | IDs of shared formula modules used by the layout. |
+| `formulaJavaScript` | string, optional | JavaScript used to calculate layout variables. |
+| `htmlTemplate` | string, optional | Mustache template for the overlay HTML. |
+| `cssTemplate` | string, optional | Mustache template for the overlay CSS. |
+| `images` | array, optional | Named user images, each with an ID, value, and optional description. |
+| `parameters` | array, optional | Named user parameters, each with an ID, value, and optional description. |
+| `state` | object, optional | Layout-scoped state values. |
+| `readonly` | boolean, optional | Whether the layout is read-only. |
+| `stared` | boolean, optional | Saved starred flag; spelling follows the existing model. |
+| `specification` | HTML string, optional | Goal, data table, and mockups described below. |
+
+Exported layouts also contain a `schema` version; image and parameter IDs are omitted from the export representation.
+
+## Data and rendering
+
+- Layout JavaScript calculates variables from available stream data, parameters, layout state, and shared formula module outputs. Root-level calculated variables are available to the layout templates.
+- HTML and CSS templates use Mustache interpolation to render the overlay. User images and parameters can be referenced in the templates; the background is selected separately.
+- Layouts can declare shared formula module dependencies. Their evaluation and error behavior are specified in [Stream formula modules](stream-formula-module.md).
+- Layout-scoped state supports interactive overlay controls and is retained with the layout.
+
+## Layout management and editor
+
+### Extension
+
+- Users can create, edit, clone, export, and import layouts. Deleting a writable layout moves it to trash, where it can be restored or permanently removed. Read-only layouts can be cloned to create an editable copy.
+- Cloning assigns a new ID and name, current author and modification time, and clears read-only and starred status. Other layout content is copied.
+- The editor provides a background chooser and preview. Advanced mode provides variables, images, parameters, formula and template editing, and agent chat. Parameters are also shown in basic mode when present.
+- Starring a layout adds it to the Stream view; removing the star removes it from that view. Role assignments and favorites are used by the client layout menu.
+- The existing Gemini agent accepts natural-language requests and can propose changes to the description, formula, HTML, CSS, images, and parameters. Users apply a response explicitly; applied changes can be undone or redone.
+
+### Standalone client
+
+The client provides an overlay layout menu with role tabs, search, favorites, layout selection, and background selection. Standalone layouts and their state are stored locally, independently of extension layouts. See [Standalone client](standalone-client.md) for operating-mode behavior.
+
+The overlay menu is the proposed layout manager. It provides create, select, edit, clone, export, and delete actions alongside its existing capabilities. Read-only layouts can be cloned, but not edited or deleted.
+
+Creating a layout opens only its specification window. Its empty state guides the user to describe the goal, data to show, and appearance. The specification contains the goal, data table, and mockups described below. An optional chat opens in a separate window; voice can be started and stopped from the specification window. Chat and voice use the same persistent per-layout conversation history. The user can clear that history independently of the layout and its undo history. A clone starts with empty conversation and undo histories.
+
+All specification and layout edits are made through conversation with the agent, rather than direct manual editing. The agent asks about important missing information and makes lesser decisions that the user can revise. It receives the current layout and conversation, plus the structure and types of available stream variables, but not their live values.
+
+The rendered overlay is a separate window and can be visible alongside the specification and chat. The agent develops the specification and overlay in parallel, using the latest user direction. Show a simple building, ready, or error status and offer an action to open the overlay. A visible overlay updates immediately. If a change fails, retain the last working result, report the error, and allow the user to ask the agent to retry.
+
+There is no save or draft step: changes apply and persist immediately. Persistent undo and redo across editor sessions operate on coherent agent-made specification and layout changes. Background selection is excluded from this history.
+
+Existing layouts without a specification remain usable and editable. When editing one, the agent derives an initial specification from its existing content and asks about important unknowns. The extension editor described above remains distinct from this standalone interface.
+
+The selected overlay design system and per-layout palette and background choices are defined in [Overlay design systems](stream-design-system.md).
+
+## Persistence and transfer
+
+Persist layouts across restarts. Export uses the layout JSON representation with a schema version; import restores the layout content and assigns image and parameter IDs. Read-only and starred flags are not part of the exported representation.
+
+## Specification field
+
+The Specification is an HTML document associated with a layout. It contains:
+
+| Content | Purpose |
+| --- | --- |
+| Goal | Explain the layout's purpose and intended use. |
+| Data table | Identify the data to show and describe what each item represents. |
+| One or more mockups | Illustrate the intended appearance and arrangement of the layout. |
+
+## Acceptance
+
+- Existing extension layout management, editing, rendering, and agent behavior remain available.
+- The standalone menu manages layouts and the agent-led windows, immediate updates, failure recovery, and persistent histories behave as specified above.
+- Existing layouts without a specification remain usable and can be edited with an agent-derived specification.
+- A layout can retain an HTML Specification containing a goal, data table, and one or more mockups.
+- The Specification survives reload, cloning, export, and import.
+
+## Open questions
+
+1. How are coherent agent changes grouped for undo and redo, particularly when a request produces multiple updates?
+2. How are simultaneous user directions and in-progress agent updates reconciled?
+
+## Related specs
+
+- [Stream formula modules](stream-formula-module.md)
+- [Overlay design systems](stream-design-system.md)
+- [Stream](stream.md)
+- [Standalone client](standalone-client.md)

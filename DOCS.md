@@ -27,7 +27,10 @@ Quick-reference index of all documentation files in the project.
 | [spec/budget.md](spec/budget.md) | Budget feature spec: materials tracking and Google Sheets integration |
 | [spec/actions.md](spec/actions.md) | Actions system spec: activity tracking and timeline display |
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
-| [spec/stream.md](spec/stream.md) | Shared formula modules and inventory history stream data |
+| [spec/stream.md](spec/stream.md) | Inventory history stream data and stream actions |
+| [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules and default inventory-change module |
+| [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and Specification field |
+| [spec/stream-design-system.md](spec/stream-design-system.md) | Shared overlay design systems, palettes, and background selection |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
@@ -76,7 +79,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/login/AccountLogin.cs](win-client-app/login/AccountLogin.cs) | Isolated WebView2 account sign-in window |
 | [win-client-app/script/build-login.js](win-client-app/script/build-login.js) | Verified WebView2 SDK download and Windows login host build |
 | [win-client-app/script/build-stream.js](win-client-app/script/build-stream.js) | Isolated Windows stream bundle build for shared workspaces |
-| [spec/design-system.md](spec/design-system.md) | Design system index for the roles UI: rules + links to the HTML reference pages |
+| [spec/extension-design-system.md](spec/extension-design-system.md) | Design system index for the roles UI: rules + links to the HTML reference pages |
 | [spec/design-system/colors.html](spec/design-system/colors.html) | Color palette swatches grouped by purpose (status, surface, borders, text) |
 | [spec/design-system/typography.html](spec/design-system/typography.html) | Type scale with live samples and specs |
 | [spec/design-system/spacing.html](spec/design-system/spacing.html) | Spacing scale, border radii, shadows, and layout metrics |

@@ -37,7 +37,7 @@ The legacy ownership helper selects inventory names containing `Blueprint` (`src
 
 ## Page layout
 
-Use the existing [roles design system](design-system.md): light surfaces, compact typography, role pills, restrained cards, and Unicode controls. Show the shared inventory/client status; catalog browsing remains available without a connected Windows client or loaded inventory.
+Use the existing [roles design system](extension-design-system.md): light surfaces, compact typography, role pills, restrained cards, and Unicode controls. Show the shared inventory/client status; catalog browsing remains available without a connected Windows client or loaded inventory.
 
 The list includes:
 
@@ -201,4 +201,4 @@ Cover markup units, unknown/zero values, fractional material quantities, multipl
 
 - [Roles](roles.md)
 - [Budget](budget.md)
-- [Design System](design-system.md)
+- [Design System](extension-design-system.md)
