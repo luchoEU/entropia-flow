@@ -15,8 +15,18 @@ Use the following structure when writing or updating a specification.
 
 ## Writing Style
 
+Keep specifications brief and simple. State each requirement once; refer to its authoritative section instead of repeating it.
+
 Prefer tables and lists over prose when possible.
 Treat enumerations in prose as a signal to use a table or list.
+
+## Open Questions Workflow
+
+- Add a numbered **Open questions** section for unresolved decisions that affect implementation or acceptance. Keep questions specific and avoid duplicating them.
+- Work through the questions with the user. Explain the existing behavior and offer a recommendation when useful; investigate technical facts before asking the user to decide.
+- Record each decision in the appropriate specification section, remove the answered question, and renumber the remaining questions.
+- Keep validation work that depends on a prototype or measurement in the relevant implementation or acceptance section when no user decision is needed yet.
+- Remove the open questions section when all questions have been resolved. Keep related specs as the final section.
 
 ## Example
 

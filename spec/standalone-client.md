@@ -1,0 +1,130 @@
+# Standalone Windows Client Specification
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.2.0 | **Last modified:** 2026-10-31
+
+## Purpose and scope
+
+Support standalone and extension-connected operation in the same Windows client. Add settings for standalone operation. Standalone starts with fresh local data; automatic migration of extension data is outside scope.
+
+Standalone means independent of the extension. It requires an internet connection and shows a message when one is unavailable.
+
+The first standalone release supports inventory, balance, game logs, and overlays. The extension and standalone client must share the same implementation of common behavior; isolate platform differences behind adapters rather than copying domain logic.
+
+## Operating modes
+
+| Mode | Responsibilities |
+| --- | --- |
+| Standalone | The client manages account login, inventory refresh, and local data. Settings provide account controls, and stream layouts present standalone data. |
+| Extension-connected | The extension retains its current account, inventory, storage, background, and interface responsibilities. The client preserves its current overlay, game-log, and relay behavior. |
+
+- Provide an explicit mode setting and persist it across restarts. Default both existing and new installations to extension-connected mode.
+- Display the selected mode and its connection or account status. A missing extension connection must not automatically switch modes or start standalone monitoring.
+- Modes are exclusive: run the client connected to the extension or in standalone mode, never both. Switching modes restarts the client into the selected mode, stopping the previous mode's services and connections before starting the new mode.
+- On switching, close any login window, cancel in-flight standalone refreshes, and ignore late results from the previous mode so they cannot alter the selected mode's data or overlays.
+- Only the selected mode supplies inventory and stream state to overlays. Clear transient source-specific state on restart and load the selected mode's state.
+- Keep inventories, histories, layouts, and new mode-specific settings separate and persistent. Existing client settings, including game-log path and update settings, are shared. Switching back must preserve each mode's data; do not automatically migrate or merge data between modes.
+- The client does not control whether an independently running extension continues refreshing its own inventory after disconnection.
+- In extension-connected mode, retain existing connection, reconnect, and disconnection behavior without requiring standalone login. In standalone mode, the extension must not be required or control client state.
+- If the selected source is unavailable, show its disconnected or stale state instead of displaying data from the other mode.
+
+## User experience
+
+1. The user launches the Windows client, selects standalone mode, and opens the client interface from the application or tray.
+2. The interface shows account connection status and offers **Sign in** when needed.
+3. Sign in opens the Entropia account site in an embedded window. The user completes the site's own authentication, including any additional verification it requests.
+4. After successful authentication, the app closes the visible login window and starts inventory monitoring. Stream layouts continue to work while the app runs in the background.
+5. On expiry or invalidation, monitoring pauses, the last successful inventory remains visible with its timestamp, and the interface offers **Sign in** again. A failed or empty response must not replace valid inventory with a fabricated empty inventory.
+
+Show distinct states for signed out, signing in, connected, expired or sign-in required, and temporary refresh failure. Closing or cancelling login returns to a usable signed-out state. Provide a manual refresh and a sign-out action. Sign out stops authenticated refresh and removes the app's saved account session; retain local inventory and settings unless the user explicitly clears them.
+
+Support one active avatar at a time. Use the full avatar name as the identifier for its inventory and history; do not select stored data using a partial name. Signing in to a different avatar selects its data without exposing or overwriting another avatar's inventory. Restore the avatar's stored data when it signs in again; if the full name cannot be obtained, do not select account-specific history and show an actionable error.
+
+Apply the extension's existing inventory-history retention and pruning rules to each account using the shared implementation.
+
+## Client UI
+
+Build on the current Settings window and overlay layout menu. Keep the existing tray entries and overlay window controls.
+
+| Surface | Design |
+| --- | --- |
+| Settings: operating mode | Add an **Operating mode** control at the top, with **Extension-connected** and **Standalone** options. Show the selected mode and its current status. |
+| Settings: account | In standalone mode, show account status, last successful inventory update, and the actions appropriate to the current state. Provide **Sign in**, **Refresh**, and **Sign out** when available. Add controls to pause or resume monitoring and change the refresh interval. |
+| Settings: relay | Keep the existing relay and extension connection details available in extension-connected mode. Preserve the game-log, update, developer, and shortcut settings in both modes. |
+| Stream layouts | Keep the current overlay menu, role tabs, layout search, favorites, and layout selection. Populate them from the selected mode and present standalone data through layouts. |
+| Login window | Open the account site's own login page. Close the visible window on successful authentication; cancellation returns to Settings. |
+
+Show loading or switching progress, actionable errors, and a retry where appropriate. Disable actions that cannot run during login, refresh, or a mode switch, and explain why when the reason is not evident. When an inventory snapshot is unavailable or stale, display its status rather than an empty or current-looking result. Use the existing settings and overlay visual styles, labeled controls, keyboard navigation, and visible focus states.
+
+No separate standalone dashboard or main interface is required. Start a fresh standalone installation with the default layouts. Users may transfer individual layouts through export and import; no automatic migration occurs. Additional layouts, data, and actions will be added as needed. A future layout server may simplify sharing and is outside this scope.
+
+Implemented stream actions operate on the active mode's data. Unavailable or failed actions provide clear feedback and must not appear to have succeeded.
+
+## Account session and background operation
+
+After authentication, destroy the login web view and have the background service reuse the authenticated session, such as its cookies, for inventory and balance requests. Closing the client interface must not stop monitoring while the client remains running in the tray; exiting the application stops its background work.
+
+The account site and its authentication behavior must be tested on Windows before selecting the session implementation:
+
+Prototype login with the existing Neutralino window first. Validate isolation, login detection, secure session handoff, web view destruction, refresh, expiry, and restart. Add a native WebView2 integration only if the prototype shows it is needed for the session handoff.
+
+Use the WebView2 Runtime already required by the Windows client. If it is unavailable, report the missing prerequisite at native startup and direct the user to Microsoft's installer. If the login window cannot open, show an actionable error in Settings and allow retry.
+
+| Result of validation | Required implementation |
+| --- | --- |
+| The service can make authenticated requests after the web view is destroyed | Close the web view and perform refreshes in the service. Retain only the session state needed for requests. |
+| Requests require a live browser context or the service cannot otherwise reuse the session | Do not keep a hidden web view as an automatic fallback or claim standalone inventory monitoring works. Document the limitation and revisit the design. |
+
+Do not assume session cookies alone are sufficient: verify the actual login, initial inventory, subsequent refresh, expiry, and restart behavior, including any tokens or page initialization required by the site. Preserve the existing handling of rate limits and refresh intervals; avoid concurrent duplicate refreshes. Recover from transient network failures without requiring a new login unless authentication has actually expired. Do not bypass site authentication or access controls.
+
+Persist the monitoring state and chosen interval. The interval control must respect the extension's existing minimum wait and longer backoffs for rate limits or access blocks. Pausing stops automatic inventory refreshes; resuming follows those same timing rules.
+
+The user enters credentials only into the account site's login interface. The application must not record passwords, authentication tokens, or cookies in logs, diagnostics, or UI. Restrict persisted session data to the local user and clear it on sign out. Keep native application privileges and the authenticated account page separated; expose only the narrow communication needed for account monitoring.
+
+Confirm login with an authenticated request and identify the account before selecting its data. Show sign-in required only for a confirmed authentication failure or login redirect; pause authenticated refresh until sign-in succeeds. Treat network failures and unexpected or malformed responses as refresh errors, retain the last inventory as stale, and allow retry. Do not interpret an unexpected response as an empty inventory. Apply existing rate-limit and access-block backoffs. Establish the site's exact responses in the Windows prototype and share the resulting classification logic with the extension.
+
+## Architecture and reuse
+
+| Area | Standalone responsibility |
+| --- | --- |
+| Desktop shell | Extend the existing client windows, tray, settings, updater, game-log reader, and overlays. Add an account login window. |
+| Client interface | Add standalone account and mode controls to Settings. Present other standalone data and functionality through stream layouts. |
+| Background services | Run reusable TypeScript services in the client's existing hidden app window. Supply desktop implementations of storage, alarms, notifications, and messaging. |
+| Account integration | Obtain inventory and balance through the authenticated session, parse responses with existing rules where applicable, and communicate status and results to the background services. |
+| Local data | Persist standalone settings, inventory history, role data, and layouts under separate Neutralino storage keys. Validate storage capacity and update performance; protect account-session secrets separately. |
+| Client communication | Reuse existing local messaging and relay mechanisms where suitable to connect the interface, services, game-log reader, and overlays. Maintain a single authoritative inventory and avoid duplicate processing. |
+
+Existing interfaces in `chrome-extension/src/background/wiring.ts` provide a starting point for desktop adapters. Preserve the existing client security boundaries when hosting remote account content.
+
+Both resource and full client updates must preserve standalone data. Before any future stored-data format conversion, create a recoverable backup so data can be restored if the conversion fails.
+
+## Memory and lifecycle
+
+Destroy the login web view after sign-in. Do not promise a specific memory increase before measurement.
+
+Measure total memory for the client, relay, and associated web view processes on Windows at idle before login, after login and destroying the web view, and during steady-state monitoring. Record the measurement method and observed difference. Repeat after sign out to check that account-related resources are released. Use the prototype measurements to determine an acceptable threshold and document the conditions for a repeatable Windows test with a pass/fail memory limit.
+
+## Acceptance and validation
+
+- On a Windows machine without Chrome or the extension, install and run the client, sign in, close the visible login window, and receive a valid inventory and balance. Verify a subsequent refresh without reopening login.
+- Verify an existing extension-connected installation keeps its current behavior after upgrade, including connection, reconnect, game-log data, and overlays, without standalone login. Confirm a new installation defaults to extension-connected mode.
+- Switch in both directions with each source available and unavailable. Verify source-specific state and overlays update, the previous data path stops, persistent data remains separate, the chosen mode survives restart, and a lost connection never causes an automatic mode switch.
+- Switch modes during login and refresh; verify the login window closes, requests are cancelled, and late results cannot update the new mode.
+- Verify existing client settings are shared across modes and new mode-specific settings remain separate.
+- Verify the selected session approach after application restart and after actual session expiry; show sign-in required when appropriate. Cancel login and sign out without leaving monitoring active.
+- Sign in to two avatars in turn and verify each sees only its own inventory and history, including after signing back in. Verify a partial or missing name cannot select another avatar's data.
+- Verify transient errors and account rate limits preserve the last valid snapshot, report status, and respect retry timing. A successful retry resumes updates.
+- Verify confirmed authentication failures prompt sign-in, while network and unexpected-response failures do not; neither replaces the last valid inventory.
+- Verify pause, resume, and interval settings persist and obey the existing minimum wait and backoff rules.
+- Verify fresh standalone local state, persistence after restart, and use of settings, game-log data, and stream layouts without extension dependencies. Confirm the existing extension remains functional.
+- Verify both modes use shared implementations of common behavior and that platform adapters preserve the extension's existing behavior.
+- Verify default layouts are available on a fresh standalone installation and a user can transfer a layout using export and import.
+- Verify stream actions use the selected mode's data and unavailable or failed actions show feedback without appearing successful.
+- Verify standalone data survives both resource and full updates. When a data-format conversion is introduced, verify recovery from its backup after a failed conversion.
+- Verify account credentials and session secrets are absent from application logs, and sign out clears the saved session.
+- Verify the login web view is destroyed after sign-in and the Windows memory test passes its documented limit under the specified conditions.
+- Cover the desktop adapters, session state transitions, refresh and retry behavior, and communication with meaningful automated tests. Perform the real account login and memory checks on Windows, since mocks cannot establish site compatibility.
+
+## Related specs
+
+- [Roles](roles.md)
+- [Stream](stream.md)
+- [Crafter](crafter.md)

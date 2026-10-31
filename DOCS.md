@@ -30,6 +30,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/stream.md](spec/stream.md) | Shared formula modules and inventory history stream data |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
+| [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/design-system.md](spec/design-system.md) | Design system index for the roles UI: rules + links to the HTML reference pages |
 | [spec/design-system/colors.html](spec/design-system/colors.html) | Color palette swatches grouped by purpose (status, surface, borders, text) |
 | [spec/design-system/typography.html](spec/design-system/typography.html) | Type scale with live samples and specs |
