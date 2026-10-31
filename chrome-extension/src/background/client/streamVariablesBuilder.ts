@@ -4,10 +4,12 @@ import { LastRequiredState } from "../../view/application/state/last"
 
 interface StreamBuilderState {
     modules?: SharedFormulaModule[]
+    hunterModuleId?: string
     layouts?: StreamSavedLayoutSet
     computed?: StreamComputedLayoutDataSet
     usedLayouts?: string[]
     showingLayoutId?: string
+    showingModuleId?: string
     last?: LastRequiredState
     items?: ItemsState
 }

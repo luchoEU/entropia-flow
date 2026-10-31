@@ -50,6 +50,7 @@ const copyCommonLayout = (layout: StreamCommonLayout): StreamCommonLayout => ({
     lastModified: layout.lastModified,
     backgroundType: layout.backgroundType,
     formulaJavaScript: layout.formulaJavaScript,
+    dependencies: layout.dependencies,
     htmlTemplate: layout.htmlTemplate,
     cssTemplate: layout.cssTemplate,
     description: layout.description,

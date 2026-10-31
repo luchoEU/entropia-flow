@@ -17,6 +17,7 @@ interface StreamUserParameterVariable extends StreamBaseVariable<string> {
 interface StreamStateVariable extends StreamBaseVariable<StreamRenderValue> {
     isImage?: boolean
     isParameter?: boolean
+    isSelectedModuleVariable?: boolean
 }
 
 interface StreamTemporalVariable extends StreamBaseVariable<TemporalValue> {
@@ -43,6 +44,7 @@ interface StreamRenderLayout {
 interface StreamCommonLayout extends StreamRenderLayout {
     author: string,
     lastModified: number,
+    dependencies?: string[],
     formulaJavaScript?: string
 }
 
@@ -72,8 +74,13 @@ type StreamSavedLayoutSet = Record<string, StreamSavedLayout> // id => layout
 interface SharedFormulaModule {
     id: string
     name: string
+    description?: string
+    author?: string
+    lastModified?: number
     source: string
-    enabled: boolean
+    help?: string
+    /** Retained for older saved modules; all modules are evaluated. */
+    enabled?: boolean
     dependencies: string[]
 }
 

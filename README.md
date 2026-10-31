@@ -37,4 +37,10 @@ The built-in `deltaItems` stream variable has been removed. The editable `invent
 var deltaItems = inventoryChanges.deltaItems.filter(item => !item.excluded);
 ```
 
-If the module is unavailable, restore it in **Stream → Shared formula modules** or repair its source. Existing scalar delta variables retain their meanings.
+If the module is unavailable, restore it in **Stream → Shared formula modules** or repair its source. All modules run, including modules previously saved as disabled. Module IDs, metadata, and Markdown help are editable, and the module editor uses the same Variables table as the layout editor, showing its exports by local name alongside current stream variables and declared dependencies. Select the formula modules a layout depends on in its editor; their variables are available by module ID in JavaScript and the Variables table. Renaming an ID updates declared dependencies and Hunter’s assignment; update references in JavaScript and templates yourself. Existing scalar delta variables retain their meanings.
+
+The built-in **Entropia Flow Hunting** layout uses `inventoryChanges` for its hunting delta and excludes auction activity from that calculation.
+
+### Formula helper migration
+
+Formula JavaScript uses stream variables directly. Shared modules export their top-level variables under the module ID, just as layout JavaScript exposes its top-level variables. Existing modules using an `output` object remain supported. The runtime no longer injects `item()`, `param()`, `inventorySessionChanges()`, or `inventoryUpdateComparisons()`. Replace `param('name')` with the declared parameter variable, and implement any item lookup or inventory comparison in the formula source. Unedited older default inventory modules are migrated automatically; edited modules retain their source and can be repaired in the module editor.

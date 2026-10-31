@@ -3,7 +3,8 @@ import { render, screen } from '@testing-library/react'
 import { Provider, createStore } from 'jotai'
 import HunterDashboard from './HunterDashboard'
 import { streamRenderDataAtom } from '../../application/atoms/stream'
-import { calculateInventorySessionChanges } from '../../application/helpers/inventorySessionChanges'
+import { evaluateSharedModules } from '../../../background/client/sharedFormulaModules'
+import { initialSharedModules } from '../../../stream/defaultFormulaModules'
 
 jest.mock('../client/ClientConnectionRetry', () => () => null)
 
@@ -30,12 +31,14 @@ describe('Hunter stream data', () => {
         // ARRANGE
         // ============================================================================
         const item = (n: string, q: string, v: string, c = 'CARRIED') => ({ id: n, n, q, v, c })
-        const inventoryChanges = calculateInventorySessionChanges([
+        const history = [
             { meta: { date: 1 }, itemlist: [item('Ore', '1', '2.00', 'AUCTION'), item('PED Card', '1', '10.00')] },
             { meta: { date: 2 }, itemlist: [item('PED Card', '1', '15.00'), item('Loot', '1', '3.00')] }
-        ], 1, {}, {})
+        ]
+        const inventoryChanges = evaluateSharedModules(initialSharedModules(), { inventoryHistory: history, inventorySessionBoundary: 1,
+            inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] }, inventoryMarkups: {} }).outputs.inventoryChanges
         const store = createStore()
-        store.set(streamRenderDataAtom, { commonData: { inventoryChanges, inventoryMarkups: {}, inventorySessionSettings: {} } as any, layoutData: {}, layouts: {} })
+        store.set(streamRenderDataAtom, { commonData: { hunterInventoryModuleId: 'myInventory', myInventory: inventoryChanges, inventoryMarkups: {}, inventorySessionSettings: {} } as any, layoutData: {}, layouts: {} })
         // ============================================================================
         // ACT
         // ============================================================================

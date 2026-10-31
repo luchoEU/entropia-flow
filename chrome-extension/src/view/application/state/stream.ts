@@ -8,6 +8,7 @@ const STREAM_TABULAR_TRASH = '[stream] trash'
 
 interface StreamStateIn {
     modules?: SharedFormulaModule[]
+    hunterModuleId?: string
     advanced: boolean // show advanced editor
     defaultAuthor: string
     view: string[]

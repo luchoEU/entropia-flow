@@ -1,5 +1,5 @@
 # Hunter specification: stream data and auction separation
-**Status:** Final contract for the stream-based Hunter dashboard and auction separation. | **Version:** 2.0.1 | **Last modified:** 2026-10-31
+**Status:** Final contract for the stream-based Hunter dashboard and auction separation. | **Version:** 3.0.0 | **Last modified:** 2026-10-31
 
 ## Stream-based Hunter dashboard
 
@@ -30,7 +30,7 @@ Display action failures without pretending the requested change succeeded. Refre
 
 The dashboard consumes the editable default inventory-change module. Document the outputs Hunter requires in the module editor. Show a clear unavailable/error state rather than stale or fabricated results when the module:
 
-- Is disabled or deleted
+- Is deleted
 - Fails to run
 - Produces missing or invalid outputs
 

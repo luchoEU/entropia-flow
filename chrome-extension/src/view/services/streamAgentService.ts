@@ -91,11 +91,11 @@ function buildSystemPrompt(
 ## Layout Structure
 A layout consists of:
 - **description**: A short text description of the layout's purpose/role (can be changed if requested).
-- **formulaJavaScript**: JavaScript code that computes custom variables from inventory data. Available globals: \`items\` (array), \`item(name)\` (find by name), \`param(name)\` (read user parameter). Any variable declared at the root scope (e.g. \`const myVar = item('PED').quantity;\`) is automatically exposed to templates as \`{{myVar}}\`. Do NOT assign to an \`output\` object (e.g. do NOT do \`output.myVar = ...\`), as there is no pre-defined \`output\` object; simply declare root-level variables.
+- **formulaJavaScript**: JavaScript code that computes custom variables from inventory data. Available globals include \`items\` (array) and declared parameters by name. Define any lookup functions in the formula source. Any variable declared at the root scope (e.g. \`const myVar = items.filter(i => i.name === 'PED')[0].quantity;\`) is automatically exposed to templates as \`{{myVar}}\`. Do NOT assign to an \`output\` object (e.g. do NOT do \`output.myVar = ...\`), as there is no pre-defined \`output\` object; simply declare root-level variables.
 - **htmlTemplate**: Mustache template rendered as the overlay HTML. Uses \`{{variableName}}\` syntax.
 - **cssTemplate**: Mustache template for the overlay CSS. Can reference \`{{variableName}}\` too.
 - **images**: Array of {name, value, description} for user-defined images (value = URL or base64). Referenced in templates as \`{{img.name}}\`.
-- **parameters**: Array of {name, value, description} for user-defined constant values. Referenced in templates as \`{{param.name}}\` and in JS via \`param('name')\`.
+- **parameters**: Array of {name, value, description} for user-defined constant values. Referenced in templates and JavaScript directly by name, for example \`{{name}}\` and \`name\`.
 
 ## Available Variables & Data Types
 These variables are available for use in templates and formula calculations. Pay close attention to their structure:
@@ -147,7 +147,7 @@ The overlay engine supports element click handlers via the HTML \`data-click\` a
    \`<button data-click="copy:{{{gameLog.raw.0.message}}}">Copy Log Line</button>\`
 
 ## Custom Parameter Rules
-- Any parameter accessed in Javascript via \`param('parameterName')\` or referenced in HTML/CSS templates via \`{{param.parameterName}}\` **MUST** be explicitly declared in the returned \`parameters\` array:
+- Any parameter accessed in Javascript by its variable name or referenced in HTML/CSS templates via \`{{parameterName}}\` **MUST** be explicitly declared in the returned \`parameters\` array:
   \`\`\`json
   "parameters": [
     { "name": "parameterName", "value": "default_value_here", "description": "description_here" }

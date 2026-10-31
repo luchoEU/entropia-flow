@@ -4,6 +4,31 @@ import ViewStateManager from "./viewState"
 import ViewSettings from "../settings/viewSettings"
 
 describe('view state', () => {
+    test('returns the initial view without waiting for stream calculations', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const stream = { getVariablesAndData: jest.fn(() => new Promise(() => {})), getSavedLayouts: jest.fn().mockReturnValue({}), requestRefresh: jest.fn() }
+        const manager = new ViewStateManager(
+            { getStatus: async () => ({}) } as any,
+            { getLast: async () => 1, getWebSocketUrl: async () => '' } as any,
+            { getList: async () => [] } as any,
+            { getGameLog: async () => ({}) } as any,
+            { getState: async () => ({}) } as any,
+            stream as any
+        )
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await Promise.race([manager.get(), new Promise(resolve => setTimeout(() => resolve('blocked'), 100))])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).not.toBe('blocked')
+        expect(stream.getVariablesAndData).not.toHaveBeenCalled()
+        expect(stream.requestRefresh).toHaveBeenCalled()
+        expect(result).toMatchObject({ list: [], last: 1 })
+    })
     test('when setStatus expect onChange', async () => {
         const onChange = jest.fn()
         const viewState = new ViewStateManager(undefined!, undefined!, undefined!, undefined!, undefined!, undefined!)
@@ -30,7 +55,7 @@ describe('view state', () => {
         const mockWsClient = { getState: jest.fn().mockResolvedValue({ code: 0, message: 'ok' }) }
         const mockStreamBuilder = {
             getVariablesAndData: jest.fn().mockResolvedValue({ variables: {}, renderData: undefined }),
-            getSavedLayouts: jest.fn().mockReturnValue({})
+            getSavedLayouts: jest.fn().mockReturnValue({}), requestRefresh: jest.fn()
         }
 
         const viewState = new ViewStateManager(

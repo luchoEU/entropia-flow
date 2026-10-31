@@ -66,8 +66,8 @@ describe('formula parser', () => {
             .evaluate({}))
             .toEqual(2.5)
     })
-    test('javascript formula with param and item helpers', async () => {
-        const jsCode = '`const myName = param("playerName").toLowerCase(); const pedQty = item("PED").quantity; myName + ":" + pedQty`';
+    test('javascript formula reads stream variables directly', async () => {
+        const jsCode = '`const myName = playerName.toLowerCase(); const pedQty = items.filter(function (entry) { return entry.name === "PED"; })[0].quantity; myName + ":" + pedQty`';
         expect(parseFormula(jsCode)
             .evaluate({
                 playerName: 'Coffee Shop',

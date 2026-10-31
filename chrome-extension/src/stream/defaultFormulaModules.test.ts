@@ -1,11 +1,12 @@
 import { initialSharedModules } from './defaultFormulaModules'
+import { LEGACY_INVENTORY_FORMULA } from './defaultInventoryFormula'
 
 describe('default shared modules', () => {
     it('initializes an older installation but preserves edits and explicit deletion', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const edited = initialSharedModules().map(module => ({ ...module, source: 'var output = {custom: true};', enabled: false }))
+        const edited = initialSharedModules().map(module => ({ ...module, id: 'myInventory', help: 'Custom help', source: 'var output = {custom: true};', enabled: false }))
         // ============================================================================
         // ACT
         // ============================================================================
@@ -19,4 +20,51 @@ describe('default shared modules', () => {
         expect(upgraded).toEqual(edited)
         expect(deleted).toEqual([])
     })
+    it('migrates only the untouched helper-based default source', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const oldSource = `// Edit this module to change the shared inventory results.\n// The helper follows the History page's inventory comparison rules.\nvar output = inventorySessionChanges(inventoryHistory, inventorySessionBoundary, inventorySessionSettings, inventoryMarkups);`
+        const original = { ...initialSharedModules()[0], source: oldSource, help: 'My help' }
+        const edited = { ...original, id: 'custom', source: oldSource + '\n// My edit' }
+        const oldHelp = initialSharedModules()[0].help!.replace(
+            'Declare variables at the top level. Layouts and dependent modules can access them through this module ID.',
+            'Set `output` to an object. Layouts and dependent modules can access its properties through this module ID.'
+        ).replace(
+            'The JavaScript source defines all inventory comparison logic and uses the common stream variables.',
+            'The `inventoryUpdateComparisons(inventoryHistory, inventorySessionBoundary)` helper returns per-update hunting rows, auction entries, and an incomplete-history flag.'
+        )
+        const untouched = { ...original, id: 'untouched', help: oldHelp }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const migrated = initialSharedModules([original, edited, untouched])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(migrated[0].source).not.toContain('inventorySessionChanges(')
+        expect(migrated[0].source).toContain('function sessionChanges(')
+        expect(migrated[0].help).toBe('My help')
+        expect(migrated[1]).toEqual(edited)
+        expect(migrated[2].help).not.toContain('inventoryUpdateComparisons')
+    })
+
+    it('migrates the unchanged output-object default and preserves edited source', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = { ...initialSharedModules()[0], source: LEGACY_INVENTORY_FORMULA }
+        const edited = { ...original, id: 'edited', source: LEGACY_INVENTORY_FORMULA + '\n// custom edit' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const migrated = initialSharedModules([original, edited])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(migrated[0].source).toContain('var huntingDiff = __inventoryResult.huntingDiff;')
+        expect(migrated[0].source).not.toContain('var output = sessionChanges(')
+        expect(migrated[1]).toEqual(edited)
+    })
+
 })

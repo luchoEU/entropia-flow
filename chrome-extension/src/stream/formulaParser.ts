@@ -271,22 +271,7 @@ const interpreterLoadContext = (context?: any) => (interpreter: any, globalObjec
         }
     }
 
-    // Register item(name) function helper inside the interpreter sandbox context
-    const itemHelper = interpreter.createNativeFunction((namePseudo: any) => {
-        const name = typeof namePseudo === 'object' && namePseudo !== null ? interpreter.pseudoToNative(namePseudo) : namePseudo;
-        const items = ctx.items || [];
-        const found = items.find((it: any) => it.name === name);
-        return interpreter.nativeToPseudo(found || { name, quantity: 0, value: 0 });
-    });
-    interpreter.setProperty(globalObject, 'item', itemHelper);
 
-    // Register param(name) function helper inside the interpreter sandbox context
-    const paramHelper = interpreter.createNativeFunction((namePseudo: any) => {
-        const name = typeof namePseudo === 'object' && namePseudo !== null ? interpreter.pseudoToNative(namePseudo) : namePseudo;
-        const val = ctx[name];
-        return interpreter.nativeToPseudo(val !== undefined ? val : '');
-    });
-    interpreter.setProperty(globalObject, 'param', paramHelper);
 };
 
 /**

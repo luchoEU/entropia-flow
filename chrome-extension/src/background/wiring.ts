@@ -21,6 +21,7 @@ import {
     MSG_NAME_REMAINING_SECONDS,
     MSG_NAME_STORAGE_CHANGED,
     MSG_NAME_SET_SHOWING_LAYOUT_ID,
+    MSG_NAME_SET_SHOWING_MODULE_ID,
     MSG_NAME_MONITORING_CHANGED,
     MSG_NAME_REQUEST_CHANGE_MONITORING,
     MSG_NAME_RETRY_WEB_SOCKET,
@@ -74,6 +75,12 @@ async function wiring(
     getLogoUrl: (darkBackground: boolean) => string,
     loadBlueprintListAtStart: boolean) {
 
+    // MV3 service workers must register event listeners before the first await.
+    // Hold an early click until the view manager and its port handlers are ready.
+    let resolveViewReady: (manager: ViewTabManager) => void
+    const viewReady = new Promise<ViewTabManager>(resolve => { resolveViewReady = resolve })
+    actions.clickListen(() => { void viewReady.then(manager => manager.createOrOpenView()) })
+
     // storage
     const inventoryStorage = new InventoryStorage(inventoryStorageArea)
     const gameLogStorage = new GameLogStorage(gameLogStorageArea)
@@ -87,6 +94,10 @@ async function wiring(
     // port manager
     const contentPortManager = portManagerFactory(contentListStorage, messages, tabs, PORT_NAME_BACK_CONTENT)
     const viewPortManager = portManagerFactory(viewListStorage, messages, tabs, PORT_NAME_BACK_VIEW)
+    messages.listen({
+        [MSG_NAME_REGISTER_CONTENT]: { handle: async (tabId, title) => { await viewReady; await contentPortManager.handle(tabId, title) } },
+        [MSG_NAME_REGISTER_VIEW]: { handle: async (tabId, title) => { await viewReady; await viewPortManager.handle(tabId, title) } }
+    })
 
     // game log
     const gameLogParser = new GameLogParser()
@@ -195,10 +206,6 @@ async function wiring(
         await gameLogStorage.set(gameLog)
         await viewStateManager.setGameLog(gameLog)
     })
-    actions.clickListen(() => {
-        viewTabManager.createOrOpenView()
-    })
-
     // start web socket client
     const webSocketUrl = await viewSettings.getWebSocketUrl()
     webSocketClient.start(webSocketUrl)
@@ -210,12 +217,6 @@ async function wiring(
             await viewTabManager.sendNotificationClicked(notificationId, buttonIndex);
         }
     }
-
-    // listen to new content or view
-    messages.listen({
-        [MSG_NAME_REGISTER_CONTENT]: contentPortManager,
-        [MSG_NAME_REGISTER_VIEW]: viewPortManager
-    })
 
     // port handlers
     contentPortManager.handlers = {
@@ -254,6 +255,7 @@ async function wiring(
             await refreshManager.setMonitoring(m.isMonitoring)
         },
         [MSG_NAME_SET_SHOWING_LAYOUT_ID]: async (m: { layoutId: string }) => streamDataBuilder.updateShowingLayoutId(m.layoutId),
+        [MSG_NAME_SET_SHOWING_MODULE_ID]: async (m: { moduleId: string }) => streamDataBuilder.updateShowingModuleId(m.moduleId),
         [MSG_NAME_STORAGE_CHANGED]: async (m: { store: string }) => streamDataBuilder.updateState(m.store),
         [MSG_NAME_SET_WEB_SOCKET_URL]: async (m: { url: string}) => {
             // Update the stored WebSocket URL in background settings
@@ -280,6 +282,7 @@ async function wiring(
         }
     }
 
+    resolveViewReady!(viewTabManager)
     streamDataBuilder.loop()
 }
 

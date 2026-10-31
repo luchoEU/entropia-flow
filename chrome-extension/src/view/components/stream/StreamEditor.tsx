@@ -1,15 +1,16 @@
 
-import React, { useMemo, useCallback } from "react"
+import React, { useMemo, useCallback, useEffect, useState } from "react"
 import { useAtomValue, useSetAtom } from "jotai"
 import { atom } from "jotai"
-import { STREAM_TABULAR_IMAGES, STREAM_TABULAR_PARAMETERS, STREAM_TABULAR_VARIABLES } from "../../application/state/stream"
-import { streamInAtom, streamRenderDataAtom, streamUiAtom, setStreamFormulaJavaScriptAtom, setStreamHtmlTemplateAtom, setStreamCssTemplateAtom, setStreamShowingLayoutIdAtom, setStreamNameAtom, setStreamAdvancedAtom, clearStreamLayoutAliasAtom, addStreamUserImageAtom, addStreamUserParameterAtom, setStreamDescriptionAtom, setStreamRolesAtom, cloneStreamLayoutAtom } from "../../application/atoms/stream"
-import { streamVariablesItemsAtom, streamImagesItemsAtom, streamParametersItemsAtom } from "../../application/atoms/streamTables"
-import { createStreamImagesConfig, createStreamParametersConfig, streamVariablesConfig } from "../../application/configs/streamTableConfigs"
+import { STREAM_TABULAR_IMAGES, STREAM_TABULAR_PARAMETERS } from "../../application/state/stream"
+import { streamInAtom, streamRenderDataAtom, streamUiAtom, setStreamFormulaJavaScriptAtom, setStreamHtmlTemplateAtom, setStreamCssTemplateAtom, setStreamShowingLayoutIdAtom, setStreamNameAtom, setStreamAdvancedAtom, clearStreamLayoutAliasAtom, addStreamUserImageAtom, addStreamUserParameterAtom, setStreamDescriptionAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, cloneStreamLayoutAtom } from "../../application/atoms/stream"
+import { streamImagesItemsAtom, streamParametersItemsAtom } from "../../application/atoms/streamTables"
+import { createStreamImagesConfig, createStreamParametersConfig } from "../../application/configs/streamTableConfigs"
 import { setStreamUserPartialAtom, removeStreamUserAtom } from "../../application/atoms/stream"
 import { JotaiSortableTableSection } from "../common/jotai/JotaiSortableTableSection"
 import ExpandableSection from "../common/ExpandableSection"
 import StreamViewLayout from "./StreamViewLayout"
+import StreamVariablesSection from "./StreamVariablesSection"
 import CodeEditor from "./CodeEditor"
 import StreamBackgroundChooser from "./StreamBackground"
 import StreamAgentChat from "./StreamAgentChat"
@@ -68,6 +69,8 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
     const layout = streamIn.layouts[layoutId]
     const advanced = streamIn.advanced
     const showingLayoutId = streamUi.showingLayoutId
+    const [dependencies, setDependenciesDraft] = useState(layout?.dependencies?.join(', ') ?? '')
+    useEffect(() => { setDependenciesDraft(layout?.dependencies?.join(', ') ?? '') }, [layoutId])
 
     const setShowingLayout = useSetAtom(setStreamShowingLayoutIdAtom)
     const setAdvanced = useSetAtom(setStreamAdvancedAtom)
@@ -87,6 +90,7 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
 
     const setDescriptionSetter = useSetAtom(setStreamDescriptionAtom)
     const setRolesSetter = useSetAtom(setStreamRolesAtom)
+    const setDependencies = useSetAtom(setStreamLayoutDependenciesAtom)
 
     // Wrapper functions for compatibility
     const setStreamName = (lid: string) => (name: string) => {
@@ -230,6 +234,15 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
                     </td>
                 </tr>
                 <tr>
+                    <td><label htmlFor='stream-layout-dependencies'>Dependencies</label></td>
+                    <td colSpan={2}>
+                        <input id='stream-layout-dependencies' value={dependencies} readOnly={layout.readonly}
+                            onChange={event => setDependenciesDraft(event.target.value)}
+                            onBlur={() => { if (!layout.readonly) setDependencies(layoutId, dependencies.split(',').map(id => id.trim()).filter(Boolean)) }}
+                            placeholder='Module IDs, separated by commas' />
+                    </td>
+                </tr>
+                <tr>
                     <td><label>Last Modified</label></td>
                     <td><input type='text' value={new Date(layout.lastModified).toLocaleString()} readOnly /></td>
                 </tr>
@@ -238,13 +251,7 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
         <div className='flex'>
             <StreamBackgroundChooser layoutId={layoutId} />
             { advanced && <>
-                <JotaiSortableTableSection
-                    selector={STREAM_TABULAR_VARIABLES}
-                    title="Variables"
-                    subtitle="Available variables to use on template"
-                    itemsAtom={streamVariablesItemsAtom}
-                    config={streamVariablesConfig}
-                />
+                <StreamVariablesSection />
                 <JotaiSortableTableSection
                     selector={STREAM_TABULAR_IMAGES}
                     title="Images"

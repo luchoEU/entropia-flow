@@ -3,8 +3,39 @@ import MockApiStorage from "../../chrome/mockApiStorage"
 import { emptyTemporalValue } from "../../common/state"
 import { StreamDataBuilder, IApiStorage } from "./streamDataBuilder"
 import { Feature } from "../../view/application/state/settings"
+import { exportToSavedLayout, savedToExportLayout } from '../../stream/data.convert'
+import huntLayout from "../../view/application/helpers/layout/hunt.entropiaflow.layout.json"
 
 describe('stream data builder temporal refresh', () => {
+    test('yields to browser events after a processed update', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers()
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        const tick = jest.spyOn(builder, 'tick').mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('stop'))
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loop = builder.loop().catch(() => undefined)
+        await Promise.resolve()
+        await Promise.resolve()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(tick).toHaveBeenCalledTimes(1)
+        await jest.advanceTimersByTimeAsync(200)
+        await loop
+        expect(tick).toHaveBeenCalledTimes(2)
+        jest.useRealTimers()
+    })
+
     test('should refresh temporal stream data at least once per second when temporal builders exist', async () => {
         // ============================================================================
         // ARRANGE
@@ -136,7 +167,7 @@ describe('shared module stream data', () => {
             name: id, backgroundType: 0, htmlTemplate: '{{shared.value}}', author: 'test', lastModified: 0,
             formulaJavaScript: 'var local = shared.value;'
         }]))
-        const state = { layouts, modules: [{ id: 'shared', name: 'Shared', source: 'var output = { value: 1 };', enabled: true, dependencies: [] }] }
+        const state = { layouts, modules: [{ id: 'shared', name: 'Shared', source: 'var value = 1;', enabled: true, dependencies: [] }] }
         api.loadStreamMock.mockResolvedValue(state as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         await builder.updateState('stream')
@@ -145,7 +176,7 @@ describe('shared module stream data', () => {
         // ACT
         // ============================================================================
         const first = await builder.getVariablesAndData()
-        state.modules[0].source = 'var output = { value: 2 };'
+        state.modules[0].source = 'var value = 2;'
         await builder.updateState('stream')
         const updated = await builder.getVariablesAndData()
         // ============================================================================
@@ -155,5 +186,191 @@ describe('shared module stream data', () => {
         expect(updated.renderData.commonData.shared).toEqual({ value: 2 })
         expect(updated.renderData.layoutData.first.local).toBe(2)
         expect(updated.renderData.layoutData.second.local).toBe(2)
+        expect(updated.variables.single.formula).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'shared', value: { value: 2 } }),
+            expect.objectContaining({ name: 'shared.value', value: 2 }),
+            expect.objectContaining({ name: 'local', value: 2 })
+        ]))
+    })
+    test('exposes the saved Hunter module ID independently of the selected layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, hunterModuleId: 'myInventory', modules: [
+            { id: 'myInventory', name: 'Inventory', source: 'var ready = true;', enabled: true, dependencies: [] }
+        ] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.commonData.hunterInventoryModuleId).toBe('myInventory')
+        expect(result.renderData.commonData.myInventory).toEqual({ ready: true })
+    })
+
+})
+
+
+
+describe('selected formula variables', () => {
+    test('provides declared module variables to layout JavaScript and the Variables table', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        const layout = { name: 'Hunt', backgroundType: 0, author: 'test', lastModified: 0,
+            dependencies: ['inventoryChanges'], formulaJavaScript: 'var huntValue = inventoryChanges.total;' }
+        api.loadStreamMock.mockResolvedValue({ layouts: { hunt: layout }, modules: [
+            { id: 'inventoryChanges', name: 'Inventory', dependencies: [], source: 'var total = 42;' }
+        ] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+        await builder.updateShowingLayoutId('hunt')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        const roundTrip = exportToSavedLayout(savedToExportLayout(layout))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.layoutData.hunt.huntValue).toBe(42)
+        expect(result.variables.single.formula).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'inventoryChanges.total', value: 42 })
+        ]))
+        expect(roundTrip.dependencies).toEqual(['inventoryChanges'])
+    })
+    test('reports a missing layout dependency even when its source does not reference it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: { hunt: { name: 'Hunt', backgroundType: 0,
+            author: 'test', lastModified: 0, dependencies: ['missing'], formulaJavaScript: 'var value = 1;' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+        await builder.updateShowingLayoutId('hunt')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.layoutData.hunt['!error']).toContain('missing')
+        expect(result.variables.single.formula).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: '!error', value: expect.stringContaining('missing') })
+        ]))
+    })
+    test('shows the selected module exports locally and switches back to layout variables', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        const state = { layouts: { layout: { name: 'Layout', backgroundType: 0,
+            author: 'test', lastModified: 0, formulaJavaScript: 'var layoutValue = 7;' } },
+            modules: [{ id: 'moduleA', name: 'Module A', enabled: true, dependencies: [], source: 'var loot = 42;' }] }
+        api.loadStreamMock.mockResolvedValue(state as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+        await builder.updateShowingLayoutId('layout')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const layout = await builder.getVariablesAndData()
+        await builder.updateShowingModuleId('moduleA')
+        const module = await builder.getVariablesAndData()
+        state.modules[0].source = 'var loot = 43;'
+        await builder.updateState('stream')
+        const editedModule = await builder.getVariablesAndData()
+        await builder.updateShowingLayoutId('layout')
+        const layoutAgain = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.variables.single.formula).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'layoutValue', value: 7 })]))
+        expect(module.variables.single.formula).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'loot', value: 42, isSelectedModuleVariable: true }),
+            expect.objectContaining({ name: 'moduleA.loot', value: 42 })
+        ]))
+        expect(module.variables.single.formula.some(variable => variable.name === 'layoutValue')).toBe(false)
+        expect(editedModule.variables.single.formula).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'loot', value: 43, isSelectedModuleVariable: true }),
+            expect.objectContaining({ name: 'moduleA.loot', value: 43 })
+        ]))
+        expect(layoutAgain.variables.single.formula.some(variable => variable.name === 'loot')).toBe(false)
+        expect(layoutAgain.variables.single.formula).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'layoutValue', value: 7 })]))
+    })
+    test('reports a selected module error as a formula variable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [
+            { id: 'broken', name: 'Broken', enabled: true, dependencies: [], source: 'throw new Error("failed");' }
+        ] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+        await builder.updateShowingModuleId('broken')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { variables } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables.single.formula).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: '!error', value: expect.stringContaining('failed'), isSelectedModuleVariable: true })
+        ]))
+    })
+
+})
+
+describe('bundled layout parameters', () => {
+    test('the default hunting layout uses the shared inventory module', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
+            { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var huntingDeltaNoMarkup = 5; var huntingDeltaWithMarkup = 6;' }
+        ] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [
+            { name: 'inventoryTime', value: 1 }, { name: 'loot', value: [] },
+            { name: 'inventorySessionSettings', value: { showMarkup: false } },
+            ...['damageInflicted', 'targetDodgedAttack', 'targetEvadedAttack', 'lootStats', 'killsStats'].map(name => ({ name, value: emptyTemporalValue() }))
+        ] as any })
+        await builder.updateState('stream')
+        await builder.updateShowingLayoutId('hunt')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(huntLayout.dependencies).toContain('inventoryChanges')
+        expect(result.renderData.layoutData.hunt['!error']).toBeUndefined()
+        expect(result.renderData.layoutData.hunt).toMatchObject({ deltaNow: '5.00', dpp: '2.80', deltaBackColor1: 'green' })
     })
 })

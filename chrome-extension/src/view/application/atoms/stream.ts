@@ -48,6 +48,7 @@ const emptyRenderData: StreamRenderData = {
 // UI state type
 interface StreamUiState {
   showingLayoutId?: string
+  showingModuleId?: string
 }
 
 // Cached storage data - initialized to initial state
@@ -91,7 +92,8 @@ export const streamInAtom = atomWithStorage<StreamStateIn>(
     }
   }
 )
-export const streamVariablesAtom = atomWithStorage<StreamStateVariablesSet>('jotai-v1-stream-variables', { single: {}, temporal: {} })
+// Live variables come from the background and can include a large inventory history.
+export const streamVariablesAtom = atom<StreamStateVariablesSet>({ single: {}, temporal: {} })
 export const streamUiAtom = atomWithStorage<StreamUiState>('jotai-v1-stream-ui', {})
 
 // Atom to store the render data from background
@@ -141,7 +143,9 @@ export const initializeStreamAtom = atom(
     await initializeStreamFromStorage()
     set(streamInAtom, cachedStreamData)
     const ui = get(streamUiAtom)
-    if (ui.showingLayoutId) {
+    if (ui.showingModuleId) {
+        messages.setShowingModuleId(ui.showingModuleId)
+    } else if (ui.showingLayoutId) {
         messages.setShowingLayoutId(ui.showingLayoutId)
     }
   }
@@ -360,6 +364,14 @@ export const setStreamFormulaJavaScriptAtom = atom(
   }
 )
 
+export const setStreamLayoutDependenciesAtom = atom(
+  null,
+  (get, set, layoutId: string, dependencies: string[]) => {
+    const stateIn = get(streamInAtom)
+    set(streamInAtom, _changeLayoutInState(stateIn, layoutId, { dependencies }))
+  }
+)
+
 export const setStreamDescriptionAtom = atom(
   null,
   (get, set, layoutId: string, description: string) => {
@@ -407,13 +419,23 @@ export const setStreamStaredAtom = atom(
 )
 
 // Write atoms - UI
+// Tell the background which module is open, as with a selected layout.
+export const setStreamShowingModuleIdAtom = atom(
+  null,
+  (get, set, moduleId: string) => {
+    set(streamUiAtom, { ...get(streamUiAtom), showingLayoutId: undefined, showingModuleId: moduleId })
+    messages.setShowingModuleId(moduleId)
+  }
+)
+
 export const setStreamShowingLayoutIdAtom = atom(
   null,
   (get, set, layoutId: string) => {
     const ui = get(streamUiAtom)
     set(streamUiAtom, {
         ...ui,
-        showingLayoutId: layoutId
+        showingLayoutId: layoutId,
+        showingModuleId: undefined
     })
     messages.setShowingLayoutId(layoutId)
   }

@@ -89,7 +89,9 @@ const HunterDashboard = () => {
     const common = streamData.commonData
     const huntData = streamData.layoutData['entropiaflow.hunt']
     const errors = (common.sharedModuleErrors ?? {}) as Record<string, string>
-    const moduleState = readHunterChanges(common.inventoryChanges, errors.inventoryChanges)
+    const hunterModuleId = typeof common.hunterInventoryModuleId === 'string' ? common.hunterInventoryModuleId : 'inventoryChanges'
+    const hunterOutput = common[hunterModuleId]
+    const moduleState = readHunterChanges(hunterOutput, errors[hunterModuleId])
     const changes = moduleState.value
     const diff = changes?.huntingDiff
     const [showMarkup, setShowMarkup] = useState(false)
@@ -283,7 +285,7 @@ const HunterDashboard = () => {
                 </div>
             </div>}
             {moduleState.error && <div role='alert'>{moduleState.error}</div>}
-            {(common.inventoryChanges as any)?.available === false && Array.isArray(common.inventoryHistory) && <button onClick={doReset}>Start session</button>}
+            {(hunterOutput as any)?.available === false && Array.isArray(common.inventoryHistory) && <button onClick={doReset}>Start session</button>}
             {changes && (<>
                 <div className='dashboard-reset-row'>
                     {undoState

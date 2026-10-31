@@ -36,10 +36,10 @@ class ViewStateManager {
         const status = await this.refreshManager.getStatus()
         const gameLog = await this.gameLogHistory.getGameLog()
         const clientState = await this.webSocketClient.getState()
-        const { variables: streamVariables, renderData: streamData } = await this.streamBuilder.getVariablesAndData()
         const webSocketUrl = await this.viewSettings.getWebSocketUrl()
         const streamLayouts = this.streamBuilder.getSavedLayouts()
-        return { list, last, status, gameLog, clientState, streamVariables, streamData, streamLayouts, webSocketUrl }
+        this.streamBuilder.requestRefresh()
+        return { list, last, status, gameLog, clientState, streamLayouts, webSocketUrl }
     }
 
     public async reload(): Promise<void> {

@@ -3,10 +3,8 @@ import { StreamRenderData, StreamRenderLayoutSet, StreamRenderObject, StreamSave
 import { savedToRenderLayout } from "../../stream/data.convert";
 import { applyDelta, getDelta } from "../../stream/delta"
 import { computeFormulas } from "../../stream/formulaCompute";
-import { interpreterLoadContext, parseFormula } from "../../stream/formulaParser";
+import { parseFormula } from "../../stream/formulaParser";
 import { WebSocketStateCode } from "./webSocketInterface";
-import Interpreter from 'js-interpreter';
-import * as Babel from '@babel/standalone';
 import { StreamBuilderState, StreamTemporalVariablesBuilder, StreamVariablesBuilder } from "./streamVariablesBuilder";
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from "../../common/const";
 import { getUsedVariablesInTemplateList } from "../../stream/template";
@@ -16,7 +14,8 @@ import { StreamStateIn } from "../../view/application/state/stream";
 import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
 import { initialSharedModules } from "../../stream/defaultFormulaModules";
-import { evaluateSharedModules } from "./sharedFormulaModules";
+import { executeFormulaJavaScript } from "./formulaJavaScript";
+import { evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
 import { SettingsState } from "../../view/application/state/settings";
 
 interface IApiStorage {
@@ -38,6 +37,7 @@ class StreamDataBuilder {
     private _roles: string[] = []
     private _favorites: RoleFavorites = {}
     private _lastTemporalRefresh = -1
+    private _sharedFormulaCache: SharedFormulaCache = new Map()
     public sendClientData?: (data: any) => Promise<void>
 
     constructor(private apiStorage: IApiStorage) {
@@ -163,6 +163,7 @@ class StreamDataBuilder {
             const stream = await this.apiStorage.loadStream();
             const layouts = stream?.layouts;
             this._builderState.modules = initialSharedModules(stream?.modules);
+            this._builderState.hunterModuleId = stream?.hunterModuleId ?? 'inventoryChanges';
             this._builderState.layouts = layouts;
             if (layouts) {
                 this._builderState.computed = Object.fromEntries(
@@ -177,11 +178,22 @@ class StreamDataBuilder {
 
     public async updateShowingLayoutId(showingLayoutId: string | undefined) {
         this._builderState.showingLayoutId = showingLayoutId
+        this._builderState.showingModuleId = undefined
+        this._isDirty = true
+    }
+
+    public async updateShowingModuleId(showingModuleId: string | undefined) {
+        this._builderState.showingModuleId = showingModuleId
+        this._builderState.showingLayoutId = undefined
         this._isDirty = true
     }
 
     public setUsedLayouts(usedLayouts: string[]) {
         this._builderState.usedLayouts = usedLayouts
+        this._isDirty = true
+    }
+
+    public requestRefresh() {
         this._isDirty = true
     }
 
@@ -213,14 +225,15 @@ class StreamDataBuilder {
             set.single[source] = vars as any
             set.temporal[source] = vars
         }
-        const { renderData, formulaVariables } = await this.calculateData(this._builderState.layouts ?? {}, this._builderState.showingLayoutId, set);
-        if (formulaVariables) {
-            set.single.formula = formulaVariables;
+        const { renderData, formulaVariables, sharedFormulaVariables } = await this.calculateData(this._builderState.layouts ?? {}, this._builderState.showingLayoutId, set);
+        const allFormulaVariables = [...sharedFormulaVariables, ...(formulaVariables ?? [])]
+        if (allFormulaVariables.length) {
+            set.single.formula = allFormulaVariables;
         }
         return { variables: set, renderData };
     }
 
-    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined }> {
+    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[] }> {
         const vars = Object.values(variables.single).flat();
         const data = Object.fromEntries(vars.filter(v => !v.isImage).map(v => [v.name, v.value]));
         data.img = Object.fromEntries(vars.filter(v => v.isImage).map(v => [v.name, v.value]));
@@ -235,14 +248,26 @@ class StreamDataBuilder {
             .filter(([, value]) => typeof value === 'string' && value.startsWith('=') && parseFormula(value.slice(1)).usedVariables.has('backDark')));
         const vObjNoBackDark = Object.fromEntries(Object.entries(vObj).filter(([k]) => !Object.keys(backDarkFormulaObj).includes(k)));
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
-        const moduleResults = evaluateSharedModules(this._builderState.modules ?? [], commonData);
+        commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache);
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
-        const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = Object.entries(layouts).map(([id, layout]) => {
+        const sharedFormulaVariables: StreamStateVariable[] = Object.entries(moduleResults.outputs).flatMap(([id, value]) => [
+            { name: id, value },
+            ...(value && typeof value === 'object' && !Array.isArray(value)
+                ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested })) : [])
+        ]);
+        const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
+        for (const [id, layout] of Object.entries(layouts)) {
+            await new Promise<void>(resolve => setTimeout(resolve, 0))
             const parameters = Object.fromEntries(layout.parameters?.map(v => [v.name, v.value]) ?? []);
             const state = layout.state ?? {};
             const backDark = getBackgroundSpec(layout.backgroundType)?.dark ?? false;
             const backComputed = computeFormulas({ ...commonData, backDark, ...backDarkFormulaObj, ...parameters, ...state }, tObj);
-            const layoutVariables = this.getLayoutVariables(backComputed, layout);
+            const failedDependency = layout.dependencies?.find(dependency =>
+                !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
+            const layoutVariables = failedDependency
+                ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${moduleResults.errors[failedDependency] ?? 'module is missing'}` }]
+                : this.getLayoutVariables(backComputed, layout);
             const layoutObj: StreamRenderObject = {
                 ...Object.fromEntries(layoutVariables.map(v => [v.name, v.value])),
                 backDark,
@@ -252,17 +277,24 @@ class StreamDataBuilder {
             };
             if (layout.images)
                 layoutObj.img = Object.fromEntries(layout.images.map(v => [v.name, v.value]))
-            return [id, layoutVariables, layoutObj];
-        });
+            layoutTuple.push([id, layoutVariables, layoutObj]);
+        }
         const layoutData: Record<string, StreamRenderObject> = Object.fromEntries(layoutTuple.map(([id,, obj]) => [id, obj]));
         const renderData: StreamRenderData = { commonData, layoutData, layouts: layoutsToRender };
 
         let formulaVariables: StreamStateVariable[] | undefined = undefined;
-        if (showingLayoutId) {
+        const showingModuleId = this._builderState.showingModuleId
+        if (showingModuleId) {
+            const error = moduleResults.errors[showingModuleId]
+            const output = moduleResults.outputs[showingModuleId]
+            formulaVariables = error ? [{ name: '!error', value: error, isSelectedModuleVariable: true }] :
+                output && typeof output === 'object' && !Array.isArray(output)
+                    ? Object.entries(output).map(([name, value]) => ({ name, value, isSelectedModuleVariable: true })) : []
+        } else if (showingLayoutId) {
             formulaVariables = layoutTuple.find(([id]) => id === showingLayoutId)?.[1];
         }
 
-        return { renderData, formulaVariables };
+        return { renderData, formulaVariables, sharedFormulaVariables };
     }
 
     private getLayoutVariables(context: any, layout?: StreamSavedLayout): StreamStateVariable[] {
@@ -270,20 +302,7 @@ class StreamDataBuilder {
         if (!jsCode?.trim()) return [];
     
         try {
-            const es5Code = getTranspiledCode(jsCode);
-            const interpreter = new Interpreter(es5Code, interpreterLoadContext(context));
-            interpreter.run();
-    
-            return Object.entries(interpreter.globalScope.object.properties)
-                .filter(([name, value]) =>
-                    !name.startsWith('__') &&
-                    name !== 'self' &&
-                    name !== 'window' &&
-                    value !== undefined &&
-                    (value as any)?.class !== 'Function'
-                )
-                .map(([name, value]) => ({ name, value: interpreter.pseudoToNative(value) }))
-                .filter(({ name, value }) => !deepEqual(context[name], value));
+            return executeFormulaJavaScript(jsCode, context)
         } catch (e) {
             return [{ name: '!error', value: e.message }];
         }
@@ -349,10 +368,10 @@ class StreamDataBuilder {
     public async loop() {
         while (true)
         {
-            const processed = await this.tick();
-            if (!processed) {
-                await new Promise(resolve => setTimeout(resolve, 200));
-            }
+            await this.tick();
+            // Yield to browser events even when a calculation takes longer than
+            // the temporal refresh interval; otherwise the loop never rests.
+            await new Promise(resolve => setTimeout(resolve, 200));
         }
     }
 
@@ -375,23 +394,6 @@ class StreamDataBuilder {
         await this.sendDataToClient(renderData);
         return true;
     }
-}
-
-const transpileCache = new Map<string, string>();
-function getTranspiledCode(jsCode: string): string {
-    if (!transpileCache.has(jsCode)) {
-        // Transpile the modern JS code to ES5
-        transpileCache.set(jsCode, Babel.transform(jsCode, { presets: ['env'] }).code!);
-    }
-    return transpileCache.get(jsCode)!;
-}
-
-function deepEqual(a: any, b: any): boolean {
-    if (a === b) return true;
-    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-    const aKeys = Object.keys(a), bKeys = Object.keys(b);
-    if (aKeys.length !== bKeys.length) return false;
-    return aKeys.every(key => deepEqual(a[key], b[key]));
 }
 
 export {

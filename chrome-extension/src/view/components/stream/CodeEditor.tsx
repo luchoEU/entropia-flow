@@ -4,6 +4,7 @@ import Prism from 'prismjs';
 import 'prismjs/themes/prism.css';
 import 'prismjs/components/prism-markup';
 import 'prismjs/components/prism-css';
+import 'prismjs/components/prism-markdown';
 
 const mustache = {
     pattern: /{{.*?}}/,
@@ -15,8 +16,8 @@ const mustache = {
 Prism.languages.insertBefore('css', 'selector', { mustache });
 Prism.languages.insertBefore('markup', 'tag', { mustache });
 
-const CodeEditor = (p: { language: 'html'|'css'|'javascript', readOnly: boolean, value: string, dispatchChange: (value: string) => any, textareaId?: string }) => {
-    const prismLanguage = p.language === 'css' ? 'css' : p.language === 'javascript' ? 'javascript' : 'markup';
+const CodeEditor = (p: { language: 'html'|'css'|'javascript'|'markdown', readOnly: boolean, value: string, dispatchChange: (value: string) => any, textareaId?: string }) => {
+    const prismLanguage = p.language === 'css' ? 'css' : p.language === 'javascript' ? 'javascript' : p.language === 'markdown' ? 'markdown' : 'markup';
     const highlightCode = (code: string) => code && Prism.highlight(code, Prism.languages[prismLanguage], prismLanguage)
 
     const handleChange = (value: string) => {

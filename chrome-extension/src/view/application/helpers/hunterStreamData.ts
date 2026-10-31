@@ -1,6 +1,13 @@
-import { calculateInventorySessionChanges } from './inventorySessionChanges'
+import { ViewItemData } from '../state/history'
 
-type HunterChanges = Extract<ReturnType<typeof calculateInventorySessionChanges>, { available: true }>
+interface HunterChanges {
+    available: true
+    incomplete: boolean
+    huntingDiff: ViewItemData[]
+    huntingDeltaNoMarkup: number
+    huntingDeltaWithMarkup: number
+    auctionChanges: { historyIndex: number, timestamp: number, pedChange: number, items: ViewItemData[] }[]
+}
 
 /** Reject missing and malformed module output before any dashboard calculations. */
 export function readHunterChanges(data: unknown, error: unknown): { value?: HunterChanges, error?: string } {

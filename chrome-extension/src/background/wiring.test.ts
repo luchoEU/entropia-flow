@@ -102,6 +102,35 @@ describe('full', () => {
         apiStorage = new MockApiStorage()
     })
 
+    test('registers the extension action before asynchronous startup', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        // The service worker must register listeners during its initial turn.
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const startup = doWiring()
+        const registrations = actions.clickListenMock.mock.calls.length
+        const messageRegistrations = messages.listenMock.mock.calls.length
+        const earlyConnection = messages.listenMock.mock.calls[0]?.[0]?.[MSG_NAME_REGISTER_VIEW]?.handle(42, 'View')
+        expect(viewPortManager.handleMock).not.toHaveBeenCalled()
+        viewPortManager.isEmptyMock.mockReturnValue(true)
+        actions.clickListenMock.mock.calls[0]?.[0]({} as chrome.tabs.Tab)
+        await startup
+        await earlyConnection
+        await Promise.resolve()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(registrations).toBe(1)
+        expect(messageRegistrations).toBe(1)
+        expect(viewPortManager.handleMock).toHaveBeenCalledWith(42)
+        expect(tabs.createMock).toHaveBeenCalledWith('view.html')
+    })
+
     test('init', async () => {
         await doWiring()
 
