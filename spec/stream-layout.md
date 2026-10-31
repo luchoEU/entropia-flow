@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for existing behavior and standalone agent-led editing. | **Version:** 2.0.0 | **Last modified:** 2026-10-31
+**Status:** Layout contract for existing behavior and standalone agent-led editing. | **Version:** 2.1.0 | **Last modified:** 2026-10-31
 
 ## Purpose
 
@@ -57,9 +57,11 @@ Creating a layout opens only its specification window. Its empty state guides th
 
 All specification and layout edits are made through conversation with the agent, rather than direct manual editing. The agent asks about important missing information and makes lesser decisions that the user can revise. It receives the current layout and conversation, plus the structure and types of available stream variables, but not their live values.
 
-The rendered overlay is a separate window and can be visible alongside the specification and chat. The agent develops the specification and overlay in parallel, using the latest user direction. Show a simple building, ready, or error status and offer an action to open the overlay. A visible overlay updates immediately. If a change fails, retain the last working result, report the error, and allow the user to ask the agent to retry.
+The rendered overlay is a separate window and can be visible alongside the specification and chat. The agent develops the specification and overlay in parallel, using the latest user direction. Show a simple updating, ready, or error status and offer an action to open the overlay. A visible overlay updates immediately. If a change fails, retain the last working result, report the error, and allow the user to ask the agent to retry.
 
-There is no save or draft step: changes apply and persist immediately. Persistent undo and redo across editor sessions operate on coherent agent-made specification and layout changes. Background selection is excluded from this history.
+There is no save or draft step: completed changes apply and persist immediately. Persistent undo and redo across editor sessions group each coherent completed user-visible result, including its related specification and overlay updates, as one action. A request that produces multiple completed results can create separate undo actions. Background selection is excluded from this history.
+
+New user direction immediately interrupts in-progress work. Keep completed results and the last working overlay, discard unfinished changes, show the new message and a brief note that the previous work stopped, and set the status to updating while processing the new direction, then ready when it completes.
 
 Existing layouts without a specification remain usable and editable. When editing one, the agent derives an initial specification from its existing content and asks about important unknowns. The extension editor described above remains distinct from this standalone interface.
 
@@ -86,11 +88,6 @@ The Specification is an HTML document associated with a layout. It contains:
 - Existing layouts without a specification remain usable and can be edited with an agent-derived specification.
 - A layout can retain an HTML Specification containing a goal, data table, and one or more mockups.
 - The Specification survives reload, cloning, export, and import.
-
-## Open questions
-
-1. How are coherent agent changes grouped for undo and redo, particularly when a request produces multiple updates?
-2. How are simultaneous user directions and in-progress agent updates reconciled?
 
 ## Related specs
 
