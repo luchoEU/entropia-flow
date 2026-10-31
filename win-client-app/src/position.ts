@@ -1,3 +1,5 @@
+import { WindowSizePreference, type ViewportSize } from "./windowSizePreference";
+
 interface OneScreen {
     x: number
     y: number
@@ -67,41 +69,66 @@ async function keepWindowOnScreen(updateSnap = true) {
     }
 }
 
-let _deltaW = 0
-let _deltaH = 0
-async function setContentSize(size: { width: number, height: number }, isRetry = false) {
+let _deltaW = 0;
+let _deltaH = 0;
+const _sizePreference = new WindowSizePreference();
+let _programmaticResize = false;
+let _minimizedSize = false;
+let _pendingResize: { content: ViewportSize; minimized: boolean } | undefined;
+function viewport(): ViewportSize { return { width: window.innerWidth, height: window.innerHeight }; }
+function captureUserResize(): void {
+    if (!_programmaticResize && !_minimizedSize) _sizePreference.observe(viewport());
+}
+if (typeof window !== 'undefined') window.addEventListener('resize', captureUserResize);
+function getUserContentSize(): ViewportSize | undefined { captureUserResize(); return _sizePreference.saved(); }
+function restoreUserContentSize(size?: ViewportSize): void { _sizePreference.restore(size); }
+
+async function setContentSize(content: ViewportSize, minimized = false): Promise<ViewportSize> {
+    if (!minimized && !_minimizedSize) captureUserResize();
+    _minimizedSize = minimized;
+    const size = _sizePreference.target(content, minimized);
+    if (_programmaticResize) { _pendingResize = { content, minimized }; return size; }
     const deltaX = window.innerWidth - size.width;
     const deltaY = window.innerHeight - size.height;
-    if (deltaX === 0 && deltaY === 0) return;
+    if (deltaX === 0 && deltaY === 0) { _sizePreference.recordProgrammatic(viewport()); return size; }
 
     const guessSize = { width: size.width + _deltaW, height: size.height + _deltaH };
-    await Neutralino.window.setSize(guessSize);
-
-    if (_snap.right && deltaX !== 0 || _snap.bottom && deltaY !== 0) {
-        const pos = await Neutralino.window.getPosition();
-        await Neutralino.window.move(pos.x + (_snap.right ? deltaX : 0), pos.y + (_snap.bottom ? deltaY : 0));
-    }
-
-    keepWindowOnScreen(false);
-
-    if (isRetry) return;
-
-    // Wait a moment for the resize to settle
-    setTimeout(() => {
-        const contentWidth = window.innerWidth;
-        const contentHeight = window.innerHeight;
-
-        if (contentWidth === size.width && contentHeight === size.height) return;
-
-        _deltaW = guessSize.width - contentWidth;
-        _deltaH = guessSize.height - contentHeight;
-
-        setContentSize(size, true);
-    }, 100);
+    _programmaticResize = true;
+    try {
+        await Neutralino.window.setSize(guessSize);
+        if (_snap.right && deltaX !== 0 || _snap.bottom && deltaY !== 0) {
+            const pos = await Neutralino.window.getPosition();
+            await Neutralino.window.move(pos.x + (_snap.right ? deltaX : 0), pos.y + (_snap.bottom ? deltaY : 0));
+        }
+        void keepWindowOnScreen(false);
+        // Keep the guard until the native resize settles; this is not a user resize.
+        setTimeout(async () => {
+            try {
+                const current = viewport();
+                if (current.width !== size.width || current.height !== size.height) {
+                    _deltaW = guessSize.width - current.width;
+                    _deltaH = guessSize.height - current.height;
+                    await Neutralino.window.setSize({ width: size.width + _deltaW, height: size.height + _deltaH });
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                }
+            } catch (error) {
+                console.warn('Could not adjust overlay size', error);
+            } finally {
+                _sizePreference.recordProgrammatic(viewport());
+                _programmaticResize = false;
+                const pending = _pendingResize;
+                _pendingResize = undefined;
+                if (pending) void setContentSize(pending.content, pending.minimized).catch(error => console.warn('Could not resize overlay', error));
+            }
+        }, 100);
+    } catch (error) { _programmaticResize = false; throw error; }
+    return size;
 }
 
 export {
     screensChanged,
     setContentSize,
+    getUserContentSize,
+    restoreUserContentSize,
     keepWindowOnScreen
 }

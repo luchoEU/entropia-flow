@@ -19,6 +19,7 @@ type WindowData = {
     y: number;
     width: number;
     height: number;
+    userSize?: { width: number; height: number };
 }
 
 async function layoutChanged(pid: number, layoutId: string) {

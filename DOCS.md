@@ -81,6 +81,10 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/resourceUpdater.test.ts](win-client-app/src/resourceUpdater.test.ts) | Resource download and replacement failure coverage |
 | [win-client-app/src/updateProgressView.ts](win-client-app/src/updateProgressView.ts) | Windows-style update progress presentation |
 | [win-client-app/src/updateProgressView.test.ts](win-client-app/src/updateProgressView.test.ts) | Update progress control and accessible status coverage |
+| [win-client-app/src/windowSizePreference.ts](win-client-app/src/windowSizePreference.ts) | Overlay user-resize preference tracking |
+| [win-client-app/src/windowSizePreference.test.ts](win-client-app/src/windowSizePreference.test.ts) | Overlay resize, minimization, and restoration coverage |
+| [win-client-app/src/accountControls.ts](win-client-app/src/accountControls.ts) | Account action visibility and sign-in cancellation presentation |
+| [win-client-app/src/accountControls.test.ts](win-client-app/src/accountControls.test.ts) | Account action visibility across session states |
 | [win-client-app/src/geminiModels.ts](win-client-app/src/geminiModels.ts) | Gemini model discovery and Settings selection state |
 | [win-client-app/src/geminiModels.test.ts](win-client-app/src/geminiModels.test.ts) | Model pagination, filtering, selection, and error recovery coverage |
 | [win-client-app/src/standaloneLayoutGemini.ts](win-client-app/src/standaloneLayoutGemini.ts) | Standalone layout agent model transport |

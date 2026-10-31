@@ -3,11 +3,11 @@ import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
 import { sendMessageToMain } from "./messages";
-import { setContentSize } from "./position";
+import { setContentSize, getUserContentSize, restoreUserContentSize } from "./position";
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_INIT, STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu } from "./menuLayout";
+import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
@@ -17,6 +17,74 @@ import { nextBackgroundType, reconcilePendingBackgroundTypes, setPendingBackgrou
 
 let _menuState: MenuState = { activeRole: 'all', searchQuery: '' }
 let _standaloneMenu = false
+let _manageTrash: Record<string, { name: string }> = {};
+let _manageNotice = '';
+let _manageTimer: ReturnType<typeof setInterval> | undefined;
+let _manageLoading = false;
+let _manageGeneration = 0;
+let _manageStorage: Promise<import('./standaloneStreamStorage').StandaloneStreamStorage> | undefined;
+function managementStorage() {
+    return _manageStorage ??= Promise.all([import('./standaloneStorage'), import('./standaloneStreamStorage')]).then(([{ StandaloneStorage }, { StandaloneStreamStorage }]) => {
+        const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
+        return new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
+    });
+}
+async function refreshManagement() {
+    if (!_menuState.managing || _manageLoading) return;
+    const generation = _manageGeneration;
+    _manageLoading = true;
+    try {
+        const storage = await managementStorage();
+        const [stream, notice] = await Promise.all([storage.loadStream(), storage.loadLayoutManagerNotice()]);
+        if (!_menuState.managing || generation !== _manageGeneration) return;
+        const trash = stream.trashLayouts ?? {};
+        if (JSON.stringify(trash) !== JSON.stringify(_manageTrash) || notice !== _manageNotice) {
+            _manageTrash = trash; _manageNotice = notice;
+            if (_layoutId === MENU_LAYOUT_ID) _reRenderMenu();
+        }
+    } catch (error) {
+        if (_menuState.managing && generation === _manageGeneration) showManagementError(error);
+    } finally { _manageLoading = false; }
+}
+function showManagementError(error: unknown) {
+    const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
+    if (_manageNotice === message) return;
+    _manageNotice = message;
+    if (_layoutId === MENU_LAYOUT_ID && _menuState.managing) _reRenderMenu();
+}
+function setManaging(value: boolean) {
+    _menuState.managing = value;
+    ++_manageGeneration;
+    if (_manageTimer) clearInterval(_manageTimer);
+    _manageTimer = undefined;
+    if (value) { void refreshManagement(); _manageTimer = setInterval(() => { void refreshManagement(); }, 1000); }
+    _reRenderMenu();
+}
+async function managementCommand(type: string, payload: unknown, destination = 'chrome-extension') {
+    try {
+        const storage = await managementStorage();
+        await storage.setLayoutManagerNotice('');
+        _manageNotice = '';
+        await sendMessageToMain(type, payload, destination);
+    } catch (error) { showManagementError(error); }
+}
+async function importManagedLayout() {
+    try {
+        const paths = await Neutralino.os.showOpenDialog('Import layout', { filters: [{ name: 'JSON', extensions: ['json'] }] });
+        if (!paths.length) return;
+        const content = await Neutralino.filesystem.readFile(paths[0]);
+        await managementCommand('import-layout', { id: crypto.randomUUID(), content });
+    } catch (error) { showManagementError(error); }
+}
+async function exportManagedLayout(id: string) {
+    try {
+        const content = await (await managementStorage()).exportLayout(id);
+        const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
+        const link = document.createElement('a'); link.href = url;
+        link.download = `${(_lastData.layouts[id]?.name ?? 'layout').replace(/[^a-z0-9_-]+/gi, '-')}.json`;
+        link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { showManagementError(error); }
+}
 function setStandaloneMenu(value: boolean) { _standaloneMenu = value; if (canRefreshMenu(_layoutId, _lastData.layoutData)) _reRenderMenu() }
 
 /// Render ///
@@ -120,11 +188,15 @@ let _lastData: StreamWindowRenderData = {
                 // version, so we must stop propagation explicitly.
                 container.addEventListener('pointerdown', (e) => e.stopPropagation())
 
-                container.querySelector('[data-manage-layouts]')?.addEventListener('click', event => { event.stopPropagation(); void sendMessageToMain('open-layout-manager', {}); });
+                container.querySelector('[data-manage-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(true); });
+                container.querySelector('[data-back-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(false); });
+                container.querySelector('[data-create-layout]')?.addEventListener('click', event => { event.stopPropagation(); void managementCommand('create-layout-editor', {}, 'entropia-flow-client'); });
+                container.querySelector('[data-import-layout]')?.addEventListener('click', event => { event.stopPropagation(); void importManagedLayout(); });
                 container.querySelector('[data-design-systems]')?.addEventListener('click', event => { event.stopPropagation(); void sendMessageToMain('open-design-systems', {}); });
                 const searchInput = container.querySelector('.menu-search') as HTMLInputElement
                 searchInput?.addEventListener('input', () => {
-                    _menuState.searchQuery = searchInput.value.toLowerCase()
+                    if (_menuState.managing) _menuState.manageSearch = searchInput.value.toLowerCase()
+                    else _menuState.searchQuery = searchInput.value.toLowerCase()
                     _reRenderMenu()
                 })
 
@@ -135,6 +207,16 @@ let _lastData: StreamWindowRenderData = {
                     _menuState.activeRole = btn.dataset.role!
                     _reRenderMenu()
                 })
+
+                container.querySelector('.manage-body')?.addEventListener('click', event => {
+                    const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+                    if (!button) return;
+                    event.stopPropagation();
+                    const action = resolveManagementAction(button.dataset, _lastData.layouts);
+                    if (!action) return;
+                    if (action.type === 'export') void exportManagedLayout(action.payload.id as string);
+                    else void managementCommand(action.type, action.payload, action.destination);
+                });
 
                 const grid = container.querySelector('.menu-grid')
                 const descEl = container.querySelector('.menu-description') as HTMLElement
@@ -325,7 +407,7 @@ function _setupButtons() {
 
 function _reRenderMenu() {
     _lastActionLayoutId = undefined
-    render({ layoutId: MENU_LAYOUT_ID })
+    render({ layoutId: MENU_LAYOUT_ID, minimized: _minimized })
 }
 
 function receive(delta: any) {
@@ -416,10 +498,11 @@ async function render(s: { layoutId: string, scale?: number, minimized?: boolean
     }
 
     if (s.layoutId === MENU_LAYOUT_ID) {
-        d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, _lastData, _standaloneMenu) as any;
+        d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice }, _standaloneMenu) as any;
     }
     const layoutData = d.layoutData?.[s.layoutId];
-    const single: StreamRenderSingle = {
+    const single: StreamRenderSingle & { viewId: string } = {
+        viewId: s.layoutId,
         data: layoutData ? {
             ...d.commonData,
             ...layoutData,
@@ -433,8 +516,9 @@ async function render(s: { layoutId: string, scale?: number, minimized?: boolean
     let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 });
     Mouse.resetDrag();
     if (size) {
-        await setContentSize(size);
-
+        size = await setContentSize(size, !!s.minimized);
+        const stream = document.getElementById('stream');
+        if (stream) { stream.style.width = `${size.width}px`; stream.style.height = `${size.height}px`; }
         size = { width: Math.floor(size.width), height: Math.floor(size.height) };
         const clientNav = document.getElementById('entropia-flow-client-nav')
         if (clientNav) {
@@ -510,28 +594,32 @@ function streamChanged(payload: any) {
 }
 
 let _storeIntervalId: number = 0;
-async function storeWindowData() {
-    async function _storeIt() {
-        const pos = await Neutralino.window.getPosition();
-        const size = await Neutralino.window.getSize();
-        const winData: WindowData = {
-            layoutId: _layoutId,
-            minimized: _minimized,
-            time: Date.now(),
-            x: pos.x,
-            y: pos.y,
-            width: size.width!,
-            height: size.height!
-        };
-        Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), JSON.stringify(winData));
-    }
-
-    if (_storeIntervalId) window.clearInterval(_storeIntervalId);
-    await _storeIt();
-    _storeIntervalId = window.setInterval(_storeIt, 40000); // update every 40 seconds to mark as keep alive
+let _resizeSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let _storeReady = false;
+async function persistWindowData() {
+    const pos = await Neutralino.window.getPosition();
+    const size = await Neutralino.window.getSize();
+    const winData: WindowData = {
+        layoutId: _layoutId, minimized: _minimized, time: Date.now(),
+        x: pos.x, y: pos.y, width: size.width!, height: size.height!,
+        userSize: getUserContentSize(),
+    };
+    await Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), JSON.stringify(winData));
 }
+async function storeWindowData() {
+    if (_storeIntervalId) window.clearInterval(_storeIntervalId);
+    await persistWindowData();
+    _storeReady = true;
+    _storeIntervalId = window.setInterval(() => { void persistWindowData(); }, 40000);
+}
+window.addEventListener('resize', () => {
+    if (!_storeReady) return;
+    if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
+    _resizeSaveTimer = setTimeout(() => { void persistWindowData().catch(error => console.warn('Could not save window size', error)); }, 300);
+});
 
 async function setInitData(initData: WindowData) {
+    restoreUserContentSize(initData.userSize);
     _layoutId = initData.layoutId;
     _minimized = initData.minimized;
     await Neutralino.window.move(initData.x, initData.y);
@@ -565,6 +653,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         initData = { layoutId: MENU_LAYOUT_ID, minimized: false, x: 0, y: 0, width: 0, height: 0, time: Date.now() };
     }
     const { layoutId, minimized, x, y, width, height } = initData;
+    restoreUserContentSize(initData.userSize);
     _layoutId = layoutId;
     _minimized = minimized;
     if (x && y && width && height) {

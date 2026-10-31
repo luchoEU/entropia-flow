@@ -8,12 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # Version 0.2.0-dev.85 - [Unreleased]
 
 ### Changed
+- Account settings show only the current sign-in, sign-out, or cancel action.
+- Manage layouts now opens an in-menu row view with icon actions, import, and trash controls.
 - The binary update progress window uses system colors and a platform-styled progress control.
 - Shortcut results appear in Settings; trash and permanent-delete actions no longer prompt.
 - Settings saves Gemini API key edits automatically, discovers available models from the API, preserves valid selections, and offers refresh and retry.
 - Standalone layout choices show names and favorites; layout management actions are available in Manage layouts.
 
 ### Fixed
+- User-resized overlays retain their chosen size across redraws, minimization, and restoration.
+- Variables search now retains its text and caret across overlay refreshes without carrying it into other layouts.
 - Resource updates stream to a staged file and keep a backup during replacement; configured manifest addresses also work in packaged mode.
 
 - Resource-update failures now leave the running application available and display an error instead of shutting down its windows and relay first.

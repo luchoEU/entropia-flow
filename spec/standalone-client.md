@@ -56,6 +56,8 @@ Settings saves API key edits and clears locally after a debounce, and retrieves 
 
 About and update decisions retain their existing Windows-style dialogs. Settings and update progress use Windows-style presentation; update progress uses system colors, Segoe UI, and the browser’s platform progress control inside the existing Neutralino window. Other application dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the operating system picker.
 
+Show only one account session action at a time: Sign in when signed out or authentication expires, Sign out while a session is active, and Cancel sign-in while authentication is in progress. Cancel sign-in uses the existing sign-out/cancellation path.
+
 Show loading or switching progress, actionable errors, and a retry where appropriate. Disable actions that cannot run during login, refresh, or a mode switch, and explain why when the reason is not evident. When an inventory snapshot is unavailable or stale, display its status rather than an empty or current-looking result. Use the existing settings and overlay visual styles, labeled controls, keyboard navigation, and visible focus states.
 
 No separate standalone dashboard or main interface is required. Start a fresh standalone installation with the default layouts. Users may transfer individual layouts through export and import; no automatic migration occurs. Additional layouts, data, and actions will be added as needed. A future layout server may simplify sharing and is outside this scope.

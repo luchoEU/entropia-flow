@@ -106,6 +106,7 @@ interface StreamRenderSize {
 }
 
 interface StreamRenderSingle {
+    viewId?: string
     data: StreamRenderObject
     layout: StreamRenderLayout
 }

@@ -33,3 +33,33 @@ describe('window position screen bounds', () => {
         expect(moves).toEqual([{ x: 880, y: 420 }]);
     });
 });
+
+describe('window content sizing', () => {
+    const originalNeutralino = (globalThis as any).Neutralino;
+    const originalWindow = (globalThis as any).window;
+    afterEach(() => { (globalThis as any).Neutralino = originalNeutralino; (globalThis as any).window = originalWindow; });
+
+    it('does not reset a user resize when content redraws', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, getUserContentSize, restoreUserContentSize } = await import('./position');
+        const viewport = { innerWidth: 450, innerHeight: 250 };
+        (globalThis as any).window = viewport;
+        const calls: unknown[] = [];
+        (globalThis as any).Neutralino = { window: { setSize: async (size: unknown) => { calls.push(size); } } };
+        restoreUserContentSize();
+        await setContentSize({ width: 450, height: 250 });
+        viewport.innerWidth = 640; viewport.innerHeight = 420;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const chosen = await setContentSize({ width: 450, height: 260 });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(chosen).toEqual({ width: 640, height: 420 });
+        expect(getUserContentSize()).toEqual(chosen);
+        expect(calls).toEqual([]);
+    });
+});

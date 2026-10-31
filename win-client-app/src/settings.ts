@@ -1,3 +1,4 @@
+import { applyAccountControls } from "./accountControls";
 import { GeminiKeyAutosave, GeminiModelSelector } from "./geminiModels";
 import { STORE_SETTINGS } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
@@ -47,8 +48,7 @@ async function loadSettings(payload: any) {
                 : 'Signed out';
             accountStatus.textContent = [label, account.avatar, account.message].filter(Boolean).join(' — ');
             accountLastUpdate.textContent = account.lastUpdated ? `Last inventory: ${new Date(account.lastUpdated).toLocaleString()}` : 'No inventory synced yet.';
-            accountSignIn.disabled = account.status === 'signing-in';
-            accountSignOut.disabled = !account.avatar && account.status !== 'signing-in';
+            applyAccountControls(accountSignIn, accountSignOut, account);
             accountRefresh.disabled = !account.avatar || !account.monitoring || ['signing-in', 'refreshing', 'sign-in-required'].includes(account.status);
             accountMonitoring.checked = account.monitoring === true;
             if (document.activeElement !== accountInterval) accountInterval.value = String(account.intervalSeconds ?? 60);

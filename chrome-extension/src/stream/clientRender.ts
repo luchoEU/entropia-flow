@@ -4,7 +4,7 @@ import StreamViewDiv from "./StreamViewDiv"
 import reactElementToVNode from "./ReactToSnabb"
 import loadBackground from "./background"
 import { toCamelCase } from '../common/css'
-import { setupLayoutSearch } from './layoutSearch'
+import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
 
 const clientScrolls: SavedScrollPosition[] = [];
@@ -42,6 +42,8 @@ const patch = init([
 const STREAM_ID = 'stream'
 
 let isRendering = false;
+let previousView: string | object | undefined;
+let previousRoot: HTMLElement | undefined;
 export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
@@ -55,6 +57,9 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
 
         // render
         let streamElement: HTMLElement | null = document.getElementById(STREAM_ID);
+        const view = single.viewId ?? single.layout;
+        const searchState = streamElement && previousRoot === streamElement && previousView === view
+            ? captureLayoutSearch(streamElement) : [];
         const vNode: VNode | null = reactElementToVNode(StreamViewDiv({ id: STREAM_ID, size: undefined, single, scale }));
         if (!streamElement || !vNode) {
             throw new Error('Failed to render stream!');
@@ -96,7 +101,10 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         const clickableElements = streamElement.querySelectorAll('[data-click]');
         clickableElements?.forEach((el: Element) => el.addEventListener('click', handleClick));
 
+        restoreLayoutSearch(streamElement, searchState);
         setupLayoutSearch(streamElement);
+        previousView = view;
+        previousRoot = streamElement;
 
         // load background
         await loadBackground(single.layout.backgroundType, streamElement, streamElement)
