@@ -4,6 +4,7 @@ import StreamViewDiv from "./StreamViewDiv"
 import reactElementToVNode from "./ReactToSnabb"
 import loadBackground from "./background"
 import { toCamelCase } from '../common/css'
+import { setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
 
 const clientScrolls: SavedScrollPosition[] = [];
@@ -94,6 +95,8 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         };
         const clickableElements = streamElement.querySelectorAll('[data-click]');
         clickableElements?.forEach((el: Element) => el.addEventListener('click', handleClick));
+
+        setupLayoutSearch(streamElement);
 
         // load background
         await loadBackground(single.layout.backgroundType, streamElement, streamElement)

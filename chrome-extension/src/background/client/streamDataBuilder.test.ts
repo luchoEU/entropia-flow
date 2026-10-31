@@ -402,3 +402,30 @@ describe('bundled layout parameters', () => {
         expect(renderData.layoutData.skills.totalRow).toMatchObject({ count: 0, value: '0.0000' })
     })
 })
+
+ describe('variables overlay', () => {
+    test('lists current stream values and shared module outputs', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', backgroundType: 0, author: 'test', lastModified: 0 } }, modules: [{ id: 'shared', name: 'Shared', source: 'var value = 7;', dependencies: [] }] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: 'hello' }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['entropiaflow.variables'])
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.layoutData['entropiaflow.variables'].variableRows).toEqual(expect.arrayContaining([
+            { name: 'example', value: 'hello' },
+            { name: 'shared', value: '{"value":7}' },
+        ]))
+    })
+})

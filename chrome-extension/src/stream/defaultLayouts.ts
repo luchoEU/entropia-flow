@@ -6,6 +6,8 @@ import defaultLayout from '../view/application/helpers/layout/default.entropiafl
 import huntLayout from '../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import lootLayout from '../view/application/helpers/layout/loot.entropiaflow.layout.json'
 import globalsLayout from '../view/application/helpers/layout/globals.entropiaflow.layout.json'
+import variablesLayout from '../view/application/helpers/layout/variables.entropiaflow.layout.json'
+import inventoryLayout from '../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import skillsLayout from '../view/application/helpers/layout/skills.entropiaflow.layout.json'
 
 function loadBuiltinLayout(layout: StreamExportLayout): StreamSavedLayout {
@@ -26,6 +28,8 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.loot': loadBuiltinLayout(lootLayout),
             'entropiaflow.globals': loadBuiltinLayout(globalsLayout),
             'entropiaflow.skills': loadBuiltinLayout(skillsLayout),
+            'entropiaflow.inventory': loadBuiltinLayout(inventoryLayout),
+            'entropiaflow.variables': loadBuiltinLayout(variablesLayout),
         },
         trashLayouts: {},
     }

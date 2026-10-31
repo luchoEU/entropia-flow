@@ -42,6 +42,10 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/background/inventory/inventoryStorage.ts](chrome-extension/src/background/inventory/inventoryStorage.ts) | Shared inventory history persistence and non-destructive read errors |
 | [chrome-extension/src/content/accountReaders.test.ts](chrome-extension/src/content/accountReaders.test.ts) | Shared account-reader transport and rate-limit coverage |
 | [chrome-extension/src/content/accountInventory.ts](chrome-extension/src/content/accountInventory.ts) | Shared inventory and balance composition for account transports |
+| [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay layout |
+| [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay layout |
+| [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
+| [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
 | [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts and state for both runtimes |
 | [chrome-extension/src/stream/defaultLayouts.test.ts](chrome-extension/src/stream/defaultLayouts.test.ts) | Shared default layout and independent state coverage |
 | [win-client-app/src/standaloneStreamStorage.ts](win-client-app/src/standaloneStreamStorage.ts) | Standalone storage adapter for shared stream state and layouts |

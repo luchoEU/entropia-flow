@@ -78,7 +78,7 @@ Session management with inferred and user-defined actions.
 
 ### 8. Stream (`/stream`)
 
-Stream overlay editor and layout management.
+Stream overlay editor and layout management. The Inventory layout displays the latest inventory and filters rows by item name or location as you type. The Variables layout lists current stream variables and searchable current values.
 
 - **Layout Chooser** — Browse, create, clone, delete, save/load layouts to file
 - **Formula Editor** — JavaScript editor for custom variable calculations with access to inventory data

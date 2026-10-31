@@ -32,7 +32,18 @@ class StandaloneStreamStorage {
 
     async loadStream(): Promise<StreamStateIn> {
         const existing = await this.area.get(STORAGE_VIEW_STREAM);
-        if (existing) return existing;
+        if (existing) {
+            const defaults = createInitialStreamState();
+            let changed = false;
+            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables']) {
+                if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
+                    existing.layouts[id] = defaults.layouts[id];
+                    changed = true;
+                }
+            }
+            if (changed) await this.area.set(STORAGE_VIEW_STREAM, existing);
+            return existing;
+        }
         const initial = createInitialStreamState();
         await this.area.set(STORAGE_VIEW_STREAM, initial);
         return initial;

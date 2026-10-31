@@ -275,6 +275,12 @@ class StreamDataBuilder {
                 ...parameters,
                 ...state
             };
+            if (id === 'entropiaflow.variables' && (showingLayoutId === id || this._builderState.usedLayouts?.includes(id))) {
+                layoutObj.variableRows = Object.entries(commonData).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => {
+                    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+                    return { name, value: serialized ?? '' };
+                });
+            }
             if (layout.images)
                 layoutObj.img = Object.fromEntries(layout.images.map(v => [v.name, v.value]))
             layoutTuple.push([id, layoutVariables, layoutObj]);

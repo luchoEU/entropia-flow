@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "name": "Entropia Flow Variables",
+  "author": "Entropia Flow",
+  "lastModified": 0,
+  "backgroundType": 7,
+  "description": "Search the current stream variables and their values.",
+  "htmlTemplate": "<div class=\"variables\" data-search-scope><div class=\"variables-header\"><b>Variables</b><input type=\"search\" placeholder=\"Search variables or values\" aria-label=\"Search variables\" data-search-input></div><div class=\"variables-list\"><table><thead><tr><th>Variable</th><th>Value</th></tr></thead><tbody>{{#variableRows}}<tr data-search-row><td>{{name}}</td><td>{{value}}</td></tr>{{/variableRows}}</tbody></table></div></div>",
+  "cssTemplate": ".variables { width: 580px; font-size: 13px; }\n.variables-header { display: flex; align-items: center; gap: 12px; padding: 8px; }\n.variables-header input { flex: 1; min-width: 0; padding: 5px 8px; }\n.variables-list { max-height: 400px; overflow: auto; }\ntable { width: 100%; border-collapse: collapse; table-layout: fixed; }\nth, td { padding: 4px 8px; text-align: left; overflow-wrap: anywhere; vertical-align: top; }\nth { position: sticky; top: 0; background: #252a32; }\nth:first-child { width: 35%; }\ntr:nth-child(even) { background: rgba(128,128,128,.15); }"
+}
