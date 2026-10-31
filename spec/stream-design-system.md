@@ -3,9 +3,9 @@
 
 ## Purpose and scope
 
-Overlay design systems are independent, shareable entities, separate from layouts and [shared formula modules](stream-formula-module.md). The selected overlay design system applies across overlays. It is distinct from the [roles UI design system](extension-design-system.md) and does not define the application interface.
+Overlay design systems are independent, shareable entities, separate from layouts and [shared formula modules](stream-formula-module.md). The selected design system applies across all Neutralino layout-style surfaces: built-in and user overlays, the layout menu, the design-system manager, and layout specification/editor windows. Built-in layouts use its palette variables and shared component classes so switching systems visibly restyles them. About, Settings, and standard update windows retain their established Windows-style presentation. The [roles UI design system](extension-design-system.md) remains separate.
 
-Each layout selects a palette and a background independently. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
+Each overlay layout selects a palette and a background independently; editor and management surfaces use the selected system’s default palette unless associated with a specific layout, in which case they use that layout’s selected palette. Changing a system or palette refreshes visible surfaces without altering their content or histories. Overlay backgrounds remain independently selected. Each layout selects a palette and a background independently. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
 
 The required palette variables are:
 
@@ -53,7 +53,7 @@ Charts remain custom components.
 
 ## Management and transfer
 
-The design-system manager is accessible from the overlay layout menu. It supports selecting, creating, editing, cloning, importing, exporting, and deleting systems, as well as managing trash. Built-in systems are read-only and cannot be deleted, but can be cloned. A designated built-in default system is the fallback. Moving a design system to trash is immediate and reversible. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
+The overlay layout menu provides an in-place design-system list styled like the layout management view, with one row per system and accessible icon actions for selecting, viewing the specification, editing editable systems, cloning, exporting, and moving editable systems to trash. It provides create, import, palette settings, trash restore and permanent-delete actions, and a way back to layout selection. Opening a system specification or editor opens its selected system in a borderless, transparent Neutralino layout-style window, with a draggable title area, close control, and mouse- and keyboard-accessible resizing. Its manager, specification preview, palette controls, chat, and voice actions remain available in this window; design-system data and conversation histories stay independent from layout data and histories. It supports selecting, creating, editing, cloning, importing, exporting, and deleting systems, as well as managing trash. Built-in systems are read-only and cannot be deleted, but can be cloned. A designated built-in default system is the fallback. Moving a design system to trash is immediate and reversible. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
 
 Deleting the selected editable system switches to the built-in default, preserves each layout's background, and selects matching palettes as described below. Explain this effect before deletion. Deleted systems move to trash, where they can be restored or permanently deleted. Restoring a system does not silently reselect it.
 
@@ -70,7 +70,7 @@ Export and import use a versioned representation of the complete system. Import 
 
 ## Acceptance
 
-- The HTML specification, shared CSS, component contracts, custom-component fallback, and palette variables behave as described above.
+- The HTML specification, shared CSS, component contracts, custom-component fallback, and palette variables behave as described above. Built-in overlays and Neutralino layout-style management and editor surfaces visibly follow the selected system and appropriate palette.
 - The manager supports the specified lifecycle and transfer actions, built-in protections, deletion consequences, and local histories.
 - Editing validates coherent changes before applying them; successful changes update the preview and overlays, while failures retain the last working version and allow retry.
 - A layout can use any available palette and background combination, regardless of recommendations.

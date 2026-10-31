@@ -1,3 +1,5 @@
+import { styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
+import type { DesignState } from './overlayDesignSystems';
 import { render as clientRender, applyDelta } from "clientStream";
 import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
@@ -7,7 +9,7 @@ import { setContentSize, getUserContentSize, restoreUserContentSize } from "./po
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_INIT, STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction } from "./menuLayout";
+import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
@@ -85,7 +87,69 @@ async function exportManagedLayout(id: string) {
         link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) { showManagementError(error); }
 }
-function setStandaloneMenu(value: boolean) { _standaloneMenu = value; if (canRefreshMenu(_layoutId, _lastData.layoutData)) _reRenderMenu() }
+let _designNotice = '';
+let _designTimer: ReturnType<typeof setInterval> | undefined;
+let _designManager: Promise<import('./overlayDesignSystems').OverlayDesignSystems> | undefined;
+function designManager() {
+    return _designManager ??= Promise.all([import('./standaloneStorage'), import('./overlayDesignSystems')]).then(([{ StandaloneStorage }, { OverlayDesignSystems }]) => {
+        const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
+        return new OverlayDesignSystems(new StandaloneStorage(native, 'design-systems'));
+    });
+}
+function showDesignError(error: unknown) {
+    const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
+    if (_designNotice === message) return;
+    _designNotice = message;
+    if (_layoutId === MENU_LAYOUT_ID && _menuState.designing) _reRenderMenu();
+}
+async function refreshDesignNotice() {
+    if (!_menuState.designing) return;
+    try {
+        const notice = await (await designManager()).notice();
+        if (_menuState.designing && notice !== _designNotice) { _designNotice = notice; if (_layoutId === MENU_LAYOUT_ID) _reRenderMenu(); }
+    } catch (error) { if (_menuState.designing) showDesignError(error); }
+}
+function setDesigning(value: boolean) {
+    _menuState.designing = value;
+    if (_designTimer) clearInterval(_designTimer);
+    _designTimer = undefined;
+    if (value) { void refreshDesignNotice(); _designTimer = setInterval(() => { void refreshDesignNotice(); }, 1000); }
+    _reRenderMenu();
+}
+async function designCommand(type: string, payload: unknown, destination = 'chrome-extension') {
+    try {
+        await (await designManager()).setNotice(''); _designNotice = '';
+        await sendMessageToMain(type, payload, destination);
+    } catch (error) { showDesignError(error); }
+}
+async function importDesignSystem() {
+    try {
+        const paths = await Neutralino.os.showOpenDialog('Import design system', { filters: [{ name: 'JSON', extensions: ['json'] }] });
+        if (!paths.length) return;
+        const content = await Neutralino.filesystem.readFile(paths[0]);
+        await designCommand('import-design-system', { id: crypto.randomUUID(), content });
+    } catch (error) { showDesignError(error); }
+}
+async function exportDesignSystem(id: string) {
+    try {
+        const content = await (await designManager()).export(id);
+        const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
+        const link = document.createElement('a'); link.href = url;
+        link.download = `${(_clientTheme?.systems[id]?.name ?? 'design-system').replace(/[^a-z0-9_-]+/gi, '-')}.json`;
+        link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { showDesignError(error); }
+}
+let _clientTheme: DesignState | undefined;
+let _stopThemeWatch: (() => void) | undefined;
+function setStandaloneMenu(value: boolean) {
+    _standaloneMenu = value;
+    if (!_stopThemeWatch) _stopThemeWatch = watchClientDesignTheme(state => {
+        _clientTheme = state;
+        if (_lastData.layouts[_layoutId]) { _lastActionLayoutId = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); }
+    }, error => console.warn('Could not load layout design system', error));
+    if (canRefreshMenu(_layoutId, _lastData.layoutData)) _reRenderMenu();
+}
+window.addEventListener('beforeunload', () => { _stopThemeWatch?.(); if (_manageTimer) clearInterval(_manageTimer); if (_designTimer) clearInterval(_designTimer); });
 
 /// Render ///
 
@@ -118,7 +182,7 @@ let _lastData: StreamWindowRenderData = {
         [WAITING_LAYOUT_ID]: {
             name: 'Entropia Flow Waiting',
             htmlTemplate: `
-                <div style="display: flex; align-items: center; margin: 15px;">
+                <div class="flow-panel flow-text" style="display: flex; align-items: center; margin: 15px;">
                     <img src="{{img.logo}}" alt="Logo" style="width: 50px;">
                     <div style="margin: 10px;">
                         <div style="font-size: 20px; font-weight: bold;">Entropia Flow</div>
@@ -140,7 +204,8 @@ let _lastData: StreamWindowRenderData = {
             `,
             cssTemplate: `
                 .layout-root {
-                    background-color: rgba(173, 216, 230, 0.8); /* light blue */
+                    background-color: var(--color-surface, rgba(173, 216, 230, 0.8));
+                    color: var(--color-text, #111);
                 }
                 #entropia-flow-client-menu, #entropia-flow-client-next, #entropia-flow-client-background {
                     display: none !important;
@@ -192,10 +257,15 @@ let _lastData: StreamWindowRenderData = {
                 container.querySelector('[data-back-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(false); });
                 container.querySelector('[data-create-layout]')?.addEventListener('click', event => { event.stopPropagation(); void managementCommand('create-layout-editor', {}, 'entropia-flow-client'); });
                 container.querySelector('[data-import-layout]')?.addEventListener('click', event => { event.stopPropagation(); void importManagedLayout(); });
-                container.querySelector('[data-design-systems]')?.addEventListener('click', event => { event.stopPropagation(); void sendMessageToMain('open-design-systems', {}); });
+                container.querySelector('[data-design-systems]')?.addEventListener('click', event => { event.stopPropagation(); setDesigning(true); });
+                container.querySelector('[data-back-designs]')?.addEventListener('click', event => { event.stopPropagation(); setDesigning(false); });
+                container.querySelector('[data-design-create]')?.addEventListener('click', event => { event.stopPropagation(); void designCommand('create-design-system-editor', {}, 'entropia-flow-client'); });
+                container.querySelector('[data-design-import]')?.addEventListener('click', event => { event.stopPropagation(); void importDesignSystem(); });
+                container.querySelector('[data-design-palettes]')?.addEventListener('click', event => { event.stopPropagation(); void designCommand('open-design-systems', {}, 'entropia-flow-client'); });
                 const searchInput = container.querySelector('.menu-search') as HTMLInputElement
                 searchInput?.addEventListener('input', () => {
-                    if (_menuState.managing) _menuState.manageSearch = searchInput.value.toLowerCase()
+                    if (_menuState.designing) _menuState.designSearch = searchInput.value.toLowerCase()
+                    else if (_menuState.managing) _menuState.manageSearch = searchInput.value.toLowerCase()
                     else _menuState.searchQuery = searchInput.value.toLowerCase()
                     _reRenderMenu()
                 })
@@ -208,7 +278,7 @@ let _lastData: StreamWindowRenderData = {
                     _reRenderMenu()
                 })
 
-                container.querySelector('.manage-body')?.addEventListener('click', event => {
+                container.querySelector('.manage-body:not(.design-body)')?.addEventListener('click', event => {
                     const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
                     if (!button) return;
                     event.stopPropagation();
@@ -216,6 +286,16 @@ let _lastData: StreamWindowRenderData = {
                     if (!action) return;
                     if (action.type === 'export') void exportManagedLayout(action.payload.id as string);
                     else void managementCommand(action.type, action.payload, action.destination);
+                });
+
+                container.querySelector('.design-body')?.addEventListener('click', event => {
+                    const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+                    if (!button) return;
+                    event.stopPropagation();
+                    const action = resolveDesignAction(button.dataset, _clientTheme?.systems ?? {});
+                    if (!action) return;
+                    if (action.type === 'export-design-system') void exportDesignSystem(action.payload.id as string);
+                    else void designCommand(action.type, action.payload, action.destination);
                 });
 
                 const grid = container.querySelector('.menu-grid')
@@ -254,7 +334,7 @@ let _lastData: StreamWindowRenderData = {
         [OCR_LAYOUT_ID]: {
             name: 'Entropia Flow Scanner',
             htmlTemplate: `
-                <div class='root'>
+                <div class='root flow-text'>
                    <div></div><div class='title'>Scanner</div><div></div>
                    <div></div><div class='area'></div><div></div>
                    <div></div><div id='text'></div><div></div>
@@ -488,6 +568,9 @@ async function render(s: { layoutId: string, scale?: number, minimized?: boolean
 
     const d = _lastData;
     let layout = d.layouts[s.layoutId];
+    if (layout && _clientTheme) {
+        layout = styleClientLayout(s.layoutId, layout, _clientTheme);
+    }
     let scale = s.scale ?? 1;
     if (s.minimized) {
         layout = {
@@ -498,7 +581,7 @@ async function render(s: { layoutId: string, scale?: number, minimized?: boolean
     }
 
     if (s.layoutId === MENU_LAYOUT_ID) {
-        d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice }, _standaloneMenu) as any;
+        d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
     }
     const layoutData = d.layoutData?.[s.layoutId];
     const single: StreamRenderSingle & { viewId: string } = {
@@ -615,7 +698,10 @@ async function storeWindowData() {
 window.addEventListener('resize', () => {
     if (!_storeReady) return;
     if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
-    _resizeSaveTimer = setTimeout(() => { void persistWindowData().catch(error => console.warn('Could not save window size', error)); }, 300);
+    _resizeSaveTimer = setTimeout(() => {
+        if (_layoutId === MENU_LAYOUT_ID && !_minimized && getUserContentSize()) _reRenderMenu();
+        void persistWindowData().catch(error => console.warn('Could not save window size', error));
+    }, 300);
 });
 
 async function setInitData(initData: WindowData) {

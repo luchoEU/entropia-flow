@@ -317,6 +317,22 @@ const _pollIntervalId = setInterval(async () => {
                     case 'open-design-systems':
                         if (operatingMode === 'standalone') await openDesignSystemsWindow();
                         break;
+                    case 'open-design-system':
+                        if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openDesignSystemsWindow(message.payload.id);
+                        break;
+                    case 'create-design-system-editor':
+                        if (operatingMode === 'standalone') {
+                            try {
+                                if (!standaloneStream) throw new Error('Design systems are unavailable');
+                                const id = crypto.randomUUID();
+                                if (!await standaloneStream.command('create-design-system', { id, name: 'New design system' })) throw new Error('Design systems are unavailable');
+                                await openDesignSystemsWindow(id);
+                            } catch (error) {
+                                const detail = error instanceof Error ? error.message : String(error);
+                                await new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems')).setNotice(`Error: ${detail}`);
+                            }
+                        }
+                        break;
                     case 'create-layout-editor':
                         if (operatingMode === 'standalone' && standaloneStream) {
                             const id = crypto.randomUUID();

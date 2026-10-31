@@ -1,14 +1,29 @@
-:root { font: 14px system-ui, sans-serif; color: #e8edf5; background: #141a24; }
+:root { font: 14px system-ui, sans-serif; color: var(--color-text, #e8edf5); background: var(--color-background, #141a24); }
 body { margin: 0; } main { padding: 16px; } h1 { font-size: 20px; margin: 0 0 12px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-button { background: #293b56; color: inherit; border: 1px solid #526987; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; } #status { min-height: 20px; color: #b9cce4; }
-#spec { width: 100%; height: calc(100vh - 150px); background: white; border: 0; }
+button { background: var(--color-accent, #293b56); color: var(--color-on-accent, inherit); border: 1px solid var(--color-border, #526987); border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; } #status { min-height: 20px; color: var(--color-text-muted, #b9cce4); }
+#spec { width: 100%; height: calc(100vh - 150px); background: var(--color-surface, white); border: 0; }
 #messages { height: calc(100vh - 190px); overflow: auto; white-space: pre-wrap; }
-.message { padding: 8px; margin: 8px 0; background: #202d40; border-radius: 4px; }
-.message.system { background: #373529; } .message strong { display: block; margin-bottom: 4px; }
-textarea { width: 100%; min-height: 60px; box-sizing: border-box; background: #101620; color: inherit; border: 1px solid #526987; }
-.system-list { display: grid; gap: 6px; } .system-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; background: #202d40; }
-.system-row strong { flex: 1; min-width: 120px; } #design-preview { width: 100%; height: 220px; background: white; border: 0; }
+.message { padding: 8px; margin: 8px 0; background: var(--color-surface, #202d40); border-radius: 4px; }
+.message.system { background: var(--color-surface, #373529); } .message strong { display: block; margin-bottom: 4px; }
+textarea { width: 100%; min-height: 60px; box-sizing: border-box; background: var(--color-background, #101620); color: var(--color-text, inherit); border: 1px solid var(--color-border, #526987); }
+.system-list { display: grid; gap: 6px; } .system-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; background: var(--color-surface, #202d40); }
+.system-row strong { flex: 1; min-width: 120px; } #design-preview { width: 100%; height: 220px; background: var(--color-surface, white); border: 0; }
 #design-messages { height: 180px; overflow: auto; white-space: pre-wrap; } .palette-row { display: flex; gap: 8px; align-items: center; margin: 5px 0; }
-select { background: #202d40; color: inherit; padding: 4px; }
+select { background: var(--color-surface, #202d40); color: var(--color-text, inherit); padding: 4px; }
+
+/* Specification overlay uses the same borderless window treatment as layouts. */
+html.spec-overlay { background: transparent; }
+.spec-overlay body { margin: 0; background: transparent; }
+.spec-overlay #app { min-height: 100vh; box-sizing: border-box; background: var(--color-surface, rgba(20, 26, 36, .97)); border-radius: 6px; padding: 0 16px 16px; overflow: hidden; }
+.spec-window-bar { display: flex; align-items: center; gap: 8px; margin: 0 -16px 12px; padding: 4px 8px 4px 16px; background: var(--color-background, rgba(255,255,255,.05)); }
+.spec-drag-region { flex: 1; padding: 6px 0; cursor: move; user-select: none; color: var(--color-text-muted, #b9cce4); }
+.spec-window-close, .spec-window-resize { background: transparent; border: 0; color: var(--color-text, #d9e2ef); font-size: 18px; line-height: 1; padding: 4px 6px; }
+.spec-window-resize { position: fixed; right: 3px; bottom: 3px; cursor: nwse-resize; touch-action: none; }
+.spec-window-close:focus-visible, .spec-window-resize:focus-visible { outline: 2px solid var(--color-accent, #a9cbff); outline-offset: 2px; }
+.spec-overlay #spec { height: calc(100vh - 190px); }
+
+/* Keep the design-system manager scrollable within its layout-style window. */
+.design-overlay #app { height: 100vh; overflow-y: auto; }
+.design-overlay .spec-window-bar { position: sticky; top: 0; z-index: 2; background: var(--color-background, #1c2839); }

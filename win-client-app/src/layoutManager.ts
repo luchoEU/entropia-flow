@@ -1,3 +1,4 @@
+import { applyDocumentTheme, buildClientTheme, watchClientDesignTheme } from './clientDesignTheme';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { sendMessageToMain } from './messages';
@@ -8,14 +9,16 @@ const storage = new StandaloneStreamStorage(new StandaloneStorage(native, 'strea
 const app = document.getElementById('app')!;
 let localError = '';
 let last = ''; let timer: ReturnType<typeof setInterval> | undefined;
+let stopThemeWatch: (() => void) | undefined;
 function send(type: string, payload: unknown, destination = 'chrome-extension') { return sendMessageToMain(type, payload, destination); }
 function error(value: unknown) { localError = value instanceof Error ? value.message : String(value); document.getElementById('status')!.textContent = localError; }
 function button(label: string, action: () => void | Promise<void>): HTMLButtonElement {
-    const element = document.createElement('button'); element.textContent = label;
+    const element = document.createElement('button'); element.classList.add('flow-button'); element.textContent = label;
     element.addEventListener('click', () => { localError = ''; void Promise.resolve(action()).catch(error); }); return element;
 }
 function setup() {
-    const heading = document.createElement('h1'); heading.textContent = 'Layouts'; app.append(heading);
+    app.classList.add('flow-panel', 'flow-text');
+    const heading = document.createElement('h1'); heading.classList.add('flow-heading'); heading.textContent = 'Layouts'; app.append(heading);
     const status = document.createElement('div'); status.id = 'status'; app.append(status);
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
     toolbar.append(button('New layout', () => send('create-layout-editor', {}, 'entropia-flow-client')));
@@ -32,7 +35,7 @@ async function refresh() {
     const key = JSON.stringify([state.layouts, state.trashLayouts]); if (key === last) return; last = key;
     const list = document.getElementById('layouts')!; list.replaceChildren();
     for (const [id, layout] of Object.entries(state.layouts)) {
-        const row = document.createElement('div'); row.className = 'system-row'; const name = document.createElement('strong'); name.textContent = `${layout.name}${layout.readonly ? ' · built-in' : ''}`; row.append(name);
+        const row = document.createElement('div'); row.className = 'system-row flow-panel'; const name = document.createElement('strong'); name.textContent = `${layout.name}${layout.readonly ? ' · built-in' : ''}`; row.append(name);
         row.append(button('Open overlay', () => send('open-layout-overlay', { id }, 'entropia-flow-client')));
         row.append(button(layout.readonly ? 'View specification' : 'Edit', () => send('edit-layout', { id }, 'entropia-flow-client')));
         row.append(button('Clone', () => send('clone-layout', { sourceId: id, id: crypto.randomUUID(), name: `${layout.name} copy`, lastModified: Date.now() })), button('Export', async () => {
@@ -43,9 +46,9 @@ async function refresh() {
     }
     const trash = document.getElementById('trash')!; trash.replaceChildren();
     for (const [id, layout] of Object.entries(state.trashLayouts ?? {})) {
-        const row = document.createElement('div'); row.className = 'system-row'; const name = document.createElement('strong'); name.textContent = layout.name; row.append(name);
+        const row = document.createElement('div'); row.className = 'system-row flow-panel'; const name = document.createElement('strong'); name.textContent = layout.name; row.append(name);
         row.append(button('Restore', () => send('restore-layout', { id })), button('Delete permanently', () => send('permanently-delete-layout', { id }))); trash.append(row);
     }
 }
-Neutralino.events.on('ready', () => { setup(); void refresh().catch(error); timer = setInterval(() => { void refresh().catch(error); }, 500); });
-window.addEventListener('beforeunload', () => { if (timer) clearInterval(timer); });
+Neutralino.events.on('ready', () => { setup(); stopThemeWatch = watchClientDesignTheme(state => applyDocumentTheme(document, buildClientTheme(state)), error); void refresh().catch(error); timer = setInterval(() => { void refresh().catch(error); }, 500); });
+window.addEventListener('beforeunload', () => { if (timer) clearInterval(timer); stopThemeWatch?.(); });

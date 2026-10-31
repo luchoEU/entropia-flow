@@ -1,0 +1,73 @@
+export const specificationWindowOptions = {
+    title: 'Layout specification', icon: '/resources/img/appIcon.png', width: 800, height: 650,
+    minWidth: 350, minHeight: 300, center: true, alwaysOnTop: true,
+    transparent: true, borderless: true, hidden: false, exitProcessOnClose: true,
+};
+
+export const designSystemWindowOptions = {
+    title: 'Overlay design systems', icon: '/resources/img/appIcon.png', width: 850, height: 760,
+    minWidth: 400, minHeight: 350, center: true, alwaysOnTop: true,
+    transparent: true, borderless: true, hidden: false, exitProcessOnClose: true,
+};
+
+export function designSystemWindowUrl(id?: string): string {
+    return id ? `/designSystems.html?id=${encodeURIComponent(id)}` : '/designSystems.html';
+}
+
+type Size = { width: number; height: number };
+interface ChromeApi {
+    close(): Promise<void>;
+    setDragRegion(id: string): Promise<void>;
+    getSize(): Promise<Size>;
+    setSize(size: Size): Promise<void>;
+    onError?(error: unknown): void;
+}
+
+interface ChromeOptions { title: string; label: string; minWidth: number; minHeight: number; className?: string }
+
+/** Add custom chrome to a layout-style window; conversation windows keep their own chrome. */
+export function setupLayoutWindowChrome(doc: Document, app: HTMLElement, api: ChromeApi, options: ChromeOptions = {
+    title: 'Layout specification', label: 'specification', minWidth: 350, minHeight: 300,
+}): void {
+    doc.documentElement.classList.add('spec-overlay');
+    if (options.className) doc.documentElement.classList.add(options.className);
+    const header = doc.createElement('header'); header.className = 'spec-window-bar';
+    const drag = doc.createElement('div'); drag.id = 'spec-drag-region'; drag.className = 'spec-drag-region';
+    drag.textContent = options.title; drag.title = 'Drag to move window';
+    const close = doc.createElement('button'); close.type = 'button'; close.className = 'spec-window-close';
+    close.setAttribute('aria-label', `Close ${options.label} window`); close.title = 'Close'; close.textContent = '×';
+    close.addEventListener('click', () => { void api.close().catch(api.onError); });
+    header.append(drag, close); app.prepend(header);
+
+    const resize = doc.createElement('button'); resize.type = 'button'; resize.className = 'spec-window-resize';
+    resize.setAttribute('aria-label', `Resize ${options.label} window`); resize.title = 'Resize window (arrow keys or drag)'; resize.textContent = '◢';
+    app.append(resize);
+    const resizeBy = async (dx: number, dy: number) => {
+        const size = await api.getSize();
+        await api.setSize({ width: Math.max(options.minWidth, size.width + dx), height: Math.max(options.minHeight, size.height + dy) });
+    };
+    resize.addEventListener('keydown', event => {
+        const offsets: Record<string, [number, number]> = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] };
+        const offset = offsets[event.key]; if (!offset) return;
+        event.preventDefault(); void resizeBy(...offset).catch(api.onError);
+    });
+    let dragState: { id: number; x: number; y: number; size: Size } | undefined;
+    let dragGeneration = 0;
+    resize.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const generation = ++dragGeneration;
+        try { resize.setPointerCapture(event.pointerId); } catch { /* Capture is not supported in all hosts. */ }
+        const { pointerId, screenX, screenY } = event;
+        void api.getSize().then(size => { if (generation === dragGeneration) dragState = { id: pointerId, x: screenX, y: screenY, size }; }).catch(api.onError);
+    });
+    resize.addEventListener('pointermove', event => {
+        if (!dragState || dragState.id !== event.pointerId) return;
+        const width = Math.max(options.minWidth, Math.round(dragState.size.width + event.screenX - dragState.x));
+        const height = Math.max(options.minHeight, Math.round(dragState.size.height + event.screenY - dragState.y));
+        void api.setSize({ width, height }).catch(api.onError);
+    });
+    const endDrag = () => { ++dragGeneration; dragState = undefined; };
+    resize.addEventListener('pointerup', endDrag); resize.addEventListener('pointercancel', endDrag);
+    void api.setDragRegion(drag.id).catch(api.onError);
+}

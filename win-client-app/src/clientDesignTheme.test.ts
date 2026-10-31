@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'bun:test';
+import { applyDocumentTheme, buildClientTheme, decorateBundledLayout, styleClientLayout, themedSpecification, watchClientDesignTheme } from './clientDesignTheme';
+import { OverlayDesignSystems } from './overlayDesignSystems';
+import { StandaloneStorage } from './standaloneStorage';
+import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
+
+describe('client layout design system', () => {
+    it('uses the selected system and the relevant palette without changing saved state', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, unknown>();
+        const area = { get: async (key: string) => structuredClone(records.get(key)), set: async (key: string, value: unknown) => { records.set(key, structuredClone(value)); }, remove: async () => {}, clear: async () => {} };
+        const manager = new OverlayDesignSystems(area as any);
+        const state = await manager.load();
+        const original = structuredClone(state);
+        state.layoutPalettes['entropiaflow.hunt'] = 'light';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const layoutTheme = buildClientTheme(state, 'entropiaflow.hunt');
+        const menuTheme = buildClientTheme(state);
+        const backgroundTheme = buildClientTheme(state, 'unassigned', 0);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layoutTheme.variables['--color-surface']).toBe('#ffffff');
+        expect(menuTheme.variables['--color-surface']).toBe('#202b3a');
+        expect(backgroundTheme.variables['--color-surface']).toBe('#ffffff');
+        expect(layoutTheme.css).toContain('.flow-panel');
+        expect(state.systems).toEqual(original.systems);
+    });
+
+    it('adds shared component styling to each built-in without modifying the stored layout', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layouts = createInitialStreamState().layouts;
+        const original = structuredClone(layouts);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rendered = Object.entries(layouts).map(([id, layout]) => decorateBundledLayout(id, layout));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rendered).toHaveLength(7);
+        expect(rendered.every(layout => layout.htmlTemplate?.includes('flow-text'))).toBe(true);
+        expect(rendered.every(layout => layout.cssTemplate?.includes('var(--color-'))).toBe(true);
+        expect(layouts).toEqual(original);
+        expect(decorateBundledLayout('custom', { name: 'Custom', htmlTemplate: '<p>Mine</p>' } as any).htmlTemplate).toBe('<p>Mine</p>');
+    });
+
+    it('applies the selected system to a layout-style document without modifying its contents', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<html><head></head><body><main class="flow-panel"><button class="flow-button">Edit</button></main></body></html>');
+        const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);
+        const state = await manager.load();
+        const selected = structuredClone(state.systems[state.selectedId]);
+        selected.id = 'custom'; selected.css += '\n.flow-button{border-radius:17px}';
+        state.systems.custom = selected; state.selectedId = 'custom';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        applyDocumentTheme(dom.window.document, buildClientTheme(state));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const style = dom.window.document.getElementById('client-design-theme')!;
+        expect(style.textContent).toContain('--color-surface:#202b3a');
+        expect(style.textContent).toContain('border-radius:17px');
+        expect(dom.window.document.querySelector('.flow-button')?.textContent).toBe('Edit');
+        dom.window.close();
+    });
+
+
+    it('themes specification content without changing the saved source', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM();
+        const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);
+        const theme = buildClientTheme(await manager.load());
+        const source = '<!doctype html><html><body><h1>Original</h1></body></html>';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const themed = themedSpecification(source, theme, new dom.window.DOMParser());
+        const parsed = new dom.window.DOMParser().parseFromString(themed, 'text/html');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(parsed.body.classList.contains('flow-panel')).toBe(true);
+        expect(parsed.body.textContent).toContain('Original');
+        expect(parsed.querySelector('style')?.textContent).toContain('--color-surface');
+        expect(source).not.toContain('flow-panel');
+        dom.window.close();
+    });
+
+
+    it('restyles a bundled overlay and the client menu when the selected system changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);
+        const state = await manager.load();
+        const system = structuredClone(state.systems[state.selectedId]);
+        system.id = 'custom'; system.css = '.flow-text{font-weight:700}.flow-panel{border-radius:17px}';
+        system.palettes[0].colors['--color-text'] = '#123456';
+        state.systems.custom = system;
+        state.layoutFallbacks = { 'entropiaflow.hunt': { legacy: { className: 'legacy', css: '.legacy{border:3px solid red}', exampleMarkup: '<div class="legacy"></div>' } } };
+        const layout = createInitialStreamState().layouts['entropiaflow.hunt'];
+        const menu = { htmlTemplate: '<div class="flow-panel">Menu</div>', cssTemplate: '', backgroundType: 7 };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = styleClientLayout('entropiaflow.hunt', layout, state);
+        state.selectedId = 'custom';
+        const after = styleClientLayout('entropiaflow.hunt', layout, state);
+        const menuAfter = styleClientLayout('entropiaflow.client.menu', menu, state);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(after.htmlTemplate).toContain('flow-text');
+        expect(after.cssTemplate).toContain('--color-text:#123456');
+        expect(after.cssTemplate).toContain('font-weight:700');
+        expect(after.cssTemplate).toContain('.legacy{border:3px solid red}');
+        expect(after.cssTemplate).not.toBe(before.cssTemplate);
+        expect(menuAfter.cssTemplate).toContain('border-radius:17px');
+        expect(layout.cssTemplate).not.toContain('font-weight:700');
+    });
+
+
+    it('refreshes client windows after the selected system changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const oldNeutralino = (globalThis as any).Neutralino;
+        const values = new Map<string, string>();
+        const native = {
+            getData: async (key: string) => { const value = values.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) values.delete(key); else values.set(key, value); },
+            getKeys: async () => [...values.keys()],
+        };
+        (globalThis as any).Neutralino = { storage: native };
+        const manager = new OverlayDesignSystems(new StandaloneStorage(native, 'design-systems'));
+        const seen: string[] = [];
+        const stop = watchClientDesignTheme(state => seen.push(state.selectedId));
+        try {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await manager.clone('entropiaflow.default', 'custom', 'Custom');
+            await manager.select('custom', {});
+            await new Promise(resolve => setTimeout(resolve, 1100));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(seen).toEqual(['entropiaflow.default', 'custom']);
+        } finally {
+            stop(); (globalThis as any).Neutralino = oldNeutralino;
+        }
+    });
+
+});

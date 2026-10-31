@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction } from './menuLayout';
+import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction } from './menuLayout';
 
 describe('layout menu rendering', () => {
     it('renders standalone layout choices without management actions', () => {
@@ -83,12 +83,15 @@ describe('layout menu rendering', () => {
         expect(doc.querySelector('[data-create-layout]')).not.toBeNull();
         expect(doc.querySelector('[data-import-layout]')).not.toBeNull();
         expect(builtin.querySelector('[data-view="builtIn"]')).not.toBeNull();
+        expect(builtin.querySelector('[data-view="builtIn"] .icon-document[aria-hidden="true"]')).not.toBeNull();
         expect(builtin.querySelector('[data-delete]')).toBeNull();
         expect(builtin.querySelector('[data-edit]')).toBeNull();
         for (const action of ['open', 'edit', 'clone', 'export', 'delete']) {
             const button = custom.querySelector(`[data-${action}="custom"]`);
             expect(button?.getAttribute('aria-label')).toBeTruthy();
             expect(button?.getAttribute('title')).toBeTruthy();
+            expect(button?.classList.contains('menu-icon-action')).toBe(true);
+            expect(button?.querySelector('[aria-hidden="true"]')).not.toBeNull();
         }
         expect(trashed.querySelector('[data-restore="old"]')).not.toBeNull();
         expect(trashed.querySelector('[data-purge="old"]')).not.toBeNull();
@@ -109,7 +112,7 @@ describe('layout menu rendering', () => {
         try {
             const { render } = await import('../../chrome-extension/src/stream/clientRender');
             const data = buildMenuData({ activeRole: 'all', searchQuery: '', managing: true }, {
-                layouts: { custom: { name: 'My layout' } }, trashLayouts: { old: { name: 'Old' } },
+                layouts: { custom: { name: 'My layout' }, builtin: { name: 'Built in', readonly: true } }, trashLayouts: { old: { name: 'Old' } }, menuSize: { width: 720, height: 560 },
             }, true);
             // ============================================================================
             // ACT
@@ -119,8 +122,11 @@ describe('layout menu rendering', () => {
             // ASSERT
             // ============================================================================
             expect(document.querySelector('[data-edit="custom"]')?.getAttribute('aria-label')).toBe('Edit My layout');
+            expect(document.querySelector('[data-view="builtin"] .icon-document[aria-hidden="true"]')).not.toBeNull();
             expect(document.querySelector('[data-purge="old"]')?.getAttribute('title')).toBe('Permanently delete Old');
             expect(document.querySelector('[data-import-layout]')?.textContent).toBe('Import');
+            expect((document.querySelector('.menu-container') as HTMLElement).style.width).toBe('720px');
+            expect((document.querySelector('.menu-container') as HTMLElement).style.height).toBe('560px');
         } finally {
             for (const name of names) {
                 const value = previous.get(name);
@@ -212,6 +218,157 @@ describe('layout menu rendering', () => {
             globalThis.requestAnimationFrame = previousAnimationFrame;
             dom.window.close();
         }
+    });
+
+    it('sizes the menu content to a user-resized overlay while retaining automatic defaults', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const Mustache = require('../../chrome-extension/node_modules/mustache');
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const state = { activeRole: 'all', searchQuery: '' };
+        const layouts = { one: { name: 'One' } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const normal = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData(state, { layouts }, true)));
+        const resized = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData(state, { layouts, menuSize: { width: 720, height: 560 } }, true)));
+        const menu = resized.window.document.querySelector('.menu-container') as HTMLElement;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(normal.window.document.querySelector('.menu-container')?.getAttribute('style')).toBeNull();
+        expect(menu.style.width).toBe('720px');
+        expect(menu.style.height).toBe('560px');
+        expect(menu.style.maxHeight).toBe('none');
+        expect(menu.style.minHeight).toBe('0');
+        expect(resized.window.document.querySelector('[data-layout="one"]')).not.toBeNull();
+        normal.window.close(); resized.window.close();
+    });
+
+    it('renders all bundled overlays with selected system classes and palette CSS', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const { createInitialStreamState } = await import('../../chrome-extension/src/stream/defaultLayouts');
+            const { OverlayDesignSystems } = await import('./overlayDesignSystems');
+            const { styleClientLayout } = await import('./clientDesignTheme');
+            const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);
+            const theme = await manager.load();
+            const results: boolean[] = [];
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            for (const [id, layout] of Object.entries(createInitialStreamState().layouts)) {
+                const styled = { ...styleClientLayout(id, layout, theme), backgroundType: undefined };
+                await render({ viewId: id, data: {}, layout: styled } as any, () => {});
+                results.push(!!document.querySelector('.layout-root .flow-text') && !!document.querySelector('style')?.textContent?.includes('--color-text:'));
+            }
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(results).toEqual([true, true, true, true, true, true, true]);
+        } finally {
+            for (const name of names) { const value = previous.get(name); if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
+
+    it('shows design systems as management rows with selection, specification and trash actions', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const Mustache = require('../../chrome-extension/node_modules/mustache');
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const state = { activeRole: 'all', searchQuery: '', designing: true };
+        const data = { layouts: {}, designSystems: { builtin: { name: 'Built in', readonly: true }, custom: { name: 'Custom' } }, designTrash: { old: { name: 'Old' } }, selectedDesignId: 'builtin' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const dom = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData(state, data, true)));
+        const doc = dom.window.document;
+        const builtin = doc.querySelector('[data-design-row="builtin"]');
+        const custom = doc.querySelector('[data-design-row="custom"]');
+        const trash = doc.querySelector('[data-design-trash="old"]');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(doc.querySelector('[data-back-designs]')).not.toBeNull();
+        expect(doc.querySelector('[data-design-create]')).not.toBeNull();
+        expect(doc.querySelector('[data-design-import]')).not.toBeNull();
+        expect(builtin.querySelector('[data-design-view="builtin"] .icon-document')).not.toBeNull();
+        expect(builtin.querySelector('[data-design-delete]')).toBeNull();
+        expect(builtin.querySelector('[data-design-edit]')).toBeNull();
+        expect(builtin.textContent).toContain('selected');
+        for (const name of ['use', 'view', 'edit', 'clone', 'export', 'delete']) {
+            const button = custom.querySelector(`[data-design-${name}="custom"]`);
+            expect(button?.getAttribute('aria-label')).toBeTruthy();
+            expect(button?.getAttribute('title')).toBeTruthy();
+        }
+        expect(trash.querySelector('[data-design-restore="old"]')).not.toBeNull();
+        expect(trash.querySelector('[data-design-purge="old"]')).not.toBeNull();
+        dom.window.close();
+    });
+
+    it('preserves design-system specification controls through the overlay renderer', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const data = buildMenuData({ activeRole: 'all', searchQuery: '', designing: true }, {
+                layouts: {}, designSystems: { chosen: { name: 'Chosen' } }, selectedDesignId: 'chosen',
+            }, true);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await render({ data, layout: { htmlTemplate: MENU_HTML_TEMPLATE, cssTemplate: '' } } as any, () => {});
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(document.querySelector('[data-design-view="chosen"]')?.getAttribute('aria-label')).toBe('View Chosen specification');
+            expect(document.querySelector('[data-design-view="chosen"] .icon-document')).not.toBeNull();
+            expect(document.querySelector('[data-design-row="chosen"]')?.textContent).toContain('selected');
+        } finally {
+            for (const name of names) { const value = previous.get(name); if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
+
+    it('routes design-system icon actions to the intended commands', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const systems = { custom: { name: 'Custom' } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const actions = ['designUse', 'designView', 'designEdit', 'designClone', 'designExport', 'designDelete', 'designRestore', 'designPurge']
+            .map(name => resolveDesignAction({ [name]: 'custom' }, systems, () => 'new-id'));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actions.map(action => action?.type)).toEqual(['select-design-system', 'open-design-system', 'open-design-system', 'clone-design-system', 'export-design-system', 'delete-design-system', 'restore-design-system', 'permanently-delete-design-system']);
+        expect(actions[1]?.destination).toBe('entropia-flow-client');
+        expect(actions[3]?.payload).toEqual({ sourceId: 'custom', id: 'new-id', name: 'Custom copy' });
     });
 
     it('returns to the menu when a selected layout disappears', () => {

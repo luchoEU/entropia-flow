@@ -18,15 +18,16 @@ export function resolveAvailableLayout(id: string, layouts: Record<string, unkno
 }
 
 export const MENU_HTML_TEMPLATE = `
-<div class="menu-container">
+<div class="menu-container flow-panel flow-text" {{#hasMenuSize}}style="width: {{menuWidth}}px; height: {{menuHeight}}px; min-height: 0; max-height: none;"{{/hasMenuSize}}>
   <div class="menu-header">
-    {{#standalone}}{{^managing}}<button class="menu-item-action" data-manage-layouts>Manage layouts</button><button class="menu-item-action" data-design-systems>Design systems</button>{{/managing}}{{/standalone}}
+    {{#standalone}}{{#choosing}}<button class="menu-item-action" data-manage-layouts>Manage layouts</button><button class="menu-item-action" data-design-systems>Design systems</button>{{/choosing}}{{/standalone}}
     {{#managing}}<div class="manage-toolbar"><button data-back-layouts>← Back</button><button data-create-layout>New layout</button><button data-import-layout>Import</button></div>{{/managing}}
-    <input class="menu-search" type="text" aria-label="Filter layouts" placeholder="Filter layouts..." value="{{searchQuery}}">
+    {{#designing}}<div class="manage-toolbar"><button data-back-designs>← Back</button><button data-design-create>New design system</button><button data-design-import>Import</button><button data-design-palettes>Palette settings</button></div>{{/designing}}
+    <input class="menu-search flow-text" type="text" aria-label="{{#designing}}Filter design systems{{/designing}}{{^designing}}Filter layouts{{/designing}}" placeholder="{{#designing}}Filter design systems...{{/designing}}{{^designing}}Filter layouts...{{/designing}}" value="{{searchQuery}}">
   </div>
-  {{^managing}}
+  {{#choosing}}
   <div class="menu-roles">
-    {{#roles}}<button class="role-tab{{#isActive}} active{{/isActive}}" data-role="{{id}}">{{label}}</button>{{/roles}}
+    {{#roles}}<button class="flow-button role-tab{{#isActive}} active{{/isActive}}" data-role="{{id}}">{{label}}</button>{{/roles}}
   </div>
   <div class="menu-body"><div class="menu-grid">
     {{#layouts}}<div class="menu-item" data-layout="{{id}}" data-description="{{description}}"><div class="menu-item-info">
@@ -34,29 +35,50 @@ export const MENU_HTML_TEMPLATE = `
       {{#showFav}}<button class="menu-item-fav{{#isFav}} is-fav{{/isFav}}" data-fav="{{id}}">{{#isFav}}&#9733;{{/isFav}}{{^isFav}}&#9734;{{/isFav}}</button>{{/showFav}}
     </div></div>{{/layouts}}
   </div></div>
-  {{/managing}}
+  {{/choosing}}
   {{#managing}}
   <div class="menu-body manage-body">
     <div class="manage-status" role="status" aria-live="polite">{{notice}}</div>
     <div class="manage-list">
     {{#layouts}}<div class="manage-row" data-manage-row="{{id}}"><span class="manage-name">{{name}}{{#readonly}} · built-in{{/readonly}}</span><span class="manage-actions">
-      <button data-open="{{id}}" aria-label="Open {{name}} overlay" title="Open {{name}} overlay">&#9654;</button>
-      {{#readonly}}<button data-view="{{id}}" aria-label="View {{name}} specification" title="View {{name}} specification">&#128065;</button>{{/readonly}}
-      {{^readonly}}<button data-edit="{{id}}" aria-label="Edit {{name}}" title="Edit {{name}}">&#9998;</button>{{/readonly}}
-      <button data-clone="{{id}}" aria-label="Clone {{name}}" title="Clone {{name}}">&#10697;</button>
-      <button data-export="{{id}}" aria-label="Export {{name}}" title="Export {{name}}">&#8681;</button>
-      {{^readonly}}<button data-delete="{{id}}" aria-label="Move {{name}} to trash" title="Move {{name}} to trash">&#128465;</button>{{/readonly}}
+      <button class="menu-item-fav menu-icon-action" data-open="{{id}}" aria-label="Open {{name}} overlay" title="Open {{name}} overlay"><span aria-hidden="true">&#8599;</span></button>
+      {{#readonly}}<button class="menu-item-fav menu-icon-action" data-view="{{id}}" aria-label="View {{name}} specification" title="View {{name}} specification"><span class="icon-document" aria-hidden="true"></span></button>{{/readonly}}
+      {{^readonly}}<button class="menu-item-fav menu-icon-action" data-edit="{{id}}" aria-label="Edit {{name}}" title="Edit {{name}}"><span aria-hidden="true">&#9998;&#65038;</span></button>{{/readonly}}
+      <button class="menu-item-fav menu-icon-action" data-clone="{{id}}" aria-label="Clone {{name}}" title="Clone {{name}}"><span aria-hidden="true">&#10697;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-export="{{id}}" aria-label="Export {{name}}" title="Export {{name}}"><span aria-hidden="true">&#8681;</span></button>
+      {{^readonly}}<button class="menu-item-fav menu-icon-action" data-delete="{{id}}" aria-label="Move {{name}} to trash" title="Move {{name}} to trash"><span aria-hidden="true">&#128465;&#65038;</span></button>{{/readonly}}
     </span></div>{{/layouts}}
     </div>
     <div class="trash-heading">Trash</div><div class="manage-list">
     {{#trash}}<div class="manage-row" data-trash-row="{{id}}"><span class="manage-name">{{name}}</span><span class="manage-actions">
-      <button data-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}">&#8630;</button>
-      <button data-purge="{{id}}" aria-label="Permanently delete {{name}}" title="Permanently delete {{name}}">&#10005;</button>
+      <button class="menu-item-fav menu-icon-action" data-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}"><span aria-hidden="true">&#8630;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-purge="{{id}}" aria-label="Permanently delete {{name}}" title="Permanently delete {{name}}"><span aria-hidden="true">&#10005;&#65038;</span></button>
     </span></div>{{/trash}}
     {{^trash}}<div class="manage-empty">Trash is empty</div>{{/trash}}
     </div>
   </div>
   {{/managing}}
+  {{#designing}}
+  <div class="menu-body manage-body design-body">
+    <div class="manage-status" role="status" aria-live="polite">{{designNotice}}</div>
+    <div class="manage-list">
+    {{#designs}}<div class="manage-row" data-design-row="{{id}}"><span class="manage-name">{{name}}{{#selected}} · selected{{/selected}}{{#readonly}} · built-in{{/readonly}}</span><span class="manage-actions">
+      <button class="menu-item-fav menu-icon-action" data-design-use="{{id}}" aria-label="Use {{name}}" title="Use {{name}}"><span aria-hidden="true">&#10003;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-design-view="{{id}}" aria-label="View {{name}} specification" title="View {{name}} specification"><span class="icon-document" aria-hidden="true"></span></button>
+      {{^readonly}}<button class="menu-item-fav menu-icon-action" data-design-edit="{{id}}" aria-label="Edit {{name}}" title="Edit {{name}}"><span aria-hidden="true">&#9998;&#65038;</span></button>{{/readonly}}
+      <button class="menu-item-fav menu-icon-action" data-design-clone="{{id}}" aria-label="Clone {{name}}" title="Clone {{name}}"><span aria-hidden="true">&#10697;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-design-export="{{id}}" aria-label="Export {{name}}" title="Export {{name}}"><span aria-hidden="true">&#8681;</span></button>
+      {{^readonly}}<button class="menu-item-fav menu-icon-action" data-design-delete="{{id}}" aria-label="Move {{name}} to trash{{#selected}}; switches to the default system{{/selected}}" title="Move {{name}} to trash{{#selected}}; switches to the default system{{/selected}}"><span aria-hidden="true">&#128465;&#65038;</span></button>{{/readonly}}
+    </span></div>{{/designs}}
+    </div><div class="trash-heading">Trash</div><div class="manage-list">
+    {{#designTrash}}<div class="manage-row" data-design-trash="{{id}}"><span class="manage-name">{{name}}</span><span class="manage-actions">
+      <button class="menu-item-fav menu-icon-action" data-design-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}"><span aria-hidden="true">&#8630;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-design-purge="{{id}}" aria-label="Permanently delete {{name}}" title="Permanently delete {{name}}"><span aria-hidden="true">&#10005;&#65038;</span></button>
+    </span></div>{{/designTrash}}
+    {{^designTrash}}<div class="manage-empty">Trash is empty</div>{{/designTrash}}
+    </div>
+  </div>
+  {{/designing}}
   <div class="menu-footer"><span class="menu-description"></span></div>
 </div>
 `;
@@ -72,11 +94,12 @@ export const MENU_CSS_TEMPLATE = `
     .layout-root {
     }
     .menu-container {
+        box-sizing: border-box;
         width: 450px;
         min-height: 250px;
         max-height: 500px;
-        background-color: rgba(20, 25, 35, 0.95);
-        color: #e0e0e0;
+        background-color: var(--color-surface, rgba(20, 25, 35, 0.95));
+        color: var(--color-text, #e0e0e0);
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         font-size: 13px;
         display: flex;
@@ -86,33 +109,34 @@ export const MENU_CSS_TEMPLATE = `
     }
     .menu-header { padding: 10px 12px 6px; }
     .manage-toolbar { display: flex; gap: 6px; margin-bottom: 8px; }
-    .manage-toolbar button, .manage-actions button { background: transparent; border: 0; color: #b7c8e2; cursor: pointer; }
-    .manage-toolbar button:focus-visible, .manage-actions button:focus-visible { outline: 2px solid #9fc5ff; outline-offset: 2px; }
+    .manage-toolbar button { background: transparent; border: 0; color: var(--color-text, #b7c8e2); cursor: pointer; }
+    .manage-toolbar button:focus-visible, .manage-actions button:focus-visible { outline: 2px solid var(--color-accent, #9fc5ff); outline-offset: 2px; }
     .manage-list { display: flex; flex-direction: column; gap: 4px; }
     .manage-row { display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: rgba(255,255,255,.04); border-radius: 4px; }
     .manage-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .manage-actions { display: flex; flex: none; gap: 2px; }
-    .manage-actions button { font-size: 15px; min-width: 25px; min-height: 25px; }
-    .manage-actions button:hover { color: white; background: rgba(255,255,255,.1); }
-    .manage-status { color: #ffcf8c; white-space: pre-wrap; }
+    .manage-actions .menu-icon-action { display: inline-flex; align-items: center; justify-content: center; min-width: 25px; min-height: 25px; font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif; font-size: 14px; }
+    .icon-document { position: relative; display: inline-block; width: 10px; height: 13px; border: 1px solid currentColor; border-radius: 1px; }
+    .icon-document::before { content: ''; position: absolute; left: 2px; right: 2px; top: 3px; height: 1px; background: currentColor; box-shadow: 0 3px currentColor, 0 6px currentColor; }
+    .manage-status { color: var(--color-warning, #ffcf8c); white-space: pre-wrap; }
     .trash-heading { margin: 12px 0 6px; font-weight: 600; }
     .manage-empty { opacity: .65; padding: 5px; }
     .menu-search {
         width: 100%;
         box-sizing: border-box;
         padding: 6px 10px;
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.15);
+        background: var(--color-background, rgba(255, 255, 255, 0.08));
+        border: 1px solid var(--color-border, rgba(255, 255, 255, 0.15));
         border-radius: 4px;
-        color: #e0e0e0;
+        color: var(--color-text, #e0e0e0);
         font-size: 13px;
         outline: none;
     }
     .menu-search:focus {
-        border-color: rgba(100, 160, 255, 0.5);
+        border-color: var(--color-accent, rgba(100, 160, 255, 0.5));
     }
     .menu-search::placeholder {
-        color: rgba(255, 255, 255, 0.35);
+        color: var(--color-text-muted, rgba(255, 255, 255, 0.35));
     }
     .menu-roles {
         display: flex;
@@ -125,18 +149,18 @@ export const MENU_CSS_TEMPLATE = `
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.12);
         border-radius: 12px;
-        color: #aaa;
+        color: var(--color-text-muted, #aaa);
         font-size: 13px;
         cursor: pointer;
     }
     .role-tab:hover {
         background: rgba(255, 255, 255, 0.12);
-        color: #ddd;
+        color: var(--color-text, #ddd);
     }
     .role-tab.active {
-        background: rgba(100, 160, 255, 0.2);
-        border-color: rgba(100, 160, 255, 0.4);
-        color: #fff;
+        background: var(--color-accent, rgba(100, 160, 255, 0.2));
+        border-color: var(--color-accent, rgba(100, 160, 255, 0.4));
+        color: var(--color-on-accent, #fff);
     }
     .menu-body {
         flex: 1;
@@ -170,21 +194,21 @@ export const MENU_CSS_TEMPLATE = `
         white-space: nowrap;
         font-size: 13px;
     }
-    .menu-item-action { background: none; border: 0; color: #b7c8e2; cursor: pointer; font-size: 11px; }
+    .menu-item-action { background: none; border: 0; color: var(--color-text, #b7c8e2); cursor: pointer; font-size: 11px; }
     .menu-item-fav {
         background: none;
         border: none;
-        color: rgba(255, 255, 255, 0.3);
+        color: var(--color-text-muted, rgba(255, 255, 255, 0.3));
         cursor: pointer;
         font-size: 14px;
         padding: 0 2px;
         line-height: 1;
     }
     .menu-item-fav:hover {
-        color: rgba(255, 200, 50, 0.7);
+        color: var(--color-accent, rgba(255, 200, 50, 0.7));
     }
     .menu-item-fav.is-fav {
-        color: rgba(255, 200, 50, 0.9);
+        color: var(--color-accent, rgba(255, 200, 50, 0.9));
     }
     .menu-body::-webkit-scrollbar {
         width: 6px;
@@ -203,7 +227,7 @@ export const MENU_CSS_TEMPLATE = `
     }
     .menu-description {
         font-size: 11px;
-        color: rgba(255, 255, 255, 0.45);
+        color: var(--color-text-muted, rgba(255, 255, 255, 0.45));
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -216,6 +240,8 @@ export interface MenuState {
     searchQuery: string;
     managing?: boolean;
     manageSearch?: string;
+    designing?: boolean;
+    designSearch?: string;
 }
 
 export interface MenuDataInput {
@@ -224,12 +250,19 @@ export interface MenuDataInput {
     favorites?: Record<string, string[]>;
     trashLayouts?: Record<string, { name: string }>;
     notice?: string;
+    menuSize?: { width: number; height: number };
+    designSystems?: Record<string, { name: string; readonly?: boolean }>;
+    designTrash?: Record<string, { name: string }>;
+    selectedDesignId?: string;
+    designNotice?: string;
 }
 
 export function buildMenuData(menuState: MenuState, data: MenuDataInput, standalone = false) {
     const { activeRole } = menuState;
-    const managing = standalone && menuState.managing === true;
-    const searchQuery = managing ? menuState.manageSearch ?? '' : menuState.searchQuery;
+    const designing = standalone && menuState.designing === true;
+    const managing = standalone && !designing && menuState.managing === true;
+    const choosing = !managing && !designing;
+    const searchQuery = designing ? menuState.designSearch ?? '' : managing ? menuState.manageSearch ?? '' : menuState.searchQuery;
     const favList = data.favorites?.[activeRole] || [];
     const showFav = true;
 
@@ -256,7 +289,16 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
     const trash = Object.entries(data.trashLayouts ?? {}).map(([id, layout]) => ({ id, name: layout.name }))
         .filter(layout => !searchQuery || layout.name.toLowerCase().includes(searchQuery))
         .sort((a, b) => a.name.localeCompare(b.name));
-    return { layouts, roles, searchQuery, standalone, managing, trash, notice: data.notice ?? '' };
+    const designs = Object.entries(data.designSystems ?? {}).map(([id, system]) => ({ id, name: system.name, readonly: !!system.readonly, selected: id === data.selectedDesignId }))
+        .filter(system => !searchQuery || system.name.toLowerCase().includes(searchQuery)).sort((a, b) => a.name.localeCompare(b.name));
+    const designTrash = Object.entries(data.designTrash ?? {}).map(([id, system]) => ({ id, name: system.name }))
+        .filter(system => !searchQuery || system.name.toLowerCase().includes(searchQuery)).sort((a, b) => a.name.localeCompare(b.name));
+    const menuSize = data.menuSize;
+    const hasMenuSize = !!menuSize && Number.isFinite(menuSize.width) && Number.isFinite(menuSize.height) && menuSize.width > 0 && menuSize.height > 0;
+    return { layouts, roles, searchQuery, standalone, managing, designing, choosing, designs, designTrash, designNotice: data.designNotice ?? '', trash, notice: data.notice ?? '', hasMenuSize,
+        menuWidth: hasMenuSize ? Math.round(menuSize!.width) : undefined,
+        menuHeight: hasMenuSize ? Math.round(menuSize!.height) : undefined };
+
 }
 
 export function resolveManagementAction(
@@ -273,5 +315,20 @@ export function resolveManagementAction(
     if (deleteId) return { type: 'delete-layout', payload: { id: deleteId } };
     if (restore) return { type: 'restore-layout', payload: { id: restore } };
     if (purge) return { type: 'permanently-delete-layout', payload: { id: purge } };
+    return undefined;
+}
+
+export function resolveDesignAction(
+    data: DOMStringMap | Record<string, string>, systems: Record<string, { name: string }>,
+    newId: () => string = () => crypto.randomUUID(),
+): { type: string; payload: Record<string, unknown>; destination?: string } | undefined {
+    const { designUse, designView, designEdit, designClone, designExport, designDelete, designRestore, designPurge } = data;
+    if (designUse) return { type: 'select-design-system', payload: { id: designUse } };
+    if (designView || designEdit) return { type: 'open-design-system', payload: { id: designView || designEdit }, destination: 'entropia-flow-client' };
+    if (designClone) return { type: 'clone-design-system', payload: { sourceId: designClone, id: newId(), name: `${systems[designClone]?.name || 'Design system'} copy` } };
+    if (designExport) return { type: 'export-design-system', payload: { id: designExport } };
+    if (designDelete) return { type: 'delete-design-system', payload: { id: designDelete } };
+    if (designRestore) return { type: 'restore-design-system', payload: { id: designRestore } };
+    if (designPurge) return { type: 'permanently-delete-design-system', payload: { id: designPurge } };
     return undefined;
 }

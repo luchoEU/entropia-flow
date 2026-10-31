@@ -74,6 +74,10 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/overlayDesignSystems.test.ts](win-client-app/src/overlayDesignSystems.test.ts) | Design-system transfer, history, fallback, and protection tests |
 | [win-client-app/src/layoutManager.ts](win-client-app/src/layoutManager.ts) | Standalone layout transfer and trash manager |
 | [win-client-app/resources/layoutManager.html](win-client-app/resources/layoutManager.html) | Standalone layout manager window shell |
+| [win-client-app/src/clientDesignTheme.ts](win-client-app/src/clientDesignTheme.ts) | Selected design system and palette styling for client layout surfaces |
+| [win-client-app/src/clientDesignTheme.test.ts](win-client-app/src/clientDesignTheme.test.ts) | Client theme, built-in layout, and specification styling coverage |
+| [win-client-app/src/layoutWindowChrome.ts](win-client-app/src/layoutWindowChrome.ts) | Borderless layout-style window controls and sizing |
+| [win-client-app/src/layoutWindowChrome.test.ts](win-client-app/src/layoutWindowChrome.test.ts) | Layout-style window control accessibility coverage |
 | [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Standalone specification and conversation windows |
 | [win-client-app/resources/layoutEditor.html](win-client-app/resources/layoutEditor.html) | Standalone layout editor window shell |
 | [win-client-app/resources/css/layoutEditor.css](win-client-app/resources/css/layoutEditor.css) | Standalone layout editor styling |

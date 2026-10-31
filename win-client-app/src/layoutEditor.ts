@@ -1,3 +1,5 @@
+import { applyDocumentTheme, buildClientTheme, themedSpecification, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
+import { setupLayoutWindowChrome } from './layoutWindowChrome';
 import { getLayoutSpecification } from '../../chrome-extension/src/stream/defaultLayouts';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
@@ -16,6 +18,8 @@ const native = {
 const storage = new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
 const app = document.getElementById('app')!;
 let lastSpec: string | undefined;
+let currentTheme: ClientTheme | undefined;
+let stopThemeWatch: (() => void) | undefined;
 let localError = '';
 let lastMessages = '';
 let recognition: any;
@@ -25,6 +29,7 @@ function send(type: string, payload: unknown) { return sendMessageToMain(type, p
 function button(label: string, action: () => void | Promise<void>): HTMLButtonElement {
     const element = document.createElement('button');
     element.textContent = label;
+    element.classList.add('flow-button');
     element.addEventListener('click', () => { localError = ''; void Promise.resolve(action()).catch(showError); });
     return element;
 }
@@ -56,7 +61,15 @@ function setupVoice(voice: HTMLButtonElement) {
     });
 }
 function renderShell() {
-    const heading = document.createElement('h1'); heading.id = 'title'; heading.textContent = chat ? 'Layout conversation' : 'Layout specification'; app.append(heading);
+    if (!chat) setupLayoutWindowChrome(document, app, {
+        close: () => Neutralino.app.exit(),
+        setDragRegion: async id => { await Neutralino.window.setDraggableRegion(id); },
+        getSize: async () => { const size = await Neutralino.window.getSize(); return { width: size.width ?? 800, height: size.height ?? 650 }; },
+        setSize: size => Neutralino.window.setSize(size),
+        onError: showError,
+    });
+    app.classList.add('flow-panel', 'flow-text');
+    const heading = document.createElement('h1'); heading.classList.add('flow-heading'); heading.id = 'title'; heading.textContent = chat ? 'Layout conversation' : 'Layout specification'; app.append(heading);
     const status = document.createElement('div'); status.id = 'status'; status.textContent = 'Loading…'; app.append(status);
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
     if (chat) {
@@ -64,11 +77,11 @@ function renderShell() {
         const messages = document.createElement('div'); messages.id = 'messages'; app.append(messages);
         const form = document.createElement('form');
         const input = document.createElement('textarea'); input.placeholder = 'Describe the layout or ask for a change…'; input.setAttribute('aria-label', 'Message');
-        const submit = document.createElement('button'); submit.textContent = 'Send'; submit.type = 'submit';
+        const submit = document.createElement('button'); submit.classList.add('flow-button'); submit.textContent = 'Send'; submit.type = 'submit';
         form.append(input, submit); form.addEventListener('submit', event => { event.preventDefault(); const text = input.value.trim(); if (text) { localError = ''; input.value = ''; void send('layout-agent-message', { id, input: text }).catch(showError); } }); app.append(form);
     } else {
         const chatButton = button('Open chat', openChat); chatButton.id = 'open-chat'; toolbar.append(chatButton);
-        const voice = document.createElement('button'); voice.id = 'voice'; voice.textContent = 'Start voice'; toolbar.append(voice); setupVoice(voice);
+        const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; toolbar.append(voice); setupVoice(voice);
         const undo = button('Undo', () => send('undo-layout', { id })); undo.id = 'undo';
         const redo = button('Redo', () => send('redo-layout', { id })); redo.id = 'redo';
         toolbar.append(undo, redo, button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })));
@@ -102,11 +115,18 @@ async function refresh() {
             if (element) element.disabled = !!layout.readonly || (control === 'voice' && !recognition);
         }
         const spec = getLayoutSpecification(id, layout) || (layout.readonly ? '<h1>Specification unavailable</h1><p>Clone this layout to describe and edit it.</p>' : '<h1>Describe your layout</h1><p>Open chat or start voice to describe its goal, the data to show, and its appearance.</p>');
-        if (spec !== lastSpec) { lastSpec = spec; (document.getElementById('spec') as HTMLIFrameElement).srcdoc = spec; }
+        if (spec !== lastSpec) { lastSpec = spec; (document.getElementById('spec') as HTMLIFrameElement).srcdoc = currentTheme ? themedSpecification(spec, currentTheme) : spec; }
     }
 }
 Neutralino.events.on('ready', () => {
-    renderShell(); void refresh().catch(showError);
+    renderShell();
+    stopThemeWatch = watchClientDesignTheme(state => {
+        currentTheme = buildClientTheme(state, id);
+        applyDocumentTheme(document, currentTheme);
+        lastSpec = undefined;
+        void refresh().catch(showError);
+    }, showError);
+    void refresh().catch(showError);
     poll = setInterval(() => { void refresh().catch(showError); }, 500);
 });
-window.addEventListener('beforeunload', () => { if (poll) clearInterval(poll); recognition?.stop(); });
+window.addEventListener('beforeunload', () => { if (poll) clearInterval(poll); stopThemeWatch?.(); recognition?.stop(); });

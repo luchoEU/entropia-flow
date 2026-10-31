@@ -5,9 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-# Version 0.2.0-dev.85 - [Unreleased]
+# Version 0.2.0-dev.88 - [Unreleased]
 
 ### Changed
+- The overlay menu lists design systems with specification, selection, transfer, and trash actions.
+- Selected design systems now style bundled overlays, the layout menu, and layout-style editor and design-system windows.
+- The design-system manager opens in a draggable, resizable layout-style window.
+- Layout specifications open in a draggable, resizable layout-style window.
+- Layout management icons use a consistent monochrome style, including a lined document for specifications.
 - Account settings show only the current sign-in, sign-out, or cancel action.
 - Manage layouts now opens an in-menu row view with icon actions, import, and trash controls.
 - The binary update progress window uses system colors and a platform-styled progress control.
@@ -16,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standalone layout choices show names and favorites; layout management actions are available in Manage layouts.
 
 ### Fixed
+- The layout menu fills its manually resized window instead of leaving unused transparent space.
 - User-resized overlays retain their chosen size across redraws, minimization, and restoration.
 - Variables search now retains its text and caret across overlay refreshes without carrying it into other layouts.
 - Resource updates stream to a staged file and keep a backup during replacement; configured manifest addresses also work in packaged mode.

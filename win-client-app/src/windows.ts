@@ -1,3 +1,4 @@
+import { designSystemWindowOptions, designSystemWindowUrl, specificationWindowOptions } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
 import { sendInitMessageToWindow } from "./messages";
 import { sendMessageToRelay } from "./socket";
@@ -46,10 +47,7 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string)
 
 async function openLayoutEditorWindow(id: string) {
     const settings = await readClientSettings();
-    await Neutralino.window.create(`/layoutEditor.html?id=${encodeURIComponent(id)}`, withInspectorEnabled({
-        title: 'Layout specification', icon: '/resources/img/appIcon.png', width: 800, height: 650,
-        minWidth: 350, minHeight: 300, center: true, hidden: false, exitProcessOnClose: true,
-    } as any, settings));
+    await Neutralino.window.create(`/layoutEditor.html?id=${encodeURIComponent(id)}`, withInspectorEnabled(specificationWindowOptions as any, settings));
 }
 
 async function openLayoutManagerWindow() {
@@ -60,12 +58,9 @@ async function openLayoutManagerWindow() {
     } as any, settings));
 }
 
-async function openDesignSystemsWindow() {
+async function openDesignSystemsWindow(id?: string) {
     const settings = await readClientSettings();
-    await Neutralino.window.create('/designSystems.html', withInspectorEnabled({
-        title: 'Overlay design systems', icon: '/resources/img/appIcon.png', width: 850, height: 760,
-        minWidth: 400, minHeight: 350, center: true, hidden: false, exitProcessOnClose: true,
-    } as any, settings));
+    await Neutralino.window.create(designSystemWindowUrl(id), withInspectorEnabled(designSystemWindowOptions as any, settings));
 }
 
 async function openSettingsWindow() {
