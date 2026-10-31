@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
 import { createStore } from 'jotai'
-import { mergeBuiltinLayoutWithStoredData, setStreamVariablesAtom, streamVariablesAtom } from './stream'
+import { mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamVariablesAtom } from './stream'
 
 describe('stream startup layout merge', () => {
   test('preserves a stored background selection for builtin layouts', () => {
@@ -42,5 +42,46 @@ describe('stream variables', () => {
     // ASSERT
     // ============================================================================
     expect(store.get(streamVariablesAtom).single.formula).toEqual([{ name: 'loot', value: 42 }])
+  })
+})
+
+describe('favorite stream layouts', () => {
+  test('removes an unstarred default and duplicate favorites from stored views', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layouts = { default: { stared: false }, hunting: { stared: true } } as any
+    const view = ['default', 'hunting', 'hunting', 'missing']
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const normalized = normalizeStreamView(view, layouts)
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(normalized).toEqual(['hunting'])
+  })
+
+  test('starring a layout already in the view never adds it twice', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const store = createStore()
+    const state = store.get(streamInAtom)
+    const id = 'entropiaflow.default'
+    store.set(streamInAtom, { ...state, view: [id], layouts: { ...state.layouts, [id]: { ...state.layouts[id], stared: false } } })
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    store.set(setStreamStaredAtom, id, true)
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(store.get(streamInAtom).view).toEqual([id])
+    expect(store.get(streamInAtom).layouts[id].stared).toBe(true)
   })
 })

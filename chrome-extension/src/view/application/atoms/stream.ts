@@ -28,7 +28,7 @@ const initialStateIn: StreamStateIn = {
     modules: initialSharedModules(),
     advanced: false,
     defaultAuthor: undefined!,
-    view: [ 'entropiaflow.default' ],
+    view: [],
     layouts: {
         ['entropiaflow.default']: loadBuiltinLayout(defaultLayout),
         ['entropiaflow.hunt']: loadBuiltinLayout(huntLayout),
@@ -75,6 +75,11 @@ function mergeBuiltinLayoutWithStoredData(builtin: StreamSavedLayout, stored: St
     stared: stored.stared,
     state: stored.state ?? builtin.state,
   }
+}
+
+// Older saved states included the default layout even when it was not starred.
+export function normalizeStreamView(view: string[], layouts: StreamSavedLayoutSet): string[] {
+  return [...new Set(view)].filter(id => layouts[id]?.stared)
 }
 
 // Persisted base atoms
@@ -126,7 +131,7 @@ export async function initializeStreamFromStorage(): Promise<void> {
           layouts[id] = mergeBuiltinLayoutWithStoredData(builtin, layouts[id])
         }
       }
-      cachedStreamData = { ...storedState, layouts, modules: initialSharedModules(storedState.modules) }
+      cachedStreamData = { ...storedState, layouts, view: normalizeStreamView(storedState.view ?? [], layouts), modules: initialSharedModules(storedState.modules) }
     }
   } catch (error) {
     console.error('Failed to initialize stream state from storage:', error)
@@ -177,7 +182,7 @@ export const setStreamStateAtom = atom(
         ...Object.fromEntries(Object.entries(newStateIn.layouts).map(([k, v]) => [k, { ...v, readonly: false }])),
         ...Object.fromEntries(Object.entries(initialStateIn.layouts).map(([k, v]) => [k, { ...v, backgroundType: newStateIn.layouts[k].backgroundType ?? v.backgroundType, stared: newStateIn.layouts[k].stared ?? v.stared }])),
     }
-    set(streamInAtom, { ...newStateIn, layouts })
+    set(streamInAtom, { ...newStateIn, layouts, view: normalizeStreamView(newStateIn.view ?? [], layouts) })
     set(streamVariablesAtom, { single: {}, temporal: {} })
     set(streamUiAtom, {})
   }
@@ -413,7 +418,7 @@ export const setStreamStaredAtom = atom(
     set(streamInAtom, {
         ...stateIn,
         layouts: Object.fromEntries(Object.entries(stateIn.layouts).map(([id, layout]) => [id, id === layoutId ? { ...layout, stared } : layout])),
-        view: stared ? [...stateIn.view, layoutId] : stateIn.view.filter(w => w !== layoutId)
+        view: stared ? [...new Set([...stateIn.view, layoutId])] : stateIn.view.filter(w => w !== layoutId)
     })
   }
 )

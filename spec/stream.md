@@ -1,6 +1,8 @@
 # Stream specification: shared formulas and inventory history
 **Status:** Final contract for shared formula modules and inventory history. | **Version:** 4.0.4 | **Last modified:** 2026-10-31
 
+The Stream view shown across screens contains each starred layout once. Unstarred layouts, including the built-in default, do not appear there.
+
 ## User-defined formula modules
 
 A module contains:
