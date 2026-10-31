@@ -7,7 +7,7 @@ import { setContentSize } from "./position";
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_INIT, STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState } from "./menuLayout";
+import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
@@ -16,6 +16,8 @@ import { nextBackgroundType, reconcilePendingBackgroundTypes, setPendingBackgrou
 /// Menu ///
 
 let _menuState: MenuState = { activeRole: 'all', searchQuery: '' }
+let _standaloneMenu = false
+function setStandaloneMenu(value: boolean) { _standaloneMenu = value; if (canRefreshMenu(_layoutId, _lastData.layoutData)) _reRenderMenu() }
 
 /// Render ///
 
@@ -31,6 +33,7 @@ interface StreamWindowLayout {
     action?: () => void;
     backgroundType?: number;
     roles?: string[];
+    readonly?: boolean;
 }
 
 interface StreamWindowRenderData {
@@ -117,6 +120,8 @@ let _lastData: StreamWindowRenderData = {
                 // version, so we must stop propagation explicitly.
                 container.addEventListener('pointerdown', (e) => e.stopPropagation())
 
+                container.querySelector('[data-manage-layouts]')?.addEventListener('click', event => { event.stopPropagation(); void sendMessageToMain('open-layout-manager', {}); });
+                container.querySelector('[data-design-systems]')?.addEventListener('click', event => { event.stopPropagation(); void sendMessageToMain('open-design-systems', {}); });
                 const searchInput = container.querySelector('.menu-search') as HTMLInputElement
                 searchInput?.addEventListener('input', () => {
                     _menuState.searchQuery = searchInput.value.toLowerCase()
@@ -411,7 +416,7 @@ async function render(s: { layoutId: string, scale?: number, minimized?: boolean
     }
 
     if (s.layoutId === MENU_LAYOUT_ID) {
-        d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, _lastData) as any;
+        d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, _lastData, _standaloneMenu) as any;
     }
     const layoutData = d.layoutData?.[s.layoutId];
     const single: StreamRenderSingle = {
@@ -497,7 +502,9 @@ function streamChanged(payload: any) {
         renderWaiting();
     } else {
         _waiting = false;
+        if (payload.layouts) _lastData.layouts = replaceRemoteLayouts(_lastData.layouts, payload.layouts);
         receive(payload);
+        if (payload.layouts) _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);
         render({ layoutId: _layoutId, minimized: _minimized })
     }
 }
@@ -571,6 +578,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 });
 
 export {
+    setStandaloneMenu,
     streamChanged,
     settingsChanged,
     setInitData,

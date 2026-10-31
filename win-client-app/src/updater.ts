@@ -1,5 +1,6 @@
-import { clientVersion, clientBinaryVersion, UPDATE_MANIFEST_URL, UPDATE_MANIFEST_DEV_URL, UPDATE_CHECK_INTERVAL, UPDATE_CHECK_INTERVAL_DEV, STORE_WINDOW, STORE_STREAM, STORE_SETTINGS, STORE_VER, STORE_UPDATE_PROGRESS } from './const';
-import { ClientSettings, normalizeManifestUrl, readClientSettings, saveClientSettings, withInspectorEnabled } from './clientSettings';
+import { installResourceUpdate } from './resourceUpdater';
+import { clientVersion, clientBinaryVersion, UPDATE_CHECK_INTERVAL, UPDATE_CHECK_INTERVAL_DEV, STORE_WINDOW, STORE_STREAM, STORE_SETTINGS, STORE_VER, STORE_UPDATE_PROGRESS } from './const';
+import { ClientSettings, resolveManifestUrl, readClientSettings, saveClientSettings, withInspectorEnabled } from './clientSettings';
 import { Socket } from './socket';
 import { interpolate } from './utils';
 import { releaseUpdateDialogLock, tryAcquireUpdateDialogLock } from './updateDialogLock';
@@ -24,15 +25,8 @@ const isDevMode = typeof NL_PORT !== 'undefined' && NL_PORT !== 0;
 let _devManifestUrlOverride: string | undefined;
 
 async function getManifestUrl(): Promise<string> {
-    if (isDevMode) {
-        try {
-            const settings = await readClientSettings();
-            const override = settings.devManifestUrl || _devManifestUrlOverride;
-            if (override) return normalizeManifestUrl(override);
-        } catch {}
-        return UPDATE_MANIFEST_DEV_URL;
-    }
-    return UPDATE_MANIFEST_URL;
+    const settings = await readClientSettings();
+    return resolveManifestUrl(settings, isDevMode, _devManifestUrlOverride);
 }
 
 function getCheckInterval(): number {
@@ -199,7 +193,22 @@ async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise
     await Neutralino.app.exit();
 }
 
-async function installResourcesUpdate(): Promise<void> {
+async function installResourcesUpdate(manifest: UpdateManifest): Promise<void> {
+    // Download and install while the current application is still running. If it
+    // fails, keep its windows, relay, and stored state available for a retry.
+    try {
+        await installResourceUpdate(manifest.resourcesURL);
+    } catch (err: any) {
+        _updateInProgress = false;
+        const settings = await readClientSettings();
+        if (settings.autoUpdateEnabled) startPeriodicChecks();
+        const reason = err?.message || err?.code || String(err);
+        await Neutralino.os.showMessageBox('Update Failed',
+            `The update could not be installed. The current application is still running.\n\n${reason}`,
+            'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
+        throw err;
+    }
+
     // Clear dismissed state so next version starts fresh
     const settings = await readClientSettings();
     delete settings.updateDismissed;
@@ -246,7 +255,6 @@ async function installResourcesUpdate(): Promise<void> {
         } catch {}
     }
 
-    await Neutralino.updater.install();
     await Neutralino.app.restartProcess();
     await Neutralino.app.exit();
 }
@@ -275,8 +283,7 @@ async function checkAndNotify(): Promise<void> {
                     message += '\n\n(You can disable auto-update checks in Settings.)';
                 }
                 const result = await Neutralino.os.showMessageBox(
-                    'Update Available',
-                    message,
+                    'Update Available', message,
                     'YES_NO' as Neutralino.os.MessageBoxChoice,
                     'QUESTION' as Neutralino.os.Icon
                 );
@@ -284,7 +291,7 @@ async function checkAndNotify(): Promise<void> {
                     await releaseUpdateDialogLock(lockOwner);
                     _updateInProgress = true;
                     stopPeriodicChecks();
-                    await installResourcesUpdate();
+                    await installResourcesUpdate(status.manifest).catch(() => {});
                 } else {
                     const newCount = dismissCount + 1;
                     settings.updateDismissed = {
@@ -316,8 +323,7 @@ async function checkAndNotify(): Promise<void> {
                     message += '\n\n(You can disable auto-update checks in Settings.)';
                 }
                 const result = await Neutralino.os.showMessageBox(
-                    'Update Available',
-                    message,
+                    'Update Available', message,
                     'YES_NO' as Neutralino.os.MessageBoxChoice,
                     'QUESTION' as Neutralino.os.Icon
                 );

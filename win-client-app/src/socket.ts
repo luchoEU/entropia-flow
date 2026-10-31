@@ -3,12 +3,15 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, RELAY_NAME, RELAY_PATH, STORE_MESSAGE, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { identifyWindow, layoutChanged, openGameWindow, sendUsedLayouts } from './windows';
+import { identifyWindow, layoutChanged, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
+import { OverlayDesignSystems } from './overlayDesignSystems';
+import { createDesignGenerator } from './standaloneDesignGemini';
+import { createLayoutGenerator } from './standaloneLayoutGemini';
 import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 
@@ -71,7 +74,8 @@ async function setStandaloneStream(avatar?: string, manager?: unknown): Promise<
     _streamData = {};
     await sendDataToWindow('stream', ++_streamVer, _streamData);
     if (exiting || generation !== streamGeneration) return;
-    const stream = new StandaloneStreamRuntime(
+    const designSystems = new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems'));
+    const stream: StandaloneStreamRuntime = new StandaloneStreamRuntime(
         loadStreamLibrary,
         new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')),
         new StandaloneStorage(nativeStorage, avatar ?? 'signed-out'),
@@ -81,6 +85,19 @@ async function setStandaloneStream(avatar?: string, manager?: unknown): Promise<
             await sendDataToWindow('stream', ++_streamVer, _streamData);
         },
         manager,
+        async (layout, conversation, input, signal, layoutId) => {
+            const settings = await readClientSettings();
+            if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
+            const types: string = await stream.describeVariables(layoutId);
+            const designs = await designSystems.load();
+            return createLayoutGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.5-flash', types, designs.systems[designs.selectedId])(layout, conversation, input, signal, layoutId);
+        },
+        designSystems,
+        async (system, messages, input, signal) => {
+            const settings = await readClientSettings();
+            if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
+            return createDesignGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.5-flash')(system, messages, input, signal);
+        },
     );
     standaloneStream = stream;
     await stream.start();
@@ -257,7 +274,12 @@ async function connectWebSocket() {
 // This is the "sender" part of the loop
 function sendMessageToRelay(type: string, payload: any, to = "chrome-extension") {
     if (!allowRelayDestination(operatingMode, to)) {
-        void standaloneStream?.command(type, payload).catch(error => console.error('Standalone stream action failed', error));
+        void standaloneStream?.command(type, payload).catch(error => {
+            console.error('Standalone stream action failed', error);
+            const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
+            if (type.includes('design')) void new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems')).setNotice(message);
+            else if (type.includes('layout')) void new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')).setLayoutManagerNotice(message);
+        });
         return;
     }
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -289,6 +311,25 @@ const _pollIntervalId = setInterval(async () => {
             const message = parseAndLogMessage(messageJson, 'window');
             if (message.to === clientId) {
                 switch (message.type) {
+                    case 'open-layout-manager':
+                        if (operatingMode === 'standalone') await openLayoutManagerWindow();
+                        break;
+                    case 'open-design-systems':
+                        if (operatingMode === 'standalone') await openDesignSystemsWindow();
+                        break;
+                    case 'create-layout-editor':
+                        if (operatingMode === 'standalone' && standaloneStream) {
+                            const id = crypto.randomUUID();
+                            await standaloneStream.command('create-layout', { id, layout: { name: 'Untitled layout', author: '', lastModified: Date.now(), backgroundType: 0 } });
+                            await openLayoutEditorWindow(id);
+                        }
+                        break;
+                    case 'edit-layout':
+                        if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id);
+                        break;
+                    case 'open-layout-overlay':
+                        if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openGameWindow(undefined, message.payload.id);
+                        break;
                     case "menu":
                         if (waitingForIdentify) {
                             console.log('Waiting for identify, skipping menu');

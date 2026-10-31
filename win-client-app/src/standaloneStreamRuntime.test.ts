@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { StandaloneStreamRuntime } from './standaloneStreamRuntime';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { StandaloneStorage } from './standaloneStorage';
+import { OverlayDesignSystems } from './overlayDesignSystems';
 import { createStandaloneStream } from '../../chrome-extension/src/stream/standaloneStream';
 
 describe('standalone stream runtime', () => {
@@ -27,6 +28,7 @@ describe('standalone stream runtime', () => {
             new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream')),
             new StandaloneStorage(storage, 'signed-out'),
             async delta => { sent.push(delta); },
+            undefined, undefined, new OverlayDesignSystems(new StandaloneStorage(storage, 'design-systems')),
         );
 
         // ============================================================================
@@ -34,12 +36,56 @@ describe('standalone stream runtime', () => {
         // ============================================================================
         await runtime.start();
         await runtime.command('used-layouts', ['entropiaflow.default']);
+        await runtime.command('clone-layout', { sourceId: 'entropiaflow.default', id: 'copy', name: 'Copy', author: 'Author', lastModified: 123 });
         await runtime.stop();
 
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(sent.some(delta => delta.layouts?.['entropiaflow.default'])).toBe(true);
+        expect(sent.some(delta => delta.layouts?.copy?.name === 'Copy')).toBe(true);
+        expect(sent.some(delta => delta.layouts?.copy?.cssTemplate?.includes('--color-text:'))).toBe(true);
+        expect(sent.some(delta => delta.layouts?.['entropiaflow.default']?.cssTemplate?.includes('--color-text:'))).toBe(true);
+    });
+
+    it('permanently deletes only the requested trashed layout and design system', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+        const designs = new OverlayDesignSystems(new StandaloneStorage(storage, 'design-systems'));
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+            new StandaloneStorage(storage, 'signed-out'), async () => {}, undefined, undefined, designs);
+        await runtime.start();
+        await runtime.command('clone-layout', { sourceId: 'entropiaflow.default', id: 'target', name: 'Target', lastModified: 1 });
+        await runtime.command('clone-layout', { sourceId: 'entropiaflow.default', id: 'keep', name: 'Keep', lastModified: 1 });
+        await runtime.command('delete-layout', { id: 'target' });
+        await runtime.command('delete-layout', { id: 'keep' });
+        await runtime.command('clone-design-system', { sourceId: 'entropiaflow.default', id: 'design-target', name: 'Target' });
+        await runtime.command('clone-design-system', { sourceId: 'entropiaflow.default', id: 'design-keep', name: 'Keep' });
+        await runtime.command('delete-design-system', { id: 'design-target' });
+        await runtime.command('delete-design-system', { id: 'design-keep' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('permanently-delete-layout', { id: 'target' });
+        await runtime.command('permanently-delete-design-system', { id: 'design-target' });
+        const layouts = await api.loadStream();
+        const systems = await designs.load();
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layouts.trashLayouts.target).toBeUndefined();
+        expect(layouts.trashLayouts.keep).toBeDefined();
+        expect(systems.trash['design-target']).toBeUndefined();
+        expect(systems.trash['design-keep']).toBeDefined();
     });
 
     it('publishes initial data and routes overlay commands locally', async () => {
@@ -65,7 +111,7 @@ describe('standalone stream runtime', () => {
                 return publisher;
             },
         });
-        const runtime = new StandaloneStreamRuntime(load, {} as any, {} as any, async delta => { published.push(delta); });
+        const runtime = new StandaloneStreamRuntime(load, { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async delta => { published.push(delta); });
 
         // ============================================================================
         // ACT
@@ -85,6 +131,55 @@ describe('standalone stream runtime', () => {
         expect(favorites).toEqual(['hunter:one']);
         expect(logs).toEqual(['Alice & Bob']);
         expect(unknown).toBe(false);
+    });
+
+    it('applies layout management commands and refreshes published layouts', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const calls: string[] = [];
+        const publisher = {
+            initialize: async () => {}, tick: async () => true, setUsedLayouts: () => {},
+            toggleFavorite: async () => {}, setBackground: async () => {}, changeState: async () => {}, onGameLog: async () => {},
+            refreshLayouts: async () => { calls.push('refresh'); },
+        };
+        const api = { loadStream: async () => ({ layouts: {} }), cloneLayout: async (source: string, id: string) => { calls.push(`${source}:${id}`); } };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api as any, {} as any, async () => {});
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.start();
+        const handled = await runtime.command('clone-layout', { sourceId: 'source', id: 'copy', name: 'Copy', author: '', lastModified: 1 });
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(handled).toBe(true);
+        expect(calls).toEqual(['source:copy', 'refresh']);
+    });
+
+    it('uses an empty author when no default author is configured', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let created: any;
+        const api = { loadStream: async () => ({ layouts: {}, defaultAuthor: undefined }), createLayout: async (_id: string, layout: any) => { created = layout; } };
+        const publisher = { initialize: async () => {}, tick: async () => true, refreshLayouts: async () => {}, setUsedLayouts: () => {}, toggleFavorite: async () => {}, setBackground: async () => {}, changeState: async () => {}, onGameLog: async () => {} };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api as any, {} as any, async () => {});
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.start();
+        await runtime.command('create-layout', { id: 'new', layout: { name: 'New', author: '' } });
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(created.author).toBe('');
     });
 
     it('does not start a publisher if stopped while loading', async () => {

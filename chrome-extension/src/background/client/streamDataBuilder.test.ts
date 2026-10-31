@@ -7,6 +7,9 @@ import { exportToSavedLayout, savedToExportLayout } from '../../stream/data.conv
 import globalsLayout from "../../view/application/helpers/layout/globals.entropiaflow.layout.json"
 import skillsLayout from "../../view/application/helpers/layout/skills.entropiaflow.layout.json"
 import huntLayout from "../../view/application/helpers/layout/hunt.entropiaflow.layout.json"
+import { DEFAULT_INVENTORY_CHANGES_MODULE } from '../../stream/defaultFormulaModules'
+import { evaluateSharedModules } from './sharedFormulaModules'
+import { renderHtmlTemplate } from '../../stream/template'
 
 describe('stream data builder temporal refresh', () => {
     test('yields to browser events after a processed update', async () => {
@@ -83,6 +86,32 @@ describe('stream data builder temporal refresh', () => {
         // ASSERT
         // ============================================================================
         expect(sendClientDataCalls).toBe(2)
+    })
+})
+
+describe('stream layout result validation', () => {
+    test('rejects a formula that fails at runtime without changing the stored layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const working = { name: 'Working', author: '', lastModified: 0, backgroundType: 0, formulaJavaScript: 'var result = 1;' }
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: { one: working }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const validation = builder.validateLayout('one', { ...working, formulaJavaScript: "throw new Error('bad result');" })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(validation).rejects.toThrow('bad result')
+        expect(builder.getSavedLayouts().one.formulaJavaScript).toBe('var result = 1;')
     })
 })
 
@@ -354,7 +383,7 @@ describe('bundled layout parameters', () => {
         api.loadLastMock.mockResolvedValue({})
         api.loadItemsMock.mockResolvedValue({})
         api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
-            { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var huntingDeltaNoMarkup = 5; var huntingDeltaWithMarkup = 6;' }
+            { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 5; var huntingDeltaWithMarkup = 6;' }
         ] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         builder.addBuilder({ getName: () => 'test', getVariables: async () => [
@@ -374,6 +403,128 @@ describe('bundled layout parameters', () => {
         expect(huntLayout.dependencies).toContain('inventoryChanges')
         expect(result.renderData.layoutData.hunt['!error']).toBeUndefined()
         expect(result.renderData.layoutData.hunt).toMatchObject({ deltaNow: '5.00', dpp: '2.80', deltaBackColor1: 'green' })
+    })
+
+    test('demonstrates why an unavailable inventory module produces NaN when its missing total is converted', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const common = { inventoryHistory: [], inventorySessionBoundary: 0, inventorySessionSettings: {}, inventoryMarkups: {} }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = evaluateSharedModules([DEFAULT_INVENTORY_CHANGES_MODULE], common as any)
+        const inventory = result.outputs.inventoryChanges as any
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(inventory.available).toBe(false)
+        expect(inventory.huntingDeltaNoMarkup).toBeUndefined()
+        expect(Number(inventory.huntingDeltaNoMarkup).toFixed(2)).toBe('NaN')
+    })
+
+    test('shows an unavailable hunting state instead of NaN when inventory totals are missing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
+            { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: "var available = false; var error = 'Inventory baseline unavailable';" }
+        ] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [
+            { name: 'inventoryTime', value: 1 }, { name: 'loot', value: [] },
+            { name: 'inventorySessionSettings', value: { showMarkup: false } },
+            ...['damageInflicted', 'targetDodgedAttack', 'targetEvadedAttack', 'lootStats', 'killsStats'].map(name => ({ name, value: emptyTemporalValue() }))
+        ] as any })
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        const data = result.renderData.layoutData.hunt
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(data.huntingAvailable).toBe(false)
+        expect(data.huntingError).toContain('Inventory baseline unavailable')
+        expect(data.deltaNow).toBe('')
+        expect(data.return_).toBe('')
+        expect(data.dpp).toBe('')
+        expect(JSON.stringify(data)).not.toContain('NaN')
+        expect(renderHtmlTemplate(huntLayout.htmlTemplate, data)).toContain('Inventory baseline unavailable')
+    })
+
+    test('rejects incomplete or malformed hunting module results without showing NaN', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sources = [
+            'var available = true; var incomplete = true; var huntingDeltaNoMarkup = 4; var huntingDeltaWithMarkup = 4;',
+            'var available = true; var incomplete = false; var huntingDeltaWithMarkup = 4;',
+        ]
+        const results: any[] = []
+        for (const source of sources) {
+            const api = new MockApiStorage()
+            api.loadLastMock.mockResolvedValue({})
+            api.loadItemsMock.mockResolvedValue({})
+            api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [{ id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source }] } as any)
+            const builder = new StreamDataBuilder(api as IApiStorage)
+            builder.addBuilder({ getName: () => 'test', getVariables: async () => [
+                { name: 'inventoryTime', value: 1 }, { name: 'loot', value: [] }, { name: 'inventorySessionSettings', value: { showMarkup: false } },
+                ...['damageInflicted', 'targetDodgedAttack', 'targetEvadedAttack', 'lootStats', 'killsStats'].map(name => ({ name, value: emptyTemporalValue() }))
+            ] as any })
+            await builder.updateState('stream')
+            results.push((await builder.getVariablesAndData()).renderData.layoutData.hunt)
+        }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const messages = results.map(data => renderHtmlTemplate(huntLayout.htmlTemplate, data))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results.every(data => data.huntingAvailable === false && data.deltaNow === '' && data.return_ === '')).toBe(true)
+        expect(messages.every(html => !html.includes('NaN') && html.includes('unavailable'))).toBe(true)
+    })
+
+    test('shows the dependency error when the inventory module is missing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        const data = result.renderData.layoutData.hunt
+        const html = renderHtmlTemplate(huntLayout.htmlTemplate, data)
+        const sent: any[] = []
+        builder.sendClientData = async delta => { sent.push(delta) }
+        builder.setUsedLayouts(['hunt'])
+        await builder.tick(0)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(data.__layoutError).toContain('inventoryChanges')
+        expect(html).toContain('inventoryChanges')
+        expect(html).not.toContain('NaN')
+        expect(sent[0].layoutData.hunt.__layoutError).toContain('inventoryChanges')
     })
 
     test('globals and skills formulas read parameters directly', async () => {

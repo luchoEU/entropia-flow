@@ -1,3 +1,4 @@
+import { GeminiKeyAutosave, GeminiModelSelector } from "./geminiModels";
 import { STORE_SETTINGS } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { createDesktopShortcut } from "./shortcut";
@@ -107,7 +108,13 @@ document.getElementById('copyWsUriButton')?.addEventListener('click', async (e) 
 });
 wsPortElement?.addEventListener('change', saveSettings);
 document.getElementById('selectLogPathButton')?.addEventListener('click', selectLogFile);
-document.getElementById('createShortcutBtn')?.addEventListener('click', () => createDesktopShortcut());
+document.getElementById('createShortcutBtn')?.addEventListener('click', () => {
+    const status = document.getElementById('shortcutStatus')!;
+    status.textContent = 'Creating shortcut…';
+    void createDesktopShortcut().then(message => { status.textContent = message; }).catch(error => {
+        status.textContent = error instanceof Error ? error.message : 'Could not create the shortcut.';
+    });
+});
 
 // Auto-update checkbox and dev manifest URL
 const autoUpdateCheckbox = document.getElementById('autoUpdateCheckbox') as HTMLInputElement;
@@ -121,6 +128,21 @@ const geminiApiKey = document.getElementById('geminiApiKey') as HTMLInputElement
 const geminiApiKeyStatus = document.getElementById('geminiApiKeyStatus') as HTMLElement;
 const geminiModel = document.getElementById('geminiModel') as HTMLSelectElement;
 const geminiModelStatus = document.getElementById('geminiModelStatus') as HTMLElement;
+const refreshGeminiModels = document.getElementById('refreshGeminiModels') as HTMLButtonElement;
+const modelSelector = new GeminiModelSelector(geminiModel, geminiModelStatus, refreshGeminiModels);
+let geminiSettingsWrites: Promise<void> = Promise.resolve();
+function updateGeminiSettings(change: { geminiApiKey?: string; geminiModel?: string }): Promise<void> {
+    const write = geminiSettingsWrites.then(async () => {
+        const settings = await readClientSettings();
+        await saveClientSettings({ ...settings, ...change });
+    });
+    geminiSettingsWrites = write.catch(() => {});
+    return write;
+}
+const keyAutosave = new GeminiKeyAutosave(geminiApiKey, geminiApiKeyStatus,
+    key => updateGeminiSettings({ geminiApiKey: key }),
+    key => { void modelSelector.refreshForKey(key); },
+    () => modelSelector.invalidate());
 
 function updateUrlDisplay(url: string) {
     devManifestUrlText.textContent = normalizeManifestUrl(url);
@@ -129,8 +151,10 @@ function updateUrlDisplay(url: string) {
 async function loadClientSettings() {
     try {
         const settings = await readClientSettings();
-        if (geminiApiKey) geminiApiKey.value = settings.geminiApiKey ?? '';
-        if (geminiModel) geminiModel.value = settings.geminiModel ?? 'gemini-3.5-flash';
+        if (!keyAutosave.hasEdits) {
+            geminiApiKey.value = settings.geminiApiKey ?? '';
+            void modelSelector.refresh(settings.geminiApiKey ?? '', settings.geminiModel ?? 'gemini-3.5-flash');
+        }
         if (operatingMode) operatingMode.value = settings.operatingMode ?? 'extension';
         if (accountSettings) accountSettings.hidden = settings.operatingMode !== 'standalone';
         if (modeStatus) modeStatus.textContent = settings.operatingMode === 'standalone'
@@ -153,20 +177,6 @@ async function loadClientSettings() {
 }
 loadClientSettings();
 
-async function saveGeminiKey(clear: boolean) {
-    const key = clear ? '' : geminiApiKey.value.trim();
-    try {
-        const settings = await readClientSettings();
-        await saveClientSettings({ ...settings, geminiApiKey: key });
-        geminiApiKey.value = key;
-        geminiApiKeyStatus.textContent = key ? 'Key saved.' : 'Key cleared.';
-    } catch {
-        geminiApiKeyStatus.textContent = 'Could not save the key. Please try again.';
-    }
-}
-
-document.getElementById('saveGeminiApiKey')?.addEventListener('click', () => { void saveGeminiKey(false); });
-document.getElementById('clearGeminiApiKey')?.addEventListener('click', () => { void saveGeminiKey(true); });
 document.getElementById('getGeminiApiKey')?.addEventListener('click', async () => {
     try {
         await Neutralino.os.open('https://aistudio.google.com/app/apikey');
@@ -178,8 +188,8 @@ geminiModel?.addEventListener('change', async () => {
     const selected = geminiModel.value;
     geminiModel.disabled = true;
     try {
-        const settings = await readClientSettings();
-        await saveClientSettings({ ...settings, geminiModel: selected });
+        await updateGeminiSettings({ geminiModel: selected });
+        modelSelector.setSavedModel(selected);
         geminiModelStatus.textContent = 'Model saved.';
     } catch {
         geminiModelStatus.textContent = 'Could not save the model. Please try again.';

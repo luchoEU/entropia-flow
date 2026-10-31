@@ -52,6 +52,10 @@ Build on the current Settings window and overlay layout menu. Keep the existing 
 | Stream layouts | Keep the current overlay menu, role tabs, layout search, favorites, and layout selection. Populate them from the selected mode and present standalone data through layouts. |
 | Login window | Open the account site's own login page. Close the visible window on successful authentication; cancellation returns to Settings. |
 
+Settings saves API key edits and clears locally after a debounce, and retrieves the Gemini model list using the saved key when opened and after a successful save. It lists Gemini models supporting generateContent, excludes dedicated media variants by name, preserves an available saved selection, and asks the user to select again if it is absent. Model-list failures retain the saved setting and offer retry. The model-list metadata does not guarantee support for every text-agent request.
+
+About and update decisions retain their existing Windows-style dialogs. Settings and update progress use Windows-style presentation; update progress uses system colors, Segoe UI, and the browser’s platform progress control inside the existing Neutralino window. Other application dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the operating system picker.
+
 Show loading or switching progress, actionable errors, and a retry where appropriate. Disable actions that cannot run during login, refresh, or a mode switch, and explain why when the reason is not evident. When an inventory snapshot is unavailable or stale, display its status rather than an empty or current-looking result. Use the existing settings and overlay visual styles, labeled controls, keyboard navigation, and visible focus states.
 
 No separate standalone dashboard or main interface is required. Start a fresh standalone installation with the default layouts. Users may transfer individual layouts through export and import; no automatic migration occurs. Additional layouts, data, and actions will be added as needed. A future layout server may simplify sharing and is outside this scope.
@@ -94,7 +98,7 @@ Confirm login with an authenticated request and identify the account before sele
 
 Existing interfaces in `chrome-extension/src/background/wiring.ts` provide a starting point for desktop adapters. Preserve the existing client security boundaries when hosting remote account content.
 
-Both resource and full client updates must preserve standalone data. Before any future stored-data format conversion, create a recoverable backup so data can be restored if the conversion fails.
+Resource updates stream to a unique staged file and replace the existing bundle with a recoverable backup after the download completes. An explicitly saved manifest address is honored in packaged and development modes. Both resource and full client updates must preserve standalone data. Before any future stored-data format conversion, create a recoverable backup so data can be restored if the conversion fails.
 
 ## Memory and lifecycle
 

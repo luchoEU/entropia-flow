@@ -15,6 +15,21 @@ function loadBuiltinLayout(layout: StreamExportLayout): StreamSavedLayout {
     return { ...saved, readonly: true, stared: false }
 }
 
+/** Read-only built-ins saved before specifications existed can display their matching definition without rewriting storage. */
+function getLayoutSpecification(id: string, layout: StreamSavedLayout): string | undefined {
+    if (layout.specification) return layout.specification
+    if (!layout.readonly) return undefined
+    const builtins: Record<string, StreamExportLayout> = {
+        'entropiaflow.default': defaultLayout, 'entropiaflow.hunt': huntLayout, 'entropiaflow.loot': lootLayout,
+        'entropiaflow.globals': globalsLayout, 'entropiaflow.skills': skillsLayout,
+        'entropiaflow.inventory': inventoryLayout, 'entropiaflow.variables': variablesLayout,
+    }
+    const builtin = builtins[id]
+    if (!builtin) return undefined
+    return layout.htmlTemplate === builtin.htmlTemplate && layout.cssTemplate === builtin.cssTemplate && layout.formulaJavaScript === builtin.formulaJavaScript
+        ? builtin.specification : undefined
+}
+
 /** Creates independent default stream state for either runtime. */
 function createInitialStreamState(): StreamStateIn {
     return {
@@ -35,4 +50,4 @@ function createInitialStreamState(): StreamStateIn {
     }
 }
 
-export { createInitialStreamState }
+export { createInitialStreamState, getLayoutSpecification }

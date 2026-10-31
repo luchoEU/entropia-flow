@@ -41,7 +41,8 @@ export async function callGemini(
     systemPrompt: string,
     history: GeminiMessage[],
     userMessage: string,
-    modelName: string = 'gemini-3.5-flash'
+    modelName: string = 'gemini-3.5-flash',
+    signal?: AbortSignal
 ): Promise<string> {
     const url = `${GEMINI_API_BASE}/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`
 
@@ -59,6 +60,7 @@ export async function callGemini(
 
     const response = await fetch(url, {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
     })

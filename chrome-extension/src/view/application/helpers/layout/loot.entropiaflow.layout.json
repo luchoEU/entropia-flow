@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "specification": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Entropia Flow Loot</title></head><body><h1>Entropia Flow Loot</h1><h2>Goal</h2><p>Inspect solo loot as an item list or per-kill tree, or view a team loot split.</p><h2>Data</h2><table><thead><tr><th>Data</th><th>Meaning</th></tr></thead><tbody><tr><td>Solo item list</td><td>Item name, quantity, PED value and percentage of the total, with a total row.</td></tr><tr><td>Solo kill tree</td><td>Recorded kill time and total with each item and quantity, followed by the total.</td></tr><tr><td>Team table</td><td>Loot item rows with a quantity per player and a split percentage row.</td></tr><tr><td>View controls</td><td>Solo or Team; List or Tree when Solo is selected.</td></tr></tbody></table><h2>Mockup</h2><figure><pre>Solo  Team    List  Tree\nItem             Qty      PED      %\nExample item       3     1.50   60.0\nTotal                    2.50</pre><figcaption>Illustrative values; arrangement follows the built-in overlay.</figcaption></figure><p>Controls sit above a scrollable list or table. Team view uses player columns; tree view groups items by kill.</p></body></html>",
   "name": "Entropia Flow Loot",
   "author": "Lucho MUCHO Ireton",
   "lastModified": 1782979222337,

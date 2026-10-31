@@ -26,8 +26,9 @@ async function layoutChanged(pid: number, layoutId: string) {
     sendUsedLayouts();
 }
 
-async function openGameWindow(savedSettings?: ClientSettings) {
+async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string) {
     const clientSettings = savedSettings ?? await readClientSettings();
+    if (layoutId) _initWindowData.push({ layoutId, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 });
     await Neutralino.window.create('/streamView.html', withInspectorEnabled({
         title: 'Entropia Flow Client',
         icon: '/resources/img/appIcon.png',
@@ -40,6 +41,30 @@ async function openGameWindow(savedSettings?: ClientSettings) {
         hidden: false,
         exitProcessOnClose: true,
     } as any, clientSettings)); // use any since the definition is wrong in center, x, y
+}
+
+async function openLayoutEditorWindow(id: string) {
+    const settings = await readClientSettings();
+    await Neutralino.window.create(`/layoutEditor.html?id=${encodeURIComponent(id)}`, withInspectorEnabled({
+        title: 'Layout specification', icon: '/resources/img/appIcon.png', width: 800, height: 650,
+        minWidth: 350, minHeight: 300, center: true, hidden: false, exitProcessOnClose: true,
+    } as any, settings));
+}
+
+async function openLayoutManagerWindow() {
+    const settings = await readClientSettings();
+    await Neutralino.window.create('/layoutManager.html', withInspectorEnabled({
+        title: 'Layouts', icon: '/resources/img/appIcon.png', width: 700, height: 650,
+        minWidth: 350, minHeight: 300, center: true, hidden: false, exitProcessOnClose: true,
+    } as any, settings));
+}
+
+async function openDesignSystemsWindow() {
+    const settings = await readClientSettings();
+    await Neutralino.window.create('/designSystems.html', withInspectorEnabled({
+        title: 'Overlay design systems', icon: '/resources/img/appIcon.png', width: 850, height: 760,
+        minWidth: 400, minHeight: 350, center: true, hidden: false, exitProcessOnClose: true,
+    } as any, settings));
 }
 
 async function openSettingsWindow() {
@@ -111,6 +136,9 @@ async function openLastGameWindows() {
 
 export {
     openGameWindow,
+    openLayoutEditorWindow,
+    openLayoutManagerWindow,
+    openDesignSystemsWindow,
     openSettingsWindow,
     openLastGameWindows,
     sendUsedLayouts,

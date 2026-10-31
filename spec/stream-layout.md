@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for existing behavior and standalone agent-led editing. | **Version:** 2.1.0 | **Last modified:** 2026-10-31
+**Status:** Layout contract for existing behavior and standalone agent-led editing. | **Version:** 2.3.0 | **Last modified:** 2026-10-31
 
 ## Purpose
 
@@ -43,13 +43,13 @@ Exported layouts also contain a `schema` version; image and parameter IDs are om
 
 - Users can create, edit, clone, export, and import layouts. Deleting a writable layout moves it to trash, where it can be restored or permanently removed. Read-only layouts can be cloned to create an editable copy.
 - Cloning assigns a new ID and name, current author and modification time, and clears read-only and starred status. Other layout content is copied.
-- The editor provides a background chooser and preview. Advanced mode provides variables, images, parameters, formula and template editing, and agent chat. Parameters are also shown in basic mode when present.
+- The editor provides a background chooser and preview. Basic and advanced modes show the layout specification in a read-only, sandboxed view; matching read-only built-ins can use their bundled specification when no specification is stored. Advanced mode provides variables, images, parameters, formula and template editing, and agent chat. Parameters are also shown in basic mode when present.
 - Starring a layout adds it to the Stream view; removing the star removes it from that view. Role assignments and favorites are used by the client layout menu.
 - The existing Gemini agent accepts natural-language requests and can propose changes to the description, formula, HTML, CSS, images, and parameters. Users apply a response explicitly; applied changes can be undone or redone.
 
 ### Standalone client
 
-The client provides an overlay layout menu with role tabs, search, favorites, layout selection, and background selection. Standalone layouts and their state are stored locally, independently of extension layouts. See [Standalone client](standalone-client.md) for operating-mode behavior.
+The client provides an overlay layout menu with role tabs, search, favorites, layout selection, and background selection. The layout chooser has the same presentation in both modes, with standalone-only management and design-system shortcuts at the top. Layout choices show names and favorites; in standalone mode, use Manage layouts to create, view, edit, clone, import, export, or delete layouts. Standalone layouts and their state are stored locally, independently of extension layouts. See [Standalone client](standalone-client.md) for operating-mode behavior. Moving a layout to trash is immediate and can be reversed by Restore. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
 
 The overlay menu is the proposed layout manager. It provides create, select, edit, clone, export, and delete actions alongside its existing capabilities. Read-only layouts can be cloned, but not edited or deleted.
 
@@ -59,7 +59,7 @@ All specification and layout edits are made through conversation with the agent,
 
 The rendered overlay is a separate window and can be visible alongside the specification and chat. The agent develops the specification and overlay in parallel, using the latest user direction. Show a simple updating, ready, or error status and offer an action to open the overlay. A visible overlay updates immediately. If a change fails, retain the last working result, report the error, and allow the user to ask the agent to retry.
 
-There is no save or draft step: completed changes apply and persist immediately. Persistent undo and redo across editor sessions group each coherent completed user-visible result, including its related specification and overlay updates, as one action. A request that produces multiple completed results can create separate undo actions. Background selection is excluded from this history.
+There is no save or draft step: completed changes apply and persist immediately. Persistent undo and redo across editor sessions group each coherent completed user-visible result, including its related specification and overlay updates, as one action. A request that produces multiple completed results can create separate undo actions. Background selection is excluded from this history. Users can ask the agent by chat or voice to undo or redo; the agent performs the corresponding history action.
 
 New user direction immediately interrupts in-progress work. Keep completed results and the last working overlay, discard unfinished changes, show the new message and a brief note that the previous work stopped, and set the status to updating while processing the new direction, then ready when it completes.
 

@@ -5,9 +5,22 @@ const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
 
 export const MENU_LAYOUT_ID = PREFIX_LAYOUT_ID + 'menu';
 
+export function replaceRemoteLayouts<T>(current: Record<string, T>, incoming: Record<string, T>): Record<string, T> {
+    return { ...Object.fromEntries(Object.entries(current).filter(([id]) => id.startsWith(PREFIX_LAYOUT_ID))), ...incoming };
+}
+
+export function canRefreshMenu(id: string, layoutData: unknown): boolean {
+    return id === MENU_LAYOUT_ID && layoutData != null;
+}
+
+export function resolveAvailableLayout(id: string, layouts: Record<string, unknown>): string {
+    return layouts[id] ? id : MENU_LAYOUT_ID;
+}
+
 export const MENU_HTML_TEMPLATE = `
 <div class="menu-container">
   <div class="menu-header">
+    {{#standalone}}<button class="menu-item-action" data-manage-layouts>Manage layouts</button><button class="menu-item-action" data-design-systems>Design systems</button>{{/standalone}}
     <input class="menu-search" type="text" placeholder="Filter layouts..." value="{{searchQuery}}">
   </div>
   <div class="menu-roles">
@@ -128,6 +141,7 @@ export const MENU_CSS_TEMPLATE = `
         white-space: nowrap;
         font-size: 13px;
     }
+    .menu-item-action { background: none; border: 0; color: #b7c8e2; cursor: pointer; font-size: 11px; }
     .menu-item-fav {
         background: none;
         border: none;
@@ -174,12 +188,12 @@ export interface MenuState {
 }
 
 export interface MenuDataInput {
-    layouts: Record<string, { name: string; description?: string; roles?: string[] }>;
+    layouts: Record<string, { name: string; description?: string; roles?: string[]; readonly?: boolean }>;
     roles?: string[];
     favorites?: Record<string, string[]>;
 }
 
-export function buildMenuData(menuState: MenuState, data: MenuDataInput) {
+export function buildMenuData(menuState: MenuState, data: MenuDataInput, standalone = false) {
     const { activeRole, searchQuery } = menuState;
     const favList = data.favorites?.[activeRole] || [];
     const showFav = true;
@@ -203,5 +217,5 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput) {
         }))
     ];
 
-    return { layouts, roles, searchQuery };
+    return { layouts, roles, searchQuery, standalone };
 }

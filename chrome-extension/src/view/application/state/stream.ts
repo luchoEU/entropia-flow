@@ -9,6 +9,7 @@ const STREAM_TABULAR_TRASH = '[stream] trash'
 interface StreamStateIn {
     modules?: SharedFormulaModule[]
     hunterModuleId?: string
+    layoutEditing?: Record<string, { undo: Partial<import('../../../stream/data').StreamSavedLayout>[], redo: Partial<import('../../../stream/data').StreamSavedLayout>[], conversation?: { role: 'user' | 'assistant' | 'system', text: string }[] }>
     advanced: boolean // show advanced editor
     defaultAuthor: string
     view: string[]

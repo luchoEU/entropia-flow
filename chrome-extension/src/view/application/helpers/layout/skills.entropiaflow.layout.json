@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "specification": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Entropia Flow Skills</title></head><body><h1>Entropia Flow Skills</h1><h2>Goal</h2><p>Track accumulated skill gains and their frequency within the current session.</p><h2>Data</h2><table><thead><tr><th>Data</th><th>Meaning</th></tr></thead><tbody><tr><td>Skill</td><td>Skill name.</td></tr><tr><td>Val</td><td>Total recorded gain value for the skill, with configurable decimal precision.</td></tr><tr><td>#</td><td>Number of recorded gains for the skill.</td></tr><tr><td>%</td><td>Share of all recorded gains, with configurable percentage precision.</td></tr><tr><td>Total</td><td>Sum of gain values and counts, with a 100% label.</td></tr><tr><td>Controls</td><td>Select a column header to change sorting; reset starts a new session.</td></tr></tbody></table><h2>Mockup</h2><figure><pre>Skill [reset]         Val      #      %\nExample skill      0.0123     3   60.0%\nTOTAL              0.0200     5  100%</pre><figcaption>Illustrative values; arrangement follows the built-in overlay.</figcaption></figure><p>A compact bordered table uses a blue-tinted header and total row. It shows an empty message when no gains are recorded.</p></body></html>",
   "name": "Entropia Flow Skills",
   "author": "Lucho MUCHO Ireton",
   "lastModified": 1783054257153,

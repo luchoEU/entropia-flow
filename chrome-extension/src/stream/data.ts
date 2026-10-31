@@ -39,9 +39,11 @@ interface StreamRenderLayout {
     cssTemplate?: string
     description?: string
     roles?: string[]
+    readonly?: boolean
 }
 
-interface StreamCommonLayout extends StreamRenderLayout {
+interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly'> {
+    specification?: string
     author: string,
     lastModified: number,
     dependencies?: string[],

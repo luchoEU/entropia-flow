@@ -80,4 +80,23 @@ describe('React to Snabbdom conversion', () => {
         expect(vnode?.data?.props?.className).toBe('menu-item')
         expect(vnode?.data?.props?.['data-layout']).toBeUndefined()
     })
+
+    it('keeps HTML tabindex keyboard-accessible through overlay rendering', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const element = parseHtmlToReact('<div tabindex="0" title="Details">Return</div>') as React.ReactElement
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const vnode = reactElementToVNode(element)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(vnode?.data?.props?.tabIndex).toBe('0')
+        expect(vnode?.data?.props?.tabindex).toBeUndefined()
+    })
+
 })

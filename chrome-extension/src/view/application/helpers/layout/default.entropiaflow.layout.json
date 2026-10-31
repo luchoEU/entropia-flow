@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "specification": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Entropia Flow Default</title></head><body><h1>Entropia Flow Default</h1><h2>Goal</h2><p>Show a compact general-purpose inventory session result and status beside the Entropia Flow identity.</p><h2>Data</h2><table><thead><tr><th>Data</th><th>Meaning</th></tr></thead><tbody><tr><td>Logo</td><td>Entropia Flow logo.</td></tr><tr><td>Delta</td><td>Session inventory value change in PED, with Profit or Loss when positive or negative.</td></tr><tr><td>Message</td><td>Current status message.</td></tr></tbody></table><h2>Mockup</h2><figure><pre>[logo]  Entropia Flow        +12.34 PED Profit\n        Chrome Extension     Status message</pre><figcaption>Illustrative values; arrangement follows the built-in overlay.</figcaption></figure><p>The delta is shown in a rounded colored box; its color follows the result. The status message is below it.</p></body></html>",
   "name": "Entropia Flow Default",
   "description": "General-purpose overlay showing live game stats",
   "author": "Lucho MUCHO Ireton",

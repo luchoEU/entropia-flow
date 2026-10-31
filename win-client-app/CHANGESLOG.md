@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+# Version 0.2.0-dev.85 - [Unreleased]
+
+### Changed
+- The binary update progress window uses system colors and a platform-styled progress control.
+- Shortcut results appear in Settings; trash and permanent-delete actions no longer prompt.
+- Settings saves Gemini API key edits automatically, discovers available models from the API, preserves valid selections, and offers refresh and retry.
+- Standalone layout choices show names and favorites; layout management actions are available in Manage layouts.
+
+### Fixed
+- Resource updates stream to a staged file and keep a backup during replacement; configured manifest addresses also work in packaged mode.
+
+- Resource-update failures now leave the running application available and display an error instead of shutting down its windows and relay first.
+
 # Version 0.2.0-dev.75 - [Unreleased]
 
 ### Added

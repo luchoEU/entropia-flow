@@ -13,6 +13,9 @@ import type IStorageArea from '../chrome/IStorageArea'
 import { BackgroundVariablesBuilder } from './backgroundVariablesBuilder'
 import { getLogoUrl } from './backgroundGetLogo'
 import { Role, ROLES } from '../view/application/state/role'
+import { STORAGE_VIEW_STREAM } from '../common/const'
+import type { StreamSavedLayout } from './data'
+import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
 
 /** Runs the same layout and game-log builders used by the extension. */
 class StandaloneStream {
@@ -48,6 +51,24 @@ class StandaloneStream {
         if (savedLog) await this.gameLog.setGameLog(savedLog)
         await this.builder.updateState(undefined!)
         await this.builder.loadFavorites()
+    }
+
+    async validateLayout(id: string, layout: StreamSavedLayout): Promise<void> {
+        await this.builder.validateLayout(id, layout)
+    }
+
+    async describeVariables(layoutId: string): Promise<string> {
+        const { variables, renderData } = await this.builder.getVariablesAndData()
+        const descriptions = Object.fromEntries(Object.values(variables.single).flat().filter(variable => variable.description).map(variable => [variable.name, variable.description!]))
+        return describeStandaloneVariableTypes(renderData.commonData, renderData.layoutData[layoutId] ?? {}, descriptions)
+    }
+
+    setLayoutStyles(styles: Record<string, string>): void {
+        this.builder.setLayoutStyles(styles)
+    }
+
+    async refreshLayouts(): Promise<void> {
+        await this.builder.updateState(STORAGE_VIEW_STREAM)
     }
 
     setUsedLayouts(ids: string[]): void {

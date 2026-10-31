@@ -1,11 +1,26 @@
 # Overlay Design System Specification
-**Status:** Contract for shared overlay design systems and their use by layouts. | **Version:** 1.2.0 | **Last modified:** 2026-10-31
+**Status:** Contract for shared overlay design systems and their use by layouts. | **Version:** 1.4.0 | **Last modified:** 2026-10-31
 
 ## Purpose and scope
 
 Overlay design systems are independent, shareable entities, separate from layouts and [shared formula modules](stream-formula-module.md). The selected overlay design system applies across overlays. It is distinct from the [roles UI design system](extension-design-system.md) and does not define the application interface.
 
-Each layout selects a palette and a background independently. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables. The precise required variables remain to be decided.
+Each layout selects a palette and a background independently. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
+
+The required palette variables are:
+
+| Variable | Purpose |
+| --- | --- |
+| `--color-background` | Background color. |
+| `--color-surface` | Surface color. |
+| `--color-text` | Primary text color. |
+| `--color-text-muted` | Secondary text color. |
+| `--color-border` | Border color. |
+| `--color-accent` | Accent color. |
+| `--color-on-accent` | Content color on an accent. |
+| `--color-success` | Success color. |
+| `--color-warning` | Warning color. |
+| `--color-error` | Error color. |
 
 ## Specification and implementation
 
@@ -38,7 +53,7 @@ Charts remain custom components.
 
 ## Management and transfer
 
-The design-system manager is accessible from the overlay layout menu. It supports selecting, creating, editing, cloning, importing, exporting, and deleting systems, as well as managing trash. Built-in systems are read-only and cannot be deleted, but can be cloned. A designated built-in default system is the fallback.
+The design-system manager is accessible from the overlay layout menu. It supports selecting, creating, editing, cloning, importing, exporting, and deleting systems, as well as managing trash. Built-in systems are read-only and cannot be deleted, but can be cloned. A designated built-in default system is the fallback. Moving a design system to trash is immediate and reversible. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
 
 Deleting the selected editable system switches to the built-in default, preserves each layout's background, and selects matching palettes as described below. Explain this effect before deletion. Deleted systems move to trash, where they can be restored or permanently deleted. Restoring a system does not silently reselect it.
 
@@ -47,7 +62,7 @@ Export and import use a versioned representation of the complete system. Import 
 ## Editing and selection
 
 - Users create and edit design systems only through conversation with an agent, via chat or voice.
-- Each design system has its own persistent conversation and persistent undo and redo history, independent of layout histories. Each coherent completed user-visible result is one undo action; multiple completed results can be separate actions.
+- Each design system has its own persistent conversation and persistent undo and redo history, independent of layout histories. Each coherent completed user-visible result is one undo action; multiple completed results can be separate actions. Users can ask the agent by chat or voice to undo or redo; the agent performs the corresponding history action.
 - Validate coherent changes before applying them. On failure, keep the last working version, report the error, and allow the user to retry. Successful changes update the preview and overlays using the system immediately, without changing unrelated systems or layout histories.
 - Palette and background suitability metadata can support recommendations, such as light or dark suitability. Recommendations never restrict the combinations a user can choose.
 - When the global design system changes, preserve each layout's background and automatically select its best matching palette. Prioritize suitability for that background, then visual similarity to the previously selected palette. Use a consistent default to resolve ties or missing metadata. The user can subsequently change the palette.
@@ -61,10 +76,6 @@ Export and import use a versioned representation of the complete system. Import 
 - A layout can use any available palette and background combination, regardless of recommendations.
 - Switching or recovering a system or palette follows the matching and fallback rules, preserves backgrounds, and provides the specified notices.
 - Design-system conversations and undo/redo histories persist independently across sessions and layout histories.
-
-## Open questions
-
-1. What required CSS color variables should be defined?
 
 ## Related specs
 

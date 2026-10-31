@@ -42,6 +42,8 @@ export function domToReact(node: Node, keyIndex = { value: 0 }): React.ReactNode
                 props.style = styleObj;
             } else if (name === 'class') {
                 props.className = value;
+            } else if (name === 'tabindex') {
+                props.tabIndex = value;
             } else if (name.startsWith('data-')) {
                 props[name] = value;
             } else {

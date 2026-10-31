@@ -1,4 +1,4 @@
-import { STORE_CLIENT_SETTINGS, UPDATE_MANIFEST_DEV_URL } from "./const";
+import { STORE_CLIENT_SETTINGS, UPDATE_MANIFEST_DEV_URL, UPDATE_MANIFEST_URL } from "./const";
 
 interface UpdateDismissed {
     version: string;
@@ -44,6 +44,11 @@ function normalizeManifestUrl(url?: string | null): string {
         : `${trimmedUrl}/update-manifest.json`;
 }
 
+function resolveManifestUrl(settings: ClientSettings, isDevMode: boolean, override?: string): string {
+    const configured = settings.devManifestUrl?.trim() || override?.trim();
+    return configured ? normalizeManifestUrl(configured) : isDevMode ? UPDATE_MANIFEST_DEV_URL : UPDATE_MANIFEST_URL;
+}
+
 async function readClientSettings(): Promise<ClientSettings> {
     try {
         const data = await Neutralino.storage.getData(STORE_CLIENT_SETTINGS);
@@ -69,6 +74,7 @@ export {
     DEFAULT_CLIENT_SETTINGS,
     normalizeClientSettings,
     normalizeManifestUrl,
+    resolveManifestUrl,
     readClientSettings,
     saveClientSettings,
     withInspectorEnabled,

@@ -45,23 +45,62 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/background/inventory/inventoryStorage.ts](chrome-extension/src/background/inventory/inventoryStorage.ts) | Shared inventory history persistence and non-destructive read errors |
 | [chrome-extension/src/content/accountReaders.test.ts](chrome-extension/src/content/accountReaders.test.ts) | Shared account-reader transport and rate-limit coverage |
 | [chrome-extension/src/content/accountInventory.ts](chrome-extension/src/content/accountInventory.ts) | Shared inventory and balance composition for account transports |
-| [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay layout |
-| [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay layout |
+| [chrome-extension/src/view/application/helpers/layout/default.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/default.entropiaflow.layout.json) | Built-in general-purpose overlay and specification |
+| [chrome-extension/src/view/application/helpers/layout/hunt.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/hunt.entropiaflow.layout.json) | Built-in hunting overlay and specification |
+| [chrome-extension/src/view/application/helpers/layout/loot.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/loot.entropiaflow.layout.json) | Built-in loot overlay and specification |
+| [chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json) | Built-in globals overlay and specification |
+| [chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json) | Built-in skills overlay and specification |
+| [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay and specification |
+| [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay and specification |
+| [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |
+| [chrome-extension/src/stream/standaloneVariableTypes.test.ts](chrome-extension/src/stream/standaloneVariableTypes.test.ts) | Variable description privacy coverage |
+| [chrome-extension/src/stream/templateVariables.ts](chrome-extension/src/stream/templateVariables.ts) | Mustache variable parsing independent of HTML sanitization |
 | [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
 | [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
-| [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts and state for both runtimes |
+| [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts, built-in specifications, and state for both runtimes |
 | [chrome-extension/src/stream/defaultLayouts.test.ts](chrome-extension/src/stream/defaultLayouts.test.ts) | Shared default layout and independent state coverage |
-| [win-client-app/src/standaloneStreamStorage.ts](win-client-app/src/standaloneStreamStorage.ts) | Standalone storage adapter for shared stream state and layouts |
-| [win-client-app/src/standaloneStreamStorage.test.ts](win-client-app/src/standaloneStreamStorage.test.ts) | Default layouts and persistent stream state coverage |
+| [win-client-app/types/vendor.d.ts](win-client-app/types/vendor.d.ts) | Types for shared template and formula validation libraries |
+| [win-client-app/src/conversationalHistory.ts](win-client-app/src/conversationalHistory.ts) | Local recognition of direct conversational undo and redo |
+| [win-client-app/src/conversationalHistory.test.ts](win-client-app/src/conversationalHistory.test.ts) | Direct history request recognition coverage |
+| [win-client-app/src/standaloneDesignAgent.ts](win-client-app/src/standaloneDesignAgent.ts) | Design-system conversation and history coordination |
+| [win-client-app/src/standaloneDesignAgent.test.ts](win-client-app/src/standaloneDesignAgent.test.ts) | Design-system conversational undo coverage |
+| [win-client-app/src/standaloneDesignGemini.ts](win-client-app/src/standaloneDesignGemini.ts) | Design-system agent model transport |
+| [win-client-app/src/standaloneDesignGemini.test.ts](win-client-app/src/standaloneDesignGemini.test.ts) | Design-system model data-sharing boundary coverage |
+| [win-client-app/src/designSystems.ts](win-client-app/src/designSystems.ts) | Standalone overlay design-system manager window |
+| [win-client-app/resources/designSystems.html](win-client-app/resources/designSystems.html) | Overlay design-system manager window shell |
+| [win-client-app/src/overlayValidation.ts](win-client-app/src/overlayValidation.ts) | Structural validation of generated overlay CSS |
+| [win-client-app/src/overlayValidation.test.ts](win-client-app/src/overlayValidation.test.ts) | CSS structural validation coverage |
+| [win-client-app/src/overlayDesignSystems.ts](win-client-app/src/overlayDesignSystems.ts) | Standalone overlay design-system storage, palettes, and lifecycle |
+| [win-client-app/src/overlayDesignSystems.test.ts](win-client-app/src/overlayDesignSystems.test.ts) | Design-system transfer, history, fallback, and protection tests |
+| [win-client-app/src/layoutManager.ts](win-client-app/src/layoutManager.ts) | Standalone layout transfer and trash manager |
+| [win-client-app/resources/layoutManager.html](win-client-app/resources/layoutManager.html) | Standalone layout manager window shell |
+| [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Standalone specification and conversation windows |
+| [win-client-app/resources/layoutEditor.html](win-client-app/resources/layoutEditor.html) | Standalone layout editor window shell |
+| [win-client-app/resources/css/layoutEditor.css](win-client-app/resources/css/layoutEditor.css) | Standalone layout editor styling |
+| [win-client-app/src/resourceUpdater.ts](win-client-app/src/resourceUpdater.ts) | Streamed Windows resource download and protected replacement |
+| [win-client-app/src/resourceUpdater.test.ts](win-client-app/src/resourceUpdater.test.ts) | Resource download and replacement failure coverage |
+| [win-client-app/src/updateProgressView.ts](win-client-app/src/updateProgressView.ts) | Windows-style update progress presentation |
+| [win-client-app/src/updateProgressView.test.ts](win-client-app/src/updateProgressView.test.ts) | Update progress control and accessible status coverage |
+| [win-client-app/src/geminiModels.ts](win-client-app/src/geminiModels.ts) | Gemini model discovery and Settings selection state |
+| [win-client-app/src/geminiModels.test.ts](win-client-app/src/geminiModels.test.ts) | Model pagination, filtering, selection, and error recovery coverage |
+| [win-client-app/src/standaloneLayoutGemini.ts](win-client-app/src/standaloneLayoutGemini.ts) | Standalone layout agent model transport |
+| [win-client-app/src/standaloneLayoutGemini.test.ts](win-client-app/src/standaloneLayoutGemini.test.ts) | Standalone model prompt and history action coverage |
+| [win-client-app/src/standaloneLayoutAgent.ts](win-client-app/src/standaloneLayoutAgent.ts) | Standalone layout conversation and result coordination |
+| [win-client-app/src/standaloneLayoutAgent.test.ts](win-client-app/src/standaloneLayoutAgent.test.ts) | Agent result, undo, and interruption coverage |
+| [win-client-app/src/standaloneStreamStorage.ts](win-client-app/src/standaloneStreamStorage.ts) | Standalone storage adapter for shared stream state, layout persistence, lifecycle operations, conversation, and undo/redo history |
+| [win-client-app/src/standaloneStreamStorage.test.ts](win-client-app/src/standaloneStreamStorage.test.ts) | Default layouts, persistent stream state, layout lifecycle, conversation, and undo/redo coverage |
 | [win-client-app/src/modeRouting.ts](win-client-app/src/modeRouting.ts) | Isolation of extension traffic in standalone mode |
 | [win-client-app/src/modeRouting.test.ts](win-client-app/src/modeRouting.test.ts) | Operating-mode relay routing coverage |
-| [chrome-extension/src/stream/standaloneStream.ts](chrome-extension/src/stream/standaloneStream.ts) | Shared stream publisher for the standalone client |
+| [chrome-extension/src/stream/standaloneStream.ts](chrome-extension/src/stream/standaloneStream.ts) | Shared stream publisher for the standalone client and layout refresh |
 | [chrome-extension/src/stream/standaloneStream.test.ts](chrome-extension/src/stream/standaloneStream.test.ts) | Standalone stream output and favorite-action integration coverage |
-| [chrome-extension/src/stream/ReactToSnabb.test.ts](chrome-extension/src/stream/ReactToSnabb.test.ts) | Overlay conversion of multi-root layouts to Snabbdom nodes |
-| [win-client-app/src/menuSelector.test.ts](win-client-app/src/menuSelector.test.ts) | DOM integration coverage for layout menu selectors |
+| [chrome-extension/src/stream/domParser.ts](chrome-extension/src/stream/domParser.ts) | Overlay HTML conversion, including keyboard focus attributes |
+| [chrome-extension/src/stream/ReactToSnabb.test.ts](chrome-extension/src/stream/ReactToSnabb.test.ts) | Overlay conversion of multi-root layouts and accessible attributes to Snabbdom nodes |
+| [win-client-app/src/menuSelector.test.ts](win-client-app/src/menuSelector.test.ts) | Layout menu selectors and standalone action visibility tests |
 | [chrome-extension/webpack.standalone.js](chrome-extension/webpack.standalone.js) | Standalone stream publisher bundle configuration |
-| [win-client-app/src/standaloneStreamRuntime.ts](win-client-app/src/standaloneStreamRuntime.ts) | Standalone stream lifecycle and overlay command routing |
-| [win-client-app/src/standaloneStreamRuntime.test.ts](win-client-app/src/standaloneStreamRuntime.test.ts) | Stream publisher lifecycle and local command routing tests |
+| [win-client-app/src/buildConfig.test.ts](win-client-app/src/buildConfig.test.ts) | Cross-directory Windows TypeScript build configuration coverage |
+| [win-client-app/src/updaterResources.test.ts](win-client-app/src/updaterResources.test.ts) | Resource-update failure recovery coverage |
+| [win-client-app/src/standaloneStreamRuntime.ts](win-client-app/src/standaloneStreamRuntime.ts) | Standalone stream lifecycle, layout management, and overlay command routing |
+| [win-client-app/src/standaloneStreamRuntime.test.ts](win-client-app/src/standaloneStreamRuntime.test.ts) | Stream publisher lifecycle, layout management, and local command routing tests |
 | [win-client-app/relay/logtarget.go](win-client-app/relay/logtarget.go) | Game-log destination selection by client mode |
 | [win-client-app/relay/logtarget_test.go](win-client-app/relay/logtarget_test.go) | Game-log mode routing coverage |
 | [win-client-app/relay/accountsession.go](win-client-app/relay/accountsession.go) | In-memory authenticated account request boundary |
@@ -117,7 +156,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/activity/activityVirtualization.test.tsx](chrome-extension/src/view/components/activity/activityVirtualization.test.tsx) | Activity table virtualization coverage for collapsed and expanded states |
 | [chrome-extension/src/view/application/state/role.test.ts](chrome-extension/src/view/application/state/role.test.ts) | Role model coverage including Fishing |
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
-| [chrome-extension/src/background/client/streamDataBuilder.test.ts](chrome-extension/src/background/client/streamDataBuilder.test.ts) | Temporal refresh coverage for stream data builder ticking |
+| [chrome-extension/src/background/client/streamDataBuilder.ts](chrome-extension/src/background/client/streamDataBuilder.ts) | Shared stream computation, standalone design styles, and layout result validation |
+| [chrome-extension/src/background/client/streamDataBuilder.test.ts](chrome-extension/src/background/client/streamDataBuilder.test.ts) | Stream builder refresh, formula validation, background, shared-module, and hunting unavailable-state coverage |
 | [chrome-extension/src/stream/defaultInventoryFormula.ts](chrome-extension/src/stream/defaultInventoryFormula.ts) | Editable default inventory comparison formula source |
 | [chrome-extension/src/stream/defaultFormulaModules.ts](chrome-extension/src/stream/defaultFormulaModules.ts) | Default user-owned shared inventory module and initialization |
 | [chrome-extension/src/stream/defaultFormulaModules.test.ts](chrome-extension/src/stream/defaultFormulaModules.test.ts) | Default module migration and edit preservation coverage |
@@ -128,7 +168,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/background/client/sharedFormulaModules.ts](chrome-extension/src/background/client/sharedFormulaModules.ts) | Shared formula dependency evaluation and error isolation |
 | [chrome-extension/src/background/client/sharedFormulaModules.test.ts](chrome-extension/src/background/client/sharedFormulaModules.test.ts) | Shared formula dependency and error coverage |
 | [chrome-extension/src/view/components/stream/StreamVariablesSection.tsx](chrome-extension/src/view/components/stream/StreamVariablesSection.tsx) | Shared Variables table for layout and module editors |
-| [chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx) | Shared module list and editor coverage |
+| [chrome-extension/src/view/components/stream/StreamEditor.tsx](chrome-extension/src/view/components/stream/StreamEditor.tsx) | Extension layout editor and sandboxed specification view |
+| [chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx) | Shared module screens and safe layout specification view coverage |
 | [chrome-extension/src/view/components/stream/SharedModulesEditor.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.tsx) | Shared formula module list and editor |
 | [chrome-extension/src/view/services/api/messages.test.ts](chrome-extension/src/view/services/api/messages.test.ts) | Confirmed stream action message coverage |
 | [chrome-extension/src/view/application/atoms/streamActions.ts](chrome-extension/src/view/application/atoms/streamActions.ts) | Stream domain actions for inclusion, markup, reset, and undo |

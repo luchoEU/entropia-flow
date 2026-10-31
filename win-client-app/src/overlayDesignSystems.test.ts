@@ -1,0 +1,282 @@
+import { describe, expect, it } from 'bun:test';
+import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, REQUIRED_COLORS, matchPalette } from './overlayDesignSystems';
+
+function area() {
+    const values = new Map<string, unknown>();
+    return {
+        get: async (key: string) => values.has(key) ? structuredClone(values.get(key)) : undefined,
+        set: async (key: string, value: unknown) => { values.set(key, structuredClone(value)); },
+        remove: async (key: string) => { values.delete(key); }, clear: async () => { values.clear(); },
+    };
+}
+
+describe('overlay design systems', () => {
+    it('provides all required colors and isolates clone histories and transfers', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        const initial = await manager.load();
+        const builtin = initial.systems[DEFAULT_SYSTEM_ID];
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await manager.clone(DEFAULT_SYSTEM_ID, 'copy', 'Copy');
+        await manager.apply('copy', { specification: '<h1>Changed</h1>' });
+        const transfer = await manager.export('copy');
+        await manager.import('imported', transfer);
+        const state = await manager.load();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(REQUIRED_COLORS.every(key => builtin.palettes[0].colors[key])).toBe(true);
+        expect(state.systems.imported.specification).toBe('<h1>Changed</h1>');
+        expect(state.histories.copy.undo).toHaveLength(1);
+        expect(state.histories.imported).toBeUndefined();
+        expect(transfer).not.toContain('conversation');
+    });
+
+    it('protects built-ins and falls back on deletion without changing backgrounds', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        const layouts = { one: { backgroundType: 1 } };
+        await manager.clone(DEFAULT_SYSTEM_ID, 'copy', 'Copy');
+        await manager.select('copy', layouts);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const protectedResult = await Promise.allSettled([manager.remove(DEFAULT_SYSTEM_ID, layouts)]);
+        await manager.remove('copy', layouts);
+        const deleted = await manager.load();
+        await manager.restore('copy');
+        const restored = await manager.load();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(protectedResult[0].status).toBe('rejected');
+        expect(deleted.selectedId).toBe(DEFAULT_SYSTEM_ID);
+        expect(deleted.trash.copy.name).toBe('Copy');
+        expect(restored.selectedId).toBe(DEFAULT_SYSTEM_ID);
+        expect(layouts.one.backgroundType).toBe(1);
+    });
+
+    it('selects palettes by background suitability and recovers missing selections', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        const layouts = { light: { backgroundType: 0 }, dark: { backgroundType: 1 } };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const notices = await manager.resolve(layouts);
+        const state = await manager.load();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(state.layoutPalettes.light).toBe('light');
+        expect(state.layoutPalettes.dark).toBe('dark');
+        expect(notices).toEqual([]);
+    });
+
+
+    it('retains custom-component styling and reports it when switching systems', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        await manager.clone(DEFAULT_SYSTEM_ID, 'custom', 'Custom');
+        await manager.apply('custom', { customComponents: { meter: { className: 'custom-meter', css: '.custom-meter{color:red}', exampleMarkup: '<div class="custom-meter"></div>' } } });
+        const layouts = { one: { backgroundType: 1, htmlTemplate: '<div class="custom-meter"></div>' } };
+        await manager.select('custom', layouts);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const notices = await manager.select(DEFAULT_SYSTEM_ID, layouts);
+        const result = await manager.styles(layouts);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(notices.some(message => message.includes('meter'))).toBe(true);
+        expect(result.styles.one).toContain('.custom-meter{color:red}');
+    });
+
+
+    it('prioritizes suitable backgrounds, then visual similarity, and defaults for ties', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        const system = (await manager.load()).systems[DEFAULT_SYSTEM_ID];
+        const dark = system.palettes.find(palette => palette.id === 'dark')!;
+        const light = system.palettes.find(palette => palette.id === 'light')!;
+        const variant = { ...dark, id: 'variant', name: 'Variant' };
+        const candidate = { ...system, palettes: [light, dark, variant], defaultPaletteId: 'variant' };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const suitability = matchPalette(candidate, 0, dark);
+        const tie = matchPalette(candidate, 1, dark);
+        const missing = matchPalette(candidate, 1);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(suitability.palette.id).toBe('light');
+        expect(tie.palette.id).toBe('variant');
+        expect(missing.palette.id).toBe('variant');
+    });
+
+    it('rejects a palette missing a required color without changing the system', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        await manager.clone(DEFAULT_SYSTEM_ID, 'custom', 'Custom');
+        const before = (await manager.load()).systems.custom;
+        const palettes = structuredClone(before.palettes);
+        delete palettes[0].colors['--color-text'];
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const invalidColor = structuredClone(before.palettes); invalidColor[0].colors['--color-text'] = '#not-a-color';
+        const result = await Promise.allSettled([manager.apply('custom', { palettes }), manager.apply('custom', { specification: 'Interrupted' }, () => false), manager.apply('custom', { palettes: invalidColor }), manager.apply('custom', { css: '{{#broken}}' })]);
+        const after = (await manager.load()).systems.custom;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.map(item => item.status)).toEqual(['rejected', 'rejected', 'rejected', 'rejected']);
+        expect(after).toEqual(before);
+    });
+
+
+    it('rejects an incomplete standard component example without changing the system', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        await manager.clone(DEFAULT_SYSTEM_ID, 'custom', 'Custom');
+        const before = (await manager.load()).systems.custom;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await Promise.allSettled([manager.apply('custom', { exampleMarkup: '<p>Incomplete</p>' })]);
+        const after = (await manager.load()).systems.custom;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result[0].status).toBe('rejected');
+        expect(after).toEqual(before);
+    });
+
+
+    it('preserves concurrent edits to independent design systems', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        await manager.clone(DEFAULT_SYSTEM_ID, 'one', 'One');
+        await manager.clone(DEFAULT_SYSTEM_ID, 'two', 'Two');
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await Promise.all([manager.apply('one', { specification: 'First' }), manager.apply('two', { specification: 'Second' })]);
+        const state = await manager.load();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(state.systems.one.specification).toBe('First');
+        expect(state.systems.two.specification).toBe('Second');
+    });
+
+
+    it('falls back to the built-in system and notifies when a saved selection is missing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const backing = area();
+        const manager = new OverlayDesignSystems(backing);
+        await manager.clone(DEFAULT_SYSTEM_ID, 'custom', 'Custom');
+        await manager.select('custom', { one: { backgroundType: 1 } });
+        const saved: any = await backing.get('overlay-design-systems-v1');
+        delete saved.systems.custom;
+        await backing.set('overlay-design-systems-v1', saved);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const notices = await manager.resolve({ one: { backgroundType: 1 } });
+        const state = await manager.load();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(state.selectedId).toBe(DEFAULT_SYSTEM_ID);
+        expect(notices.some(message => message.includes('unavailable'))).toBe(true);
+        expect(state.layoutPalettes.one).toBe('dark');
+    });
+
+    it('notifies when no palette is suitable for a background', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        await manager.clone(DEFAULT_SYSTEM_ID, 'custom', 'Custom');
+        const system = (await manager.load()).systems.custom;
+        const light = system.palettes.find(palette => palette.id === 'light')!;
+        await manager.apply('custom', { palettes: [light], defaultPaletteId: 'light' });
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const notices = await manager.select('custom', { one: { backgroundType: 1 } });
+        const state = await manager.load();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(state.layoutPalettes.one).toBe('light');
+        expect(notices.some(message => message.includes('No suitable palette'))).toBe(true);
+    });
+
+
+    it('compares equivalent RGB and hex palette colors', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        const system = (await manager.load()).systems[DEFAULT_SYSTEM_ID];
+        const colors = (value: string) => Object.fromEntries(REQUIRED_COLORS.map(key => [key, value]));
+        const previous = { id: 'old', name: 'Old', suitableFor: ['dark'] as ('dark')[], colors: colors('rgb(255, 0, 0)') };
+        const red = { ...previous, id: 'red', colors: colors('#ff0000') };
+        const blue = { ...previous, id: 'blue', colors: colors('#0000ff') };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = matchPalette({ ...system, palettes: [blue, red], defaultPaletteId: 'blue' }, 1, previous);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.palette.id).toBe('red');
+    });
+
+});

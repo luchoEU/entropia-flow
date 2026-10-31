@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "specification": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Entropia Flow Variables</title></head><body><h1>Entropia Flow Variables</h1><h2>Goal</h2><p>Inspect and search current stream variable names and values.</p><h2>Data</h2><table><thead><tr><th>Data</th><th>Meaning</th></tr></thead><tbody><tr><td>Variable</td><td>Name of a current common stream variable.</td></tr><tr><td>Value</td><td>Current value, with non-string values serialized for display.</td></tr><tr><td>Search</td><td>Filters visible rows by variable name or value.</td></tr></tbody></table><h2>Mockup</h2><figure><pre>Variables  [Search variables or values]\nVariable                 Value\navatar                   Example Avatar</pre><figcaption>Illustrative values; arrangement follows the built-in overlay.</figcaption></figure><p>A search field sits beside the title above a scrollable two-column table with a sticky header and alternating row shading.</p></body></html>",
   "name": "Entropia Flow Variables",
   "author": "Entropia Flow",
   "lastModified": 0,

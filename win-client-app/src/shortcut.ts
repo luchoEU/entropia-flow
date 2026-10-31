@@ -23,10 +23,10 @@ async function createDesktopShortcut() {
     const result = await Neutralino.os.execCommand(command);
     if (result.exitCode === 0) {
         console.log("Shortcut created successfully.");
-        await Neutralino.os.showMessageBox("Shortcut created", "Shortcut created successfully");
+        return 'Shortcut created successfully.';
     } else {
         console.error("Shortcut creation failed:", result.exitCode, result.stdErr);
-        await Neutralino.os.showMessageBox("Shortcut creation failed", `Shortcut creation failed: ${result.exitCode}\n${result.stdErr}`);
+        throw new Error(`Shortcut creation failed: ${result.exitCode}\n${result.stdErr}`);
     }
 }
 

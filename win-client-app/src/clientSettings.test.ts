@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach } from "bun:test";
 import {
     normalizeManifestUrl,
+    resolveManifestUrl,
     normalizeClientSettings,
     readClientSettings,
     saveClientSettings,
@@ -21,6 +22,23 @@ describe('client settings', () => {
 
     afterEach(() => {
         (globalThis as any).Neutralino = originalNeutralino;
+    });
+
+    it('uses a saved manifest address for packaged clients while preserving defaults', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const settings = { autoUpdateEnabled: true, devManifestUrl: 'http://10.211.55.2:9147' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const saved = resolveManifestUrl(settings, false);
+        const production = resolveManifestUrl({ autoUpdateEnabled: true }, false);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved).toBe('http://10.211.55.2:9147/update-manifest.json');
+        expect(production).toContain('raw.githubusercontent.com');
     });
 
     it('defaults existing settings to extension mode and preserves standalone mode', () => {

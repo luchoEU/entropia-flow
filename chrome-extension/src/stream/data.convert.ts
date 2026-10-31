@@ -37,6 +37,7 @@ const exportToSavedLayout = (layout: StreamExportLayout): StreamSavedLayout => {
 
 const savedToRenderLayout = (layout: StreamSavedLayout): StreamRenderLayout => ({
     name: layout.name,
+    readonly: layout.readonly,
     backgroundType: layout.backgroundType,
     htmlTemplate: layout.htmlTemplate,
     cssTemplate: layout.cssTemplate,
@@ -46,6 +47,7 @@ const savedToRenderLayout = (layout: StreamSavedLayout): StreamRenderLayout => (
 
 const copyCommonLayout = (layout: StreamCommonLayout): StreamCommonLayout => ({
     name: layout.name,
+    specification: layout.specification,
     author: layout.author,
     lastModified: layout.lastModified,
     backgroundType: layout.backgroundType,

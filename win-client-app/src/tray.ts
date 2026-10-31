@@ -73,7 +73,7 @@ async function handleCheckForUpdates() {
             );
             if (result === 'YES') {
                 Updater.stopPeriodicChecks();
-                await Updater.installResourcesUpdate();
+                await Updater.installResourcesUpdate(status.manifest).catch(() => {});
             }
             break;
         }

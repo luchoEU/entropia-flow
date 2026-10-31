@@ -9,12 +9,13 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
     "outDir": "dist",
+    "rootDir": "..",
     "types": ["./resources/js/neutralino.d.ts"],
     "baseUrl": ".",
     "paths": {
         "clientStream": ["resources/stream/stream/clientEntry.d.ts"]
     },
-    "allowJs": true,
+    "allowJs": false,
     "checkJs": false
   },
   "include": ["src", "types"],

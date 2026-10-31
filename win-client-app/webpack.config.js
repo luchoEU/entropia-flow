@@ -4,6 +4,9 @@ module.exports = {
   entry: {
     app: './src/app.ts',
     settings: './src/settings.ts',
+    layoutEditor: './src/layoutEditor.ts',
+    layoutManager: './src/layoutManager.ts',
+    designSystems: './src/designSystems.ts',
     streamView: './src/streamView.ts',
     menuTest: './src/menuTest.ts',
     updateProgress: './src/updateProgress.ts',

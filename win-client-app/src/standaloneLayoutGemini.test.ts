@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'bun:test';
+import { createLayoutGenerator } from './standaloneLayoutGemini';
+import { OverlayDesignSystems, DEFAULT_SYSTEM_ID } from './overlayDesignSystems';
+
+describe('standalone layout Gemini generator', () => {
+    it('sends variable type descriptions and parses a conversational undo', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = globalThis.fetch;
+        let request: any;
+        globalThis.fetch = (async (_url: any, init: any) => {
+            request = JSON.parse(init.body);
+            return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"explanation":"Undone","action":"undo"}' }] } }] }), { status: 200 });
+        }) as typeof fetch;
+        const generate = createLayoutGenerator('key', 'model', 'loot: number');
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await generate({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [{ role: 'user', text: 'Undo' }], 'Undo', new AbortController().signal, 'one');
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.action).toBe('undo');
+            expect(request.system_instruction.parts[0].text).toContain('loot: number');
+            expect(request.contents).toEqual([{ role: 'user', parts: [{ text: 'Undo' }] }]);
+        } finally {
+            globalThis.fetch = original;
+        }
+    });
+
+    it('does not send custom component definitions without approval', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} };
+        const design = (await new OverlayDesignSystems(area).load()).systems[DEFAULT_SYSTEM_ID];
+        design.customComponents = { custom: { className: 'custom', css: '.custom{}', exampleMarkup: '<div class="custom"></div>' } };
+        const original = globalThis.fetch;
+        let sent = false;
+        globalThis.fetch = (async () => { sent = true; throw new Error('Unexpected request'); }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const generate = createLayoutGenerator('key', 'model', '', design);
+            const result = await Promise.allSettled([generate({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [], 'Change', new AbortController().signal, 'one')]);
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result[0].status).toBe('rejected');
+            expect(sent).toBe(false);
+        } finally { globalThis.fetch = original; }
+    });
+
+});

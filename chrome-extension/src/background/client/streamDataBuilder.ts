@@ -26,6 +26,7 @@ interface IApiStorage {
     saveFavorites(favorites: RoleFavorites): Promise<void>
     saveLayoutState(layoutId: string, state: Record<string, any>): Promise<void>
     saveLayout(layoutId: string, layout: StreamSavedLayout): Promise<void>
+    saveLayoutBackground?(layoutId: string, backgroundType: number): Promise<void>
 }
 
 class StreamDataBuilder {
@@ -36,12 +37,18 @@ class StreamDataBuilder {
     private _isDirty: boolean = false
     private _roles: string[] = []
     private _favorites: RoleFavorites = {}
+    private _layoutStyles: Record<string, string> = {}
     private _lastTemporalRefresh = -1
     private _sharedFormulaCache: SharedFormulaCache = new Map()
     public sendClientData?: (data: any) => Promise<void>
 
     constructor(private apiStorage: IApiStorage) {
         this.updateState(undefined!)
+    }
+
+    public setLayoutStyles(styles: Record<string, string>) {
+        this._layoutStyles = styles
+        this._isDirty = true
     }
 
     public setRoles(roles: string[]) {
@@ -79,7 +86,8 @@ class StreamDataBuilder {
         const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % backgrounds.length
         layout.backgroundType = backgrounds[nextIndex].type
 
-        await this.apiStorage.saveLayout(layoutId, layout)
+        if (this.apiStorage.saveLayoutBackground) await this.apiStorage.saveLayoutBackground(layoutId, layout.backgroundType)
+        else await this.apiStorage.saveLayout(layoutId, layout)
         this._isDirty = true
     }
 
@@ -93,7 +101,8 @@ class StreamDataBuilder {
         if (!backgroundList(settings).some(background => background.type === backgroundType)) return
 
         layout.backgroundType = backgroundType
-        await this.apiStorage.saveLayout(layoutId, layout)
+        if (this.apiStorage.saveLayoutBackground) await this.apiStorage.saveLayoutBackground(layoutId, layout.backgroundType)
+        else await this.apiStorage.saveLayout(layoutId, layout)
         this._isDirty = true
     }
 
@@ -213,7 +222,7 @@ class StreamDataBuilder {
         builder.onTemporalChanged = async () => { this._isDirty = true }
     }
 
-    public async getVariablesAndData(): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData }>
+    public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData }>
     {
         const set: StreamStateVariablesSet = { single: {}, temporal: {} };
         for (const builder of this._variablesBuilders) {
@@ -225,7 +234,7 @@ class StreamDataBuilder {
             set.single[source] = vars as any
             set.temporal[source] = vars
         }
-        const { renderData, formulaVariables, sharedFormulaVariables } = await this.calculateData(this._builderState.layouts ?? {}, this._builderState.showingLayoutId, set);
+        const { renderData, formulaVariables, sharedFormulaVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId);
         const allFormulaVariables = [...sharedFormulaVariables, ...(formulaVariables ?? [])]
         if (allFormulaVariables.length) {
             set.single.formula = allFormulaVariables;
@@ -233,7 +242,7 @@ class StreamDataBuilder {
         return { variables: set, renderData };
     }
 
-    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[] }> {
+    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[] }> {
         const vars = Object.values(variables.single).flat();
         const data = Object.fromEntries(vars.filter(v => !v.isImage).map(v => [v.name, v.value]));
         data.img = Object.fromEntries(vars.filter(v => v.isImage).map(v => [v.name, v.value]));
@@ -267,7 +276,7 @@ class StreamDataBuilder {
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutVariables = failedDependency
                 ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${moduleResults.errors[failedDependency] ?? 'module is missing'}` }]
-                : this.getLayoutVariables(backComputed, layout);
+                : this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined);
             const layoutObj: StreamRenderObject = {
                 ...Object.fromEntries(layoutVariables.map(v => [v.name, v.value])),
                 backDark,
@@ -275,6 +284,8 @@ class StreamDataBuilder {
                 ...parameters,
                 ...state
             };
+            const layoutError = layoutVariables.find(variable => variable.name === '!error')?.value;
+            if (layoutError) layoutObj.__layoutError = String(layoutError);
             if (id === 'entropiaflow.variables' && (showingLayoutId === id || this._builderState.usedLayouts?.includes(id))) {
                 layoutObj.variableRows = Object.entries(commonData).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => {
                     const serialized = typeof value === 'string' ? value : JSON.stringify(value);
@@ -303,12 +314,18 @@ class StreamDataBuilder {
         return { renderData, formulaVariables, sharedFormulaVariables };
     }
 
-    private getLayoutVariables(context: any, layout?: StreamSavedLayout): StreamStateVariable[] {
+    public async validateLayout(id: string, candidate: StreamSavedLayout): Promise<void> {
+        const { renderData } = await this.getVariablesAndData({ [id]: candidate }, id)
+        const error = renderData.layoutData[id]?.['!error']
+        if (error) throw new Error(String(error))
+    }
+
+    private getLayoutVariables(context: any, layout?: StreamSavedLayout, maxSteps?: number): StreamStateVariable[] {
         const jsCode = layout?.formulaJavaScript;
         if (!jsCode?.trim()) return [];
     
         try {
-            return executeFormulaJavaScript(jsCode, context)
+            return executeFormulaJavaScript(jsCode, context, maxSteps)
         } catch (e) {
             return [{ name: '!error', value: e.message }];
         }
@@ -342,7 +359,7 @@ class StreamDataBuilder {
         const keyTree = buildKeyTree(usedVariables);
 
         const renderData: StreamRenderData = {
-            layouts: data.layouts,
+            layouts: Object.fromEntries(Object.entries(data.layouts).map(([id, layout]) => [id, this._layoutStyles[id] ? { ...layout, cssTemplate: `${this._layoutStyles[id]}\n${layout.cssTemplate ?? ''}` } : layout])),
             layoutData: Object.fromEntries(Object.entries(data.layoutData)
                 .filter(([id]) => usedLayouts.includes(id))
                 .map(([id, data]) => {

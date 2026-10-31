@@ -1,0 +1,14 @@
+:root { font: 14px system-ui, sans-serif; color: #e8edf5; background: #141a24; }
+body { margin: 0; } main { padding: 16px; } h1 { font-size: 20px; margin: 0 0 12px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+button { background: #293b56; color: inherit; border: 1px solid #526987; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; } #status { min-height: 20px; color: #b9cce4; }
+#spec { width: 100%; height: calc(100vh - 150px); background: white; border: 0; }
+#messages { height: calc(100vh - 190px); overflow: auto; white-space: pre-wrap; }
+.message { padding: 8px; margin: 8px 0; background: #202d40; border-radius: 4px; }
+.message.system { background: #373529; } .message strong { display: block; margin-bottom: 4px; }
+textarea { width: 100%; min-height: 60px; box-sizing: border-box; background: #101620; color: inherit; border: 1px solid #526987; }
+.system-list { display: grid; gap: 6px; } .system-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; background: #202d40; }
+.system-row strong { flex: 1; min-width: 120px; } #design-preview { width: 100%; height: 220px; background: white; border: 0; }
+#design-messages { height: 180px; overflow: auto; white-space: pre-wrap; } .palette-row { display: flex; gap: 8px; align-items: center; margin: 5px 0; }
+select { background: #202d40; color: inherit; padding: 4px; }
