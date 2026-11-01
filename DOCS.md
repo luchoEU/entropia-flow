@@ -34,6 +34,24 @@ Quick-reference index of all documentation files in the project.
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
+| [spec/macos-development-client.md](spec/macos-development-client.md) | Shared-code macOS standalone development client and validation |
+| [win-client-app/relay/config_windows.go](win-client-app/relay/config_windows.go) | Windows Documents path adapter |
+| [win-client-app/relay/config_nonwindows.go](win-client-app/relay/config_nonwindows.go) | Non-Windows Documents path adapter |
+| [win-client-app/relay/config_platform_test.go](win-client-app/relay/config_platform_test.go) | Isolated development configuration coverage |
+| [win-client-app/relay/loginhost_windows.go](win-client-app/relay/loginhost_windows.go) | Windows account login host executable name |
+| [win-client-app/relay/loginhost_nonwindows.go](win-client-app/relay/loginhost_nonwindows.go) | Non-Windows account login host executable name |
+| [win-client-app/relay/loginhost_darwin.go](win-client-app/relay/loginhost_darwin.go) | macOS account login app executable path |
+| [win-client-app/login/NavigationPolicy.swift](win-client-app/login/NavigationPolicy.swift) | macOS sign-in navigation policy |
+| [win-client-app/login/NavigationPolicyTests.swift](win-client-app/login/NavigationPolicyTests.swift) | macOS sign-in navigation policy tests |
+| [win-client-app/relay/ocr_windows.go](win-client-app/relay/ocr_windows.go) | Windows OCR executable and data paths |
+| [win-client-app/relay/ocr_nonwindows.go](win-client-app/relay/ocr_nonwindows.go) | Non-Windows OCR executable and data paths |
+| [win-client-app/login/AccountLogin.swift](win-client-app/login/AccountLogin.swift) | macOS isolated account sign-in host |
+| [win-client-app/src/clientPlatform.ts](win-client-app/src/clientPlatform.ts) | Shared relay lifecycle interface and Windows and macOS adapters |
+| [win-client-app/src/clientPlatform.test.ts](win-client-app/src/clientPlatform.test.ts) | Platform relay lifecycle and Windows compatibility tests |
+| [win-client-app/script/mac-dev.js](win-client-app/script/mac-dev.js) | Local macOS development build and launch command |
+| [win-client-app/resources/mac-dev.html](win-client-app/resources/mac-dev.html) | macOS development client control window |
+| [win-client-app/src/layoutTiming.ts](win-client-app/src/layoutTiming.ts) | Bounded standalone layout timing summaries |
+| [win-client-app/src/layoutTiming.test.ts](win-client-app/src/layoutTiming.test.ts) | Timing aggregation and bounded logging coverage |
 | [win-client-app/src/trayMenu.test.ts](win-client-app/src/trayMenu.test.ts) | Tray menu transition and duplicate-entry regression tests |
 | [win-client-app/src/trayMenu.ts](win-client-app/src/trayMenu.ts) | Tray menu entries and account-action presentation |
 | [spec/windows-build-server.md](spec/windows-build-server.md) | Remote Windows build cancellation and artifact publication contract |

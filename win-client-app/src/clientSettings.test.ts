@@ -10,6 +10,7 @@ import {
 
 describe('client settings', () => {
     const originalNeutralino = (globalThis as any).Neutralino;
+    const originalOs = (globalThis as any).NL_OS;
 
     beforeEach(() => {
         (globalThis as any).Neutralino = {
@@ -22,6 +23,25 @@ describe('client settings', () => {
 
     afterEach(() => {
         (globalThis as any).Neutralino = originalNeutralino;
+        (globalThis as any).NL_OS = originalOs;
+    });
+
+    it('defaults a new Mac development client to standalone without automatic updates', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        (globalThis as any).NL_OS = 'Darwin';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const settings = await readClientSettings();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(settings.operatingMode).toBe('standalone');
+        expect(settings.autoUpdateEnabled).toBe(false);
     });
 
     it('uses a saved manifest address for packaged clients while preserving defaults', () => {

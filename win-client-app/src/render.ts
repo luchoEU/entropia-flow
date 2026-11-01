@@ -16,6 +16,7 @@ import { Mouse } from "./mouse";
 import { setupWindowHoverControls } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
 import { nextBackgroundType, reconcilePendingBackgroundTypes, setPendingBackgroundType } from "./windowBackgroundState";
+import { recordLayoutTiming } from './layoutTiming';
 
 /// Menu ///
 
@@ -563,7 +564,11 @@ function dispatchOnClick(action: string) {
 let _requestedLayout: string | undefined = undefined;
 let _disableRender = false
 type RenderRequest = { layoutId: string, scale?: number, minimized?: boolean };
-const renderQueue = new LatestRenderQueue<RenderRequest>(renderNow);
+const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
+    const started = performance.now();
+    try { await renderNow(request); }
+    finally { if (_standaloneMenu) recordLayoutTiming('overlay.render', performance.now() - started); }
+});
 function render(s: RenderRequest): Promise<void> { return renderQueue.request(s); }
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
@@ -667,6 +672,8 @@ async function renderWaiting() {
 }
 
 function streamChanged(payload: any) {
+    const started = performance.now();
+    try {
     if (payload?.kill) {
         Neutralino.app.exit();
         return;
@@ -681,6 +688,7 @@ function streamChanged(payload: any) {
     if (payload.layouts) _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);
     if (_availability.waiting) void renderWaiting();
     else void render({ layoutId: _layoutId, minimized: _minimized });
+    } finally { if (_standaloneMenu) recordLayoutTiming('overlay.receive', performance.now() - started); }
 }
 
 let _storeIntervalId: number = 0;

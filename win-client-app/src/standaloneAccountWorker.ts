@@ -1,4 +1,4 @@
-import { RELAY_PATH } from './const';
+import { accountWorkerCommand } from './clientPlatform';
 import { URL_MY_BALANCE_DATA, URL_MY_ITEMS_DATA } from '../../chrome-extension/src/common/const';
 
 interface WorkerEvent {
@@ -35,7 +35,7 @@ function neutralinoProcessBridge(): ProcessBridge {
             await Neutralino.events.on('spawnedProcess', listener);
             return async () => { await Neutralino.events.off('spawnedProcess', listener); };
         },
-        spawn: async () => (await Neutralino.os.spawnProcess(`"${RELAY_PATH}" --account-worker`)).id,
+        spawn: async () => (await Neutralino.os.spawnProcess(accountWorkerCommand())).id,
         write: (id, data) => Neutralino.os.updateSpawnedProcess(id, 'stdIn', data),
         terminate: id => Neutralino.os.updateSpawnedProcess(id, 'exit'),
     };

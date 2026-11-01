@@ -3,6 +3,7 @@ import { receiveUpdates, sendMessageToMain } from "./messages";
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
 import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu } from "./render";
+import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { interpolate } from "./utils";
 import { readClientSettings } from "./clientSettings";
 import { WindowData } from "./windows";
@@ -10,8 +11,15 @@ import { WindowData } from "./windows";
 Neutralino.init();
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
 Neutralino.events.on('ready', () => {
-    void readClientSettings().then(settings => setStandaloneMenu(settings.operatingMode === 'standalone'));
-    _intervalIds.push(receiveUpdates(STORE_STREAM, 100, streamChanged));
+    void readClientSettings().then(settings => {
+        const standalone = settings.operatingMode === 'standalone';
+        setStandaloneMenu(standalone);
+        if (standalone) startLayoutTiming('overlay');
+    });
+    _intervalIds.push(receiveUpdates(STORE_STREAM, 100, streamChanged, (read, gap) => {
+        recordLayoutTiming('overlay.poll', read);
+        recordLayoutTiming('overlay.poll-gap', gap);
+    }));
     _intervalIds.push(receiveUpdates(STORE_SCREENS, 5000, screensChanged));
     _intervalIds.push(receiveUpdates(STORE_SETTINGS, 5000, settingsChanged));
     _intervalIds.push(receiveUpdates(STORE_OCR, 200, ocrResult));
@@ -19,6 +27,7 @@ Neutralino.events.on('ready', () => {
 Mouse.init();
 
 window.addEventListener('beforeunload', () => {
+    stopLayoutTiming();
     _intervalIds.forEach(id => clearInterval(id));
 });
 

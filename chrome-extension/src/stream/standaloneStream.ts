@@ -21,7 +21,7 @@ import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
 class StandaloneStream {
     private readonly builder: StreamDataBuilder
     private readonly parser = new GameLogParser()
-    private readonly gameLog = new GameLogHistory()
+    private readonly gameLog: GameLogHistory
 
     constructor(
         api: IApiStorage,
@@ -29,12 +29,19 @@ class StandaloneStream {
         private readonly settings: ViewSettings,
         getLogoUrl: (dark: boolean) => string,
         send: (delta: any) => Promise<void>,
-        private readonly gameLogStorage?: GameLogStorage
+        private readonly gameLogStorage?: GameLogStorage,
+        private readonly timing?: (stage: string, duration: number) => void
     ) {
+        this.gameLog = new GameLogHistory(timing)
         const gameLog = this.gameLog
-        if (gameLogStorage) gameLog.subscribeOnChanged(data => gameLogStorage.set(data))
+        if (gameLogStorage) gameLog.subscribeOnChanged(async data => {
+            const started = performance.now()
+            try { await gameLogStorage.set(data) }
+            finally { try { timing?.('log.storage', performance.now() - started) } catch { /* Diagnostics are optional. */ } }
+        })
         const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
         this.builder = new StreamDataBuilder(api)
+        this.builder.timing = timing
         this.builder.setRoles(ROLES.filter(role => role !== Role.ADVANCED))
         this.builder.addBuilder(new LastDeltaVariablesBuilder(settings, inventory))
         this.builder.addBuilder(new InventoryVariablesBuilder(inventory, settings))
@@ -112,7 +119,9 @@ class StandaloneStream {
     }
 
     async onGameLog(message: string): Promise<void> {
-        await this.parser.onMessage(message)
+        const started = performance.now()
+        try { await this.parser.onMessage(message) }
+        finally { try { this.timing?.('log.parse', performance.now() - started) } catch { /* Diagnostics are optional. */ } }
     }
 
     async tick(now?: number): Promise<boolean> {
@@ -125,10 +134,11 @@ function createStandaloneStream(
     inventoryArea: IStorageArea,
     send: (delta: any) => Promise<void>,
     inventoryManager?: InventoryManager,
-    viewSettings?: ViewSettings
+    viewSettings?: ViewSettings,
+    timing?: (stage: string, duration: number) => void
 ): StandaloneStream {
     return new StandaloneStream(api, inventoryManager ?? new InventoryManager(new InventoryStorage(inventoryArea)),
-        viewSettings ?? new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea))
+        viewSettings ?? new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea), timing)
 }
 
 export { StandaloneStream, createStandaloneStream }

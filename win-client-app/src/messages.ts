@@ -3,11 +3,15 @@
 import { STORE_INIT, STORE_MESSAGE, STORE_VER } from "./const";
 import { interpolate } from "./utils";
 
-function receiveUpdates(key: string, interval: number, callback: (data: any) => void): ReturnType<typeof setInterval> {
+function receiveUpdates(key: string, interval: number, callback: (data: any) => void, timing?: (readMs: number, gapMs: number) => void): ReturnType<typeof setInterval> {
     let ver: string | null = null;
     let processing = false;
+    let previousPoll: number | undefined;
     return setInterval(async () => {
         if (processing) return;
+        const started = performance.now();
+        const gap = previousPoll === undefined ? 0 : started - previousPoll;
+        previousPoll = started;
         processing = true;
         try {
             const newVer = await Neutralino.storage.getData(interpolate(STORE_VER, key));
@@ -19,6 +23,7 @@ function receiveUpdates(key: string, interval: number, callback: (data: any) => 
         } catch {
             // fails when key doesn't exist yet
         }
+        try { timing?.(performance.now() - started, gap); } catch { /* Diagnostics are optional. */ }
         processing = false;
     }, interval);
 }

@@ -45,6 +45,10 @@ async function onTrayMenuItemClicked(event: any) {
             openGameWindow();
             break;
         case "VERSION": {
+            if (NL_OS !== 'Windows') {
+                await Neutralino.os.showMessageBox('About', `Entropia Flow Client version ${clientVersion}\nMac development build`);
+                break;
+            }
             const result = await Neutralino.os.showMessageBox(
                 "About",
                 `Entropia Flow Client version ${clientVersion}\nCopyright \u00A9 2025-2026 Lucho MUCHO Ireton\n\nCheck for updates?`,

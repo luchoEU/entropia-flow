@@ -5,6 +5,7 @@ import { StandaloneDesignAgent, type GenerateDesign } from './standaloneDesignAg
 import type { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneLayoutAgent, type GenerateLayout } from './standaloneLayoutAgent';
 import { decodeHTML } from '../../chrome-extension/src/common/html';
+import { recordLayoutTiming } from './layoutTiming';
 
 interface StreamPublisher {
     initialize(): Promise<void>;
@@ -23,7 +24,7 @@ interface StreamPublisher {
 }
 
 interface StreamLibrary {
-    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown, viewSettings?: unknown): StreamPublisher;
+    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown, viewSettings?: unknown, timing?: (stage: string, duration: number) => void): StreamPublisher;
 }
 
 function loadStreamLibrary(): Promise<StreamLibrary> {
@@ -72,7 +73,7 @@ class StandaloneStreamRuntime {
         if (!this.active || generation !== this.generation) return;
         this.publisher = library.createStandaloneStream(this.api, this.inventory, async delta => {
             if (this.active) await this.publish(delta);
-        }, this.inventoryManager, this.viewSettings);
+        }, this.inventoryManager, this.viewSettings, recordLayoutTiming);
         await this.publisher.initialize();
         for (const id of Object.keys((await this.api.loadStream()).layouts)) {
             if ((await this.api.loadLayoutAgentStatus(id)).state === 'updating') await this.api.setLayoutAgentStatus(id, { state: 'ready' });

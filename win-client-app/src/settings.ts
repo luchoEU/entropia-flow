@@ -93,6 +93,10 @@ async function saveSettings() {
 }
 
 Neutralino.init();
+if (NL_OS === 'Darwin') {
+    document.getElementById('updateSettings')?.setAttribute('hidden', '');
+    document.getElementById('shortcutSettings')?.setAttribute('hidden', '');
+}
 let _settingsIntervalId: ReturnType<typeof setInterval>;
 Neutralino.events.on('ready', () => {
     _settingsIntervalId = receiveUpdates(STORE_SETTINGS, 500, (payload: any) => {

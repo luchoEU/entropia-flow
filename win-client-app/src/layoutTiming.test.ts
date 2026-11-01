@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'bun:test';
+import { LayoutTiming } from './layoutTiming';
+
+describe('standalone layout timing', () => {
+    it('aggregates allowed durations without recording arbitrary data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const messages: string[] = [];
+        const timing = new LayoutTiming(async message => { messages.push(message); }, 'main');
+        timing.record('log.parse', 2); timing.record('log.parse', 8);
+        timing.record('private game content', 123); timing.record('log.parse', NaN);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await timing.flush(); await timing.flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toContain('"log.parse":{"count":2,"meanMs":5,"maxMs":8}');
+        expect(messages[0]).not.toContain('private game content');
+    });
+    it('does not queue writes while the logger is blocked', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void; let writes = 0;
+        const timing = new LayoutTiming(() => { writes++; return new Promise<void>(resolve => { release = resolve; }); }, 'overlay');
+        timing.record('overlay.render', 4);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = timing.flush(); timing.record('overlay.render', 8); await timing.flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(writes).toBe(1); release(); await first;
+        const second = timing.flush();
+        expect(writes).toBe(2); release(); await second;
+    });
+    it('keeps working after the logging sink fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let writes = 0;
+        const timing = new LayoutTiming(async () => { writes++; if (writes === 1) throw new Error('unavailable'); }, 'main');
+        timing.record('stream.calculate', 5);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await timing.flush(); timing.record('stream.calculate', 2); await timing.flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(writes).toBe(2);
+    });
+});

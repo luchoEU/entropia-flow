@@ -42,6 +42,7 @@ class StreamDataBuilder {
     private _lastTemporalRefresh = -1
     private _sharedFormulaCache: SharedFormulaCache = new Map()
     public sendClientData?: (data: any) => Promise<void>
+    public timing?: (stage: string, duration: number) => void
 
     constructor(private apiStorage: IApiStorage) {
         this.updateState(undefined!)
@@ -413,10 +414,14 @@ class StreamDataBuilder {
             this._lastTemporalRefresh = now;
         }
 
+        const started = performance.now();
         const { variables, renderData } = await this.getVariablesAndData();
+        try { this.timing?.('stream.calculate', performance.now() - started) } catch { /* Diagnostics are optional. */ }
         if (this.onDataChanged)
             await this.onDataChanged(variables, renderData);
-        await this.sendDataToClient(renderData);
+        const sending = performance.now();
+        try { await this.sendDataToClient(renderData); }
+        finally { try { this.timing?.('stream.delta', performance.now() - sending) } catch { /* Diagnostics are optional. */ } }
         return true;
     }
 }

@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
-	"unsafe"
 )
 
 const (
@@ -31,9 +29,13 @@ type ConfigService struct {
 
 // NewConfigService creates and initializes the configuration service.
 func NewConfigService() (*ConfigService, error) {
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return nil, err
+	configDir := os.Getenv("ENTROPIA_FLOW_CONFIG_DIR")
+	if configDir == "" {
+		var err error
+		configDir, err = os.UserConfigDir()
+		if err != nil {
+			return nil, err
+		}
 	}
 	appConfigDir := filepath.Join(configDir, appName)
 	configPath := filepath.Join(appConfigDir, configFilename)
@@ -87,34 +89,6 @@ func (cs *ConfigService) saveInternal() error {
 	}
 	log.Printf("[config] Saving config file: %s", cs.configPath)
 	return os.WriteFile(cs.configPath, data, 0644)
-}
-
-var (
-	modShell32           = syscall.NewLazyDLL("shell32.dll")
-	procSHGetFolderPathW = modShell32.NewProc("SHGetFolderPathW")
-)
-
-const (
-	CSIDL_PERSONAL = 0x0005 // My Documents
-	S_OK           = 0
-)
-
-func getMyDocumentsFolder() (string, error) {
-	var path [syscall.MAX_PATH]uint16
-	// HWND=0, hToken=0, dwFlags=0
-	ret, _, _ := procSHGetFolderPathW.Call(
-		0,
-		uintptr(CSIDL_PERSONAL),
-		0,
-		0,
-		uintptr(unsafe.Pointer(&path[0])),
-	)
-
-	if ret != S_OK {
-		return "", fmt.Errorf("SHGetFolderPathW failed with code %d", ret)
-	}
-
-	return syscall.UTF16ToString(path[:]), nil
 }
 
 // It assumes a lock is already held by the caller (Load).

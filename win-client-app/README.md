@@ -34,6 +34,13 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 - Settings can store or clear a Gemini API key, select a model, and open Google AI Studio for future layout agent use.
 - Operating mode selection in Settings; switching modes restarts the client. In standalone mode, the tray offers account sign-in when needed, and Settings shows inventory refresh for an active session. Sign-in closes automatically after verification and a 15-second password-prompt grace period. Standalone account sign-in uses the existing WebView2 Runtime and requires Windows validation.
 - Standalone game-log history and inventory refresh timing are stored locally per avatar.
+- Standalone layout timing summaries are written to `neutralinojs.log` every five seconds when activity is recorded. Search for `Standalone layout timing`; each stage reports a count and mean and maximum duration in milliseconds, without game or account data. Separate `main` and `overlay` summaries identify the originating window.
+
+## Local macOS development
+
+Install Go 1.24.5 or newer, Xcode command-line tools, Node.js, the Neutralino CLI, and this project's npm dependencies. Then run `npm run mac-dev` from `win-client-app`; `npm run mac-dev -- --build-only` builds without launching. Set `ENTROPIA_GO` to a Go executable when it is not on `PATH`.
+
+The command builds the shared client and Go relay, compiles the macOS account window, and launches a separate development app. Its resources and data live under `win-client-app/.mac-dev`; it defaults to standalone mode and does not run the Windows updater. Select a readable game log in Settings, including a shared VM log if available. OCR needs a local Tesseract installation and screen capture may require macOS permission. Actual account sign-in and overlay behavior with a game must be verified on the Mac.
 
 ## Go: client backend
 
@@ -92,7 +99,7 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 
 ## Remote Build from macOS
 
-Since the project must be built on Windows, a build server/trigger system allows macOS (Claude) to trigger builds via the Parallels shared folder (`Y:` drive).
+To build the Windows package, the build server/trigger system allows macOS to trigger builds via the Parallels shared folder (`Y:` drive). For the local macOS development app, use the separate workflow above.
 
 ### Setup (one-time on Windows)
 

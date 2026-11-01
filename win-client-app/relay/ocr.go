@@ -14,19 +14,11 @@ import (
 )
 
 func tesseractPath() string {
-	exePath, err := os.Executable()
-	if err != nil {
-		return "tesseract.exe"
-	}
-	return filepath.Join(filepath.Dir(exePath), "tesseract.exe")
+	return platformTesseractPath()
 }
 
 func tessDataPath() string {
-	exePath, err := os.Executable()
-	if err != nil {
-		return "tessdata"
-	}
-	return filepath.Join(filepath.Dir(exePath), "tessdata")
+	return platformTessDataPath()
 }
 
 func previewPath() string {

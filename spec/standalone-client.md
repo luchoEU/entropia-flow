@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.5.1 | **Last modified:** 2026-11-01
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.6.0 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
@@ -124,6 +124,10 @@ Destroy the login web view after sign-in. Do not promise a specific memory incre
 
 Measure total memory for the client, relay, and associated web view processes on Windows at idle before login, after login and destroying the web view, and during steady-state monitoring. Record the measurement method and observed difference. Repeat after sign out to check that account-related resources are released. Use the prototype measurements to determine an acceptable threshold and document the conditions for a repeatable Windows test with a pass/fail memory limit.
 
+## Standalone layout timing diagnostics
+
+Provide lightweight, bounded timing diagnostics for standalone game-log-driven layout updates. Record timings sufficient to distinguish log receipt and processing, notification and storage, stream calculation and publication, and overlay receipt and rendering. Report counts and aggregate durations periodically rather than logging every event. Make the diagnostics accessible for Windows troubleshooting and identify which window or stage produced them. Do not record game-log contents, avatar names, inventory data, credentials, or session secrets. Diagnostics must not change update behavior or block the update path.
+
 ## Acceptance and validation
 
 - On a Windows machine without Chrome or the extension, install and run the client, sign in, close the visible login window, and receive a valid inventory and balance. Verify a subsequent refresh without reopening login.
@@ -141,6 +145,7 @@ Measure total memory for the client, relay, and associated web view processes on
 - Verify pause, resume, and interval settings persist and obey the existing minimum wait and backoff rules.
 - Verify fresh standalone local state, persistence after restart, and use of settings, game-log data, and stream layouts without extension dependencies. Confirm the existing extension remains functional.
 - Verify Hunting and Skills reset controls each execute once, update and persist the active avatar's baseline and session data, refresh overlays, and report failures. Verify the nested Skills reset does not trigger its parent sort action. Verify layout state actions affect only their originating layout, clipboard actions copy their payload, and unsupported actions are reported.
+- On Windows in standalone mode, generate quiet and sustained game-log activity and verify timing summaries distinguish delays in each update stage without exposing game or account contents. Verify diagnostics remain bounded and do not change the resulting overlay values or stall updates.
 - Verify both modes use shared implementations of common behavior and that platform adapters preserve the extension's existing behavior.
 - Verify default layouts are available on a fresh standalone installation and a user can transfer a layout using export and import.
 - Verify stream actions use the selected mode's data and unavailable or failed actions show feedback without appearing successful.

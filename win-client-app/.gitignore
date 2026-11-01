@@ -1,6 +1,7 @@
 # Neutralinojs binaries and builds
 /bin
 /dist
+/.mac-dev
 /.tmp
 
 # Neutralinojs related files

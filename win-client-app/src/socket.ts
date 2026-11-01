@@ -2,7 +2,7 @@ import { WindowDataPublisher } from './windowDataPublisher';
 import { VoiceRequestOrder } from './voiceRequestOrder';
 import { RelayRecovery } from './relayRecovery';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
-import { clientId, clientVersion, RELAY_NAME, RELAY_PATH, STORE_MESSAGE, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
+import { clientId, clientVersion, STORE_MESSAGE, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
 import { identifyWindow, layoutChanged, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts } from './windows';
@@ -17,6 +17,8 @@ import { createLayoutGenerator } from './standaloneLayoutGemini';
 import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
+import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
+import { platform } from './clientPlatform';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
@@ -45,11 +47,11 @@ void sendDataToWindow('screens', 0, {});
 
 let wsData: { port: number, uri: string };
 async function initializeWebSocketData() {
-    let port = 6522;
+    let port = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? 16522 : 6522;
     try {
         port = parseInt(await Neutralino.storage.getData(STORE_WS_PORT));
     } catch { } // may not exist
-    const ip = await getLocalIpAddress()
+    const ip = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? '127.0.0.1' : await getLocalIpAddress()
     wsData = { port, uri: `ws://${ip ?? 'localhost'}:${port}` };
 }
 
@@ -84,7 +86,9 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         async delta => {
             if (exiting || generation !== streamGeneration) return;
             _streamData = applyDelta(_streamData, delta);
-            await sendDataToWindow('stream', ++_streamVer, _streamData);
+            const started = performance.now();
+            try { await sendDataToWindow('stream', ++_streamVer, _streamData); }
+            finally { recordLayoutTiming('stream.publish', performance.now() - started); }
         },
         manager,
         async (layout, conversation, input, signal, layoutId) => {
@@ -200,6 +204,7 @@ async function connectWebSocket() {
                 break;
             case 'log':
                 if (operatingMode === 'standalone' && typeof message.data === 'string') {
+                    recordLayoutTiming('log.received', 0);
                     void standaloneStream?.command('log', message.data)
                         .catch(error => console.error('Standalone game log processing failed', error));
                 }
@@ -412,6 +417,7 @@ const _pollIntervalId = setInterval(async () => {
                         layoutChanged(message.payload.pid, message.payload.layoutId);
                         break;
                     case "set-auto-update":
+                        if (NL_OS !== 'Windows') break;
                         if (message.payload.enabled) {
                             Updater.startPeriodicChecks();
                         } else {
@@ -480,40 +486,17 @@ const _pollIntervalId = setInterval(async () => {
 async function startRelayIfNotRunning() {
     await initializeWebSocketData();
     try {
-        // Check if it's running
-        let check = await Neutralino.os.execCommand(
-            `tasklist | findstr /i "${RELAY_NAME}"`
-        );
-
-        if (check.stdOut.trim() === "") {
-            console.log("Relay is not running. Starting it...");
-        
-            const command = `powershell -WindowStyle Hidden -Command "Start-Process '${RELAY_PATH}' -ArgumentList '--port', '${wsData.port}' -WindowStyle Hidden"`;
-            console.log(command);
-
-            const result = await Neutralino.os.execCommand(command);
-            if (result.exitCode === 0) {
-                console.log("Relay launched correctly.");
-            } else {
-                console.error("Relay launch failed:", result.exitCode, result.stdErr);
-            }
-        } else {
-            console.log("Relay is already running.");
-        }
-    } catch (err: any) {
-        if (err.message && err.message.includes("Command failed")) {
-            console.log("Relay is not running. Starting it...");
-            await Neutralino.os.execCommand(`start "" /B "${RELAY_PATH}"`);
-        } else {
-            console.error("Error checking or starting relay:", err);
-        }
+        await platform.start(wsData.port);
+    } catch (err) {
+        console.error('Error checking or starting relay:', err);
+        if (NL_OS === 'Darwin') throw err;
     }
 }
 
 async function killRelay() {
     try {
         console.log("Terminating relay process...");        
-        await Neutralino.os.execCommand(`taskkill /IM ${RELAY_NAME}.exe /F`);
+        await platform.stop();
     } catch (err) {
         console.warn("Relay termination failed or was already closed.");
     }
@@ -525,6 +508,7 @@ const Socket = {
     },
     init: async () => {
         operatingMode = (await readClientSettings()).operatingMode ?? 'extension';
+        if (operatingMode === 'standalone') startLayoutTiming('main');
         // Replace a previous exit signal before publishing the new stream.
         // Await the reset so it cannot erase a newer standalone snapshot.
         await sendDataToWindow(STORE_STREAM, ++_streamVer, {});
@@ -558,6 +542,7 @@ const Socket = {
         _screenRefreshIntervalId = setInterval(requestScreens, SCREEN_REFRESH_INTERVAL);
     },
     exit: async () => {
+        stopLayoutTiming();
         exiting = true;
         ++streamGeneration;
         await standaloneAccount?.stop();

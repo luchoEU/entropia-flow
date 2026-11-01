@@ -31,7 +31,13 @@ class GameLogHistory implements IGameLogHistory {
     private lastLootDateTime: number
     private lastKillLootTime: number
     private timeout: NodeJS.Timeout
+    private timingPendingSince?: number
     private listeners: ((gameLog: GameLogData) => Promise<void>)[] = []
+    constructor(private readonly timing?: (stage: string, duration: number) => void) {}
+
+    private record(stage: string, started: number): void {
+        try { this.timing?.(stage, performance.now() - started) } catch { /* Diagnostics are optional. */ }
+    }
 
     public getGameLog(): GameLogData { return this.gameLog }
     public async setGameLog(gameLog: GameLogData): Promise<void> {
@@ -48,9 +54,9 @@ class GameLogHistory implements IGameLogHistory {
     }
 
     private async notifyChanged(): Promise<void> {
-        for (const listener of this.listeners) {
-            await listener(this.gameLog);
-        }
+        const started = performance.now()
+        try { for (const listener of this.listeners) await listener(this.gameLog) }
+        finally { this.record('log.notify', started) }
     }
 
     public async clearSession(): Promise<void> {
@@ -60,14 +66,21 @@ class GameLogHistory implements IGameLogHistory {
     }
 
     public async onLines(lines: GameLogLine[]): Promise<void> {
-        if (this.timeout)
+        const started = performance.now()
+        if (this.timingPendingSince === undefined) this.timingPendingSince = started
+        if (this.timeout) {
+            try { this.timing?.('log.debounce-reset', 0) } catch { /* Diagnostics are optional. */ }
             clearTimeout(this.timeout)
+        }
 
         for (const line of lines)
             await this.processLine(line)
 
+        this.record('log.process', started)
         this.timeout = setTimeout(async () => { // use timeout to process all lines in websocket queue before sending to view
             this.timeout = undefined
+            if (this.timingPendingSince !== undefined) this.record('log.debounce', this.timingPendingSince)
+            this.timingPendingSince = undefined
             await this.notifyChanged()
         }, 100)
     }

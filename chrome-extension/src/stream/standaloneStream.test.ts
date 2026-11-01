@@ -10,6 +10,34 @@ import MockApiStorage from '../chrome/mockApiStorage'
 import type IStorageArea from '../chrome/IStorageArea'
 
 describe('standalone stream publisher', () => {
+    it('records stage durations without including game data or changing persisted results', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = {}
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        const samples: Array<[string, number]> = []
+        const logStorage = new GameLogStorage(area)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {}, logStorage, (stage, duration) => { samples.push([stage, duration]) })
+        await stream.initialize()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Shrapnel x (23362) Value: 2.33 PED')
+        await new Promise(resolve => setTimeout(resolve, 150))
+        await stream.tick()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((await logStorage.get()).loot[0].quantity).toBe(23362)
+        expect(samples.map(([stage]) => stage)).toEqual(expect.arrayContaining(['log.parse', 'log.process', 'log.debounce', 'log.notify', 'log.storage', 'stream.calculate', 'stream.delta']))
+        expect(samples.every(([, duration]) => Number.isFinite(duration) && duration >= 0)).toBe(true)
+        expect(JSON.stringify(samples)).not.toContain('Shrapnel')
+    })
     it('resets the baseline and persisted game log to start a new session', async () => {
         // ============================================================================
         // ARRANGE

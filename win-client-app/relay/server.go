@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 
 	"github.com/gorilla/websocket"
@@ -261,11 +262,18 @@ func (s *Server) Start(argPort int) error {
 	http.HandleFunc("/", s.handleWebSocket)
 
 	port := argPort
-	if (port == 0) {
+	if port == 0 {
 		port = s.configService.Get().WebSocketPort
 	}
-	listenAddr := fmt.Sprintf(":%d", port)
+	listenAddr := relayListenAddress(port)
 
 	log.Printf("[server] Server listening on %s", listenAddr)
 	return http.ListenAndServe(listenAddr, nil)
+}
+
+func relayListenAddress(port int) string {
+	if os.Getenv("ENTROPIA_FLOW_LOOPBACK") == "1" {
+		return fmt.Sprintf("127.0.0.1:%d", port)
+	}
+	return fmt.Sprintf(":%d", port)
 }

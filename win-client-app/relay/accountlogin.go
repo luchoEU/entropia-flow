@@ -21,7 +21,7 @@ func runAccountLogin(session *AccountSession) (string, error) {
 	if err != nil {
 		return "", errors.New("login host unavailable")
 	}
-	cmd := exec.Command(filepath.Join(filepath.Dir(executable), "login", "AccountLogin.exe"), strconv.Itoa(os.Getpid()))
+	cmd := exec.Command(filepath.Join(filepath.Dir(executable), "login", loginHostName()), strconv.Itoa(os.Getpid()))
 	return runAccountLoginProcess(session, cmd)
 }
 

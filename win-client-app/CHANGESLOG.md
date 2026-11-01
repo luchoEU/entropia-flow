@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # Version 0.2.0-dev.103 - [Unreleased]
 
+### Added
+- Add a local macOS standalone development client using shared client and relay logic.
+- Record bounded standalone layout timing summaries to help diagnose delayed updates.
+
 ### Fixed
 - Prevent duplicate tray entries when the standalone sign-in action disappears.
 

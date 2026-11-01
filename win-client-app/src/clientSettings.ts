@@ -50,11 +50,14 @@ function resolveManifestUrl(settings: ClientSettings, isDevMode: boolean, overri
 }
 
 async function readClientSettings(): Promise<ClientSettings> {
+    const defaults = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin'
+        ? { ...DEFAULT_CLIENT_SETTINGS, operatingMode: 'standalone' as const, autoUpdateEnabled: false }
+        : DEFAULT_CLIENT_SETTINGS;
     try {
         const data = await Neutralino.storage.getData(STORE_CLIENT_SETTINGS);
-        return normalizeClientSettings(JSON.parse(data));
+        return normalizeClientSettings({ ...defaults, ...JSON.parse(data) });
     } catch {
-        return { ...DEFAULT_CLIENT_SETTINGS };
+        return { ...defaults };
     }
 }
 
