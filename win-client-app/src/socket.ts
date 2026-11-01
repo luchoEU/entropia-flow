@@ -179,6 +179,9 @@ async function connectWebSocket() {
         const message = parseAndLogMessage(event.data);
         if (!acceptRelayMessage(operatingMode, message)) return;
         switch (message.type) {
+            case 'window-messages-ready':
+                void pollWindowMessages();
+                break;
             case 'refined-markup-result': {
                 const { requestId, error } = message.data ?? {};
                 if (typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
@@ -318,12 +321,13 @@ let waitingForIdentify = false;
 const messageKeyStart = interpolate(STORE_MESSAGE, '');
 const voiceRequestOrder = new VoiceRequestOrder();
 let _pollingMessages = false;
-const _pollIntervalId = setInterval(async () => {
-    if (_pollingMessages) return; // prevent overlapping executions
+let _pollMessagesAgain = false;
+async function pollWindowMessages(): Promise<void> {
+    if (_pollingMessages) { _pollMessagesAgain = true; return; }
     _pollingMessages = true;
     try {
         const msgKeys = await Neutralino.storage.getKeys();
-        const messageKeys = msgKeys.filter(key => key.startsWith(messageKeyStart));
+        const messageKeys = msgKeys.filter(key => key.startsWith(messageKeyStart)).sort();
         for (const key of messageKeys) {
             const messageJson = await Neutralino.storage.getData(key);
             await Neutralino.storage.setData(key, null!);
@@ -481,7 +485,9 @@ const _pollIntervalId = setInterval(async () => {
         }
     } catch {} // fails when there are no keys
     _pollingMessages = false;
-}, 200);
+    if (_pollMessagesAgain) { _pollMessagesAgain = false; void pollWindowMessages(); }
+}
+const _pollIntervalId = setInterval(() => { void pollWindowMessages(); }, 200);
 
 async function startRelayIfNotRunning() {
     await initializeWebSocketData();

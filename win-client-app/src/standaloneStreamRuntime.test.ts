@@ -9,6 +9,32 @@ import { createStandaloneStream } from '../../chrome-extension/src/stream/standa
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
 
 describe('standalone stream runtime', () => {
+    it('recalculates a changed layout after an already running update finishes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void;
+        const slow = new Promise<void>(resolve => { release = resolve; });
+        let ticks = 0;
+        const publisher = { initialize: async () => {}, tick: async () => { ticks++; if (ticks === 2) await slow; return true; },
+            changeState: async () => {}, setLayoutStyles: () => {}, setUsedLayouts: () => {} };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {});
+        await runtime.start();
+        const running = (runtime as any).tick();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const action = runtime.command('change-state', { layoutId: 'globals', key: { viewMode: 'all' } });
+        release(); await Promise.all([running, action]);
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ticks).toBe(3);
+    });
     it('persists the latest rapid Globals selection and publishes its result', async () => {
         // ============================================================================
         // ARRANGE

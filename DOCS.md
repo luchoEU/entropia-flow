@@ -161,6 +161,11 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/liveVoiceProtocol.test.ts](win-client-app/src/liveVoiceProtocol.test.ts) | Live voice authentication and protocol coverage |
 | [win-client-app/src/windowDataPublisher.ts](win-client-app/src/windowDataPublisher.ts) | Ordered publication of shared window data and versions |
 | [win-client-app/src/windowDataPublisher.test.ts](win-client-app/src/windowDataPublisher.test.ts) | Startup publication race and recovery coverage |
+| [win-client-app/src/windowWake.ts](win-client-app/src/windowWake.ts) | Relay wake signal for pending Mac window messages |
+| [win-client-app/src/windowWake.test.ts](win-client-app/src/windowWake.test.ts) | Window-message wake and connection coverage |
+| [win-client-app/src/messages.test.ts](win-client-app/src/messages.test.ts) | Ordered window action queue coverage |
+| [win-client-app/src/windowLayoutRegistry.ts](win-client-app/src/windowLayoutRegistry.ts) | Active and restored overlay layout registration |
+| [win-client-app/src/windowLayoutRegistry.test.ts](win-client-app/src/windowLayoutRegistry.test.ts) | Restored overlay registration and replay coverage |
 | [win-client-app/src/streamAvailability.ts](win-client-app/src/streamAvailability.ts) | Stream window loading and connection-state coordination |
 | [win-client-app/src/streamAvailability.test.ts](win-client-app/src/streamAvailability.test.ts) | Startup and disconnect availability regression coverage |
 | [win-client-app/src/modeRouting.ts](win-client-app/src/modeRouting.ts) | Isolation of extension traffic in standalone mode |

@@ -4,12 +4,13 @@ import { sendInitMessageToWindow } from "./messages";
 import { sendMessageToRelay } from "./socket";
 import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
+import { WindowLayoutRegistry } from './windowLayoutRegistry';
 
-const usedLayouts: Record<number, string> = {};
+const usedLayouts = new WindowLayoutRegistry(ids => sendMessageToRelay('used-layouts', ids));
 let _gcIntervalId: ReturnType<typeof setInterval>;
 
 function sendUsedLayouts() {
-    sendMessageToRelay("used-layouts", Array.from(new Set(Object.values(usedLayouts))));
+    usedLayouts.publish();
 }
 
 type WindowData = {
@@ -24,8 +25,7 @@ type WindowData = {
 }
 
 async function layoutChanged(pid: number, layoutId: string) {
-    usedLayouts[pid] = layoutId;
-    sendUsedLayouts();
+    usedLayouts.set(pid, layoutId);
 }
 
 async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string) {
@@ -81,7 +81,8 @@ async function openSettingsWindow() {
 let _initWindowData: WindowData[] = [];
 async function identifyWindow(pid: number) {
     const initData = _initWindowData.pop();
-    sendInitMessageToWindow(pid, initData);
+    usedLayouts.restore(pid, initData);
+    await sendInitMessageToWindow(pid, initData);
 }
 
 async function openLastGameWindows() {
@@ -122,8 +123,7 @@ async function openLastGameWindows() {
                 if (Date.now() - parsed.time > 60000) {
                     await Neutralino.storage.setData(key, null!);
                     const pid = parseInt(key.split('-')[1]);
-                    delete usedLayouts[pid];
-                    sendUsedLayouts();
+                    usedLayouts.remove(pid);
                 }
             }
         } catch {} // fails when there are no keys

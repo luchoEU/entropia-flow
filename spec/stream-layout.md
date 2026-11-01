@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.1.0 | **Last modified:** 2026-11-01
+**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.2.0 | **Last modified:** 2026-11-01
 
 ## Purpose
 
@@ -36,7 +36,9 @@ Exported layouts also contain a `schema` version; image and parameter IDs are om
 - Layouts can declare shared formula module dependencies. Their evaluation and error behavior are specified in [Stream formula modules](stream-formula-module.md).
 - Layout-scoped state supports interactive overlay controls and is retained with the layout.
 - Standalone overlay controls must promptly apply and display their resulting state and calculated content, including when the main Mac client window is inactive. Background scheduling must not add a separate long delay for each saved layout; retain responsiveness without blocking other client work. Preserve ordering and persistence of rapid actions, and report failures instead of showing an unconfirmed state indefinitely.
+- Deliver overlay actions and refresh their calculated results promptly when the main client is inactive, without depending on background-throttled polling for each stage. Restored overlays must be registered as active after startup and runtime replacement so their layout data is published without further user interaction.
 - Verify Globals All, Mine, and Pin actions with a populated game log and the standard built-in layouts on the Mac, with the main window both active and inactive. Measure click-to-visible-result time and the calculation and scheduling stages; target under one second for ordinary actions on the development Mac, and report conditions and any unmet target. Cover action ordering, persistence, and scheduling with meaningful automated tests; do not expose game-log content in diagnostics.
+- Test restored overlays and runtime replacement, and measure action delivery and publication separately from the actual visible update. If a window cannot be captured, report that limitation rather than treating publication time as click-to-visible latency.
 
 ## Layout management and editor
 

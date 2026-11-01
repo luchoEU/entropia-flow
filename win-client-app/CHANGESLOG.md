@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record bounded standalone layout timing summaries to help diagnose delayed updates.
 
 ### Fixed
+- Deliver Mac overlay actions promptly in the background and restore active layouts after restarting.
 - Keep overlay controls responsive when the macOS client runs in the background.
 - Show Globals in standalone mode before account sign-in and preserve macOS log paths selected in Settings.
 - Let macOS client windows use ordinary window ordering instead of staying above other apps.

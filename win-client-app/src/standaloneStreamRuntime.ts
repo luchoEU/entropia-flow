@@ -221,7 +221,7 @@ class StandaloneStreamRuntime {
             default: return false;
         }
         if (['create-layout', 'import-layout', 'clone-layout', 'delete-layout', 'restore-layout', 'permanently-delete-layout'].includes(type)) await this.refreshDesignStyles();
-        await this.tick();
+        await this.tick(true);
         return true;
     }
 
@@ -238,7 +238,10 @@ class StandaloneStreamRuntime {
         if (notices.length) await this.designSystems.setNotice(notices.join(' '));
     }
 
-    private async tick(): Promise<void> {
+    private async tick(waitForPending = false): Promise<void> {
+        if (waitForPending) {
+            while (this.tickPending) await this.tickPending.catch(() => {});
+        }
         if (!this.active || !this.publisher || this.tickPending || this.resettingSession) return;
         const publisher = this.publisher;
         const pending = (async () => { await publisher.tick(); })();

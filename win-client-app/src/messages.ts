@@ -1,7 +1,15 @@
-// use storage for communication since Neutralino.events.broadcast does not work
+// Storage is the durable queue; a relay signal wakes the Mac client immediately.
 
 import { STORE_INIT, STORE_MESSAGE, STORE_VER } from "./const";
 import { interpolate } from "./utils";
+import { WindowWake } from './windowWake';
+
+const windowWake = new WindowWake(async () => {
+    try {
+        const port = Number(await Neutralino.storage.getData('wsPort'));
+        return Number.isInteger(port) && port > 0 && port <= 65535 ? port : 16522;
+    } catch { return 16522; }
+}, url => new WebSocket(url));
 
 function receiveUpdates(key: string, interval: number, callback: (data: any) => void, timing?: (readMs: number, gapMs: number) => void): ReturnType<typeof setInterval> {
     let ver: string | null = null;
@@ -28,8 +36,16 @@ function receiveUpdates(key: string, interval: number, callback: (data: any) => 
     }, interval);
 }
 
+let messageWrites: Promise<void> = Promise.resolve();
+let messageSequence = 0;
 function sendMessageToMain(type: string, payload: any, to: string = 'entropia-flow-client'): Promise<void> {
-    return Neutralino.storage.setData(interpolate(STORE_MESSAGE, Math.floor(Math.random() * 1000000).toString()), JSON.stringify({ type, payload, to }));
+    const key = `${Date.now().toString().padStart(13, '0')}-${String(++messageSequence).padStart(10, '0')}-${Math.floor(Math.random() * 1000000)}`;
+    const write = messageWrites.then(async () => {
+        await Neutralino.storage.setData(interpolate(STORE_MESSAGE, key), JSON.stringify({ type, payload, to }));
+        if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') void windowWake.notify().catch(() => {});
+    });
+    messageWrites = write.catch(() => {});
+    return write;
 }
 
 function sendInitMessageToWindow(pid: number, payload?: any) {
