@@ -4,6 +4,7 @@ import type { StreamStateIn } from '../../chrome-extension/src/view/application/
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
+import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
 import { validateCss, validateNoAutoplay } from './overlayValidation';
 import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
 import { getUsedVariablesInTemplate } from '../../chrome-extension/src/stream/templateVariables';
@@ -38,7 +39,15 @@ class StandaloneStreamStorage {
     }
 
     async loadItems() {
-        return this.area.get(STORAGE_VIEW_ITEMS);
+        const saved = await this.area.get(STORAGE_VIEW_ITEMS);
+        return saved ?? defaultRefinedItems();
+    }
+
+    async saveRefinedMarkup(name: string, value: string, unit: string): Promise<void> {
+        await this.mutate(async () => {
+            const current = await this.loadItems() as Parameters<typeof updateRefinedMarkup>[0];
+            await this.area.set(STORAGE_VIEW_ITEMS, updateRefinedMarkup(current, name, value, unit));
+        });
     }
 
     async loadStream(): Promise<StreamStateIn> {
@@ -54,7 +63,7 @@ class StandaloneStreamStorage {
                 existing.layouts[id] = { ...saved, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, specification: saved.specification ?? builtin.specification };
             }
-            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables']) {
+            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined']) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

@@ -16,6 +16,7 @@ import {
     PORT_NAME_BACK_VIEW,
     STORAGE_TAB_CONTENTS,
     STORAGE_TAB_VIEWS,
+    STORAGE_VIEW_ITEMS,
     MSG_NAME_SET_WEB_SOCKET_URL,
     MSG_NAME_LOADING,
     MSG_NAME_REMAINING_SECONDS,
@@ -150,6 +151,21 @@ async function wiring(
                 await gameLogParser.onMessage(dataUnescaped)
                 await refreshManager.onLogMessageReceived()
                 break;
+            case "refined-markup": {
+                const { requestId, name, value, unit } = msg.data ?? {}
+                if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
+                try {
+                    if (!apiStorage.saveRefinedMarkup) throw new Error('Markup saving is unavailable')
+                    await apiStorage.saveRefinedMarkup(name, value, unit)
+                    await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
+                    await streamDataBuilder.tick()
+                    await viewTabManager.sendDispatch(`refined-markup:${JSON.stringify({ name, value, unit })}`)
+                    await webSocketClient.send('refined-markup-result', { requestId })
+                } catch (error) {
+                    await webSocketClient.send('refined-markup-result', { requestId, error: error instanceof Error ? error.message : String(error) })
+                }
+                break
+            }
             case "dispatch":
                 await viewTabManager.sendDispatch(msg.data)
                 break;

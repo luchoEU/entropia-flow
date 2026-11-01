@@ -4,6 +4,7 @@ import StreamViewDiv from "./StreamViewDiv"
 import reactElementToVNode from "./ReactToSnabb"
 import loadBackground from "./background"
 import { toCamelCase } from '../common/css'
+import { fitRefinedCalculatorViewport, setupRefinedCalculator } from './refinedCalculator'
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
 
@@ -44,7 +45,7 @@ const STREAM_ID = 'stream'
 let isRendering = false;
 let previousView: string | object | undefined;
 let previousRoot: HTMLElement | undefined;
-export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize): Promise<StreamRenderSize | null> {
+export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
     }
@@ -103,6 +104,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
 
         restoreLayoutSearch(streamElement, searchState);
         setupLayoutSearch(streamElement);
+        setupRefinedCalculator(streamElement, String(view), single.data.inventoryMarkups as any, saveMarkup);
         previousView = view;
         previousRoot = streamElement;
 
@@ -113,6 +115,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         let size: StreamRenderSize | null = null;
         const contentElement: HTMLElement | null = streamElement.querySelector('.layout-root');
         if (contentElement) {
+            fitRefinedCalculatorViewport(contentElement, userSize, scale);
             const calc = (v: number, min?: number): number => Math.max(min ?? 0, scale ? v * scale : v);
             size = {
                 width: calc(contentElement.offsetWidth, minSize?.width),

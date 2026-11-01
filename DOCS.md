@@ -52,9 +52,14 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json) | Built-in skills overlay and specification |
 | [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay and specification |
 | [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay and specification |
+| [chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json) | Refined calculator overlay and self-contained specification |
 | [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |
 | [chrome-extension/src/stream/standaloneVariableTypes.test.ts](chrome-extension/src/stream/standaloneVariableTypes.test.ts) | Variable description privacy coverage |
 | [chrome-extension/src/stream/templateVariables.ts](chrome-extension/src/stream/templateVariables.ts) | Mustache variable parsing independent of HTML sanitization |
+| [chrome-extension/src/stream/refinedCalculator.test.ts](chrome-extension/src/stream/refinedCalculator.test.ts) | Refined calculator defaults, validation, and persistence coverage |
+| [chrome-extension/src/stream/refinedMarkup.test.ts](chrome-extension/src/stream/refinedMarkup.test.ts) | Refined backend markup validation coverage |
+| [chrome-extension/src/stream/refinedMarkup.ts](chrome-extension/src/stream/refinedMarkup.ts) | Validation and backend update of refined material markups |
+| [chrome-extension/src/stream/refinedCalculator.ts](chrome-extension/src/stream/refinedCalculator.ts) | Refined calculator interaction, calculations, and local state |
 | [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
 | [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
 | [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts, built-in specifications, and state for both runtimes |
@@ -72,6 +77,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/overlayValidation.test.ts](win-client-app/src/overlayValidation.test.ts) | CSS structural validation coverage |
 | [win-client-app/src/overlayDesignSystems.ts](win-client-app/src/overlayDesignSystems.ts) | Standalone overlay design-system storage, palettes, and lifecycle |
 | [win-client-app/src/overlayDesignSystems.test.ts](win-client-app/src/overlayDesignSystems.test.ts) | Design-system transfer, history, fallback, and protection tests |
+| [win-client-app/src/refinedMarkupBridge.ts](win-client-app/src/refinedMarkupBridge.ts) | Acknowledged Windows refined markup requests |
 | [win-client-app/src/layoutManager.ts](win-client-app/src/layoutManager.ts) | Standalone layout transfer and trash manager |
 | [win-client-app/resources/layoutManager.html](win-client-app/resources/layoutManager.html) | Standalone layout manager window shell |
 | [win-client-app/src/clientDesignTheme.ts](win-client-app/src/clientDesignTheme.ts) | Selected design system and palette styling for client layout surfaces |
@@ -81,6 +87,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Standalone specification and conversation windows |
 | [win-client-app/resources/layoutEditor.html](win-client-app/resources/layoutEditor.html) | Standalone layout editor window shell |
 | [win-client-app/resources/css/layoutEditor.css](win-client-app/resources/css/layoutEditor.css) | Standalone layout editor styling |
+| [win-client-app/src/binaryUpdate.ts](win-client-app/src/binaryUpdate.ts) | Supervised full-update download, validation, and extraction |
+| [win-client-app/src/binaryUpdate.test.ts](win-client-app/src/binaryUpdate.test.ts) | Full-update startup, monitoring, and progress regression coverage |
 | [win-client-app/src/resourceUpdater.ts](win-client-app/src/resourceUpdater.ts) | Streamed Windows resource download and protected replacement |
 | [win-client-app/src/resourceUpdater.test.ts](win-client-app/src/resourceUpdater.test.ts) | Resource download and replacement failure coverage |
 | [win-client-app/src/updateProgressView.ts](win-client-app/src/updateProgressView.ts) | Windows-style update progress presentation |

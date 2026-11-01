@@ -50,6 +50,39 @@ describe('standalone stream runtime', () => {
         expect(sent.some(delta => delta.layouts?.['entropiaflow.default']?.cssTemplate?.includes('--color-text:'))).toBe(true);
     });
 
+    it('persists a refined markup and republishes it only after the backend accepts it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const area = new StandaloneStorage(storage, 'stream');
+        const api = new StandaloneStreamStorage(area);
+        const sent: any[] = [];
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+            new StandaloneStorage(storage, 'signed-out'), async delta => { sent.push(delta); });
+        await runtime.start();
+        await runtime.command('used-layouts', ['entropiaflow.refined']);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('refined-markup', { name: 'Force Nexus', value: '123', unit: '%' });
+        const saved = await api.loadItems() as any;
+        const failure = runtime.command('refined-markup', { name: 'Force Nexus', value: 'bad', unit: '%' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(failure).rejects.toThrow('valid markup');
+        expect(saved.map['Force Nexus'].markup.value).toBe('123');
+        expect((await api.loadItems() as any).map['Force Nexus'].markup.value).toBe('123');
+        expect(sent.some(delta => delta.commonData?.inventoryMarkups?.['Force Nexus']?.value === '123')).toBe(true);
+        await runtime.stop();
+    });
+
     it('publishes a new baseline to an already running standalone stream', async () => {
         // ============================================================================
         // ARRANGE

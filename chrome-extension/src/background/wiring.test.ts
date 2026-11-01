@@ -286,6 +286,45 @@ describe('full', () => {
     })
 
     describe('client', () => {
+        test('acknowledges a persisted refined markup and notifies open views', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const save = jest.fn().mockResolvedValue(undefined)
+            ;(apiStorage as any).saveRefinedMarkup = save
+            await doWiring()
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'refined-markup', data: { requestId, name: 'Force Nexus', value: '120', unit: '%' } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(save).toHaveBeenCalledWith('Force Nexus', '120', '%')
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('refined-markup-result', { requestId })
+            expect(viewPort.sendMock).toHaveBeenCalledWith(MSG_NAME_ACTION_VIEW, { action: 'refined-markup:{"name":"Force Nexus","value":"120","unit":"%"}' })
+        })
+
+        test('acknowledges a refined markup backend failure to the Windows client', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const save = jest.fn().mockRejectedValue(new Error('storage unavailable'))
+            ;(apiStorage as any).saveRefinedMarkup = save
+            await doWiring()
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'refined-markup', data: { requestId, name: 'Force Nexus', value: '120', unit: '%' } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(save).toHaveBeenCalledWith('Force Nexus', '120', '%')
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('refined-markup-result', { requestId, error: 'storage unavailable' })
+        })
+
         test('when dispatch is received it is dispatched', async () => {
             await doWiring()
             await webSocketClient.onMessage({ type: 'dispatch', data: 'test' })

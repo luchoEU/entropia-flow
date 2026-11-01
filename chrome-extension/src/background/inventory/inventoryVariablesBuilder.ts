@@ -34,7 +34,7 @@ class InventoryVariablesBuilder implements StreamVariablesBuilder {
                 showMarkup: state.last?.showMarkup ?? false
             } as unknown as StreamRenderValue, description: 'Session exclusions and manual PED adjustments' },
             { name: 'inventoryMarkups', value: Object.fromEntries(Object.entries(state.items?.map ?? {})
-                .map(([name, item]) => [name, item.markup ?? {}])) as StreamRenderValue, description: 'Item markup settings by name' },
+                .map(([name, item]) => [name, { ...(item.markup ?? {}), ...(item.refined?.kValue !== undefined ? { kValue: item.refined.kValue } : {}) }])) as StreamRenderValue, description: 'Item markup settings by name' },
             { name: 'inventoryAvatarName', value: newest?.avatarName ?? '', description: 'Avatar name from the latest inventory' }
         ]
     }

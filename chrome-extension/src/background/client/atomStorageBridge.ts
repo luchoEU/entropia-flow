@@ -10,6 +10,9 @@ import {
   STORAGE_VIEW_STREAM
 } from '../../common/const'
 import pako from 'pako'
+import { refinedInitialMap } from '../../view/application/helpers/items'
+import { updateRefinedMarkup } from '../../stream/refinedMarkup'
+import { compress } from '../../view/application/atoms/compressionUtils'
 
 /**
  * Atom Storage Bridge
@@ -27,6 +30,25 @@ import pako from 'pako'
  * - Background worker gets read-only access to atom-managed state
  */
 class AtomStorageBridge implements IApiStorage {
+  private markupWrites: Promise<void> = Promise.resolve()
+
+  async saveRefinedMarkup(name: string, value: string, unit: string): Promise<void> {
+    const write = this.markupWrites.then(async () => {
+      const previous = await SYNC_STORAGE.get(STORAGE_VIEW_ITEMS)
+      const next = updateRefinedMarkup(this._uncompress(previous) ?? { map: JSON.parse(JSON.stringify(refinedInitialMap)) }, name, value, unit)
+      const cached = await LOCAL_STORAGE.get(STORAGE_VIEW_ITEMS)
+      const item = next.map[name]
+      await SYNC_STORAGE.set(STORAGE_VIEW_ITEMS, compress(next))
+      try {
+        await LOCAL_STORAGE.set(STORAGE_VIEW_ITEMS, { ...cached, map: { ...cached?.map, [name]: { ...cached?.map?.[name], ...item, web: cached?.map?.[name]?.web } } })
+      } catch (error) {
+        await SYNC_STORAGE.set(STORAGE_VIEW_ITEMS, previous)
+        throw error
+      }
+    })
+    this.markupWrites = write.catch(() => {})
+    return write
+  }
   async loadLast(): Promise<LastRequiredState> {
     const persisted = await SYNC_STORAGE.get(STORAGE_VIEW_LAST)
 
@@ -50,7 +72,7 @@ class AtomStorageBridge implements IApiStorage {
 
   async loadItems(): Promise<ItemsState> {
     const compressedState = await SYNC_STORAGE.get(STORAGE_VIEW_ITEMS)
-    return this._uncompress(compressedState)
+    return this._uncompress(compressedState) ?? { map: JSON.parse(JSON.stringify(refinedInitialMap)) }
   }
 
   async loadStream(): Promise<StreamStateIn> {

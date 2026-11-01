@@ -5,12 +5,17 @@ Neutralino.init();
 
 Neutralino.events.on('ready', () => {
     let _lastData = '';
-    setInterval(async () => {
+    const timer = setInterval(async () => {
         try {
             const data = await Neutralino.storage.getData(STORE_UPDATE_PROGRESS);
             if (data === _lastData) return;
             _lastData = data;
-            updateProgressView(document, JSON.parse(data));
+            const progress = JSON.parse(data);
+            updateProgressView(document, progress);
+            if (progress.close === true) {
+                clearInterval(timer);
+                await Neutralino.app.exit();
+            }
         } catch {}
     }, 300);
 });

@@ -6,7 +6,7 @@ import { statusAtom } from './status'
 import { inventoryListAtom } from './history'
 import { lastTimestampAtom, initializeLastAtom } from './last'
 import { rawInventoryItemsAtom } from './inventory'
-import { initializeItemsAtom } from './items'
+import { initializeItemsAtom, itemsMapAtom } from './items'
 import messagesApi from '../../services/api/messages'
 import { ViewState, ViewDispatch, ViewNotification, ItemData } from '../../../common/state'
 import { ItemOwned } from '../state/inventory'
@@ -102,6 +102,11 @@ export const initializeAppAtom = atom(
         },
         // Action view handler
         async (m: ViewDispatch) => {
+          if (m.action?.startsWith('refined-markup:')) {
+            const { name, value, unit } = JSON.parse(m.action.slice('refined-markup:'.length))
+            const items = get(itemsMapAtom)
+            if (items[name]) set(itemsMapAtom, { ...items, [name]: { ...items[name], markup: { ...items[name].markup, value, unit } } })
+          }
           if (m.action === 'flowSetLast') {
             await set(createNewSessionAtom)
           }

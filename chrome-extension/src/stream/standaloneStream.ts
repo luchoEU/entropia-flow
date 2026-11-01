@@ -13,7 +13,7 @@ import type IStorageArea from '../chrome/IStorageArea'
 import { BackgroundVariablesBuilder } from './backgroundVariablesBuilder'
 import { getLogoUrl } from './backgroundGetLogo'
 import { Role, ROLES } from '../view/application/state/role'
-import { STORAGE_VIEW_STREAM } from '../common/const'
+import { STORAGE_VIEW_STREAM, STORAGE_VIEW_ITEMS } from '../common/const'
 import type { StreamSavedLayout } from './data'
 import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
 
@@ -65,6 +65,10 @@ class StandaloneStream {
 
     setLayoutStyles(styles: Record<string, string>): void {
         this.builder.setLayoutStyles(styles)
+    }
+
+    async refreshItems(): Promise<void> {
+        await this.builder.updateState(STORAGE_VIEW_ITEMS)
     }
 
     async refreshLayouts(): Promise<void> {

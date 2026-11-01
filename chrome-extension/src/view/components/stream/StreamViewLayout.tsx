@@ -1,6 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
 import ReactDOM from "react-dom"
 import { StreamRenderSingle, StreamRenderSize } from "../../../stream/data"
+import { getDefaultStore } from "jotai"
+import { streamActionAtom } from "../../application/atoms/streamActions"
+import { setupRefinedCalculator } from "../../../stream/refinedCalculator"
 import StreamViewDiv from "../../../stream/StreamViewDiv"
 import useBackground from "../hooks/UseBackground"
 import { executeStreamClickAction } from "../../application/helpers/streamClick"
@@ -44,6 +47,14 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
             root.removeEventListener('click', handleClick);
         };
     }, [shadowReady]);
+
+    useLayoutEffect(() => {
+        const root = shadowRootRef.current?.shadowRoot;
+        if (root) setupRefinedCalculator(root, layoutId, single.data.inventoryMarkups as any, async (name, value, unit) => {
+            const result = await getDefaultStore().set(streamActionAtom, { type: "markup", name, value, unit: unit as "%" | "/k" | "+" });
+            if ('error' in result) throw new Error(result.error);
+        });
+    }, [shadowReady, single, layoutId]);
 
     // Measure layout size after rendering
     useEffect(() => {

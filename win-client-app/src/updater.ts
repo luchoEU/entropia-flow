@@ -1,4 +1,5 @@
 import { installResourceUpdate } from './resourceUpdater';
+import { bounded, prepareBinaryUpdate } from './binaryUpdate';
 import { clientVersion, clientBinaryVersion, UPDATE_CHECK_INTERVAL, UPDATE_CHECK_INTERVAL_DEV, STORE_WINDOW, STORE_STREAM, STORE_SETTINGS, STORE_VER, STORE_UPDATE_PROGRESS } from './const';
 import { ClientSettings, resolveManifestUrl, readClientSettings, saveClientSettings, withInspectorEnabled } from './clientSettings';
 import { Socket } from './socket';
@@ -68,129 +69,85 @@ function isDismissedAndInCooldown(settings: ClientSettings, version: string): bo
     return Date.now() < d.nextCheckAfter;
 }
 
-async function writeProgress(pct: number, status: string): Promise<void> {
-    await Neutralino.storage.setData(STORE_UPDATE_PROGRESS, JSON.stringify({ pct, status }));
+async function writeProgress(pct: number, status: string, close = false): Promise<void> {
+    await Neutralino.storage.setData(STORE_UPDATE_PROGRESS, JSON.stringify({ pct, status, ...(close ? { close: true } : {}) }));
 }
 
 async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise<void> {
-    const tmp = (await Neutralino.os.execCommand('cmd /c echo %TEMP%')).stdOut.trim();
-    const zipPath = `${tmp}\\EntropiaFlowUpdate.zip`;
-    const extractDir = `${tmp}\\EntropiaFlowUpdate`;
-    const appDir = NL_PATH.replace(/\//g, '\\').replace(/\\$/, '');
-    const psPath = `${tmp}\\entropia_updater.ps1`;
-    const downloadScriptPath = `${tmp}\\entropia_download.ps1`;
-    const progressFile = `${tmp}\\entropia_download_progress.txt`;
-
-    const clientSettings = await readClientSettings();
-    await Neutralino.window.create('/update.html', withInspectorEnabled({
-        title: 'Entropia Flow Update',
-        icon: '/resources/img/appIcon.png',
-        width: 400,
-        height: 160,
-        minWidth: 400,
-        minHeight: 160,
-        center: true,
-        alwaysOnTop: true,
-        hidden: false,
-        exitProcessOnClose: false,
-    } as any, clientSettings));
-
-    await writeProgress(0, 'Downloading...');
-
-    const downloadScript = [
-        `$url = '${manifest.binaryURL}'`,
-        `$outfile = '${zipPath}'`,
-        `$progressFile = '${progressFile}'`,
-        `try {`,
-        `    $req = [System.Net.HttpWebRequest]::Create($url)`,
-        `    $resp = $req.GetResponse()`,
-        `    $total = $resp.ContentLength`,
-        `    $inStream = $resp.GetResponseStream()`,
-        `    $outStream = [System.IO.File]::OpenWrite($outfile)`,
-        `    $buf = New-Object byte[] 65536`,
-        `    $downloaded = 0`,
-        `    do {`,
-        `        $read = $inStream.Read($buf, 0, $buf.Length)`,
-        `        if ($read -le 0) { break }`,
-        `        $outStream.Write($buf, 0, $read)`,
-        `        $downloaded += $read`,
-        `        if ($total -gt 0) { [System.IO.File]::WriteAllText($progressFile, [int]($downloaded * 100 / $total)) }`,
-        `    } while ($true)`,
-        `    $outStream.Close(); $inStream.Close()`,
-        `    [System.IO.File]::WriteAllText($progressFile, 'DONE')`,
-        `} catch {`,
-        `    [System.IO.File]::WriteAllText($progressFile, "ERROR:$($_.Exception.Message)")`,
-        `}`,
-    ].join('\n');
-
-    await Neutralino.filesystem.writeFile(downloadScriptPath, downloadScript);
-    await Neutralino.os.execCommand(`cmd /c del /f /q "${progressFile}" 2>nul`);
-    // Use Start-Process inside PS to truly detach — cmd /c start /B can silently fail with no console
-    await Neutralino.os.execCommand(
-        `powershell -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Start-Process powershell -ArgumentList '-WindowStyle Hidden -ExecutionPolicy Bypass -File \\"${downloadScriptPath}\\"' -WindowStyle Hidden"`
-    );
-
-    await new Promise<void>((resolve, reject) => {
-        let noFileCount = 0;
-        const interval = setInterval(async () => {
-            try {
-                const result = await Neutralino.os.execCommand(`cmd /c type "${progressFile}" 2>nul`);
-                const text = result.stdOut.trim();
-                if (!text) {
-                    noFileCount++;
-                    if (noFileCount > 30) { // 15 seconds with no file written
-                        clearInterval(interval);
-                        reject(new Error('Download failed to start — check that the update server is reachable at:\n' + manifest.binaryURL));
-                    }
-                    return;
-                }
-                noFileCount = 0;
-                if (text === 'DONE') {
-                    clearInterval(interval);
-                    resolve();
-                } else if (text.startsWith('ERROR:')) {
-                    clearInterval(interval);
-                    reject(new Error(text.slice(6)));
-                } else {
-                    const pct = parseInt(text) || 0;
-                    await writeProgress(pct, `Downloading... ${pct}%`);
-                }
-            } catch {}
-        }, 500);
-    }).catch(async (err: any) => {
-        await writeProgress(0, `Failed: ${err.message || String(err)}`).catch(() => {});
-        throw err;
-    });
-
-    await writeProgress(100, 'Extracting...');
-    await Neutralino.os.execCommand(
-        `powershell -Command "if (Test-Path '${extractDir}') { Remove-Item '${extractDir}' -Recurse -Force }; Expand-Archive -Path '${zipPath}' -DestinationPath '${extractDir}' -Force"`
-    );
-
-    await writeProgress(100, 'Installing...');
-    const ps1 = [
-        `Start-Sleep -Seconds 2`,
-        `while (Get-Process -Name 'EntropiaFlowClient' -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 1 }`,
-        `Copy-Item -Path '${extractDir}\\*' -Destination '${appDir}' -Recurse -Force`,
-        `Remove-Item '${extractDir}' -Recurse -Force`,
-        `Remove-Item '${zipPath}' -ErrorAction SilentlyContinue`,
-        `Start-Process '${appDir}\\EntropiaFlowClient.exe'`,
-        `Remove-Item $MyInvocation.MyCommand.Path -ErrorAction SilentlyContinue`,
-    ].join('\n');
-
-    await Neutralino.filesystem.writeFile(psPath, ps1);
-
-    const settings = await readClientSettings();
-    delete settings.updateDismissed;
-    await saveClientSettings(settings);
-
-    await Socket.exit();
-    await new Promise(r => setTimeout(r, 300));
-
-    await Neutralino.os.execCommand(
-        `cmd /c start "" /B powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File "${psPath}"`
-    );
-    await Neutralino.app.exit();
+    const operationMs = 15000;
+    const safeProgress = (pct: number, status: string) => bounded(writeProgress(pct, status), operationMs, 'Could not report update progress');
+    let installerId: number | undefined;
+    let workDir: string | undefined;
+    let handoffStarted = false;
+    const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
+    try {
+        const clientSettings = await bounded(readClientSettings(), operationMs, 'Could not read update settings');
+        // Clear a previous completion signal before the new progress window starts polling.
+        await safeProgress(0, 'Preparing...');
+        await bounded(Neutralino.window.create('/update.html', withInspectorEnabled({
+            title: 'Entropia Flow Update', icon: '/resources/img/appIcon.png', width: 400, height: 160,
+            minWidth: 400, minHeight: 160, center: true, alwaysOnTop: true, hidden: false,
+            exitProcessOnClose: false,
+        } as any, clientSettings)), operationMs, 'Could not open update progress');
+        const prepared = await prepareBinaryUpdate(manifest.binaryURL, safeProgress);
+        workDir = prepared.workDir;
+        const appDir = NL_PATH.replace(/\//g, '\\').replace(/\\+$/, '');
+        const installer = `${workDir}\\install.ps1`;
+        const ready = `${workDir}\\installer-ready`;
+        const script = [
+            `$ErrorActionPreference = 'Stop'`,
+            `$extract = ${quote(prepared.extractDir)}`, `$app = ${quote(appDir)}`,
+            `$work = ${quote(workDir)}`, `$ready = ${quote(ready)}`,
+            `[System.IO.File]::WriteAllText($ready, 'READY')`,
+            `while (Get-Process -Name 'EntropiaFlowClient' -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 1 }`,
+            `Copy-Item -Path (Join-Path $extract '*') -Destination $app -Recurse -Force`,
+            `Start-Process (Join-Path $app 'EntropiaFlowClient.exe')`,
+            `Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue`,
+        ].join('\n');
+        await bounded(Neutralino.filesystem.writeFile(installer, script), operationMs, 'Could not prepare installation');
+        const launching = Neutralino.os.spawnProcess(`powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${installer}"`);
+        let launcherTimedOut = false;
+        void launching.then(process => { if (launcherTimedOut) void Neutralino.os.updateSpawnedProcess(process.id, 'exit').catch(() => {}); }, () => {});
+        let process: { id: number };
+        try { process = await bounded(launching, operationMs, 'Could not start installation'); }
+        catch { launcherTimedOut = true; throw new Error('Could not start installation'); }
+        installerId = process.id;
+        const deadline = Date.now() + operationMs;
+        let isReady = false;
+        while (Date.now() < deadline) {
+            try { isReady = (await bounded(Neutralino.filesystem.readFile(ready), operationMs, 'Could not confirm installation')).trim() === 'READY'; }
+            catch (error) { if (!['NE_FS_FILRDER', 'NE_FS_NOPATHE'].includes((error as { code?: string })?.code ?? '')) throw new Error('Could not confirm installation'); }
+            if (isReady) break;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        if (!isReady) throw new Error('Could not confirm installation');
+        const settings = await bounded(readClientSettings(), operationMs, 'Could not read update settings');
+        delete settings.updateDismissed;
+        await bounded(saveClientSettings(settings), operationMs, 'Could not save update settings');
+        await bounded(writeProgress(100, 'Installing...', true), operationMs, 'Could not report update progress');
+        handoffStarted = true;
+        await Socket.exit();
+        // The progress window is another client process; allow it to consume the
+        // close signal so the detached installer can wait for all clients to exit.
+        await new Promise(resolve => setTimeout(resolve, 700));
+        await Neutralino.app.exit();
+    } catch (error) {
+        if (installerId !== undefined) await bounded(Neutralino.os.updateSpawnedProcess(installerId, 'exit').catch(() => {}), operationMs, 'Could not stop installation').catch(() => {});
+        if (workDir) await bounded(Neutralino.filesystem.remove(workDir).catch(() => {}), operationMs, 'Could not clean up update').catch(() => {});
+        _updateInProgress = false;
+        const allowed = new Set(['Invalid update address', 'Temporary directory is unavailable', 'Could not locate the temporary directory',
+            'Could not prepare the update', 'Could not start the update download', 'Could not monitor update progress',
+            'Update download or extraction stalled. Please retry.', 'Could not start the update download. Please retry.',
+            'Download or package verification failed. Check the update server and retry.', 'Could not report update progress',
+            'Could not prepare installation', 'Could not start installation', 'Could not confirm installation',
+            'Could not open update progress', 'Could not read update settings', 'Could not save update settings']);
+        const message = error instanceof Error && allowed.has(error.message) ? error.message : 'The update could not be prepared. Check the update server and retry.';
+        await safeProgress(0, `Failed: ${message}`).catch(() => {});
+        await Neutralino.os.showMessageBox('Update Failed', `${message}\n\n${handoffStarted ? 'Restart the client and retry.' : 'The current application remains available.'}`,
+            'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
+        try { if ((await bounded(readClientSettings(), operationMs, 'Could not read update settings')).autoUpdateEnabled) startPeriodicChecks(); } catch { /* A manual retry remains available. */ }
+        throw new Error(message);
+    }
 }
 
 async function installResourcesUpdate(manifest: UpdateManifest): Promise<void> {
@@ -331,7 +288,7 @@ async function checkAndNotify(): Promise<void> {
                     await releaseUpdateDialogLock(lockOwner);
                     _updateInProgress = true;
                     stopPeriodicChecks();
-                    await downloadAndInstallBinaryUpdate(status.manifest);
+                    await downloadAndInstallBinaryUpdate(status.manifest).catch(() => {});
                 } else {
                     const newCount = dismissCount + 1;
                     settings.updateDismissed = {

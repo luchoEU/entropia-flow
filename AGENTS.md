@@ -18,12 +18,13 @@ All feature work should be done on `feature/*` branches and merged into `develop
 ## Workflow: All Changes
 
 1. Understand the problem or feature request
-2. Implement the changes
-3. Write tests (see Testing section below)
-4. Build the project — no TypeScript or compilation errors
-5. Run `npm test` — all tests pass, no regressions
-6. Alert the user that changes are ready for testing
-7. **Wait for explicit user confirmation before committing**
+2. Update the relevant specification for every change, including bug fixes and features
+3. Ask the user to review the updated specification and wait for explicit confirmation before implementation proceeds
+4. Implement the changes and write tests (see Testing section below; follow the test-first approach for bug fixes)
+5. Build the project — no TypeScript or compilation errors
+6. Run `npm test` — all tests pass, no regressions
+7. Alert the user that changes are ready for testing
+8. **Wait for explicit user confirmation before committing**
 
 ## Windows App Serve Workflow
 

@@ -21,6 +21,7 @@ import { SettingsState } from "../../view/application/state/settings";
 interface IApiStorage {
     loadLast(): Promise<LastRequiredState>
     loadItems(): Promise<ItemsState>
+    saveRefinedMarkup?(name: string, value: string, unit: string): Promise<void>
     loadStream(): Promise<StreamStateIn>
     loadFavorites(): Promise<RoleFavorites>
     saveFavorites(favorites: RoleFavorites): Promise<void>

@@ -1,3 +1,4 @@
+import { saveRefinedMarkup } from './refinedMarkupBridge';
 import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
 import { styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
@@ -601,7 +602,7 @@ async function renderNow(s: RenderRequest) {
         } : d.commonData!,
         layout: layout as any
     };
-    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 });
+    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, s.minimized ? undefined : getUserContentSize());
     Mouse.resetDrag();
     if (size) {
         size = await setContentSize(size, !!s.minimized);
@@ -706,6 +707,9 @@ window.addEventListener('resize', () => {
     if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
     _resizeSaveTimer = setTimeout(() => {
         if (_layoutId === MENU_LAYOUT_ID && !_minimized && getUserContentSize()) _reRenderMenu();
+        else if (!_minimized && document.querySelector('[data-refined-calculator]') && getUserContentSize()) {
+            void render({ layoutId: _layoutId, minimized: false });
+        }
         void persistWindowData().catch(error => console.warn('Could not save window size', error));
     }, 300);
 });

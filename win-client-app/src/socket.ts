@@ -174,6 +174,12 @@ async function connectWebSocket() {
         const message = parseAndLogMessage(event.data);
         if (!acceptRelayMessage(operatingMode, message)) return;
         switch (message.type) {
+            case 'refined-markup-result': {
+                const { requestId, error } = message.data ?? {};
+                if (typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
+                    void Neutralino.storage.setData(`refined-markup-result-${requestId}`, JSON.stringify(error ? { error } : { ok: true }));
+                break;
+            }
             case "version":
                 sendMessageToRelay("version", clientVersion); // reply with client version
                 sendUsedLayouts();
@@ -314,6 +320,24 @@ const _pollIntervalId = setInterval(async () => {
             const message = parseAndLogMessage(messageJson, 'window');
             if (message.to === clientId) {
                 switch (message.type) {
+                    case 'refined-markup-request': {
+                        const { requestId, name, value, unit } = message.payload ?? {};
+                        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        const resultKey = `refined-markup-result-${requestId}`;
+                        if (operatingMode === 'standalone') {
+                            try {
+                                if (!standaloneStream || !await standaloneStream.command('refined-markup', { name, value, unit })) throw new Error('Backend is unavailable');
+                                await Neutralino.storage.setData(resultKey, JSON.stringify({ ok: true }));
+                            } catch (error) {
+                                await Neutralino.storage.setData(resultKey, JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+                            }
+                        } else if (ws?.readyState === WebSocket.OPEN) {
+                            sendMessageToRelay('refined-markup', { requestId, name, value, unit });
+                        } else {
+                            await Neutralino.storage.setData(resultKey, JSON.stringify({ error: 'Backend is not connected' }));
+                        }
+                        break;
+                    }
                     case 'voice-request': {
                         const { id, kind, action, input, role, requestId, sessionId, sequence } = message.payload ?? {};
                         if (operatingMode !== 'standalone' || !standaloneStream || typeof id !== 'string' ||

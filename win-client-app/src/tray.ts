@@ -86,7 +86,7 @@ async function handleCheckForUpdates() {
             );
             if (result === 'YES') {
                 Updater.stopPeriodicChecks();
-                await Updater.downloadAndInstallBinaryUpdate(status.manifest);
+                await Updater.downloadAndInstallBinaryUpdate(status.manifest).catch(() => {});
             }
             break;
         }

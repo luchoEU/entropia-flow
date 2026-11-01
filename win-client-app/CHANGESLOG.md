@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+# Version 0.2.0-dev.100 - [Unreleased]
+
+### Fixed
+- Report full-update startup and download failures instead of remaining stuck on the progress window, and verify the package before installation.
+
+# Version 0.2.0-dev.99 - [Unreleased]
+
+### Fixed
+- Prevent the Refined calculator overlay from shrinking on redraw and apply the selected design system to its controls.
+
+# Version 0.2.0-dev.98 - [Unreleased]
+
+### Fixed
+- Allow time to answer the password-save prompt after account verification, and deliver the updated login host as a binary update.
+
+# Version 0.2.0-dev.97 - [Unreleased]
+
+### Added
+- Added a Refined calculator overlay with material selection and shared backend markups.
+
 # Version 0.2.0-dev.96 - [Unreleased]
 
 ### Fixed

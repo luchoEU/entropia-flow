@@ -5,6 +5,56 @@ import { StandaloneStorage } from './standaloneStorage';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
 
 describe('client layout design system', () => {
+    it('uses shared design-system components for the refined calculator', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined'];
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM(layout.htmlTemplate);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const doc = dom.window.document;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(doc.querySelectorAll('button.flow-button')).toHaveLength(3);
+        expect(doc.querySelectorAll('h1.flow-heading, h2.flow-heading')).toHaveLength(6);
+        expect(doc.querySelectorAll('label.flow-label')).toHaveLength(12);
+        expect(doc.querySelectorAll('[role="status"].flow-status')).toHaveLength(3);
+        expect(layout.cssTemplate).toContain('var(--color-surface');
+        expect(layout.cssTemplate).toContain('var(--color-accent');
+        dom.window.close();
+    });
+
+    it('applies a changed design system and palette to the refined controls', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);
+        const state = await manager.load();
+        const custom = structuredClone(state.systems[state.selectedId]);
+        custom.id = 'custom-refined';
+        custom.css += '\n.flow-button-label{letter-spacing:3px}';
+        state.systems[custom.id] = custom;
+        state.selectedId = custom.id;
+        state.layoutPalettes['entropiaflow.refined'] = 'light';
+        const layout = createInitialStreamState().layouts['entropiaflow.refined'];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const themed = styleClientLayout('entropiaflow.refined', layout, state);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(themed.cssTemplate).toContain('--color-surface:#ffffff');
+        expect(themed.cssTemplate).toContain('.flow-button-label{letter-spacing:3px}');
+        expect(themed.htmlTemplate).toContain('class="flow-button-label"');
+        expect(themed.backgroundType).toBe(layout.backgroundType);
+        expect(themed.specification).toBe(layout.specification);
+    });
+
     it('uses the selected system and the relevant palette without changing saved state', async () => {
         // ============================================================================
         // ARRANGE
@@ -44,7 +94,7 @@ describe('client layout design system', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(rendered).toHaveLength(7);
+        expect(rendered).toHaveLength(8);
         expect(rendered.every(layout => layout.htmlTemplate?.includes('flow-text'))).toBe(true);
         expect(rendered.every(layout => layout.cssTemplate?.includes('var(--color-'))).toBe(true);
         expect(layouts).toEqual(original);

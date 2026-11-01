@@ -106,7 +106,7 @@ export async function initializeStreamFromStorage(): Promise<void> {
           layouts[id] = mergeBuiltinLayoutWithStoredData(builtin, layouts[id])
         }
       }
-      for (const id of ['entropiaflow.inventory', 'entropiaflow.variables']) {
+      for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined']) {
         if (!layouts[id] && !storedState.trashLayouts?.[id]) layouts[id] = initialStateIn.layouts[id]
       }
       cachedStreamData = { ...storedState, layouts, view: normalizeStreamView(storedState.view ?? [], layouts), modules: initialSharedModules(storedState.modules) }

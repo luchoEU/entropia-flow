@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.2.0 | **Last modified:** 2026-10-31
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.4.0 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
@@ -85,6 +85,13 @@ Persist the monitoring state and chosen interval. After a successful sign-in, st
 
 The user enters credentials only into the account site's login interface. The application must not record passwords, authentication tokens, or cookies in logs, diagnostics, or UI. Restrict persisted session data to the local user and clear it on sign out. Keep native application privileges and the authenticated account page separated; expose only the narrow communication needed for account monitoring.
 
+### Remembered sign-in credentials
+
+- With the user's consent, WebView2 saves and offers the username and password for later sign-ins, including after restart or update. Keep credentials in a persistent, protected profile for the current Windows user; do not extract them from the page or send them through application storage, pipes, or the relay.
+- Leave any password-save prompt open long enough for the user to respond. Do not submit the form automatically or bypass additional verification. Verify the authenticated session before handing it off, then destroy the login web view.
+- Sign out stops monitoring and clears the authenticated session but retains saved credentials. Also clear cookies and other session-bearing site data after cancellation or interrupted login, without deleting credentials. Never reuse a browser session in place of signing in.
+- Test saving, autofill, and prompt timing with the real account site and WebView2 Runtime on Windows. Report any site or runtime limitation that prevents saving or autofill.
+
 Confirm login with an authenticated request and identify the account before selecting its data. Show sign-in required only for a confirmed authentication failure or login redirect; pause authenticated refresh until sign-in succeeds. Treat network failures and unexpected or malformed responses as refresh errors, retain the last inventory as stale, and allow retry. Do not interpret an unexpected response as an empty inventory. Apply existing rate-limit and access-block backoffs. Establish the site's exact responses in the Windows prototype and share the resulting classification logic with the extension.
 
 ## Architecture and reuse
@@ -98,11 +105,17 @@ Confirm login with an authenticated request and identify the account before sele
 | Local data | Persist standalone settings, inventory history, role data, and layouts under separate Neutralino storage keys. Validate storage capacity and update performance; protect account-session secrets separately. |
 | Client communication | Reuse existing local messaging and relay mechanisms where suitable to connect the interface, services, game-log reader, and overlays. Maintain a single authoritative inventory and avoid duplicate processing. |
 
-For a standalone avatar with no selected inventory session boundary, the first successful new inventory refresh selects that snapshot as the baseline. Do not infer a start from older history, replace an existing boundary, or create a baseline from failed refreshes. Retain the selected snapshot during history pruning and publish the boundary to the running stream. Store it in the avatar's own namespace. If a previously selected baseline is missing from history, preserve the boundary and report the session as unavailable rather than silently starting a new session. Standalone session reset controls are not yet available.
+For a standalone avatar with no selected inventory session boundary, the first successful new inventory refresh selects that snapshot as the baseline. Do not infer a start from older history, replace an existing boundary, or create a baseline from failed refreshes. Retain the selected snapshot during history pruning and publish the boundary to the running stream. Store it in the avatar's own namespace. If a previously selected baseline is missing from history, preserve the boundary and report the session as unavailable rather than silently starting a new session.
+
+In standalone overlays, the `flowSetLast` layout action starts a new session for the active avatar: select the latest valid inventory snapshot as the baseline, clear session game-log data using the shared session-reset behavior, persist both changes, and refresh affected overlay values. If no valid snapshot is available or the reset fails, report the failure without presenting a successful reset. The Hunting and Skills reset controls both use this action. A click must execute its action once, including when clickable elements are nested. Layout `set:` actions must persist only the originating layout's state, and `copy:` actions copy their payload to the clipboard. Unsupported actions must not fail silently.
 
 Existing interfaces in `chrome-extension/src/background/wiring.ts` provide a starting point for desktop adapters. Preserve the existing client security boundaries when hosting remote account content.
 
 Resource updates stream to a unique staged file and replace the existing bundle with a recoverable backup after the download completes. An explicitly saved manifest address is honored in packaged and development modes. Both resource and full client updates must preserve standalone data. Before any future stored-data format conversion, create a recoverable backup so data can be restored if the conversion fails.
+
+Full client updates show the current phase and, when the content length is known, download progress. Bound startup, process monitoring, and periods without download progress; do not time out an advancing transfer. A launcher failure, monitoring error, stalled transfer, incomplete download, or extraction failure must terminate the attempt with a visible, actionable error and allow a retry. Do not silently swallow errors or remain indefinitely at “Downloading.” Keep the running application, game, installed files, and stored data intact until a complete package has been verified and is ready to install. Isolate each attempt's temporary files so retries cannot use stale progress or a partial package. Do not expose credentials or sensitive URL components in errors or logs.
+
+Changes to the native login host require a binary version change so an existing installation receives the updated executable through a full client update. A resource-only update must not be treated as delivering a native login-host change.
 
 ## Memory and lifecycle
 
@@ -123,11 +136,15 @@ Measure total memory for the client, relay, and associated web view processes on
 - Verify confirmed authentication failures prompt sign-in, while network and unexpected-response failures do not; neither replaces the last valid inventory.
 - Verify pause, resume, and interval settings persist and obey the existing minimum wait and backoff rules.
 - Verify fresh standalone local state, persistence after restart, and use of settings, game-log data, and stream layouts without extension dependencies. Confirm the existing extension remains functional.
+- Verify Hunting and Skills reset controls each execute once, update and persist the active avatar's baseline and session data, refresh overlays, and report failures. Verify layout state actions affect only their originating layout, clipboard actions copy their payload, and unsupported actions are reported.
 - Verify both modes use shared implementations of common behavior and that platform adapters preserve the extension's existing behavior.
 - Verify default layouts are available on a fresh standalone installation and a user can transfer a layout using export and import.
 - Verify stream actions use the selected mode's data and unavailable or failed actions show feedback without appearing successful.
 - Verify standalone data survives both resource and full updates. When a data-format conversion is introduced, verify recovery from its backup after a failed conversion.
+- Verify full-update startup failures, progress-monitor errors, stalled and advancing downloads, incomplete packages, extraction errors, and retry after failure. Verify the current client and data survive failures before installation and that Windows displays progress and actionable errors.
 - Verify account credentials and session secrets are absent from application logs, and sign out clears the saved session.
+- On Windows, consent to saving credentials in the account site's sign-in window, restart the client, and verify WebView2 offers the saved username and password on a later sign-in without automatically submitting. Verify sign out, cancellation, and interrupted login do not leave a reusable authenticated browser session, while saved credentials remain available; verify additional site verification and authenticated-request verification still apply.
+- Upgrade an installation with the prior login host and verify a native host change triggers a full update and replaces the installed host. Confirm the password-save prompt can be answered before the login window closes, then test remembered credentials using that installed host.
 - Verify the login web view is destroyed after sign-in and the Windows memory test passes its documented limit under the specified conditions.
 - Cover the desktop adapters, session state transitions, refresh and retry behavior, and communication with meaningful automated tests. Perform the real account login and memory checks on Windows, since mocks cannot establish site compatibility.
 

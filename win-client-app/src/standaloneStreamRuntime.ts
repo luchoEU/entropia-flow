@@ -10,6 +10,7 @@ interface StreamPublisher {
     initialize(): Promise<void>;
     tick(): Promise<boolean>;
     refreshLayouts(): Promise<void>;
+    refreshItems(): Promise<void>;
     setLayoutStyles(styles: Record<string, string>): void;
     describeVariables(layoutId: string): Promise<string>;
     validateLayout(id: string, layout: StreamSavedLayout): Promise<void>;
@@ -118,6 +119,7 @@ class StandaloneStreamRuntime {
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
             case 'toggle-favorite': await this.publisher.toggleFavorite(payload.role, payload.layoutId); break;
             case 'set-background': await this.publisher.setBackground(payload.layoutId, payload.backgroundType); await this.refreshDesignStyles(); break;
+            case 'refined-markup': await this.api.saveRefinedMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); break;
             case 'change-state': await this.publisher.changeState(payload.key, payload.value); break;
             case 'log': await this.publisher.onGameLog(decodeHTML(payload)); break;
             case 'create-layout': {

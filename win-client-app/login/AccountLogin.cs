@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -21,6 +20,9 @@ internal sealed class AccountLoginForm : Form
     private readonly int parentPid;
     private readonly string profilePath;
     private bool checking;
+    private bool verified;
+    private bool closing;
+    private bool closeComplete;
 
     internal AccountLoginForm(int parentPid, string profilePath)
     {
@@ -36,7 +38,10 @@ internal sealed class AccountLoginForm : Form
         retry.Dock = DockStyle.Bottom;
         retry.Height = 30;
         retry.Text = "Retry account verification";
-        retry.Click += delegate { if (!checking && web.CoreWebView2 != null) web.Source = new Uri(Origin + "/account/inventory"); };
+        retry.Click += delegate {
+            if (verified) Close();
+            else if (!checking && web.CoreWebView2 != null) web.Source = new Uri(Origin + "/account/inventory");
+        };
         web.Dock = DockStyle.Fill;
         Controls.Add(web);
         Controls.Add(retry);
@@ -53,9 +58,15 @@ internal sealed class AccountLoginForm : Form
         try
         {
             var environment = await CoreWebView2Environment.CreateAsync(null, profilePath);
+            if (closing || IsDisposed) return;
             await web.EnsureCoreWebView2Async(environment);
+            if (closing || IsDisposed) return;
             web.CoreWebView2.Settings.AreDevToolsEnabled = false;
             web.CoreWebView2.Settings.IsWebMessageEnabled = false;
+            web.CoreWebView2.Settings.IsPasswordAutosaveEnabled = true;
+            // Remove any session left by an interrupted login before navigating.
+            await ClearSessionData();
+            if (closing || IsDisposed) return;
             web.CoreWebView2.NavigationStarting += delegate(object source, CoreWebView2NavigationStartingEventArgs navigation) {
                 Uri destination;
                 if (!Uri.TryCreate(navigation.Uri, UriKind.Absolute, out destination) || destination.Scheme != Uri.UriSchemeHttps)
@@ -72,7 +83,7 @@ internal sealed class AccountLoginForm : Form
 
     private async void NavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs args)
     {
-        if (checking || !args.IsSuccess || web.Source == null) return;
+        if (checking || verified || !args.IsSuccess || web.Source == null) return;
         Uri current = web.Source;
         if (current.Scheme != Uri.UriSchemeHttps ||
             !String.Equals(current.Host, "account.entropiauniverse.com", StringComparison.OrdinalIgnoreCase) ||
@@ -107,7 +118,9 @@ internal sealed class AccountLoginForm : Form
             string result = await Console.In.ReadLineAsync();
             if (result == "ok")
             {
-                Close();
+                verified = true;
+                status.Text = "Account verified. Respond to any password prompt, then finish sign-in.";
+                retry.Text = "Finish sign-in";
                 return;
             }
             status.Text = "Account could not be verified. Sign in and try again.";
@@ -125,12 +138,25 @@ internal sealed class AccountLoginForm : Form
         catch { Close(); }
     }
 
-    private void OnClosing(object sender, FormClosingEventArgs args)
+    private Task ClearSessionData()
     {
+        return web.CoreWebView2.Profile.ClearBrowsingDataAsync(
+            CoreWebView2BrowsingDataKinds.AllSite | CoreWebView2BrowsingDataKinds.DiskCache);
+    }
+
+    private async void OnClosing(object sender, FormClosingEventArgs args)
+    {
+        if (closeComplete) return;
+        args.Cancel = true;
+        if (closing) return;
+        closing = true;
         parentCheck.Stop();
-        try { if (web.CoreWebView2 != null) web.CoreWebView2.CookieManager.DeleteAllCookies(); }
+        web.Enabled = false;
+        try { if (web.CoreWebView2 != null) await ClearSessionData(); }
         catch { }
         web.Dispose();
+        closeComplete = true;
+        Close();
     }
 
     [STAThread]
@@ -138,21 +164,10 @@ internal sealed class AccountLoginForm : Form
     {
         int parentPid;
         if (args.Length != 1 || !Int32.TryParse(args[0], out parentPid)) return 1;
-        string profile = Path.Combine(Path.GetTempPath(), "EntropiaFlowLogin-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new AccountLoginForm(parentPid, profile));
-            return 0;
-        }
-        finally
-        {
-            for (int i = 0; i < 8; i++)
-            {
-                try { if (Directory.Exists(profile)) Directory.Delete(profile, true); break; }
-                catch { Thread.Sleep(250); }
-            }
-        }
+        string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EntropiaFlow", "AccountLogin");
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new AccountLoginForm(parentPid, profile));
+        return 0;
     }
 }

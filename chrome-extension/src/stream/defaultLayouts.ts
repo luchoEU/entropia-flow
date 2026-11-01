@@ -8,6 +8,7 @@ import lootLayout from '../view/application/helpers/layout/loot.entropiaflow.lay
 import globalsLayout from '../view/application/helpers/layout/globals.entropiaflow.layout.json'
 import variablesLayout from '../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import inventoryLayout from '../view/application/helpers/layout/inventory.entropiaflow.layout.json'
+import refinedLayout from '../view/application/helpers/layout/refined.entropiaflow.layout.json'
 import skillsLayout from '../view/application/helpers/layout/skills.entropiaflow.layout.json'
 
 function loadBuiltinLayout(layout: StreamExportLayout): StreamSavedLayout {
@@ -22,7 +23,7 @@ function getLayoutSpecification(id: string, layout: StreamSavedLayout): string |
     const builtins: Record<string, StreamExportLayout> = {
         'entropiaflow.default': defaultLayout, 'entropiaflow.hunt': huntLayout, 'entropiaflow.loot': lootLayout,
         'entropiaflow.globals': globalsLayout, 'entropiaflow.skills': skillsLayout,
-        'entropiaflow.inventory': inventoryLayout, 'entropiaflow.variables': variablesLayout,
+        'entropiaflow.inventory': inventoryLayout, 'entropiaflow.variables': variablesLayout, 'entropiaflow.refined': refinedLayout,
     }
     const builtin = builtins[id]
     if (!builtin) return undefined
@@ -45,6 +46,7 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.skills': loadBuiltinLayout(skillsLayout),
             'entropiaflow.inventory': loadBuiltinLayout(inventoryLayout),
             'entropiaflow.variables': loadBuiltinLayout(variablesLayout),
+            'entropiaflow.refined': loadBuiltinLayout(refinedLayout),
         },
         trashLayouts: {},
     }
