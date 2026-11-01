@@ -345,7 +345,7 @@ describe('layout menu rendering', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(document.querySelector('[data-design-view="chosen"]')?.getAttribute('aria-label')).toBe('View Chosen specification');
+            expect(document.querySelector('[data-design-view="chosen"]')?.getAttribute('aria-label')).toBe('View Chosen overview');
             expect(document.querySelector('[data-design-view="chosen"] .icon-document')).not.toBeNull();
             expect(document.querySelector('[data-design-row="chosen"]')?.textContent).toContain('selected');
         } finally {

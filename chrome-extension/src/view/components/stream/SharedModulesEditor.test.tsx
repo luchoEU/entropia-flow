@@ -139,59 +139,28 @@ describe('shared formula module screens', () => {
         expect(screen.getByText('inventoryChanges.loot')).toBeTruthy()
     })
 
-    it('shows a built-in layout specification safely in the basic editor', () => {
+    it('generates a sandboxed overview from layout data and ignores legacy HTML', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         jest.spyOn(messages, 'setShowingLayoutId').mockReturnValue(true)
         const store = createStore()
-        const builtin = createInitialStreamState().layouts['entropiaflow.default']
-        const { specification: _specification, ...existing } = builtin
-        store.set(streamInAtom, { ...store.get(streamInAtom), advanced: false, layouts: { 'entropiaflow.default': existing } })
-
+        const layout = { name: 'Custom <name>', backgroundType: 0, author: '', lastModified: 0, description: 'Current description', htmlTemplate: '{{value}}', specification: '<script>legacy()</script>' }
+        store.set(streamInAtom, { ...store.get(streamInAtom), layouts: { custom: layout } })
         // ============================================================================
         // ACT
         // ============================================================================
-        render(<Provider store={store}><MemoryRouter><StreamEditor layoutId='entropiaflow.default' /></MemoryRouter></Provider>)
-        const frame = screen.getByTitle('Layout specification') as HTMLIFrameElement
-
+        render(<Provider store={store}><MemoryRouter><StreamEditor layoutId='custom' /></MemoryRouter></Provider>)
+        const frame = screen.getByTitle('Layout overview') as HTMLIFrameElement
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(frame.getAttribute('sandbox')).toBe('')
         expect(frame.srcdoc).toContain('Content-Security-Policy')
-        expect(frame.srcdoc).toContain('<h2>Goal</h2>')
-        expect(frame.srcdoc).toContain('<table>')
-        expect(store.get(streamInAtom).layouts['entropiaflow.default'].specification).toBeUndefined()
-    })
-
-    it('sanitizes stored specification HTML and shows an empty state when missing', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        jest.spyOn(messages, 'setShowingLayoutId').mockReturnValue(true)
-        const store = createStore()
-        const layout = { name: 'Custom', backgroundType: 0, author: '', lastModified: 0, specification: '<html><head><style>.preview { color: red; }</style></head><body><h1>Goal</h1><script>bad()</script><p onclick="bad()">Content</p><a href="https://example.com">Link</a></body></html>' }
-        store.set(streamInAtom, { ...store.get(streamInAtom), layouts: { custom: layout } })
-
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const view = render(<Provider store={store}><MemoryRouter><StreamEditor layoutId='custom' /></MemoryRouter></Provider>)
-        const frame = screen.getByTitle('Layout specification') as HTMLIFrameElement
-        const html = frame.srcdoc
-        act(() => { store.set(streamInAtom, current => ({ ...current, layouts: { custom: { ...layout, specification: undefined } } })) })
-
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(html).toContain('<h1>Goal</h1>')
-        expect(html).toContain('.preview { color: red; }')
-        expect(html).not.toContain('<script>')
-        expect(html).not.toContain('onclick')
-        expect(html).not.toContain('href=')
-        expect(screen.getByText('No specification is available for this layout.')).toBeTruthy()
-        view.unmount()
+        expect(frame.srcdoc).toContain('Custom &lt;name&gt;')
+        expect(frame.srcdoc).toContain('Current description')
+        expect(frame.srcdoc).toContain('value')
+        expect(frame.srcdoc).not.toContain('legacy()')
     })
 
     it('rejects duplicate IDs without changing any module', () => {

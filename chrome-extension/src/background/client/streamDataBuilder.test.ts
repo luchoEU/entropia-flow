@@ -12,6 +12,32 @@ import { evaluateSharedModules } from './sharedFormulaModules'
 import { renderHtmlTemplate } from '../../stream/template'
 
 describe('stream data builder temporal refresh', () => {
+    test('calculates small layout sets without waiting for one timer per layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: Object.fromEntries(Array.from({ length: 9 }, (_, index) => [String(index), { name: `Layout ${index}`, htmlTemplate: '{{value}}' }])), modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+        const clock = jest.spyOn(performance, 'now').mockReturnValue(0)
+        const timers = jest.spyOn(globalThis, 'setTimeout')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.getVariablesAndData()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(timers).not.toHaveBeenCalled()
+        timers.mockRestore()
+        clock.mockRestore()
+    })
+
     test('yields to browser events after a processed update', async () => {
         // ============================================================================
         // ARRANGE

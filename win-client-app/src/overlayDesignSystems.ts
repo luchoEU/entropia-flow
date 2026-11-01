@@ -9,7 +9,7 @@ const REQUIRED_COLORS = ['--color-background', '--color-surface', '--color-text'
 
 type Palette = { id: string; name: string; colors: Record<string, string>; suitableFor?: ('light' | 'dark')[] };
 type CustomComponent = { className: string; css: string; exampleMarkup: string };
-type DesignSystem = { id: string; name: string; specification: string; css: string; exampleMarkup: string; palettes: Palette[]; defaultPaletteId: string; customComponents?: Record<string, CustomComponent>; readonly?: boolean };
+type DesignSystem = { id: string; name: string; css: string; exampleMarkup: string; palettes: Palette[]; defaultPaletteId: string; customComponents?: Record<string, CustomComponent>; readonly?: boolean };
 type Message = { role: 'user' | 'assistant' | 'system'; text: string };
 type History = { undo: DesignSystem[]; redo: DesignSystem[]; conversation?: Message[] };
 type DesignState = { systems: Record<string, DesignSystem>; trash: Record<string, DesignSystem>; selectedId: string; layoutPalettes: Record<string, string>; paletteDefinitions?: Record<string, Palette>; layoutFallbacks?: Record<string, Record<string, CustomComponent>>; histories: Record<string, History> };
@@ -36,10 +36,8 @@ const standardMarkup = `<h2 class="flow-heading">Heading</h2><p class="flow-text
 <audio class="flow-media" controls></audio><video class="flow-media" controls></video><span class="flow-media-fallback">Media unavailable</span>
 <label class="flow-toggle"><input type="checkbox"><span class="flow-toggle-label">Enabled</span></label><span class="flow-badge">3</span>
 <label class="flow-select"><span class="flow-select-label">Option</span><select><option>One</option></select></label>`;
-const defaultSpecification = `<h1>Entropia Flow</h1><p>A clear, compact overlay style.</p>`;
 const defaultSystem: DesignSystem = {
     id: DEFAULT_SYSTEM_ID, name: 'Entropia Flow', readonly: true, defaultPaletteId: 'dark',
-    specification: defaultSpecification,
     exampleMarkup: standardMarkup,
     css: '.flow-panel{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);padding:.75rem;border-radius:.35rem}.flow-text{color:var(--color-text)}.flow-muted{color:var(--color-text-muted)}.flow-button{background:var(--color-accent);color:var(--color-on-accent);border:1px solid var(--color-border);padding:.3rem .6rem}.flow-badge{background:var(--color-accent);color:var(--color-on-accent);border-radius:1rem;padding:.1rem .45rem}.flow-separator{border:0;border-top:1px solid var(--color-border)}.flow-separator-vertical{border:0;border-left:1px solid var(--color-border);height:1em}.flow-heading,.flow-label,.flow-value,.flow-list-primary{color:var(--color-text)}.flow-value-label,.flow-unit,.flow-list-secondary,.flow-empty{color:var(--color-text-muted)}.flow-labeled-value,.flow-panel-header,.flow-list-item,.flow-status,.flow-toggle,.flow-select{display:flex;align-items:center;gap:.4rem}.flow-panel-title,.flow-list-primary{flex:1}.flow-list{list-style:none;padding:0}.flow-table{border-collapse:collapse;color:var(--color-text)}.flow-table th,.flow-table td{border-bottom:1px solid var(--color-border);padding:.25rem .5rem}.flow-progress progress{accent-color:var(--color-accent)}.flow-button:hover{filter:brightness(1.1)}.flow-button:active{filter:brightness(.9)}.flow-button:disabled,.flow-toggle input:disabled,.flow-select select:disabled{opacity:.5}.flow-status-marker{color:var(--color-success)}.flow-image,.flow-media{max-width:100%}',
     palettes: [{ id: 'dark', name: 'Dark', colors: darkColors, suitableFor: ['dark'] }, { id: 'light', name: 'Light', colors: lightColors, suitableFor: ['light'] }],
@@ -51,13 +49,12 @@ function isColor(value: string): boolean {
 }
 
 function validate(system: DesignSystem): void {
-    if (!system || typeof system.id !== 'string' || !system.id || typeof system.name !== 'string' || typeof system.specification !== 'string' || typeof system.css !== 'string' || typeof system.exampleMarkup !== 'string' || !Array.isArray(system.palettes) || !system.palettes.length) throw new Error('Invalid design system');
+    if (!system || typeof system.id !== 'string' || !system.id || typeof system.name !== 'string' || typeof system.css !== 'string' || typeof system.exampleMarkup !== 'string' || !Array.isArray(system.palettes) || !system.palettes.length) throw new Error('Invalid design system');
     const classes = new Set([...system.exampleMarkup.matchAll(/class\s*=\s*["']([^"']*)["']/g)].flatMap(match => match[1].split(/\s+/)));
     for (const name of STANDARD_COMPONENT_CLASSES) if (!classes.has(name)) throw new Error(`Missing standard component ${name}`);
     getUsedVariablesInTemplate(system.css);
     getUsedVariablesInTemplate(system.exampleMarkup);
     validateNoAutoplay(system.exampleMarkup);
-    validateNoAutoplay(system.specification);
     validateCss(system.css);
     const ids = new Set<string>();
     for (const palette of system.palettes) {
@@ -158,7 +155,7 @@ class OverlayDesignSystems {
     private async applyUnlocked(id: string, changes: Partial<DesignSystem>, current: () => boolean): Promise<void> {
         const state = await this.load(); const old = state.systems[id];
         if (!old || old.readonly) throw new Error('System is missing or read-only');
-        if ('id' in changes || 'readonly' in changes) throw new Error('Cannot change system identity');
+        if ('id' in changes || 'readonly' in changes || 'specification' in changes) throw new Error('Cannot change system identity or legacy specification');
         const next = { ...old, ...structuredClone(changes) }; validate(next);
         if (JSON.stringify(old) === JSON.stringify(next)) return;
         const history = state.histories[id] ??= { undo: [], redo: [] }; history.undo.push(structuredClone(old)); history.redo = [];
@@ -257,7 +254,7 @@ class OverlayDesignSystems {
     async permanentlyDelete(id: string): Promise<void> { return this.mutate(() => this.permanentlyDeleteUnlocked(id)); }
 
     private async permanentlyDeleteUnlocked(id: string): Promise<void> { const state = await this.load(); if (!state.trash[id]) throw new Error('System not found in trash'); delete state.trash[id]; delete state.histories[id]; await this.save(state); }
-    async export(id: string): Promise<string> { const state = await this.load(); if (!state.systems[id]) throw new Error('System not found'); const { readonly: _readonly, ...system } = state.systems[id]; return JSON.stringify({ version: 1, system }, null, 2); }
+    async export(id: string): Promise<string> { const state = await this.load(); if (!state.systems[id]) throw new Error('System not found'); const { readonly: _readonly, specification: _legacy, ...system } = state.systems[id] as DesignSystem & { specification?: unknown }; return JSON.stringify({ version: 1, system }, null, 2); }
     async import(id: string, content: string): Promise<void> { return this.mutate(() => this.importUnlocked(id, content)); }
 
     private async importUnlocked(id: string, content: string): Promise<void> {

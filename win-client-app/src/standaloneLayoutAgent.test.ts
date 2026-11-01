@@ -12,13 +12,13 @@ describe('standalone layout agent', () => {
             loadLayoutConversation: async () => conversation,
             saveLayoutConversation: async (_id: string, messages: any[]) => { conversation = messages; },
             loadStream: async () => ({ layouts: { one: { name: 'One' } } }),
-            applyLayoutResult: async (_id: string, changes: any) => { calls.push(changes.specification); },
+            applyLayoutResult: async (_id: string, changes: any) => { calls.push(changes.description); },
             undoLayout: async () => { calls.push('undo'); },
             redoLayout: async () => { calls.push('redo'); },
         };
         const generate = async (_layout: any, _messages: any[], input: string) => input === 'Undo that please'
             ? { explanation: 'Undone', action: 'undo' as const }
-            : { explanation: 'Done', changes: { specification: 'Updated' } };
+            : { explanation: 'Done', changes: { description: 'Updated' } };
         const agent = new StandaloneLayoutAgent('one', storage as any, generate, () => {});
 
         // ============================================================================
@@ -47,12 +47,12 @@ describe('standalone layout agent', () => {
             loadLayoutConversation: async () => conversation,
             saveLayoutConversation: async (_id: string, messages: any[]) => { conversation = structuredClone(messages); },
             loadStream: async () => ({ layouts: { one: { name: 'One' } } }),
-            applyLayoutResult: async (_id: string, changes: any) => { applied.push(changes.specification); },
+            applyLayoutResult: async (_id: string, changes: any) => { applied.push(changes.description); },
             undoLayout: async () => {}, redoLayout: async () => {},
         };
         const generate = async (_layout: any, _messages: any[], input: string) => input === 'First'
             ? new Promise<any>(resolve => { finishFirst = resolve; started(); })
-            : { explanation: 'Second done', changes: { specification: 'Second' } };
+            : { explanation: 'Second done', changes: { description: 'Second' } };
         const agent = new StandaloneLayoutAgent('one', storage as any, generate, () => {});
 
         // ============================================================================
@@ -61,7 +61,7 @@ describe('standalone layout agent', () => {
         const first = agent.send('First');
         await firstStarted;
         await agent.send('Second');
-        finishFirst({ explanation: 'First done', changes: { specification: 'First' } });
+        finishFirst({ explanation: 'First done', changes: { description: 'First' } });
         await first;
 
         // ============================================================================

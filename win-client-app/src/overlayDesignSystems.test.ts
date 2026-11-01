@@ -24,7 +24,7 @@ describe('overlay design systems', () => {
         // ACT
         // ============================================================================
         await manager.clone(DEFAULT_SYSTEM_ID, 'copy', 'Copy');
-        await manager.apply('copy', { specification: '<h1>Changed</h1>' });
+        await manager.apply('copy', { name: 'Changed' });
         const transfer = await manager.export('copy');
         await manager.import('imported', transfer);
         const state = await manager.load();
@@ -33,10 +33,31 @@ describe('overlay design systems', () => {
         // ASSERT
         // ============================================================================
         expect(REQUIRED_COLORS.every(key => builtin.palettes[0].colors[key])).toBe(true);
-        expect(state.systems.imported.specification).toBe('<h1>Changed</h1>');
+        expect(state.systems.imported.name).toBe('Changed');
         expect(state.histories.copy.undo).toHaveLength(1);
         expect(state.histories.imported).toBeUndefined();
         expect(transfer).not.toContain('conversation');
+    });
+
+    it('retains imported legacy specifications locally but excludes them from new exports', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const manager = new OverlayDesignSystems(area());
+        const builtin = (await manager.load()).systems[DEFAULT_SYSTEM_ID];
+        const oldFile = JSON.stringify({ version: 1, system: { ...builtin, specification: '<p>Legacy description</p>' } });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await manager.import('legacy', oldFile);
+        const stored = (await manager.load()).systems.legacy as typeof builtin & { specification?: string };
+        const exported = JSON.parse(await manager.export('legacy'));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stored.specification).toBe('<p>Legacy description</p>');
+        expect(exported.system).not.toHaveProperty('specification');
+        await expect(manager.apply('legacy', { specification: 'replacement' } as any)).rejects.toThrow();
     });
 
     it('shows both palettes and real styled typography, spacing, borders and components in the built-in specification', async () => {
@@ -49,7 +70,7 @@ describe('overlay design systems', () => {
         const dom = new JSDOM();
         const parser = new dom.window.DOMParser();
         const state = await manager.load();
-        const doc = parser.parseFromString(designSystemSpecification(system.specification, system.name, buildClientTheme(state), parser, system), 'text/html');
+        const doc = parser.parseFromString(designSystemSpecification('', system.name, buildClientTheme(state), parser, system), 'text/html');
 
         // ============================================================================
         // ACT
@@ -83,7 +104,6 @@ describe('overlay design systems', () => {
         expect(doc.querySelectorAll('[data-component="flow-media"] td .flow-media')).toHaveLength(2);
         expect(doc.querySelectorAll('[data-component="flow-separator"] td .flow-separator')).toHaveLength(2);
         expect(doc.body.textContent).not.toContain('Hunt overview');
-        expect(system.specification).not.toContain('Mockup');
         expect(system.exampleMarkup).toContain('flow-button');
         dom.window.close();
     });
@@ -228,7 +248,7 @@ describe('overlay design systems', () => {
         // ACT
         // ============================================================================
         const invalidColor = structuredClone(before.palettes); invalidColor[0].colors['--color-text'] = '#not-a-color';
-        const result = await Promise.allSettled([manager.apply('custom', { palettes }), manager.apply('custom', { specification: 'Interrupted' }, () => false), manager.apply('custom', { palettes: invalidColor }), manager.apply('custom', { css: '{{#broken}}' })]);
+        const result = await Promise.allSettled([manager.apply('custom', { palettes }), manager.apply('custom', { name: 'Interrupted' }, () => false), manager.apply('custom', { palettes: invalidColor }), manager.apply('custom', { css: '{{#broken}}' })]);
         const after = (await manager.load()).systems.custom;
 
         // ============================================================================
@@ -272,14 +292,14 @@ describe('overlay design systems', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        await Promise.all([manager.apply('one', { specification: 'First' }), manager.apply('two', { specification: 'Second' })]);
+        await Promise.all([manager.apply('one', { name: 'First' }), manager.apply('two', { name: 'Second' })]);
         const state = await manager.load();
 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(state.systems.one.specification).toBe('First');
-        expect(state.systems.two.specification).toBe('Second');
+        expect(state.systems.one.name).toBe('First');
+        expect(state.systems.two.name).toBe('Second');
     });
 
 

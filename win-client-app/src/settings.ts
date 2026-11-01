@@ -5,7 +5,7 @@ import { STORE_SETTINGS } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { createDesktopShortcut } from "./shortcut";
 import { copyTextToClipboard } from "./utils";
-import { normalizeManifestUrl, readClientSettings, saveClientSettings } from "./clientSettings";
+import { formatSelectedLogPath, normalizeManifestUrl, readClientSettings, saveClientSettings } from "./clientSettings";
 
 const logPathElement = document.getElementById('logPath');
 const logPathFileElement = document.getElementById('logPathFile');
@@ -81,7 +81,7 @@ async function selectLogFile() {
         ]
     });
     if (entries.length > 0 && logPathElement) {
-        logPathElement.textContent = entries[0].replace(/\//g, '\\');
+        logPathElement.textContent = formatSelectedLogPath(entries[0], NL_OS);
         saveSettings();
     }
 }

@@ -18,6 +18,16 @@ import { executeFormulaJavaScript } from "./formulaJavaScript";
 import { evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
 import { SettingsState } from "../../view/application/state/settings";
 
+/** Yield only after a work budget, without relying on background-clamped timers. */
+function yieldToEvents(): Promise<void> {
+    if (typeof MessageChannel === 'undefined') return new Promise(resolve => setTimeout(resolve, 0));
+    return new Promise(resolve => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); };
+        channel.port2.postMessage(null);
+    });
+}
+
 interface IApiStorage {
     loadLast(): Promise<LastRequiredState>
     loadItems(): Promise<ItemsState>
@@ -269,8 +279,12 @@ class StreamDataBuilder {
                 ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested })) : [])
         ]);
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
+        let sliceStarted = performance.now()
         for (const [id, layout] of Object.entries(layouts)) {
-            await new Promise<void>(resolve => setTimeout(resolve, 0))
+            if (performance.now() - sliceStarted >= 16) {
+                await yieldToEvents()
+                sliceStarted = performance.now()
+            }
             const parameters = Object.fromEntries(layout.parameters?.map(v => [v.name, v.value]) ?? []);
             const state = layout.state ?? {};
             const backDark = getBackgroundSpec(layout.backgroundType)?.dark ?? false;

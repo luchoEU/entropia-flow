@@ -42,7 +42,7 @@ export const MENU_HTML_TEMPLATE = `
     <div class="manage-list">
     {{#layouts}}<div class="manage-row" data-manage-row="{{id}}"><span class="manage-name">{{name}}{{#readonly}} · built-in{{/readonly}}</span><span class="manage-actions">
       <button class="menu-item-fav menu-icon-action" data-open="{{id}}" aria-label="Open {{name}} overlay" title="Open {{name}} overlay"><span aria-hidden="true">&#8599;</span></button>
-      {{#readonly}}<button class="menu-item-fav menu-icon-action" data-view="{{id}}" aria-label="View {{name}} specification" title="View {{name}} specification"><span class="icon-document" aria-hidden="true"></span></button>{{/readonly}}
+      {{#readonly}}<button class="menu-item-fav menu-icon-action" data-view="{{id}}" aria-label="View {{name}} overview" title="View {{name}} overview"><span class="icon-document" aria-hidden="true"></span></button>{{/readonly}}
       {{^readonly}}<button class="menu-item-fav menu-icon-action" data-edit="{{id}}" aria-label="Edit {{name}}" title="Edit {{name}}"><span aria-hidden="true">&#9998;&#65038;</span></button>{{/readonly}}
       <button class="menu-item-fav menu-icon-action" data-clone="{{id}}" aria-label="Clone {{name}}" title="Clone {{name}}"><span aria-hidden="true">&#10697;</span></button>
       <button class="menu-item-fav menu-icon-action" data-export="{{id}}" aria-label="Export {{name}}" title="Export {{name}}"><span aria-hidden="true">&#8681;</span></button>
@@ -64,7 +64,7 @@ export const MENU_HTML_TEMPLATE = `
     <div class="manage-list">
     {{#designs}}<div class="manage-row" data-design-row="{{id}}"><span class="manage-name">{{name}}{{#selected}} · selected{{/selected}}{{#readonly}} · built-in{{/readonly}}</span><span class="manage-actions">
       <button class="menu-item-fav menu-icon-action" data-design-use="{{id}}" aria-label="Use {{name}}" title="Use {{name}}"><span aria-hidden="true">&#10003;</span></button>
-      <button class="menu-item-fav menu-icon-action" data-design-view="{{id}}" aria-label="View {{name}} specification" title="View {{name}} specification"><span class="icon-document" aria-hidden="true"></span></button>
+      <button class="menu-item-fav menu-icon-action" data-design-view="{{id}}" aria-label="View {{name}} overview" title="View {{name}} overview"><span class="icon-document" aria-hidden="true"></span></button>
       {{^readonly}}<button class="menu-item-fav menu-icon-action" data-design-edit="{{id}}" aria-label="Edit {{name}}" title="Edit {{name}}"><span aria-hidden="true">&#9998;&#65038;</span></button>{{/readonly}}
       <button class="menu-item-fav menu-icon-action" data-design-clone="{{id}}" aria-label="Clone {{name}}" title="Clone {{name}}"><span aria-hidden="true">&#10697;</span></button>
       <button class="menu-item-fav menu-icon-action" data-design-export="{{id}}" aria-label="Export {{name}}" title="Export {{name}}"><span aria-hidden="true">&#8681;</span></button>

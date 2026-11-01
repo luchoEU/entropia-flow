@@ -6,8 +6,74 @@ import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneBackend } from './standaloneBackend';
 import { URL_MY_ITEMS_DATA } from '../../chrome-extension/src/common/const';
 import { createStandaloneStream } from '../../chrome-extension/src/stream/standaloneStream';
+import { applyDelta } from '../../chrome-extension/src/stream/delta';
 
 describe('standalone stream runtime', () => {
+    it('persists the latest rapid Globals selection and publishes its result', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+        const sent: any[] = [];
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+            new StandaloneStorage(storage, 'signed-out'), async delta => { sent.push(delta); });
+        await runtime.start();
+        await runtime.command('used-layouts', ['entropiaflow.globals']);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await Promise.all([
+            runtime.command('change-state', { layoutId: 'entropiaflow.globals', key: { viewMode: 'mine' } }),
+            runtime.command('change-state', { layoutId: 'entropiaflow.globals', key: { viewMode: 'all' } }),
+        ]);
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const saved = await api.loadStream();
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.layouts['entropiaflow.globals'].state?.viewMode).toBe('all');
+        const latest = sent.reduce((state, delta) => applyDelta(state, delta), {});
+        expect(latest.layoutData?.['entropiaflow.globals']?.isAll).toBe(true);
+        expect(latest.layoutData?.['entropiaflow.globals']?.isMine).toBe(false);
+    });
+    it('publishes a newly received global to the active Globals layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const sent: any[] = [];
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any),
+            new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream')),
+            new StandaloneStorage(storage, 'signed-out'), async delta => { sent.push(delta); });
+        await runtime.start();
+        await runtime.command('used-layouts', ['entropiaflow.globals']);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('log', '2025-01-11 12:38:08 [Globals] [] Test Player killed a creature (Test Creature) with a value of 57 PED!');
+        await new Promise(resolve => setTimeout(resolve, 800));
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent.some(delta => delta.layoutData?.['entropiaflow.globals']?.list?.some((entry: any) => entry.player === 'Test Player'))).toBe(true);
+    });
     it('routes reset and reports unavailable inventory and unsupported actions', async () => {
         // ============================================================================
         // ARRANGE
@@ -167,8 +233,8 @@ describe('standalone stream runtime', () => {
         const designs = new OverlayDesignSystems(new StandaloneStorage(storage, 'design-systems'));
         const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
             new StandaloneStorage(storage, 'signed-out'), async () => {}, undefined,
-            async () => ({ explanation: 'Layout updated', changes: { specification: '<h1>Changed</h1>' } }), designs,
-            async () => ({ explanation: 'Design updated', changes: { specification: '<h1>Changed design</h1>' } }));
+            async () => ({ explanation: 'Layout updated', changes: { description: '<h1>Changed</h1>' } }), designs,
+            async () => ({ explanation: 'Design updated', changes: { name: 'Changed design' } }));
         await runtime.start();
         await runtime.command('clone-layout', { sourceId: 'entropiaflow.default', id: 'layout-copy', name: 'Copy', lastModified: 1 });
         await runtime.command('clone-design-system', { sourceId: 'entropiaflow.default', id: 'design-copy', name: 'Copy' });
@@ -193,8 +259,8 @@ describe('standalone stream runtime', () => {
         expect(answers).toEqual(['Layout updated', 'Design updated']);
         expect(layoutMessages.map(message => message.text)).toContain('Improve the layout');
         expect(designMessages.map(message => message.text)).toContain('I can update that.');
-        expect((await api.loadStream()).layouts['layout-copy'].specification).toBe('<h1>Changed</h1>');
-        expect((await designs.load()).systems['design-copy'].specification).toBe('<h1>Changed design</h1>');
+        expect((await api.loadStream()).layouts['layout-copy'].description).toBe('<h1>Changed</h1>');
+        expect((await designs.load()).systems['design-copy'].name).toBe('Changed design');
     });
 
     it('permanently deletes only the requested trashed layout and design system', async () => {

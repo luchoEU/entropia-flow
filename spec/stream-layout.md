@@ -1,13 +1,13 @@
 # Stream Layout Specification
-**Status:** Layout contract for existing behavior and standalone agent-led editing. | **Version:** 2.3.0 | **Last modified:** 2026-10-31
+**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.1.0 | **Last modified:** 2026-11-01
 
 ## Purpose
 
-A stream layout defines an overlay's content, appearance, data calculations, and configuration. Layouts can be selected and displayed in the Stream view and in client overlay windows. This contract describes the existing layout behavior and adds a Specification field describing the layout's intended result.
+A stream layout defines an overlay's content, appearance, data calculations, and configuration. Layouts can be selected and displayed in the Stream view and in client overlay windows. The layout overview is generated from the current layout instead of an agent-authored specification field.
 
 ## Layout fields
 
-A layout's ID is the key under which it is stored, rather than a field in the saved layout object. The fields below are present in the existing saved model except for `specification`, which is new.
+A layout's ID is the key under which it is stored, rather than a field in the saved layout object. The saved model contains the following fields; it does not contain a `specification` field.
 
 | Field | Type | Purpose |
 | --- | --- | --- |
@@ -26,7 +26,6 @@ A layout's ID is the key under which it is stored, rather than a field in the sa
 | `state` | object, optional | Layout-scoped state values. |
 | `readonly` | boolean, optional | Whether the layout is read-only. |
 | `stared` | boolean, optional | Saved starred flag; spelling follows the existing model. |
-| `specification` | HTML string, optional | Goal, data table, and mockups described below. |
 
 Exported layouts also contain a `schema` version; image and parameter IDs are omitted from the export representation.
 
@@ -36,6 +35,8 @@ Exported layouts also contain a `schema` version; image and parameter IDs are om
 - HTML and CSS templates use Mustache interpolation to render the overlay. User images and parameters can be referenced in the templates; the background is selected separately.
 - Layouts can declare shared formula module dependencies. Their evaluation and error behavior are specified in [Stream formula modules](stream-formula-module.md).
 - Layout-scoped state supports interactive overlay controls and is retained with the layout.
+- Standalone overlay controls must promptly apply and display their resulting state and calculated content, including when the main Mac client window is inactive. Background scheduling must not add a separate long delay for each saved layout; retain responsiveness without blocking other client work. Preserve ordering and persistence of rapid actions, and report failures instead of showing an unconfirmed state indefinitely.
+- Verify Globals All, Mine, and Pin actions with a populated game log and the standard built-in layouts on the Mac, with the main window both active and inactive. Measure click-to-visible-result time and the calculation and scheduling stages; target under one second for ordinary actions on the development Mac, and report conditions and any unmet target. Cover action ordering, persistence, and scheduling with meaningful automated tests; do not expose game-log content in diagnostics.
 
 ## Layout management and editor
 
@@ -43,7 +44,7 @@ Exported layouts also contain a `schema` version; image and parameter IDs are om
 
 - Users can create, edit, clone, export, and import layouts. Deleting a writable layout moves it to trash, where it can be restored or permanently removed. Read-only layouts can be cloned to create an editable copy.
 - Cloning assigns a new ID and name, current author and modification time, and clears read-only and starred status. Other layout content is copied.
-- The editor provides a background chooser and preview. Basic and advanced modes show the layout specification in a read-only, sandboxed view; matching read-only built-ins can use their bundled specification when no specification is stored. Advanced mode provides variables, images, parameters, formula and template editing, and agent chat. Parameters are also shown in basic mode when present.
+- The editor provides a background chooser and preview. Basic and advanced modes show the generated layout overview in a read-only, sandboxed view. Advanced mode provides variables, images, parameters, formula and template editing, and agent chat. Parameters are also shown in basic mode when present.
 - Starring a layout adds it to the Stream view; removing the star removes it from that view. Role assignments and favorites are used by the client layout menu.
 - The existing Gemini agent accepts natural-language requests and can propose changes to the description, formula, HTML, CSS, images, and parameters. Users apply a response explicitly; applied changes can be undone or redone.
 
@@ -51,39 +52,41 @@ Exported layouts also contain a `schema` version; image and parameter IDs are om
 
 The client provides an overlay layout menu with role tabs, search, favorites, layout selection, and background selection. The layout chooser has the same presentation in both modes, with standalone-only management and design-system shortcuts at the top. Layout choices show names and favorites; in standalone mode, use Manage layouts to create, view, edit, clone, import, export, or delete layouts. Standalone layouts and their state are stored locally, independently of extension layouts. See [Standalone client](standalone-client.md) for operating-mode behavior. Moving a layout to trash is immediate and can be reversed by Restore. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
 
-In standalone mode, **Manage layouts** switches the existing overlay menu into an in-place management view. Provide a way back to layout selection, plus create and import actions. List each layout on its own row with labeled icon actions on the right for opening the overlay, viewing its specification or editing it, cloning, exporting, and moving editable layouts to trash. Built-in layouts are read-only: users can view, clone, export, and open them, but cannot edit or delete them. Show trash with restore and permanent-delete actions only when it contains layouts. Use a consistent monochrome icon style matching the favorite star, with a lined document symbol for viewing specifications. Provide tooltips and accessible labels for every icon, report failures, and refresh the view after changes. Management shows all layouts independent of the active selection role; search can narrow the list. The normal chooser keeps its existing roles, favorites, selection, and background behavior.
+In standalone mode, **Manage layouts** switches the existing overlay menu into an in-place management view. Provide a way back to layout selection, plus create and import actions. List each layout on its own row with labeled icon actions on the right for opening the overlay, viewing its overview or editing it, cloning, exporting, and moving editable layouts to trash. Built-in layouts are read-only: users can view, clone, export, and open them, but cannot edit or delete them. Show trash with restore and permanent-delete actions only when it contains layouts. Use a consistent monochrome icon style matching the favorite star, with a lined document symbol for viewing overviews. Provide tooltips and accessible labels for every icon, report failures, and refresh the view after changes. Management shows all layouts independent of the active selection role; search can narrow the list. The normal chooser keeps its existing roles, favorites, selection, and background behavior.
 
 A user-resized overlay keeps its chosen size during redraws and restores it after minimization and window restoration. The layout menu expands or contracts its content to the available size when manually resized, including in the management view. Automatic content sizing remains in effect until the user resizes the window. Existing position and screen-boundary behavior remains in effect.
 
 Layout-local search fields retain their query, focus, and caret when the same overlay redraws, without transferring that state to another layout or window.
 
-The specification opens in a borderless, transparent Neutralino layout-style window with a draggable title area, close control, and mouse- and keyboard-accessible resizing. Its specification remains sandboxed. Read-only layouts visibly say they are read-only and hide chat, voice, undo, redo, and conversation editing controls; viewing and cloning remain available. Creating a layout opens only its specification window. Its empty state guides the user to describe the goal, data to show, and appearance. The specification contains the goal, data table, and mockups described below. An optional chat opens in a separate window; voice can be started and stopped from the specification window. Chat and voice use the same persistent per-layout conversation history. The user can clear that history independently of the layout and its undo history. A clone starts with empty conversation and undo histories.
+The layout overview opens in a borderless, transparent Neutralino layout-style window with a draggable title area, close control, and mouse- and keyboard-accessible resizing. Its overview remains sandboxed. Read-only layouts visibly say they are read-only and hide chat, voice, undo, redo, and conversation editing controls; viewing and cloning remain available. Creating a layout opens only its overview window. Its empty state guides the user to describe the goal, data to show, and appearance. The overview is generated as described below. An optional chat opens in a separate window; voice can be started and stopped from the overview window. Chat and voice use the same persistent per-layout conversation history. The user can clear that history independently of the layout and its undo history. A clone starts with empty conversation and undo histories.
 
-All specification and layout edits are made through conversation with the agent, rather than direct manual editing. The agent asks about important missing information and makes lesser decisions that the user can revise. It receives the current layout and conversation, plus the structure and types of available stream variables, but not their live values.
+Standalone layout edits are made through conversation with the agent, rather than direct manual editing. The agent asks about important missing information and makes lesser decisions that the user can revise. It receives the current layout and conversation, plus the structure and types of available stream variables, but not their live values.
 
-The rendered overlay is a separate window and can be visible alongside the specification and chat. The agent develops the specification and overlay in parallel, using the latest user direction. Show a simple updating, ready, or error status and offer an action to open the overlay. A visible overlay updates immediately. If a change fails, retain the last working result, report the error, and allow the user to ask the agent to retry.
+The rendered overlay is a separate window and can be visible alongside the overview and chat. The overview refreshes from completed layout changes. Show a simple updating, ready, or error status and offer an action to open the overlay. A visible overlay updates immediately. If a change fails, retain the last working result, report the error, and allow the user to ask the agent to retry.
 
-There is no save or draft step: completed changes apply and persist immediately. Persistent undo and redo across editor sessions group each coherent completed user-visible result, including its related specification and overlay updates, as one action. A request that produces multiple completed results can create separate undo actions. Background selection is excluded from this history. Users can ask the agent by chat or voice to undo or redo; the agent performs the corresponding history action.
+There is no save or draft step: completed changes apply and persist immediately. Persistent undo and redo across editor sessions group each coherent completed user-visible result, including its related overlay updates, as one action. A request that produces multiple completed results can create separate undo actions. Background selection is excluded from this history. Users can ask the agent by chat or voice to undo or redo; the agent performs the corresponding history action.
 
 New user direction immediately interrupts in-progress work. Keep completed results and the last working overlay, discard unfinished changes, show the new message and a brief note that the previous work stopped, and set the status to updating while processing the new direction, then ready when it completes.
 
-Existing layouts without a specification remain usable and editable. When editing one, the agent derives an initial specification from its existing content and asks about important unknowns. The extension editor described above remains distinct from this standalone interface.
+Existing layouts remain usable and editable without a specification field. The extension editor described above remains distinct from this standalone interface.
 
-All built-in overlays, the layout menu, and layout-style specification/editor windows follow the selected design system. The selected overlay design system and per-layout palette and background choices are defined in [Overlay design systems](stream-design-system.md).
+All built-in overlays, the layout menu, and layout-style overview/editor windows follow the selected design system. The selected overlay design system and per-layout palette and background choices are defined in [Overlay design systems](stream-design-system.md).
 
 ## Persistence and transfer
 
 Persist layouts across restarts. Export uses the layout JSON representation with a schema version; import restores the layout content and assigns image and parameter IDs. Read-only and starred flags are not part of the exported representation.
 
-## Specification field
+## Generated overview
 
-The Specification is an HTML document associated with a layout. It contains:
+Generate a consistent, sandboxed overview from the current layout data, following the design-system reference approach: the application owns the presentation and refreshes it when its inputs change. Do not ask the agent to author or maintain a separate HTML specification. The overview contains:
 
-| Content | Purpose |
+| Section | Displayed content |
 | --- | --- |
-| Goal | Explain the layout's purpose and intended use. |
-| Data table | Identify the data to show and describe what each item represents. |
-| One or more mockups | Illustrate the intended appearance and arrangement of the layout. |
+| Name | The current layout name. |
+| Description | The current description, or guidance to describe the goal, data, and appearance when absent. |
+| Template variables | A table of variable names referenced by the HTML and CSS templates, or an empty-state message. |
+
+The existing separate overlay preview supplies live appearance and data. Retain legacy authored specifications in local data, including imports and historical snapshots, for recovery; do not display them, send them to the agent, or include them in new exports.
 
 ## Live voice conversation
 
@@ -93,9 +96,8 @@ Starting voice opens a Gemini Live audio session for the selected editable layou
 
 - Existing extension layout management, editing, rendering, and agent behavior remain available.
 - The standalone menu manages layouts and the agent-led windows, immediate updates, failure recovery, and persistent histories behave as specified above.
-- Existing layouts without a specification remain usable and can be edited with an agent-derived specification.
-- A layout can retain an HTML Specification containing a goal, data table, and one or more mockups.
-- The Specification survives reload, cloning, export, and import.
+- Layouts have no agent-authored specification field; their generated overview reflects current layout data.
+- Existing layouts remain usable and editable; legacy specification content is retained as described above.
 
 ## Related specs
 

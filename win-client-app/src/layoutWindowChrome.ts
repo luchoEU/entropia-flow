@@ -1,5 +1,5 @@
 export const specificationWindowOptions = {
-    title: 'Layout specification', icon: '/resources/img/appIcon.png', width: 800, height: 650,
+    title: 'Layout overview', icon: '/resources/img/appIcon.png', width: 800, height: 650,
     minWidth: 350, minHeight: 300, center: true, alwaysOnTop: true,
     transparent: true, borderless: true, hidden: false, exitProcessOnClose: true,
 };
@@ -47,7 +47,7 @@ interface ChromeOptions { title: string; label: string; minWidth: number; minHei
 
 /** Add custom chrome to a layout-style window; conversation windows keep their own chrome. */
 export function setupLayoutWindowChrome(doc: Document, app: HTMLElement, api: ChromeApi, options: ChromeOptions = {
-    title: 'Layout specification', label: 'specification', minWidth: 350, minHeight: 300,
+    title: 'Layout overview', label: 'overview', minWidth: 350, minHeight: 300,
 }): void {
     doc.documentElement.classList.add('spec-overlay');
     if (options.className) doc.documentElement.classList.add(options.className);

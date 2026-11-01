@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record bounded standalone layout timing summaries to help diagnose delayed updates.
 
 ### Fixed
+- Keep overlay controls responsive when the macOS client runs in the background.
+- Show Globals in standalone mode before account sign-in and preserve macOS log paths selected in Settings.
+- Let macOS client windows use ordinary window ordering instead of staying above other apps.
 - Prevent duplicate tray entries when the standalone sign-in action disappears.
 
 # Version 0.2.0-dev.102 - [Unreleased]

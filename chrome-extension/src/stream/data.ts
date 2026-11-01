@@ -43,7 +43,6 @@ interface StreamRenderLayout {
 }
 
 interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly'> {
-    specification?: string
     author: string,
     lastModified: number,
     dependencies?: string[],
@@ -51,6 +50,8 @@ interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly'> {
 }
 
 interface StreamSavedLayout extends StreamCommonLayout {
+    /** Legacy data retained locally for recovery, not used or exported. */
+    specification?: string
     images?: StreamUserImageVariable[]
     parameters?: StreamUserParameterVariable[]
     state?: Record<string, any>

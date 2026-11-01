@@ -1,7 +1,7 @@
 import { setupLiveVoice } from './liveVoiceControl';
 import { applyDocumentTheme, buildClientTheme, themedSpecification, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
 import { setEditorReadonly, setupLayoutWindowChrome } from './layoutWindowChrome';
-import { getLayoutSpecification } from '../../chrome-extension/src/stream/defaultLayouts';
+import { layoutOverview } from '../../chrome-extension/src/stream/layoutOverview';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { sendMessageToMain } from './messages';
@@ -57,7 +57,7 @@ function renderShell() {
         onError: showError,
     });
     app.classList.add('flow-panel', 'flow-text');
-    const heading = document.createElement('h1'); heading.classList.add('flow-heading'); heading.id = 'title'; heading.textContent = chat ? 'Layout conversation' : 'Layout specification'; app.append(heading);
+    const heading = document.createElement('h1'); heading.classList.add('flow-heading'); heading.id = 'title'; heading.textContent = chat ? 'Layout conversation' : 'Layout overview'; app.append(heading);
     const status = document.createElement('div'); status.id = 'status'; status.textContent = 'Loading…'; app.append(status);
     const notice = document.createElement('p'); notice.dataset.editorReadonly = ''; notice.hidden = true; notice.textContent = 'Read-only. Clone this layout to edit it.'; app.append(notice);
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
@@ -76,14 +76,14 @@ function renderShell() {
         const undo = button('Undo', () => send('undo-layout', { id })); undo.id = 'undo';
         const redo = button('Redo', () => send('redo-layout', { id })); redo.id = 'redo';
         toolbar.append(editControl(undo), editControl(redo), button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })));
-        const frame = document.createElement('iframe'); frame.id = 'spec'; frame.title = 'Layout specification'; frame.setAttribute('sandbox', ''); app.append(frame);
+        const frame = document.createElement('iframe'); frame.id = 'spec'; frame.title = 'Layout overview'; frame.setAttribute('sandbox', ''); app.append(frame);
     }
 }
 async function refresh() {
     const stream = await storage.loadStream();
     const layout = stream.layouts[id];
     if (!layout) { showError('This layout is no longer available.'); return; }
-    document.title = chat ? `${layout.name} conversation` : `${layout.name} specification`;
+    document.title = chat ? `${layout.name} conversation` : `${layout.name} overview`;
     document.getElementById('title')!.textContent = document.title;
     if (layout.readonly && !wasReadonly) stopVoice?.();
     wasReadonly = !!layout.readonly;
@@ -104,7 +104,7 @@ async function refresh() {
             container.scrollTop = container.scrollHeight;
         }
     } else {
-        const spec = getLayoutSpecification(id, layout) || (layout.readonly ? '<h1>Specification unavailable</h1><p>Clone this layout to describe and edit it.</p>' : '<h1>Describe your layout</h1><p>Open chat or start voice to describe its goal, the data to show, and its appearance.</p>');
+        const spec = layoutOverview(layout);
         if (spec !== lastSpec) { lastSpec = spec; (document.getElementById('spec') as HTMLIFrameElement).srcdoc = currentTheme ? themedSpecification(spec, currentTheme) : spec; }
     }
 }

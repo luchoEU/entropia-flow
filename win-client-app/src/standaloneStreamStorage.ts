@@ -61,7 +61,7 @@ class StandaloneStreamStorage {
                 const saved = existing.layouts[id];
                 if (!saved?.readonly) continue;
                 existing.layouts[id] = { ...saved, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
-                    formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, specification: saved.specification ?? builtin.specification };
+                    formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies };
             }
             for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
@@ -103,7 +103,7 @@ class StandaloneStreamStorage {
     async importLayout(id: string, content: string): Promise<void> {
         const data = JSON.parse(content) as StreamExportLayout;
         if (!data || data.schema !== 1 || typeof data.name !== 'string' || typeof data.author !== 'string' || typeof data.lastModified !== 'number' || !Number.isFinite(data.lastModified) || typeof data.backgroundType !== 'number' || !Number.isFinite(data.backgroundType)) throw new Error('Invalid or unsupported layout file');
-        for (const key of ['description', 'specification', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
+        for (const key of ['description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
         for (const list of [data.roles, data.dependencies]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
         for (const list of [data.images, data.parameters]) if (list !== undefined && (!Array.isArray(list) || list.some(item => !item || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error('Invalid layout variables');
         if (data.state !== undefined && (!data.state || typeof data.state !== 'object' || Array.isArray(data.state))) throw new Error('Invalid layout state');
@@ -191,12 +191,12 @@ class StandaloneStreamStorage {
     }
 
     private editableSnapshot(layout: StreamSavedLayout): Partial<StreamSavedLayout> {
-        const { name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, parameters, specification } = layout;
-        return structuredClone({ name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, parameters, specification });
+        const { name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, parameters } = layout;
+        return structuredClone({ name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, parameters });
     }
 
     private restoreSnapshot(layout: StreamSavedLayout, snapshot: Partial<StreamSavedLayout>): void {
-        const keys = ['name', 'description', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'parameters', 'specification'] as const;
+        const keys = ['name', 'description', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'parameters'] as const;
         for (const key of keys) (layout as any)[key] = structuredClone(snapshot[key]);
     }
 
@@ -207,7 +207,7 @@ class StandaloneStreamStorage {
         const layout = stream.layouts[id];
         if (!layout || layout.readonly) throw new Error('Layout is missing or read-only');
         if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('Invalid layout result');
-        const textFields = ['name', 'description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'specification'];
+        const textFields = ['name', 'description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'];
         const listFields = ['roles', 'dependencies'];
         for (const [key, value] of Object.entries(changes)) {
             if (textFields.includes(key)) {

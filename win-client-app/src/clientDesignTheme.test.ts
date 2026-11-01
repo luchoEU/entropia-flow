@@ -257,7 +257,7 @@ describe('client layout design system', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const html = designSystemSpecification(system.specification, system.name, theme, parser, system);
+        const html = designSystemSpecification('', system.name, theme, parser, system);
         const doc = parser.parseFromString(html, 'text/html');
         const dark = doc.querySelector('[data-palette="dark"]')!;
 

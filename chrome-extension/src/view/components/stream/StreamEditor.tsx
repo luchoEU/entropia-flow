@@ -1,6 +1,5 @@
 
-import DOMPurify from 'dompurify'
-import { getLayoutSpecification } from '../../../stream/defaultLayouts'
+import { layoutOverview } from '../../../stream/layoutOverview'
 import React, { useMemo, useCallback, useEffect, useState } from "react"
 import { useAtomValue, useSetAtom } from "jotai"
 import { atom } from "jotai"
@@ -69,13 +68,7 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
     const streamUi = useAtomValue(streamUiAtom)
     const streamRenderData = useAtomValue(streamRenderDataAtom)
     const layout = streamIn.layouts[layoutId]
-    const specification = layout ? getLayoutSpecification(layoutId, layout) : undefined
-    const specificationDocument = useMemo(() => {
-        if (!specification) return undefined
-        const sanitized = DOMPurify.sanitize(specification, { WHOLE_DOCUMENT: true, FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'], FORBID_ATTR: ['href', 'srcset'] })
-        const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'">`
-        return sanitized.replace(/<head>/i, `<head>${policy}`)
-    }, [specification])
+    const overview = useMemo(() => layout ? layoutOverview(layout) : '', [layout])
     const advanced = streamIn.advanced
     const showingLayoutId = streamUi.showingLayoutId
     const [dependencies, setDependenciesDraft] = useState(layout?.dependencies?.join(', ') ?? '')
@@ -283,10 +276,8 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
                     useFixedSizeList={true}
                 />
             )}
-            <ExpandableSection selector='StreamEditor-specification' title='Specification' subtitle='Read-only layout goal, data, and mockups'>
-                {specificationDocument
-                    ? <><p>External resources are blocked in this preview.</p><iframe title='Layout specification' sandbox='' srcDoc={specificationDocument} style={{ width: '100%', minHeight: '320px', border: 0 }} /></>
-                    : <p>No specification is available for this layout.</p>}
+            <ExpandableSection selector='StreamEditor-overview' title='Overview' subtitle='Generated from the current layout'>
+                <iframe title='Layout overview' sandbox='' srcDoc={overview} style={{ width: '100%', minHeight: '320px', border: 0 }} />
             </ExpandableSection>
             <ExpandableSection selector='StreamEditor-preview' title='Preview' subtitle='Preview your layout'>
                 {previewSingle && <StreamViewLayout id={'stream-preview'} layoutId={layoutId} single={previewSingle} />}

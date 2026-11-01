@@ -76,7 +76,7 @@ function setup() {
         const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; actions.append(voice);
         const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(editControl(voiceStatus));
         stopVoice = setupLiveVoice(voice, voiceStatus, 'design', () => activeId, () => manager.conversation(activeId));
-        const preview = document.createElement('iframe'); preview.id = 'design-preview'; preview.title = 'Design system specification'; preview.setAttribute('sandbox', ''); app.append(preview);
+        const preview = document.createElement('iframe'); preview.id = 'design-preview'; preview.title = 'Design system overview'; preview.setAttribute('sandbox', ''); app.append(preview);
     }
     if (chat || !focused) {
         const messages = document.createElement('div'); messages.id = 'design-messages'; app.append(messages);
@@ -130,7 +130,7 @@ async function refresh() {
     document.title = chat ? `${system.name} conversation` : system.name;
     document.getElementById('title')!.textContent = chat ? `${system.name} conversation` : system.name;
     const drag = document.getElementById('spec-drag-region'); if (drag) drag.textContent = system.name;
-    const editTitle = document.getElementById('edit-title'); if (editTitle) editTitle.textContent = `${system.name} specification`;
+    const editTitle = document.getElementById('edit-title'); if (editTitle) editTitle.textContent = `${system.name} overview`;
     for (const id of ['input', 'send', 'undo', 'redo']) {
         const control = document.getElementById(id) as HTMLInputElement | HTMLButtonElement | null;
         if (control) control.disabled = !!system.readonly;
@@ -139,7 +139,7 @@ async function refresh() {
     if (voice) voice.disabled = !!system.readonly;
     const palette = system.palettes.find(item => item.id === system.defaultPaletteId)!;
     const customCss = Object.values(system.customComponents ?? {}).map(component => component.css).join('\n');
-    const preview = designSystemSpecification(system.specification, system.name, { variables: palette.colors, css: `${system.css}\n${customCss}` }, undefined, system);
+    const preview = designSystemSpecification('', system.name, { variables: palette.colors, css: `${system.css}\n${customCss}` }, undefined, system);
     const frame = document.getElementById('design-preview') as HTMLIFrameElement | null;
     if (frame && preview !== lastPreview) { lastPreview = preview; frame.srcdoc = preview; }
     const conversation = await manager.conversation(activeId); const messagesKey = JSON.stringify([activeId, conversation]);

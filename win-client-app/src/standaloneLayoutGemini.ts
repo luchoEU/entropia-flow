@@ -7,15 +7,14 @@ import type { AgentResult, GenerateLayout } from './standaloneLayoutAgent';
 function createLayoutGenerator(apiKey: string, model: string, variableTypes: string, design?: DesignSystem): GenerateLayout {
     return async (layout, conversation, input, signal) => {
         if (design?.customComponents && Object.keys(design.customComponents).length) throw new Error('Custom component definitions require approval before they can be sent to Gemini.');
-        const system = `You help create Entropia Flow overlay layouts. Work on the HTML specification and overlay together.
-The specification is an HTML document containing a goal, a data table and mockups. Ask about important unknowns.
+        const { specification: _legacy, ...currentLayout } = layout;
+        const system = `You help create Entropia Flow overlay layouts. Develop the overlay and its description. Ask about important unknowns.
 Use the available variable names and types below, and never assume values that are not provided:
 ${variableTypes || '(No variable descriptions available.)'}
-If the current layout has no specification, derive one from its content and ask about important unknowns.
-Selected design system specification and reusable markup: ${JSON.stringify(design ? { specification: design.specification, exampleMarkup: design.exampleMarkup, css: design.css, palettes: design.palettes } : null)}
+Selected design system reusable markup: ${JSON.stringify(design ? { exampleMarkup: design.exampleMarkup, css: design.css, palettes: design.palettes } : null)}
 Use the shared component markup and CSS, adapting examples as needed. Keep custom component styles in the layout CSS when needed.
-Current layout: ${JSON.stringify(layout)}
-Return only JSON with an explanation string and optionally changes containing name, specification, description, formulaJavaScript, htmlTemplate or cssTemplate strings, roles or dependencies string arrays, or images or parameters arrays of {id, name, value, description?}. Give new entries unique numeric IDs. Omit unchanged fields.
+Current layout: ${JSON.stringify(currentLayout)}
+Return only JSON with an explanation string and optionally changes containing name, description, formulaJavaScript, htmlTemplate or cssTemplate strings, roles or dependencies string arrays, or images or parameters arrays of {id, name, value, description?}. Give new entries unique numeric IDs. Omit unchanged fields.
 If the user asks to undo or redo, return {"explanation":"...", "action":"undo"} or {"explanation":"...", "action":"redo"}, without changes.
 Audio and video must start only on user activation; do not use autoplay. HTML and CSS are Mustache templates. Do not change the selected background. JavaScript root-level variables are exposed to the template.`;
         const history: GeminiMessage[] = conversation.slice(0, -1)

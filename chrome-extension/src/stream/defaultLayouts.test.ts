@@ -23,40 +23,20 @@ describe('default stream layouts', () => {
         expect(Object.values(state.layouts).every(layout => layout.readonly)).toBe(true)
     })
 
-    it('provides a goal, data table, and mockup for every built-in layout', () => {
+    it('omits legacy specifications from exports while retaining imported legacy data', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layouts = createInitialStreamState().layouts
-
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const specifications = Object.values(layouts).map(layout => layout.specification ?? '')
-
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(specifications).toHaveLength(9)
-        expect(specifications.every(specification => /<h2>Goal<\/h2>/i.test(specification) && /<table/i.test(specification) && /<h2>Mockup<\/h2>/i.test(specification))).toBe(true)
-    })
-
-    it('preserves a layout specification through export and import', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const layout = { ...createInitialStreamState().layouts['entropiaflow.default'], specification: '<h1>Goal</h1><table></table>' }
-
+        const layout = { ...createInitialStreamState().layouts['entropiaflow.default'], specification: '<h1>Legacy</h1>' }
         // ============================================================================
         // ACT
         // ============================================================================
         const exported = savedToExportLayout(layout)
-        const imported = exportToSavedLayout(exported)
-
+        const imported = exportToSavedLayout({ ...exported, specification: layout.specification } as typeof exported)
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(exported.specification).toBe(layout.specification)
+        expect(exported).not.toHaveProperty('specification')
         expect(imported.specification).toBe(layout.specification)
     })
 

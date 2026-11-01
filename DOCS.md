@@ -29,7 +29,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
 | [spec/stream.md](spec/stream.md) | Inventory history stream data and stream actions |
 | [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules and default inventory-change module |
-| [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and Specification field |
+| [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
 | [spec/stream-design-system.md](spec/stream-design-system.md) | Shared overlay design systems, palettes, and background selection |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
@@ -85,17 +85,18 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/background/inventory/inventoryStorage.ts](chrome-extension/src/background/inventory/inventoryStorage.ts) | Shared inventory history persistence and non-destructive read errors |
 | [chrome-extension/src/content/accountReaders.test.ts](chrome-extension/src/content/accountReaders.test.ts) | Shared account-reader transport and rate-limit coverage |
 | [chrome-extension/src/content/accountInventory.ts](chrome-extension/src/content/accountInventory.ts) | Shared inventory and balance composition for account transports |
-| [chrome-extension/src/view/application/helpers/layout/default.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/default.entropiaflow.layout.json) | Built-in general-purpose overlay and specification |
-| [chrome-extension/src/view/application/helpers/layout/hunt.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/hunt.entropiaflow.layout.json) | Built-in hunting overlay and specification |
-| [chrome-extension/src/view/application/helpers/layout/loot.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/loot.entropiaflow.layout.json) | Built-in loot overlay and specification |
-| [chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json) | Built-in globals overlay and specification |
-| [chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json) | Built-in skills overlay and specification |
-| [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay and specification |
-| [chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json) | Built-in inventory history overlay and self-contained specification |
-| [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay and specification |
-| [chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json) | Refined calculator overlay and self-contained specification |
+| [chrome-extension/src/view/application/helpers/layout/default.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/default.entropiaflow.layout.json) | Built-in general-purpose overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/hunt.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/hunt.entropiaflow.layout.json) | Built-in hunting overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/loot.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/loot.entropiaflow.layout.json) | Built-in loot overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json) | Built-in globals overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json) | Built-in skills overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json) | Built-in inventory history overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json) | Refined calculator overlay and legacy specification |
 | [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |
 | [chrome-extension/src/stream/standaloneVariableTypes.test.ts](chrome-extension/src/stream/standaloneVariableTypes.test.ts) | Variable description privacy coverage |
+| [chrome-extension/src/stream/layoutOverview.ts](chrome-extension/src/stream/layoutOverview.ts) | Generated, sandboxed layout overview |
 | [chrome-extension/src/stream/templateVariables.ts](chrome-extension/src/stream/templateVariables.ts) | Mustache variable parsing independent of HTML sanitization |
 | [chrome-extension/src/stream/refinedCalculator.test.ts](chrome-extension/src/stream/refinedCalculator.test.ts) | Refined calculator defaults, validation, and persistence coverage |
 | [chrome-extension/src/stream/refinedMarkup.test.ts](chrome-extension/src/stream/refinedMarkup.test.ts) | Refined backend markup validation coverage |
@@ -103,7 +104,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/refinedCalculator.ts](chrome-extension/src/stream/refinedCalculator.ts) | Refined calculator interaction, calculations, and local state |
 | [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
 | [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
-| [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts, built-in specifications, and state for both runtimes |
+| [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts and state for both runtimes |
 | [chrome-extension/src/stream/historyLayout.test.ts](chrome-extension/src/stream/historyLayout.test.ts) | Inventory history comparison, presentation and state coverage |
 | [chrome-extension/src/stream/defaultLayouts.test.ts](chrome-extension/src/stream/defaultLayouts.test.ts) | Shared default layout and independent state coverage |
 | [win-client-app/types/vendor.d.ts](win-client-app/types/vendor.d.ts) | Types for shared template and formula validation libraries |
@@ -126,7 +127,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/clientDesignTheme.test.ts](win-client-app/src/clientDesignTheme.test.ts) | Client theme, built-in layout, and specification styling coverage |
 | [win-client-app/src/layoutWindowChrome.ts](win-client-app/src/layoutWindowChrome.ts) | Borderless layout-style window controls and sizing |
 | [win-client-app/src/layoutWindowChrome.test.ts](win-client-app/src/layoutWindowChrome.test.ts) | Layout-style window control accessibility coverage |
-| [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Standalone specification and conversation windows |
+| [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Standalone overview and conversation windows |
 | [win-client-app/resources/layoutEditor.html](win-client-app/resources/layoutEditor.html) | Standalone layout editor window shell |
 | [win-client-app/resources/css/layoutEditor.css](win-client-app/resources/css/layoutEditor.css) | Standalone layout editor styling |
 | [win-client-app/src/binaryUpdate.ts](win-client-app/src/binaryUpdate.ts) | Supervised full-update download, validation, and extraction |
@@ -243,8 +244,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/background/client/sharedFormulaModules.ts](chrome-extension/src/background/client/sharedFormulaModules.ts) | Shared formula dependency evaluation and error isolation |
 | [chrome-extension/src/background/client/sharedFormulaModules.test.ts](chrome-extension/src/background/client/sharedFormulaModules.test.ts) | Shared formula dependency and error coverage |
 | [chrome-extension/src/view/components/stream/StreamVariablesSection.tsx](chrome-extension/src/view/components/stream/StreamVariablesSection.tsx) | Shared Variables table for layout and module editors |
-| [chrome-extension/src/view/components/stream/StreamEditor.tsx](chrome-extension/src/view/components/stream/StreamEditor.tsx) | Extension layout editor and sandboxed specification view |
-| [chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx) | Shared module screens and safe layout specification view coverage |
+| [chrome-extension/src/view/components/stream/StreamEditor.tsx](chrome-extension/src/view/components/stream/StreamEditor.tsx) | Extension layout editor and sandboxed generated overview |
+| [chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.test.tsx) | Shared module screens and safe generated layout overview coverage |
 | [chrome-extension/src/view/components/stream/SharedModulesEditor.tsx](chrome-extension/src/view/components/stream/SharedModulesEditor.tsx) | Shared formula module list and editor |
 | [chrome-extension/src/view/services/api/messages.test.ts](chrome-extension/src/view/services/api/messages.test.ts) | Confirmed stream action message coverage |
 | [chrome-extension/src/view/application/atoms/streamActions.ts](chrome-extension/src/view/application/atoms/streamActions.ts) | Stream domain actions for inclusion, markup, reset, and undo |

@@ -6,6 +6,7 @@ import {
     readClientSettings,
     saveClientSettings,
     withInspectorEnabled,
+    formatSelectedLogPath,
 } from "./clientSettings";
 
 describe('client settings', () => {
@@ -24,6 +25,25 @@ describe('client settings', () => {
     afterEach(() => {
         (globalThis as any).Neutralino = originalNeutralino;
         (globalThis as any).NL_OS = originalOs;
+    });
+
+    it('preserves Mac paths and converts selected Windows paths', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const path = '/Users/example/Entropia Universe/chat.log';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const mac = formatSelectedLogPath(path, 'Darwin');
+        const windows = formatSelectedLogPath('C:/Users/example/chat.log', 'Windows');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(mac).toBe(path);
+        expect(windows).toBe('C:\\Users\\example\\chat.log');
     });
 
     it('defaults a new Mac development client to standalone without automatic updates', async () => {
@@ -149,6 +169,45 @@ describe('client settings', () => {
         // ============================================================================
         expect(result.devToolsEnabled).toBe(true);
         expect(result.devManifestUrl).toBe('http://localhost:9147');
+    });
+
+    it('keeps requested always-on-top behavior on Windows', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        (globalThis as any).NL_OS = 'Windows';
+        const options = { title: 'Layout', alwaysOnTop: true } as any;
+        const settings = normalizeClientSettings({});
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = withInspectorEnabled(options, settings);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.alwaysOnTop).toBe(true);
+    });
+
+    it('uses ordinary window ordering for Mac windows requesting always-on-top', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        (globalThis as any).NL_OS = 'Darwin';
+        const options = { title: 'Layout', alwaysOnTop: true } as any;
+        const settings = normalizeClientSettings({});
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = withInspectorEnabled(options, settings);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.alwaysOnTop).toBe(false);
+        expect(options.alwaysOnTop).toBe(true);
     });
 
     it('should enable inspector for new windows when dev tools are enabled', () => {

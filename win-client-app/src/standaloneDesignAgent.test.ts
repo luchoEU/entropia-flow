@@ -16,10 +16,10 @@ describe('standalone design agent', () => {
         // ============================================================================
         const storage = new OverlayDesignSystems(area());
         await storage.clone(DEFAULT_SYSTEM_ID, 'custom', 'Custom');
-        const original = (await storage.load()).systems.custom.specification;
+        const original = (await storage.load()).systems.custom.name;
         const agent = new StandaloneDesignAgent('custom', storage, async (_system, _messages, input) => input === 'Undo'
             ? { explanation: 'Undone', action: 'undo' }
-            : { explanation: 'Done', changes: { specification: '<h1>New</h1>' } }, () => {}, async () => {});
+            : { explanation: 'Done', changes: { name: '<h1>New</h1>' } }, () => {}, async () => {});
 
         // ============================================================================
         // ACT
@@ -31,7 +31,7 @@ describe('standalone design agent', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(state.systems.custom.specification).toBe(original);
+        expect(state.systems.custom.name).toBe(original);
         expect(state.histories.custom.conversation?.map(message => message.text)).toEqual(['Change it', 'Done', 'Undo', 'Undone.']);
         expect(state.histories.custom.redo).toHaveLength(1);
     });
@@ -47,7 +47,7 @@ describe('standalone design agent', () => {
         const firstStarted = new Promise<void>(resolve => { started = resolve; });
         const agent = new StandaloneDesignAgent('custom', storage, async (_system, _messages, input) => input === 'First'
             ? new Promise<any>(resolve => { finishFirst = resolve; started(); })
-            : { explanation: 'Second done', changes: { specification: 'Second' } }, () => {}, async () => {});
+            : { explanation: 'Second done', changes: { name: 'Second' } }, () => {}, async () => {});
 
         // ============================================================================
         // ACT
@@ -55,14 +55,14 @@ describe('standalone design agent', () => {
         const first = agent.send('First');
         await firstStarted;
         await agent.send('Second');
-        finishFirst({ explanation: 'First done', changes: { specification: 'First' } });
+        finishFirst({ explanation: 'First done', changes: { name: 'First' } });
         await first;
         const state = await storage.load();
 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(state.systems.custom.specification).toBe('Second');
+        expect(state.systems.custom.name).toBe('Second');
         expect(state.histories.custom.conversation?.map(message => message.text)).toContain('Previous work stopped.');
         expect(state.histories.custom.conversation?.map(message => message.text)).not.toContain('First done');
     });

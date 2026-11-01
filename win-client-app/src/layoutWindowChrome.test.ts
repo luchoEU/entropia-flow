@@ -21,10 +21,10 @@ describe('layout specification window', () => {
             getSize: async () => ({ width: 800, height: 650 }),
             setSize: async size => { sizes.push(size); },
         });
-        const resize = doc.querySelector('[aria-label="Resize specification window"]')!;
+        const resize = doc.querySelector('[aria-label="Resize overview window"]')!;
         resize.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
         await new Promise(resolve => setTimeout(resolve, 0));
-        (doc.querySelector('[aria-label="Close specification window"]') as HTMLButtonElement).click();
+        (doc.querySelector('[aria-label="Close overview window"]') as HTMLButtonElement).click();
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -50,7 +50,7 @@ describe('layout specification window', () => {
             getSize: async () => ({ width: 400, height: 350 }),
             setSize: async size => { sizes.push(size); },
         });
-        const resize = doc.querySelector('[aria-label="Resize specification window"]')!;
+        const resize = doc.querySelector('[aria-label="Resize overview window"]')!;
         const pointer = (type: string, x: number, y: number) => {
             const event = new dom.window.Event(type, { bubbles: true });
             Object.assign(event, { pointerId: 1, button: 0, screenX: x, screenY: y });

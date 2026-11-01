@@ -32,6 +32,8 @@ const exportToSavedLayout = (layout: StreamExportLayout): StreamSavedLayout => {
         description: v.description
     }));
     if (layout.state) savedLayout.state = layout.state;
+    const legacy = (layout as StreamExportLayout & { specification?: unknown }).specification;
+    if (typeof legacy === 'string') savedLayout.specification = legacy;
     return savedLayout;
 }
 
@@ -47,7 +49,6 @@ const savedToRenderLayout = (layout: StreamSavedLayout): StreamRenderLayout => (
 
 const copyCommonLayout = (layout: StreamCommonLayout): StreamCommonLayout => ({
     name: layout.name,
-    specification: layout.specification,
     author: layout.author,
     lastModified: layout.lastModified,
     backgroundType: layout.backgroundType,

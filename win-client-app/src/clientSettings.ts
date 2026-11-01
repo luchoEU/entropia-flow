@@ -18,6 +18,10 @@ interface ClientSettings {
 
 type OperatingMode = 'extension' | 'standalone';
 
+function formatSelectedLogPath(path: string, os: string): string {
+    return os === 'Windows' ? path.replace(/\//g, '\\') : path;
+}
+
 const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
     autoUpdateEnabled: true,
     devToolsEnabled: false,
@@ -68,6 +72,7 @@ async function saveClientSettings(settings: ClientSettings): Promise<void> {
 function withInspectorEnabled(options: Neutralino.window.WindowOptions, settings: ClientSettings): Neutralino.window.WindowOptions {
     return {
         ...options,
+        ...(typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? { alwaysOnTop: false } : {}),
         enableInspector: settings.devToolsEnabled === true,
     };
 }
@@ -81,4 +86,5 @@ export {
     readClientSettings,
     saveClientSettings,
     withInspectorEnabled,
+    formatSelectedLogPath,
 };
