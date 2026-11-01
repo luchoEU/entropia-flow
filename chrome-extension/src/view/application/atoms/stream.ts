@@ -271,6 +271,8 @@ export const cloneStreamLayoutAtom = atom(
             ...stateIn.layouts,
             [newLayoutId]: {
                 ...layout,
+                ...((layoutId === 'entropiaflow.variables' || (layout.htmlTemplate && layout.htmlTemplate === stateIn.layouts['entropiaflow.variables']?.htmlTemplate))
+                    ? { builtinDataSources: ['commonVariables' as const] } : {}),
                 name: newName,
                 lastModified: Date.now(),
                 author: stateIn.defaultAuthor,

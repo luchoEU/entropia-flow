@@ -17,6 +17,7 @@ import { initialSharedModules } from "../../stream/defaultFormulaModules";
 import { executeFormulaJavaScript } from "./formulaJavaScript";
 import { evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
 import { SettingsState } from "../../view/application/state/settings";
+import { commonVariableRows, usesCommonVariables } from '../../stream/data';
 
 /** Yield only after a work budget, without relying on background-clamped timers. */
 function yieldToEvents(): Promise<void> {
@@ -279,6 +280,7 @@ class StreamDataBuilder {
                 ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested })) : [])
         ]);
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
+        let rows: { name: string; value: string }[] | undefined
         let sliceStarted = performance.now()
         for (const [id, layout] of Object.entries(layouts)) {
             if (performance.now() - sliceStarted >= 16) {
@@ -303,11 +305,11 @@ class StreamDataBuilder {
             };
             const layoutError = layoutVariables.find(variable => variable.name === '!error')?.value;
             if (layoutError) layoutObj.__layoutError = String(layoutError);
-            if (id === 'entropiaflow.variables' && (showingLayoutId === id || this._builderState.usedLayouts?.includes(id))) {
-                layoutObj.variableRows = Object.entries(commonData).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => {
-                    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
-                    return { name, value: serialized ?? '' };
-                });
+            if (usesCommonVariables(id, layout, layouts['entropiaflow.variables'])
+                && (showingLayoutId === id || this._builderState.usedLayouts?.includes(id))
+                && !Object.prototype.hasOwnProperty.call(layoutObj, 'variableRows')) {
+                rows ??= commonVariableRows(commonData);
+                layoutObj.variableRows = rows;
             }
             if (layout.images)
                 layoutObj.img = Object.fromEntries(layout.images.map(v => [v.name, v.value]))

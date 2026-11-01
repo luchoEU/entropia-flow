@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.5.0 | **Last modified:** 2026-11-01
+**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.6.0 | **Last modified:** 2026-11-01
 
 ## Purpose
 
@@ -18,6 +18,7 @@ A layout's ID is the key under which it is stored, rather than a field in the sa
 | `description` | string, optional | Short description of the layout. |
 | `roles` | string array, optional | Roles associated with the layout. |
 | `dependencies` | string array, optional | IDs of shared formula modules used by the layout. |
+| `builtinDataSources` | string array, optional | Built-in data dependencies retained by cloned and exported layouts; `commonVariables` provides the Variables layout's live rows. |
 | `formulaJavaScript` | string, optional | JavaScript used to calculate layout variables. |
 | `htmlTemplate` | string, optional | Mustache template for the overlay HTML. |
 | `cssTemplate` | string, optional | Mustache template for the overlay CSS. |
@@ -60,21 +61,15 @@ The **Open overlay** action selects that layout in the current overlay window an
 
 Each overlay window's top controls include an **Open layout overview** button immediately before **Use next layout**. Its icon is the following simple android head representing an agent, rendered in black and sized and styled consistently with the neighboring controls. The button opens the overview for the layout displayed in that same window when clicked, without changing the selected layout or affecting other overlays. Built-in or otherwise read-only layouts open their read-only overview; editable layouts open their editable overview. Use the normal overview-opening flow and report errors without claiming the window opened. While the chooser, a loading state, or another view without an available layout is displayed, disable or hide the button with an accessible explanation where applicable. The control is available in both operating modes when their overview flow is supported; an unavailable flow is disabled or reports a clear reason. The button has a descriptive accessible name, tooltip, keyboard activation, visible focus, and the same hover behavior as the neighboring controls.
 
-```svg
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M18 25a14 14 0 0 1 28 0v13a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V25Z"/>
-  <path d="M23 14l-4-6M41 14l4-6"/>
-  <circle cx="26" cy="29" r="1.8" fill="#000" stroke="none"/>
-  <circle cx="38" cy="29" r="1.8" fill="#000" stroke="none"/>
-  <path d="M27 37h10"/>
-</svg>
-```
+![Black android-head agent icon](../win-client-app/resources/img/agent.svg)
 
 A user-resized overlay keeps its chosen size during redraws and restores it after minimization and window restoration. The layout menu expands or contracts its content to the available size when manually resized, including in the management view. Automatic content sizing remains in effect until the user resizes the window. Existing position and screen-boundary behavior remains in effect.
 
 Layout-local search fields retain their query, focus, and caret when the same overlay redraws, without transferring that state to another layout or window.
 
 The layout overview opens in a borderless, transparent Neutralino layout-style window with a draggable title area, close control, and mouse- and keyboard-accessible resizing. Its overview remains sandboxed. Read-only layouts visibly say they are read-only and hide chat, voice, undo, redo, and conversation editing controls; viewing and cloning remain available. Creating a layout opens only its overview window. Its empty state guides the user to describe the goal, data to show, and appearance. The overview is generated as described below. An optional chat opens in a separate window; voice can be started and stopped from the overview window. Chat and voice use the same persistent per-layout conversation history. The user can clear that history independently of the layout and its undo history. A clone starts with empty conversation and undo histories.
+
+Read-only overview windows provide a **Clone** button beside **Open overlay**. It creates an editable copy using layout-management cloning rules and opens the copy's overview; the original and overlay selections remain unchanged. The button is hidden for editable layouts, supports keyboard activation and visible focus, and prevents duplicate requests while cloning. Report clone failures; if opening fails after creation, report that the copy exists and can be opened from layout management.
 
 The overview window's visible title bar displays the layout's current name once, without appending “overview” or repeating the name as a separate heading beneath it or in the generated overview content. Update the title when the layout is renamed; a generic title may be used while the layout is loading. Verify built-in and editable layouts, including rename updates and the absence of duplicate visible names.
 
@@ -105,6 +100,8 @@ Generate a consistent, sandboxed overview from the current layout data, followin
 | Template variables | A table of names referenced by the HTML and CSS templates and their current values, or an empty-state message when there are no references. |
 
 Use the same current data and layout-specific context as overlay rendering, even when the overview is open without an overlay. Refresh displayed values as that data changes. Represent nested values and section variables in their relevant context; distinguish unavailable values from empty or zero values, and present structured values in a readable, bounded form. Render names and values safely in the sandbox without logging or sending live values to the agent. Verify changing values, missing data, and nested or repeated template contexts in both supported runtimes.
+
+A clone of a built-in layout retains the data dependencies needed by its copied templates and calculations under its new ID. In particular, a clone of **Entropia Flow Variables** receives live `variableRows` and its nested `name` and `value` fields in both the overview and overlay. Its values refresh as stream data changes, including when its overview is open without its overlay. Do not overwrite user-defined fields or expose built-in-specific data to unrelated layouts. Cover cloning from both management and the read-only overview, independently opened source and clone windows, live updates, an empty dataset, and genuinely unavailable data.
 
 The existing separate overlay preview supplies live appearance and data. Retain legacy authored specifications in local data, including imports and historical snapshots, for recovery; do not display them, send them to the agent, or include them in new exports.
 

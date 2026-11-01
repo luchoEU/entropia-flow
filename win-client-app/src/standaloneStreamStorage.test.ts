@@ -60,6 +60,48 @@ describe('standalone stream storage', () => {
         expect(reloaded.layouts['entropiaflow.default']).toEqual(original.layouts['entropiaflow.default']);
     });
 
+    it('retains Variables data dependencies through cloning and export', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.loadStream();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.cloneLayout('entropiaflow.variables', 'copy', 'Copy', 'Author', 123);
+        const clone = (await storage.loadStream()).layouts.copy;
+        const exported = JSON.parse(await storage.exportLayout('copy'));
+        await storage.importLayout('imported', JSON.stringify(exported));
+        const imported = (await storage.loadStream()).layouts.imported;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(clone.builtinDataSources).toEqual(['commonVariables']);
+        expect(clone.readonly).toBe(false);
+        expect(exported.builtinDataSources).toEqual(['commonVariables']);
+        expect(imported.builtinDataSources).toEqual(['commonVariables']);
+    });
+
+    it('retains the inferred dependency when an older Variables clone is edited', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        const source = (await storage.loadStream()).layouts['entropiaflow.variables'];
+        await storage.createLayout('legacy-copy', { ...source, name: 'Old copy', readonly: false });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.applyLayoutResult('legacy-copy', { htmlTemplate: '<div>{{#variableRows}}{{name}}{{/variableRows}}</div>' });
+        const saved = (await storage.loadStream()).layouts['legacy-copy'];
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.builtinDataSources).toEqual(['commonVariables']);
+        expect(saved.htmlTemplate).toContain('variableRows');
+    });
+
     it('creates, clones, deletes, and restores standalone layouts', async () => {
         // ============================================================================
         // ARRANGE

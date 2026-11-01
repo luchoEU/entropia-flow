@@ -46,6 +46,7 @@ interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly'> {
     author: string,
     lastModified: number,
     dependencies?: string[],
+    builtinDataSources?: ('commonVariables')[],
     formulaJavaScript?: string
 }
 
@@ -73,6 +74,18 @@ type StreamComputedLayoutData = {
 type StreamComputedLayoutDataSet = Record<string, StreamComputedLayoutData> // id => layout
 type StreamRenderLayoutSet = Record<string, StreamRenderLayout> // id => layout
 type StreamSavedLayoutSet = Record<string, StreamSavedLayout> // id => layout
+
+export function usesCommonVariables(id: string, layout: StreamSavedLayout | undefined, source: StreamSavedLayout | undefined): boolean {
+    if (!layout) return false
+    return id === 'entropiaflow.variables' || !!layout.builtinDataSources?.includes('commonVariables')
+        || (!!source?.htmlTemplate && layout.htmlTemplate === source.htmlTemplate)
+}
+
+export function commonVariableRows(data: Record<string, any>): { name: string; value: string }[] {
+    return Object.entries(data).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => ({
+        name, value: (typeof value === 'string' ? value : JSON.stringify(value)) ?? '',
+    }))
+}
 
 interface SharedFormulaModule {
     id: string

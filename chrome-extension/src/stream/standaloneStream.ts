@@ -15,6 +15,7 @@ import { getLogoUrl } from './backgroundGetLogo'
 import { Role, ROLES } from '../view/application/state/role'
 import { STORAGE_VIEW_STREAM, STORAGE_VIEW_ITEMS } from '../common/const'
 import type { StreamSavedLayout } from './data'
+import { commonVariableRows, usesCommonVariables } from './data'
 import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
 
 /** Runs the same layout and game-log builders used by the extension. */
@@ -76,8 +77,10 @@ class StandaloneStream {
         const data = this.latestRenderData
         if (!data) return undefined
         let local = data.layoutData[layoutId]
-        if (layoutId === 'entropiaflow.variables' && local && !local.variableRows) {
-            local = { ...local, variableRows: Object.entries(data.commonData).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => ({ name, value: (typeof value === 'string' ? value : JSON.stringify(value)) ?? '' })) }
+        const layouts = this.builder.getSavedLayouts()
+        if (usesCommonVariables(layoutId, layouts[layoutId], layouts['entropiaflow.variables'])
+            && !Object.prototype.hasOwnProperty.call(local ?? {}, 'variableRows')) {
+            local = { ...local, variableRows: commonVariableRows(data.commonData) }
         }
         return local ? { ...data.commonData, ...local, img: { ...data.commonData.img as object, ...local.img as object } } : data.commonData
     }

@@ -69,6 +69,14 @@ class StandaloneStreamStorage {
                     changed = true;
                 }
             }
+            // Legacy copies predate explicit data-source metadata. Preserve the
+            // dependency when a later edit writes their loaded stream state.
+            const variablesTemplate = defaults.layouts['entropiaflow.variables'].htmlTemplate;
+            for (const [id, layout] of Object.entries(existing.layouts) as [string, StreamSavedLayout][]) {
+                if (id !== 'entropiaflow.variables' && !layout.builtinDataSources && variablesTemplate && layout.htmlTemplate === variablesTemplate) {
+                    layout.builtinDataSources = ['commonVariables'];
+                }
+            }
             if (changed) await this.area.set(STORAGE_VIEW_STREAM, existing);
             return existing;
         }
@@ -105,6 +113,7 @@ class StandaloneStreamStorage {
         if (!data || data.schema !== 1 || typeof data.name !== 'string' || typeof data.author !== 'string' || typeof data.lastModified !== 'number' || !Number.isFinite(data.lastModified) || typeof data.backgroundType !== 'number' || !Number.isFinite(data.backgroundType)) throw new Error('Invalid or unsupported layout file');
         for (const key of ['description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
         for (const list of [data.roles, data.dependencies]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
+        if (data.builtinDataSources !== undefined && (!Array.isArray(data.builtinDataSources) || data.builtinDataSources.some(item => item !== 'commonVariables'))) throw new Error('Invalid built-in data source');
         for (const list of [data.images, data.parameters]) if (list !== undefined && (!Array.isArray(list) || list.some(item => !item || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error('Invalid layout variables');
         if (data.state !== undefined && (!data.state || typeof data.state !== 'object' || Array.isArray(data.state))) throw new Error('Invalid layout state');
         if (data.htmlTemplate !== undefined) getUsedVariablesInTemplate(data.htmlTemplate);
@@ -120,7 +129,7 @@ class StandaloneStreamStorage {
         const source = stream.layouts[sourceId];
         if (!source) throw new Error('Layout not found');
         if (!id || stream.layouts[id] || stream.trashLayouts?.[id]) throw new Error('Layout ID is empty or already in use');
-        stream.layouts[id] = { ...structuredClone(source), name, author: author ?? stream.defaultAuthor, lastModified, readonly: false, stared: false };
+        stream.layouts[id] = { ...structuredClone(source), ...(sourceId === 'entropiaflow.variables' ? { builtinDataSources: ['commonVariables'] } : {}), name, author: author ?? stream.defaultAuthor, lastModified, readonly: false, stared: false };
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 

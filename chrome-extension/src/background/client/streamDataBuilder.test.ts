@@ -658,4 +658,40 @@ describe('bundled layout parameters', () => {
             { name: 'shared', value: '{"value":7}' },
         ]))
     })
+    test('supplies live variables to cloned Variables layouts without replacing user values', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const template = '<div data-search-scope>{{#variableRows}}{{name}} {{value}}{{/variableRows}}</div>'
+        const base = { name: 'Variables', backgroundType: 0, author: 'test', lastModified: 0, htmlTemplate: template }
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            'entropiaflow.variables': base,
+            legacyClone: { ...base, name: 'Copy' },
+            editedClone: { ...base, htmlTemplate: '{{#variableRows}}{{name}}{{/variableRows}}', builtinDataSources: ['commonVariables'] },
+            unrelated: { ...base, htmlTemplate: '{{somethingElse}}' },
+            custom: { ...base, state: { variableRows: [{ name: 'mine', value: 'custom' }] } },
+        } } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        let currentValue = 'hello'
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: currentValue }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['legacyClone', 'editedClone', 'custom'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        currentValue = 'updated'
+        builder.requestRefresh()
+        const updated = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.legacyClone.variableRows).toEqual(expect.arrayContaining([{ name: 'example', value: 'hello' }]))
+        expect(renderData.layoutData.editedClone.variableRows).toEqual(expect.arrayContaining([{ name: 'example', value: 'hello' }]))
+        expect(renderData.layoutData.unrelated.variableRows).toBeUndefined()
+        expect(renderData.layoutData.custom.variableRows).toEqual([{ name: 'mine', value: 'custom' }])
+        expect(updated.renderData.layoutData.legacyClone.variableRows).toEqual(expect.arrayContaining([{ name: 'example', value: 'updated' }]))
+    })
+
 })

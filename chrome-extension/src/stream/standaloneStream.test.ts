@@ -245,4 +245,31 @@ describe('standalone stream publisher', () => {
         expect(sent[0].layouts['entropiaflow.default']).toBeDefined()
         expect(sent[0].favorites.hunter).toEqual(['entropiaflow.default'])
     })
+    it('provides live Variables rows to a cloned overview without opening its overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        const state = createInitialStreamState()
+        state.layouts.copy = { ...state.layouts['entropiaflow.variables'], name: 'Copy', readonly: false }
+        api.loadStreamMock.mockResolvedValue(state)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '/logo.svg', async () => {})
+        await stream.initialize()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        const source = stream.overviewData('entropiaflow.variables')
+        const clone = stream.overviewData('copy')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(Array.isArray(source?.variableRows)).toBe(true)
+        expect(clone?.variableRows).toEqual(source?.variableRows)
+        expect(clone?.variableRows.length).toBeGreaterThan(0)
+    })
+
 })
