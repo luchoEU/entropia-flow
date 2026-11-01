@@ -8,7 +8,8 @@ import { flushWindowMessages, receiveUpdates, sendMessageToMain } from './messag
 import { STORE_SETTINGS } from './const';
 import { readClientSettings, withInspectorEnabled } from './clientSettings';
 import { closeEditorWindow, openMacEditorWindow } from './clientPlatform';
-import { editorOpenResultKey } from './editorOpen';
+import { editorOpenResultKey, requestEditorOpen } from './editorOpen';
+import { CloneOutcomeUnknown, OverviewClone } from './overviewClone';
 import { initMacMenu } from './macMenu';
 
 Neutralino.init();
@@ -115,7 +116,32 @@ function renderShell() {
         stopVoice = setupLiveVoice(voice, voiceStatus, 'layout', () => id, () => storage.loadLayoutConversation(id));
         const undo = button('Undo', () => send('undo-layout', { id })); undo.id = 'undo';
         const redo = button('Redo', () => send('redo-layout', { id })); redo.id = 'redo';
-        toolbar.append(editControl(undo), editControl(redo), button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })));
+        const cloneButton = button('Clone', () => clone.run());
+        cloneButton.dataset.editorClone = '';
+        cloneButton.hidden = true;
+        const requestApi = {
+            read: (key: string) => Neutralino.storage.getData(key),
+            remove: (key: string) => Neutralino.storage.setData(key, null!),
+            sleep: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
+        };
+        const clone = new OverviewClone(async () => {
+            const copyId = crypto.randomUUID();
+            const unknown = 'The copy could not be confirmed. Check layout management before retrying.';
+            try {
+                await requestEditorOpen(copyId, crypto.randomUUID(), {
+                    ...requestApi,
+                    send: (copy, requestId) => sendMessageToMain('clone-layout-from-overview', { sourceId: id, id: copy, requestId }),
+                }, 15000, unknown);
+            } catch (error) {
+                if (error instanceof Error && error.message === unknown) throw new CloneOutcomeUnknown(unknown);
+                throw error;
+            }
+            return copyId;
+        }, copyId => requestEditorOpen(copyId, crypto.randomUUID(), {
+            ...requestApi,
+            send: (copy, requestId) => sendMessageToMain('edit-layout', { id: copy, requestId }),
+        }), showError, busy => { cloneButton.disabled = busy; });
+        toolbar.append(editControl(undo), editControl(redo), button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })), cloneButton);
         const frame = document.createElement('iframe'); frame.id = 'spec'; frame.title = 'Layout overview'; frame.setAttribute('sandbox', ''); app.append(frame);
     }
 }

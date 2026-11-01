@@ -195,6 +195,49 @@ describe('layout specification window', () => {
         dom.window.close();
     });
 
+    it('shows the overview clone control only for read-only layouts', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<main><button>Open overlay</button><button data-editor-clone hidden>Clone</button></main>');
+        const root = dom.window.document.querySelector('main')!;
+        const clone = root.querySelector('[data-editor-clone]') as HTMLElement;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        setEditorReadonly(root, true);
+        const visibleForReadonly = !clone.hidden;
+        setEditorReadonly(root, false);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(visibleForReadonly).toBe(true);
+        expect(clone.hidden).toBe(true);
+        dom.window.close();
+    });
+
+    it('keeps a hidden clone control out of the rendered toolbar', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const fs = require('node:fs');
+        const path = require('node:path');
+        const css = fs.readFileSync(path.join(__dirname, '../resources/css/layoutEditor.css'), 'utf8');
+        const dom = new JSDOM(`<style>${css}</style><button class="flow-button" data-editor-clone hidden>Clone</button>`);
+        const clone = dom.window.document.querySelector('button')!;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const display = dom.window.getComputedStyle(clone).display;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(display).toBe('none');
+        dom.window.close();
+    });
+
     it('opens the separate chat for the same design system and dispatches accessible history actions', () => {
         // ============================================================================
         // ARRANGE

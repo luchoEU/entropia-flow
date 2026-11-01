@@ -8,7 +8,7 @@ interface EditorOpenApi {
 function editorOpenResultKey(requestId: string): string { return `eor-${requestId}`; }
 
 /** Wait for the editor itself to report readiness; queueing a launch is not success. */
-async function requestEditorOpen(id: string, requestId: string, api: EditorOpenApi, timeoutMs = 15000): Promise<void> {
+async function requestEditorOpen(id: string, requestId: string, api: EditorOpenApi, timeoutMs = 15000, timeoutMessage = 'The layout editor did not open in time'): Promise<void> {
     const key = editorOpenResultKey(requestId);
     const deadline = Date.now() + timeoutMs;
     try {
@@ -25,7 +25,7 @@ async function requestEditorOpen(id: string, requestId: string, api: EditorOpenA
             }
             await api.sleep(100);
         }
-        throw new Error('The layout editor did not open in time');
+        throw new Error(timeoutMessage);
     } finally { await api.remove(key).catch(() => {}); }
 }
 

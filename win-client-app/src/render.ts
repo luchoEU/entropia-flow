@@ -20,6 +20,7 @@ import { recordLayoutTiming } from './layoutTiming';
 import { openEditorForSelection, requestEditorOpen } from './editorOpen';
 import { closeEditorWindow } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey } from './overlayLifecycle';
+import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState } from './overviewControl';
 
 /// Menu ///
 
@@ -485,11 +486,24 @@ const minimizeButton = document.getElementById('entropia-flow-client-minimize');
 const menuButton = document.getElementById('entropia-flow-client-menu');
 const menuPopup = document.getElementById('entropia-flow-client-menu-popup');
 const nextButton = document.getElementById('entropia-flow-client-next');
+const overviewButton = document.getElementById('entropia-flow-client-overview') as HTMLButtonElement | null;
 const backgroundButton = document.getElementById('entropia-flow-client-background');
 const closeButton = document.getElementById('entropia-flow-client-close');
+let displayedLayoutId = '';
+let overviewOpening = false;
+
+function updateOverviewControl() {
+    if (!overviewButton) return;
+    const state = overviewControlState(displayedLayoutId, _layoutIdList, _standaloneMenu, _availability.waiting);
+    overviewButton.hidden = !state.visible;
+    overviewButton.disabled = !state.enabled || overviewOpening;
+    overviewButton.title = state.title;
+}
 
 function _setupButtons() {
     const hoverArea = document.getElementById('entropia-flow-client-hover-area');
+    const toolbar = document.getElementById('entropia-flow-client-nav');
+    toolbar?.addEventListener('keydown', event => focusOverviewFromToolbar(event, document.activeElement === toolbar, overviewButton));
 
     minimizeButton?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -508,6 +522,24 @@ function _setupButtons() {
     nextButton?.addEventListener('click', (e) => {
         e.stopPropagation();
         nextLayout();
+    });
+
+    overviewButton?.addEventListener('click', e => {
+        e.stopPropagation();
+        const state = overviewControlState(displayedLayoutId, _layoutIdList, _standaloneMenu, _availability.waiting);
+        if (!state.enabled || overviewOpening) return;
+        const id = displayedLayoutId;
+        overviewOpening = true;
+        updateOverviewControl();
+        void openCurrentOverview(id, layoutId => requestEditorOpen(layoutId, crypto.randomUUID(), {
+            send: (layout, requestId) => sendMessageToMain('edit-layout', { id: layout, requestId }, 'entropia-flow-client'),
+            read: key => Neutralino.storage.getData(key),
+            remove: key => Neutralino.storage.setData(key, null!),
+            sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+        }), error => {
+            const detail = error instanceof Error ? error.message : String(error);
+            void Neutralino.os.showMessageBox('Layout overview', `Could not open the layout overview: ${detail}`).catch(console.error);
+        }).finally(() => { overviewOpening = false; updateOverviewControl(); });
     });
 
     setupWindowBackgroundControls(backgroundButton, () => {
@@ -678,6 +710,8 @@ async function renderNow(s: RenderRequest) {
 
     const layoutDiv = document.getElementById('entropia-flow-client-layout');
     if (layoutDiv) layoutDiv.innerText = layout?.name ?? '';
+    displayedLayoutId = s.layoutId;
+    updateOverviewControl();
 
     if (s.layoutId !== OCR_LAYOUT_ID) {
         _stopScanner();
@@ -709,6 +743,7 @@ function settingsChanged(payload: SettingsData) {
 
 async function renderWaiting() {
     _availability.waiting = true;
+    updateOverviewControl();
     const waiting = waitingPresentation(_standaloneMenu, _settings.ws?.uri, _settings.streamError);
     receive({ commonData: { uri: waiting.uri ?? null, waitingMessage: waiting.message, img: { logo: '/img/flow128.png', copy: '/img/copy.png', loading: '/img/loading.gif' } } });
     await render({ layoutId: WAITING_LAYOUT_ID });

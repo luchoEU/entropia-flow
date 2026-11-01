@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.4.2 | **Last modified:** 2026-11-01
+**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.5.0 | **Last modified:** 2026-11-01
 
 ## Purpose
 
@@ -58,6 +58,18 @@ In standalone mode, **Manage layouts** opens an in-place management view. Provid
 
 The **Open overlay** action selects that layout in the current overlay window and closes the menu, just like normal layout selection. The **View overview** action for a built-in layout and **Edit** action for an editable layout open the separate overview/editor and also select that layout in the current overlay window, closing the menu. If the overview/editor cannot be opened, report the failure and retain the management view. Other management actions retain the management view. Verify both built-in and editable layouts, including persistence, failure handling, and reopening the menu.
 
+Each overlay window's top controls include an **Open layout overview** button immediately before **Use next layout**. Its icon is the following simple android head representing an agent, rendered in black and sized and styled consistently with the neighboring controls. The button opens the overview for the layout displayed in that same window when clicked, without changing the selected layout or affecting other overlays. Built-in or otherwise read-only layouts open their read-only overview; editable layouts open their editable overview. Use the normal overview-opening flow and report errors without claiming the window opened. While the chooser, a loading state, or another view without an available layout is displayed, disable or hide the button with an accessible explanation where applicable. The control is available in both operating modes when their overview flow is supported; an unavailable flow is disabled or reports a clear reason. The button has a descriptive accessible name, tooltip, keyboard activation, visible focus, and the same hover behavior as the neighboring controls.
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M18 25a14 14 0 0 1 28 0v13a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V25Z"/>
+  <path d="M23 14l-4-6M41 14l4-6"/>
+  <circle cx="26" cy="29" r="1.8" fill="#000" stroke="none"/>
+  <circle cx="38" cy="29" r="1.8" fill="#000" stroke="none"/>
+  <path d="M27 37h10"/>
+</svg>
+```
+
 A user-resized overlay keeps its chosen size during redraws and restores it after minimization and window restoration. The layout menu expands or contracts its content to the available size when manually resized, including in the management view. Automatic content sizing remains in effect until the user resizes the window. Existing position and screen-boundary behavior remains in effect.
 
 Layout-local search fields retain their query, focus, and caret when the same overlay redraws, without transferring that state to another layout or window.
@@ -106,6 +118,7 @@ Starting voice opens a Gemini Live audio session for the selected editable layou
 - The standalone menu manages layouts and the agent-led windows, immediate updates, failure recovery, and persistent histories behave as specified above.
 - Layouts have no agent-authored specification field; their generated overview reflects current layout data.
 - Existing layouts remain usable and editable; legacy specification content is retained as described above.
+- Verify the overview control's placement, accessible label, tooltip, focus and keyboard behavior, and current-layout targeting in multiple overlay windows. Cover read-only and editable layouts, layout changes, chooser and loading states, unsupported modes, and opening failures.
 
 ## Related specs
 

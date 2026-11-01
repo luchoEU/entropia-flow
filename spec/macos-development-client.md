@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Approved contract for a local macOS standalone development client. | **Version:** 4.3.1 | **Last modified:** 2026-11-01
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.4.0 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
@@ -25,6 +25,7 @@ The client is a local development build for the current Mac. Public distribution
 ## Runtime location and data migration
 
 - Store the Mac development runtime, generated window app bundles, shared storage, and relay state under `~/Library/Application Support/Entropia Flow Mac Dev` by default. Editor and overlay apps have independent identities for inspection. Paths containing spaces are supported.
+- Routine macOS development and isolated test apps use runtime resources, helper scripts, and working directories outside protected folders, without symlinks into the project's Documents checkout. An explicitly selected game log or other user-selected protected file can still require macOS permission. Validate that ordinary client and test startup do not prompt for Documents access.
 - If legacy `.mac-dev` storage or relay state exists, migrate it once without deleting the original or overwriting destination data. Prevent migration while the legacy client is writing data; report conflicts or failures and leave the data recoverable. Later builds retain destination data and do not reimport legacy copies. Session data is excluded from logs and the Windows client.
 - Verify a migrated client can access its existing settings and layouts, launch and capture separate editor and overlay windows, and restart without a Documents permission prompt for ordinary client operation. Access to a user-selected game log or other protected location may still require macOS permission. Cover location selection, migration, conflict handling, and repeated builds with automated tests.
 

@@ -37,4 +37,4 @@ body.design-chat #design-messages { height: calc(100vh - 220px); min-height: 120
 #status:empty { min-height: 0; }
 
 /* Read-only editor controls stay hidden even when the active theme styles buttons or toolbars. */
-[data-editor-edit][hidden] { display: none !important; }
+[data-editor-edit][hidden], [data-editor-clone][hidden] { display: none !important; }

@@ -185,6 +185,10 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/messages.test.ts](win-client-app/src/messages.test.ts) | Ordered window action queue coverage |
 | [win-client-app/src/editorOpen.ts](win-client-app/src/editorOpen.ts) | Confirmed editor opening and management selection |
 | [win-client-app/src/editorOpen.test.ts](win-client-app/src/editorOpen.test.ts) | Editor readiness, failure, and stale-selection coverage |
+| [win-client-app/src/overviewControl.ts](win-client-app/src/overviewControl.ts) | Overlay overview control availability and opening |
+| [win-client-app/src/overviewControl.test.ts](win-client-app/src/overviewControl.test.ts) | Current-layout targeting and failure coverage |
+| [win-client-app/src/overviewClone.ts](win-client-app/src/overviewClone.ts) | Read-only overview clone coordination |
+| [win-client-app/src/overviewClone.test.ts](win-client-app/src/overviewClone.test.ts) | Clone and overview-opening failure coverage |
 | [win-client-app/src/windowLayoutRegistry.ts](win-client-app/src/windowLayoutRegistry.ts) | Active and restored overlay layout registration |
 | [win-client-app/src/windowLayoutRegistry.test.ts](win-client-app/src/windowLayoutRegistry.test.ts) | Restored overlay registration and replay coverage |
 | [win-client-app/src/streamAvailability.ts](win-client-app/src/streamAvailability.ts) | Stream window loading and connection-state coordination |
@@ -308,6 +312,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/windowBackgroundState.test.ts](win-client-app/src/windowBackgroundState.test.ts) | Bun coverage for the Windows background cycle order |
 | [chrome-extension/src/view/application/atoms/stream.test.ts](chrome-extension/src/view/application/atoms/stream.test.ts) | Startup merge coverage for preserving stream background selections |
 | [win-client-app/resources/img/background.svg](win-client-app/resources/img/background.svg) | Icon asset for the Windows stream background cycling button |
+| [win-client-app/resources/img/agent.svg](win-client-app/resources/img/agent.svg) | Android-head icon for the overlay overview control |
 
 ## Client Connection Feedback
 

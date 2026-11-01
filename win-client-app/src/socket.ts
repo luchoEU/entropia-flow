@@ -418,6 +418,31 @@ async function pollWindowMessages(): Promise<void> {
                             })();
                         } else if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id);
                         break;
+                    case 'clone-layout-from-overview': {
+                        const { sourceId, id, requestId } = message.payload ?? {};
+                        if (typeof sourceId !== 'string' || typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            let cloned = false;
+                            let writeMayHaveOccurred = false;
+                            const storage = new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream'));
+                            try {
+                                if (operatingMode !== 'standalone' || !standaloneStream) throw new Error('Layout cloning is unavailable');
+                                const stream = await storage.loadStream();
+                                const source = stream.layouts[sourceId];
+                                if (!source?.readonly) throw new Error('The read-only layout is no longer available');
+                                if (stream.layouts[id] || stream.trashLayouts?.[id]) throw new Error('The copy ID is already in use');
+                                writeMayHaveOccurred = true;
+                                cloned = await standaloneStream.command('clone-layout', { sourceId, id, name: `${source.name || 'Layout'} copy`, lastModified: Date.now() });
+                                if (!cloned) throw new Error('Layout cloning is unavailable');
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                            } catch (error) {
+                                try { if (writeMayHaveOccurred) cloned = !!(await storage.loadStream()).layouts[id]; } catch { /* Report the original failure. */ }
+                                const detail = error instanceof Error ? error.message : 'Could not clone the layout';
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify(cloned ? { ok: true } : { error: detail }));
+                            }
+                        })();
+                        break;
+                    }
                     case 'open-layout-overlay':
                         if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openGameWindow(undefined, message.payload.id);
                         break;
