@@ -63,7 +63,7 @@ class StandaloneStreamStorage {
                 existing.layouts[id] = { ...saved, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, specification: saved.specification ?? builtin.specification };
             }
-            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined']) {
+            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

@@ -94,7 +94,7 @@ describe('client layout design system', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(rendered).toHaveLength(8);
+        expect(rendered).toHaveLength(9);
         expect(rendered.every(layout => layout.htmlTemplate?.includes('flow-text'))).toBe(true);
         expect(rendered.every(layout => layout.cssTemplate?.includes('var(--color-'))).toBe(true);
         expect(layouts).toEqual(original);

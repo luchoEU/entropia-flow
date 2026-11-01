@@ -73,6 +73,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json) | Built-in globals overlay and specification |
 | [chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json) | Built-in skills overlay and specification |
 | [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay and specification |
+| [chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json) | Built-in inventory history overlay and self-contained specification |
 | [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay and specification |
 | [chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json) | Refined calculator overlay and self-contained specification |
 | [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |
@@ -85,6 +86,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
 | [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
 | [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts, built-in specifications, and state for both runtimes |
+| [chrome-extension/src/stream/historyLayout.test.ts](chrome-extension/src/stream/historyLayout.test.ts) | Inventory history comparison, presentation and state coverage |
 | [chrome-extension/src/stream/defaultLayouts.test.ts](chrome-extension/src/stream/defaultLayouts.test.ts) | Shared default layout and independent state coverage |
 | [win-client-app/types/vendor.d.ts](win-client-app/types/vendor.d.ts) | Types for shared template and formula validation libraries |
 | [win-client-app/src/conversationalHistory.ts](win-client-app/src/conversationalHistory.ts) | Local recognition of direct conversational undo and redo |

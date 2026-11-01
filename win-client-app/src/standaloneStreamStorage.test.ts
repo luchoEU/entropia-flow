@@ -32,7 +32,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(8);
+        expect(Object.keys(initial.layouts)).toHaveLength(9);
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
         expect(reloaded.layouts['entropiaflow.default'].specification).toBe('<h1>Goal</h1>');
     });

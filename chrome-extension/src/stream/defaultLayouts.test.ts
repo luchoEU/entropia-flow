@@ -8,7 +8,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined']
+        const expected = ['entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']
 
         // ============================================================================
         // ACT
@@ -37,7 +37,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(specifications).toHaveLength(8)
+        expect(specifications).toHaveLength(9)
         expect(specifications.every(specification => /<h2>Goal<\/h2>/i.test(specification) && /<table/i.test(specification) && /<h2>Mockup<\/h2>/i.test(specification))).toBe(true)
     })
 
