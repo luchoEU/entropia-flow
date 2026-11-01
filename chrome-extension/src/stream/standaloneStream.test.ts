@@ -10,6 +10,113 @@ import MockApiStorage from '../chrome/mockApiStorage'
 import type IStorageArea from '../chrome/IStorageArea'
 
 describe('standalone stream publisher', () => {
+    it('resets the baseline and persisted game log to start a new session', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = {}
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = JSON.parse(JSON.stringify(value)) }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        const manager = new InventoryManager(new InventoryStorage(area))
+        jest.spyOn(manager, 'getList').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+        const settings = new ViewSettings(area)
+        await settings.setLast(10)
+        const logStorage = new GameLogStorage(area)
+        const stream = new StandaloneStream(api, manager, settings, () => '', async () => {}, logStorage)
+        await stream.initialize()
+        await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Shrapnel x (23362) Value: 2.33 PED')
+        await new Promise(resolve => setTimeout(resolve, 150))
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.resetSession()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(await new ViewSettings(area).getLast()).toBe(20)
+        expect((await logStorage.get())?.loot).toEqual([])
+        await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Shrapnel x (23362) Value: 2.33 PED')
+        await new Promise(resolve => setTimeout(resolve, 150))
+        expect((await logStorage.get())?.kills).toHaveLength(1)
+    })
+
+    it('rejects session reset when inventory has no valid snapshot', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = stream.resetSession()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('inventory')
+    })
+
+    it('restores the previous baseline when saving the cleared log fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = {}
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const manager = new InventoryManager(new InventoryStorage(area))
+        jest.spyOn(manager, 'getList').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+        const settings = new ViewSettings(area)
+        await settings.setLast(10)
+        const logStorage = new GameLogStorage(area)
+        jest.spyOn(logStorage, 'set').mockRejectedValueOnce(new Error('save failed'))
+        const stream = new StandaloneStream(new MockApiStorage(), manager, settings, () => '', async () => {}, logStorage)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const reset = stream.resetSession()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(reset).rejects.toThrow('save failed')
+        expect(await new ViewSettings(area).getLast()).toBe(10)
+    })
+
+    it('updates only the layout that originated a state action', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            first: { name: 'First', author: '', lastModified: 0, backgroundType: 0, state: { sort: 'old' } },
+            second: { name: 'Second', author: '', lastModified: 0, backgroundType: 0, state: { sort: 'old' } },
+        } })
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        await stream.initialize()
+        const saveState = jest.spyOn(api, 'saveLayoutState')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.changeState('first', { sort: 'new' }, undefined)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saveState).toHaveBeenCalledTimes(1)
+        expect(saveState).toHaveBeenCalledWith('first', { sort: 'new' })
+    })
     it('restores the saved game log when the publisher restarts', async () => {
         // ============================================================================
         // ARRANGE

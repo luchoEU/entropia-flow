@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+# Version 0.2.0-dev.101 - [Unreleased]
+
+### Fixed
+- Make standalone Hunting and Skills session reset controls work and execute nested layout actions once.
+
 # Version 0.2.0-dev.100 - [Unreleased]
 
 ### Fixed

@@ -55,6 +55,8 @@ class GameLogHistory implements IGameLogHistory {
 
     public async clearSession(): Promise<void> {
         await this.setGameLog({ ...emptyGameLogData(), trade: this.gameLog.trade || [] });
+        this.lastLootDateTime = 0
+        this.lastKillLootTime = 0
     }
 
     public async onLines(lines: GameLogLine[]): Promise<void> {

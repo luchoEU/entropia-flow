@@ -17,7 +17,8 @@ interface StreamPublisher {
     setUsedLayouts(ids: string[]): void;
     toggleFavorite(role: string, layoutId: string): Promise<void>;
     setBackground(layoutId: string, backgroundType: number): Promise<void>;
-    changeState(key: string, value: unknown): Promise<void>;
+    changeState(layoutId: string, key: string, value: unknown): Promise<void>;
+    resetSession(): Promise<void>;
     onGameLog(message: string): Promise<void>;
 }
 
@@ -45,6 +46,7 @@ class StandaloneStreamRuntime {
     private publisher?: StreamPublisher;
     private timer?: ReturnType<typeof setInterval>;
     private tickPending?: Promise<void>;
+    private resettingSession = false;
     private active = false;
     private generation = 0;
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
@@ -120,7 +122,16 @@ class StandaloneStreamRuntime {
             case 'toggle-favorite': await this.publisher.toggleFavorite(payload.role, payload.layoutId); break;
             case 'set-background': await this.publisher.setBackground(payload.layoutId, payload.backgroundType); await this.refreshDesignStyles(); break;
             case 'refined-markup': await this.api.saveRefinedMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); break;
-            case 'change-state': await this.publisher.changeState(payload.key, payload.value); break;
+            case 'change-state':
+                if (typeof payload?.layoutId !== 'string') throw new Error('Layout is unavailable');
+                await this.publisher.changeState(payload.layoutId, payload.key, payload.value); break;
+            case 'dispatch':
+                if (payload !== 'flowSetLast') throw new Error(`Unsupported layout action: ${String(payload)}`);
+                if (this.resettingSession) throw new Error('A session reset is already in progress');
+                this.resettingSession = true;
+                try { await this.tickPending; await this.publisher.resetSession(); }
+                finally { this.resettingSession = false; }
+                break;
             case 'log': await this.publisher.onGameLog(decodeHTML(payload)); break;
             case 'create-layout': {
                 const stream = await this.api.loadStream();
@@ -227,7 +238,7 @@ class StandaloneStreamRuntime {
     }
 
     private async tick(): Promise<void> {
-        if (!this.active || !this.publisher || this.tickPending) return;
+        if (!this.active || !this.publisher || this.tickPending || this.resettingSession) return;
         const publisher = this.publisher;
         const pending = (async () => { await publisher.tick(); })();
         this.tickPending = pending;

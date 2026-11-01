@@ -8,6 +8,33 @@ import { URL_MY_ITEMS_DATA } from '../../chrome-extension/src/common/const';
 import { createStandaloneStream } from '../../chrome-extension/src/stream/standaloneStream';
 
 describe('standalone stream runtime', () => {
+    it('routes reset and reports unavailable inventory and unsupported actions', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any),
+            new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream')),
+            new StandaloneStorage(storage, 'signed-out'), async () => {});
+        await runtime.start();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const reset = runtime.command('dispatch', 'flowSetLast');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(reset).rejects.toThrow('inventory');
+        await expect(runtime.command('dispatch', 'missing-action')).rejects.toThrow('Unsupported layout action');
+        await runtime.stop();
+    });
     it('publishes real shared default layouts without an extension connection', async () => {
         // ============================================================================
         // ARRANGE

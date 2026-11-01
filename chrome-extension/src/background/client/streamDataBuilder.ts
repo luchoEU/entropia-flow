@@ -112,11 +112,12 @@ class StreamDataBuilder {
         this._isDirty = true
     }
 
-    public async changeState(keyOrUpdates: string | Record<string, any>, value?: any) {
+    public async changeState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string) {
         const layouts = this._builderState.layouts
         if (!layouts) return
 
-        const showingId = this._builderState.showingLayoutId
+        const showingId = layoutId ?? this._builderState.showingLayoutId
+        if (layoutId && !layouts[layoutId]) throw new Error('Layout is unavailable')
         if (showingId && layouts[showingId]) {
             const layout = layouts[showingId]
             if (!layout.state) {

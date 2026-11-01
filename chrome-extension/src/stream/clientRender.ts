@@ -7,6 +7,7 @@ import { toCamelCase } from '../common/css'
 import { fitRefinedCalculatorViewport, setupRefinedCalculator } from './refinedCalculator'
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
+import { bindLayoutClick } from './layoutClick'
 
 const clientScrolls: SavedScrollPosition[] = [];
 if (typeof window !== 'undefined') {
@@ -93,14 +94,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         restoreScrollPositions(streamElement, clientScrolls);
 
         // add click handlers
-        const handleClick = (e: Event) => {
-            const clickable = (e.target as HTMLElement).closest('[data-click]') as HTMLElement | null;
-            if (clickable) {
-                dispatchOnClick(clickable.dataset.click ?? '');
-            }
-        };
-        const clickableElements = streamElement.querySelectorAll('[data-click]');
-        clickableElements?.forEach((el: Element) => el.addEventListener('click', handleClick));
+        bindLayoutClick(streamElement, dispatchOnClick);
 
         restoreLayoutSearch(streamElement, searchState);
         setupLayoutSearch(streamElement);

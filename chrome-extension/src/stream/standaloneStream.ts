@@ -25,8 +25,8 @@ class StandaloneStream {
 
     constructor(
         api: IApiStorage,
-        inventory: InventoryManager,
-        settings: ViewSettings,
+        private readonly inventory: InventoryManager,
+        private readonly settings: ViewSettings,
         getLogoUrl: (dark: boolean) => string,
         send: (delta: any) => Promise<void>,
         private readonly gameLogStorage?: GameLogStorage
@@ -87,8 +87,28 @@ class StandaloneStream {
         await this.builder.setBackground(layoutId, backgroundType)
     }
 
-    async changeState(key: string, value: any): Promise<void> {
-        await this.builder.changeState(key, value)
+    async changeState(layoutId: string, key: string | Record<string, any>, value: any): Promise<void> {
+        await this.builder.changeState(key, value, layoutId)
+    }
+
+    async resetSession(): Promise<void> {
+        const latest = [...await this.inventory.getList()].reverse().find(entry =>
+            entry.log === undefined && Array.isArray(entry.itemlist) && Number.isFinite(entry.meta?.date) && entry.meta.date > 0)
+        if (!latest) throw new Error('A valid inventory snapshot is required to reset the session')
+        const previous = await this.settings.getLast()
+        const previousLog = this.gameLog.getGameLog()
+        try {
+            await this.settings.setLast(latest.meta.date)
+            await this.gameLog.clearSession()
+        } catch (error) {
+            try {
+                await this.settings.setLast(previous)
+                await this.gameLog.setGameLog(previousLog)
+            } catch (rollback) {
+                throw new Error(`Session reset failed: ${String(error)}; restoring the previous session failed: ${String(rollback)}`)
+            }
+            throw error
+        }
     }
 
     async onGameLog(message: string): Promise<void> {

@@ -124,6 +124,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/modeRouting.test.ts](win-client-app/src/modeRouting.test.ts) | Operating-mode relay routing coverage |
 | [chrome-extension/src/stream/standaloneStream.ts](chrome-extension/src/stream/standaloneStream.ts) | Shared stream publisher for the standalone client and layout refresh |
 | [chrome-extension/src/stream/standaloneStream.test.ts](chrome-extension/src/stream/standaloneStream.test.ts) | Standalone stream output and favorite-action integration coverage |
+| [chrome-extension/src/stream/layoutClick.ts](chrome-extension/src/stream/layoutClick.ts) | Delegated overlay layout action handling |
+| [chrome-extension/src/stream/layoutClick.test.ts](chrome-extension/src/stream/layoutClick.test.ts) | Nested and repeated-render layout action coverage |
 | [chrome-extension/src/stream/domParser.ts](chrome-extension/src/stream/domParser.ts) | Overlay HTML conversion, including keyboard focus attributes |
 | [chrome-extension/src/stream/ReactToSnabb.test.ts](chrome-extension/src/stream/ReactToSnabb.test.ts) | Overlay conversion of multi-root layouts and accessible attributes to Snabbdom nodes |
 | [win-client-app/src/menuSelector.test.ts](win-client-app/src/menuSelector.test.ts) | Layout menu selectors and standalone action visibility tests |

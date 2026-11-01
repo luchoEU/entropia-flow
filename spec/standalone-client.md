@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.4.0 | **Last modified:** 2026-11-01
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.4.1 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
@@ -107,7 +107,7 @@ Confirm login with an authenticated request and identify the account before sele
 
 For a standalone avatar with no selected inventory session boundary, the first successful new inventory refresh selects that snapshot as the baseline. Do not infer a start from older history, replace an existing boundary, or create a baseline from failed refreshes. Retain the selected snapshot during history pruning and publish the boundary to the running stream. Store it in the avatar's own namespace. If a previously selected baseline is missing from history, preserve the boundary and report the session as unavailable rather than silently starting a new session.
 
-In standalone overlays, the `flowSetLast` layout action starts a new session for the active avatar: select the latest valid inventory snapshot as the baseline, clear session game-log data using the shared session-reset behavior, persist both changes, and refresh affected overlay values. If no valid snapshot is available or the reset fails, report the failure without presenting a successful reset. The Hunting and Skills reset controls both use this action. A click must execute its action once, including when clickable elements are nested. Layout `set:` actions must persist only the originating layout's state, and `copy:` actions copy their payload to the clipboard. Unsupported actions must not fail silently.
+In standalone overlays, the `flowSetLast` layout action starts a new session for the active avatar: select the latest valid inventory snapshot as the baseline, clear session game-log data using the shared session-reset behavior, persist both changes, and refresh affected overlay values. If no valid snapshot is available or the reset fails, report the failure without presenting a successful reset. The Hunting and Skills reset controls both use this action. A click executes only the nearest clickable element's action, once; clicking the nested Skills reset must not also trigger its parent sort action. Layout `set:` actions must persist only the originating layout's state, and `copy:` actions copy their payload to the clipboard. Unsupported actions must not fail silently.
 
 Existing interfaces in `chrome-extension/src/background/wiring.ts` provide a starting point for desktop adapters. Preserve the existing client security boundaries when hosting remote account content.
 
@@ -136,7 +136,7 @@ Measure total memory for the client, relay, and associated web view processes on
 - Verify confirmed authentication failures prompt sign-in, while network and unexpected-response failures do not; neither replaces the last valid inventory.
 - Verify pause, resume, and interval settings persist and obey the existing minimum wait and backoff rules.
 - Verify fresh standalone local state, persistence after restart, and use of settings, game-log data, and stream layouts without extension dependencies. Confirm the existing extension remains functional.
-- Verify Hunting and Skills reset controls each execute once, update and persist the active avatar's baseline and session data, refresh overlays, and report failures. Verify layout state actions affect only their originating layout, clipboard actions copy their payload, and unsupported actions are reported.
+- Verify Hunting and Skills reset controls each execute once, update and persist the active avatar's baseline and session data, refresh overlays, and report failures. Verify the nested Skills reset does not trigger its parent sort action. Verify layout state actions affect only their originating layout, clipboard actions copy their payload, and unsupported actions are reported.
 - Verify both modes use shared implementations of common behavior and that platform adapters preserve the extension's existing behavior.
 - Verify default layouts are available on a fresh standalone installation and a user can transfer a layout using export and import.
 - Verify stream actions use the selected mode's data and unavailable or failed actions show feedback without appearing successful.

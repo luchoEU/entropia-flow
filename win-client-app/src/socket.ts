@@ -282,11 +282,15 @@ async function connectWebSocket() {
 // This is the "sender" part of the loop
 function sendMessageToRelay(type: string, payload: any, to = "chrome-extension") {
     if (!allowRelayDestination(operatingMode, to)) {
-        void standaloneStream?.command(type, payload).catch(error => {
+        void (async () => {
+            const handled = await standaloneStream?.command(type, payload);
+            if ((type === 'dispatch' || type === 'change-state') && !handled) throw new Error('Standalone stream is unavailable');
+        })().catch(error => {
             console.error('Standalone stream action failed', error);
             const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
             if (type.includes('design')) void new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems')).setNotice(message);
             else if (type.includes('layout')) void new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')).setLayoutManagerNotice(message);
+            else if (type === 'dispatch' || type === 'change-state') void Neutralino.os.showMessageBox('Layout action failed', message, 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon);
         });
         return;
     }

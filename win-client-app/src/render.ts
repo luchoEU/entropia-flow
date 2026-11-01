@@ -527,7 +527,7 @@ function changeState(keyOrUpdates: string | Record<string, any>, value?: any) {
     }
     _lastActionLayoutId = undefined;
     render({ layoutId: _layoutId });
-    sendMessageToMain('change-state', { key: keyOrUpdates, value }, 'chrome-extension');
+    sendMessageToMain('change-state', { layoutId: _layoutId, key: keyOrUpdates, value }, 'chrome-extension');
 }
 
 function dispatchOnClick(action: string) {
