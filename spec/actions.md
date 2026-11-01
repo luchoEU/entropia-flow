@@ -1,5 +1,5 @@
 # Actions System Specification
-**Status:** Final contract for activity inference and the actions timeline. | **Version:** 1.0.0 | **Last modified:** 2026-10-31
+**Status:** Final contract for activity inference and the actions timeline. | **Version:** 1.0.1 | **Last modified:** 2026-11-01
 
 ## Overview
 
@@ -12,10 +12,12 @@ The Actions system provides an independent, extensible way to track and display 
 │    Data Sources     │
 ├─────────────────────┤
 │ • Inventory Diff    │───┐
-│ • Chat Log (future) │───┼──► Actions Middleware ──► Actions State ──► Actions Tab
-│ • Game Screen (fut.)│───┘
+│ • Chat Log (optional)│──┼──► Actions Middleware ──► Actions State ──► Actions Tab
+│ • Game Screen (opt.) │──┘
 └─────────────────────┘
 ```
+
+Chat-log and game-screen sources are potential extensions; inventory-diff inference is the specified source.
 
 ### Key Principles
 
@@ -67,7 +69,7 @@ interface ActivityState {
 
 Action IDs are generated as: `{inventoryKey}-{actionType}-{relatedItems[0].n}`
 
-This allows potential future merging when the same action is detected from multiple sources.
+This supports potential merging when the same action is detected from multiple sources.
 
 ## Components
 
@@ -168,19 +170,19 @@ Displays actions in a timeline view:
 { id: TabId.ACTIVITY, routes: [{ path: TabId.ACTIVITY, component: ActivityPage }] }
 ```
 
-## Future Extensions
+## Extension points
 
-### Adding New Sources
+### Additional sources
 
-To add a new action source (e.g., chat log):
+An additional source, such as a chat log, can supply inferred actions through the following interface and middleware boundary:
 
-1. **Create inference function**:
+1. **Inference function**:
    ```typescript
    // helpers/chatActionInference.ts
    function inferActionsFromChat(messages: ChatMessage[]): InferredAction[]
    ```
 
-2. **Update middleware or create new one**:
+2. **Middleware dispatch**:
    ```typescript
    // When chat messages arrive:
    const chatActions = inferActionsFromChat(messages)
@@ -193,11 +195,13 @@ To add a new action source (e.g., chat log):
    dispatch(addActions(storedActions))
    ```
 
-3. **Optional: Implement action merging**:
+3. **Optional action merging**:
    - Detect if action with matching ID exists
    - Merge `sources` arrays instead of creating duplicate
 
-### Potential Action Types to Add
+### Unspecified action types
+
+The following are possible extensions, not required action types:
 
 - `craft_success` - Successful crafting attempt
 - `craft_failure` - Failed crafting attempt

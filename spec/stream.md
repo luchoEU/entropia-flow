@@ -1,5 +1,5 @@
 # Stream specification: inventory history and actions
-**Status:** Final contract for inventory history and stream actions. | **Version:** 4.0.5 | **Last modified:** 2026-10-31
+**Status:** Final contract for inventory history and stream actions. | **Version:** 4.0.6 | **Last modified:** 2026-11-01
 
 The Stream view shown across screens contains each starred layout once. Unstarred layouts, including the built-in default, do not appear there.
 
@@ -38,14 +38,14 @@ Actions must report success or failure and cause affected stream variables and f
 - History comparisons match legacy behavior, including unchanged snapshots, duplicate timestamps, invalid entries, reset, and undo. Exclusion and markup changes refresh derived results.
 - Stream actions report errors and refresh affected values on success; presentation-only state does not alter domain data.
 
-## Related specs
-
-- [Stream formula modules](stream-formula-module.md)
-- [Hunter](hunter.md)
-- [Roles](roles.md)
-
 The bundled hunting layout requires a finite inventory snapshot timestamp before calculating inventory-based hunting totals. When the timestamp is missing or invalid, it displays an unavailable message and leaves those totals blank; independently computed damage per second remains available.
 
 ## Windows stream startup
 
 A stream window remains in its loading state until actual layout data is available. Once ready, unrelated settings updates and late window initialization must not replace the stream with loading. Standalone mode does not depend on extension connection status, describes local startup as such, and shows a startup error if the local stream cannot start; extension mode returns to waiting when its connection is lost or stream data is reset. Render requests arriving during an in-progress render must eventually display the latest state. Shared stream snapshots and their version markers are published in order; an earlier startup reset must not overwrite newer layout data.
+
+## Related specs
+
+- [Stream formula modules](stream-formula-module.md)
+- [Hunter](hunter.md)
+- [Roles](roles.md)

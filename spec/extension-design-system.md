@@ -1,5 +1,5 @@
 # Design System — Roles UI
-**Status:** Final contract for the visual language of role dashboards. | **Version:** 1.0.1 | **Last modified:** 2026-10-31
+**Status:** Final contract for the visual language of role dashboards. | **Version:** 1.0.2 | **Last modified:** 2026-11-01
 
 Visual language for these role dashboards:
 
@@ -9,7 +9,7 @@ Visual language for these role dashboards:
 - Collector
 - Crafter
 
-The legacy *Advanced* view is intentionally out of scope — it predates the new roles and uses its own navigation chrome.
+The legacy *Advanced* view uses its own navigation chrome and is outside this design system's scope.
 
 Source of truth: [`src/view/components/dashboard/HunterDashboard.scss`](../chrome-extension/src/view/components/dashboard/HunterDashboard.scss). This page is a read-only mirror; when SCSS changes, update the HTML references below.
 

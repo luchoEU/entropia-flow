@@ -1,11 +1,11 @@
 # Roles Feature Specification
-**Status:** Final contract for role selection, routing, and role dashboards. | **Version:** 1.0.1 | **Last modified:** 2026-10-31
+**Status:** Final contract for role selection, routing, and role dashboards. | **Version:** 1.0.2 | **Last modified:** 2026-11-01
 
 ## Overview
 
 The Role system provides simplified, activity-focused views of the extension. Each role filters the UI to show only relevant dashboards, reducing cognitive load for users focused on a single activity.
 
-The code still uses the `ADVANCED` enum name for backward compatibility, but the intended meaning is the legacy full-access mode shown in the UI as `Legacy`.
+The `ADVANCED` enum represents the legacy full-access mode shown in the UI as `Legacy` and preserves compatibility with stored role values.
 
 ## Data Model
 
@@ -96,7 +96,7 @@ In `Content.tsx`, routes are conditionally rendered based on the active role:
 - **Non-Legacy roles**: `"/"` redirects to `"/dashboard"`, which renders a role-specific dashboard via `DashboardRouter`.
 - **Legacy role**: `"/dashboard"` redirects to `"/"` (Monitor page). All tab routes are rendered, filtered by `tabShowForRole()`.
 
-`DashboardRouter` currently maps:
+`DashboardRouter` maps:
 
 | Role | Dashboard |
 |------|-----------|
@@ -105,9 +105,9 @@ In `Content.tsx`, routes are conditionally rendered based on the active role:
 | Trader | `TraderDashboard` |
 | Collector | `CollectorDashboard` |
 | Crafter | `CrafterDashboard` |
-| Legacy | `HunterDashboard` fallback today, while the route stays on the legacy full-access UI |
+| Legacy | `HunterDashboard` fallback, while the route stays on the legacy full-access UI |
 
-## Current Roles
+## Roles
 
 ### Hunter
 
@@ -121,9 +121,9 @@ A dashboard-only view for hunting sessions. No tab bar is shown.
 
 #### Hunter calculations
 
-The following describes the current implementation. The planned migration to shared stream formulas, including auction separation, is specified in [hunter.md](hunter.md).
+The Hunter dashboard uses shared stream formulas and actions, including auction separation, as specified in [hunter.md](hunter.md). The definitions below retain the legacy dashboard's metric and reset semantics; atom names identify their legacy sources, not a requirement to access domain data directly.
 
-The Hunter dashboard uses the current inventory comparison plus the hunt stream state:
+The metrics use the inventory comparison and hunt stream state, corresponding to these legacy sources:
 
 - `lastComputedAtom` from `src/view/application/atoms/last.ts` provides the current inventory delta, current diff rows, and `itemsTotalPed`.
 - `streamRenderDataAtom.layoutData['entropiaflow.hunt']` provides hunt metrics such as return, DPP, DPS, kill state, and last kill decay/loot values.
@@ -148,7 +148,7 @@ The items section is derived from `lastComputedAtom.diff`:
 - `Total` in markup mode is the markup-adjusted PED total
 - Rows are grouped into `Looted`, `Decayed`, and `Excluded` using the same positive/negative/excluded classification as Angler
 
-Session reset uses `resetHunterSessionAtom` and `undoResetHunterSessionAtom`:
+Session reset and undo use stream actions with the semantics of `resetHunterSessionAtom` and `undoResetHunterSessionAtom`:
 
 - Reset sets the current inventory as the new baseline, preserves the blacklist state, clears transient UI lists, and stores a snapshot for undo.
 - Undo restores the saved persisted state, last timestamp, and game log snapshot.
@@ -281,15 +281,9 @@ function DashboardRouter({ role }: { role: Role }) {
 }
 ```
 
-## Adding a New Role
+## Role registration
 
-To add a new role:
-
-1. **`state/role.ts`** — Add the enum entry, label, emoji, and tab-map entry.
-2. **Dashboard component** — Create the role-specific dashboard in `components/dashboard/`.
-3. **`DashboardRouter.tsx`** — Add a `case` for the new role.
-4. **`Content.tsx`** — Confirm the route gating still matches the desired dashboard-only or full-access behavior.
-5. **Navigation** — The role selector auto-populates from `Role` and `ROLE_LABELS`.
+Each role has an enum entry, label, emoji, and tab-map entry in `state/role.ts`; a dashboard in `components/dashboard/`; and a `DashboardRouter.tsx` mapping. `Content.tsx` gates routes according to dashboard-only or full-access behavior. The role selector populates from `Role` and `ROLE_LABELS`.
 
 ## Files Reference
 

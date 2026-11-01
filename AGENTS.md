@@ -4,6 +4,8 @@
 
 All project documentation is indexed in [DOCS.md](DOCS.md). When adding, removing, or renaming any file, update DOCS.md in the same action. When changing code, update any affected documentation files to keep them accurate.
 
+Specifications must describe the final intended implementation and behavior directly, independent of the transition from the current implementation. Do not write specifications as plans or diffs.
+
 ## Git Flow
 
 This project uses **Git Flow** branching model:

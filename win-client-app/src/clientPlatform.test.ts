@@ -20,6 +20,25 @@ describe('client platform adapters', () => {
         // ============================================================================
         expect(calls).toEqual(['mac:/streamView.html', 'native:/streamView.html']);
     });
+    it('keeps the Mac process alive for native close cleanup', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const observed: any[] = [];
+        const capture = async (_url: string, options: any) => { observed.push(options); };
+        const options = { exitProcessOnClose: true } as any;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await openOverlayWindow('Darwin', options, capture, capture);
+        await openOverlayWindow('Windows', options, capture, capture);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(observed[0].exitProcessOnClose).toBe(false);
+        expect(observed[1].exitProcessOnClose).toBe(true);
+        expect(options.exitProcessOnClose).toBe(true);
+    });
     it('finishes editor cleanup before terminating only its Mac process', async () => {
         // ============================================================================
         // ARRANGE

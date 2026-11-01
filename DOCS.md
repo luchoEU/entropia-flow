@@ -63,7 +63,11 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/mac-menu.m](win-client-app/script/mac-menu.m) | Native macOS application menu integration |
 | [win-client-app/src/macMenu.ts](win-client-app/src/macMenu.ts) | Mac menu state and main-client command routing |
 | [win-client-app/src/macMenu.test.ts](win-client-app/src/macMenu.test.ts) | Mac menu availability coverage |
-| [win-client-app/resources/mac-dev.html](win-client-app/resources/mac-dev.html) | macOS development client control window |
+| [win-client-app/src/overlayLifecycle.ts](win-client-app/src/overlayLifecycle.ts) | Overlay restoration and serialized close persistence |
+| [win-client-app/src/overlayLifecycle.test.ts](win-client-app/src/overlayLifecycle.test.ts) | Overlay restore and close race coverage |
+| [win-client-app/resources/mac-dev.html](win-client-app/resources/mac-dev.html) | Hidden macOS development client host |
+| [win-client-app/src/macStartup.ts](win-client-app/src/macStartup.ts) | Visible reporting for Mac background startup failures |
+| [win-client-app/src/macStartup.test.ts](win-client-app/src/macStartup.test.ts) | Mac startup failure reporting coverage |
 | [win-client-app/src/layoutTiming.ts](win-client-app/src/layoutTiming.ts) | Bounded standalone layout timing summaries |
 | [win-client-app/src/layoutTiming.test.ts](win-client-app/src/layoutTiming.test.ts) | Timing aggregation and bounded logging coverage |
 | [win-client-app/src/trayMenu.test.ts](win-client-app/src/trayMenu.test.ts) | Tray menu transition and duplicate-entry regression tests |

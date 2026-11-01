@@ -1,5 +1,5 @@
 # Stream Formula Module Specification
-**Status:** Final contract for shared formula modules and the default inventory-change module. | **Version:** 1.0.0 | **Last modified:** 2026-10-31
+**Status:** Final contract for shared formula modules and the default inventory-change module. | **Version:** 1.0.1 | **Last modified:** 2026-11-01
 
 ## User-defined formula modules
 
@@ -26,7 +26,7 @@ Evaluate dependencies before dependents. Surface an actionable error naming affe
 - Inventory updates
 - Session reset and undo
 - Exclusion and markup changes
- Initial implementation may recompute all modules on an update. Previously saved disabled modules are evaluated normally.
+ An update may recompute all modules. Previously saved disabled modules are evaluated normally.
 
 Show current common variables, declared dependency outputs, and the selected module's current local exports or evaluation error in the shared Variables table. Keep live stream variables in memory rather than browser local storage so large inventory histories do not exceed its quota, and yield to browser events between calculations. If a required module is deleted, fails, or produces missing or invalid outputs, Hunter displays a clear unavailable/error state rather than silently presenting stale or fabricated results. Allow the user to repair or restore the default module without overwriting their source automatically.
 
@@ -38,7 +38,7 @@ Reuse parsed JavaScript programs across evaluations, with a fresh interpreter fo
 
 Provide an editable user-owned default module that derives session inventory differences from `inventoryHistory` using the legacy History comparison rules. Its output includes the rows and exclusion information needed by consumers. The module can expose additional per-update results for the Hunter auction behavior specified in [hunter.md](hunter.md).
 
-Remove the built-in common `deltaItems` stream variable once the shared formula replacement is available. It currently contains only non-excluded rows; consumers that need those semantics must filter the replacement accordingly. Audit bundled layouts and update them. Custom layouts may reference the removed name: provide a migration notice and instructions to reference the shared module output, without silently changing the meaning of an existing name. Do not change the semantics of existing shared delta variables for other roles or layouts as a side effect of the Hunter migration.
+The built-in common `deltaItems` variable is unavailable; the shared module output supplies inventory differences. The former variable contained only non-excluded rows, so consumers requiring those semantics filter the module output. Bundled layouts use the module output. Custom layouts referencing the removed name receive a migration notice and instructions to reference the module output; an existing name's meaning must not change silently. Other shared delta variables retain their semantics for all roles and layouts.
 
 ## Acceptance coverage
 

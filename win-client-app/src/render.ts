@@ -19,6 +19,7 @@ import { nextBackgroundType, reconcilePendingBackgroundTypes, setPendingBackgrou
 import { recordLayoutTiming } from './layoutTiming';
 import { openEditorForSelection, requestEditorOpen } from './editorOpen';
 import { closeEditorWindow } from './clientPlatform';
+import { OverlayWrites, overlayClosedKey } from './overlayLifecycle';
 
 /// Menu ///
 
@@ -742,7 +743,7 @@ async function closeOverlay(removeSavedData: boolean): Promise<void> {
     _closing = true;
     try {
         if (NL_OS !== 'Darwin') {
-            if (removeSavedData) void Neutralino.storage.setData(STORE_WINDOW, null!);
+            await overlayWrites.close(removeSavedData);
             await Neutralino.app.exit();
             return;
         }
@@ -750,8 +751,8 @@ async function closeOverlay(removeSavedData: boolean): Promise<void> {
             _storeReady = false;
             if (_storeIntervalId) window.clearInterval(_storeIntervalId);
             if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
+            await overlayWrites.close(removeSavedData);
             if (removeSavedData) {
-                await Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), null!);
                 await sendMessageToMain('layout-closed', { pid: Number(NL_PID) });
             }
         }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
@@ -767,11 +768,14 @@ async function persistWindowData() {
     };
     await Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), JSON.stringify(winData));
 }
+const overlayWrites = new OverlayWrites(persistWindowData,
+    () => Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), null!),
+    () => Neutralino.storage.setData(overlayClosedKey(String(NL_PID)), '1'));
 async function storeWindowData() {
     if (_storeIntervalId) window.clearInterval(_storeIntervalId);
-    await persistWindowData();
+    await overlayWrites.save();
     _storeReady = true;
-    _storeIntervalId = window.setInterval(() => { void persistWindowData(); }, 40000);
+    _storeIntervalId = window.setInterval(() => { void overlayWrites.save(); }, 40000);
 }
 window.addEventListener('resize', () => {
     if (!_storeReady) return;
@@ -781,7 +785,7 @@ window.addEventListener('resize', () => {
         else if (!_minimized && document.querySelector('[data-refined-calculator]') && getUserContentSize()) {
             void render({ layoutId: _layoutId, minimized: false });
         }
-        void persistWindowData().catch(error => console.warn('Could not save window size', error));
+        void overlayWrites.save().catch(error => console.warn('Could not save window size', error));
     }, 300);
 });
 
@@ -834,6 +838,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 });
 
 export {
+    closeOverlay,
     setStandaloneMenu,
     streamChanged,
     settingsChanged,

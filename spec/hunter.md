@@ -1,5 +1,5 @@
 # Hunter specification: stream data and auction separation
-**Status:** Final contract for the stream-based Hunter dashboard and auction separation. | **Version:** 3.0.0 | **Last modified:** 2026-10-31
+**Status:** Final contract for the stream-based Hunter dashboard and auction separation. | **Version:** 3.0.1 | **Last modified:** 2026-11-01
 
 ## Stream-based Hunter dashboard
 
@@ -8,9 +8,9 @@ Hunter uses common stream data and shared formula outputs for:
 - Session differences and totals
 - Auction activity
 - Game-log statistics and player-specific globals
-- Existing stream hunt metrics, where available
+- Stream hunt metrics, where available
 
-Preserve these dashboard capabilities:
+The dashboard provides:
 
 - Item filtering, sorting, and grouping
 - Markup display and editing

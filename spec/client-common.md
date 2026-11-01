@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.0.1 | **Last modified:** 2026-11-01
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.1.1 | **Last modified:** 2026-11-01
 
 ## Scope
 
@@ -11,6 +11,13 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Show account state and appropriate sign-in, sign-out, refresh, pause, and retry controls. Confirm authentication and identify the full avatar name before selecting account-specific data. Isolate each avatar's inventory and history; do not select an account using a partial name.
 - Refresh inventory and balance through the verified account session using shared parsing, scheduling, rate-limit, and backoff behavior. Preserve the last valid snapshot on transient failure or unexpected data; report stale, missing, or expired state rather than presenting it as a current empty inventory. Sign-out stops authenticated monitoring and clears the account session while retaining local inventory and settings unless explicitly cleared.
 - Present standalone data through shared layouts and overlays. Use the same shared calculation, storage, and game-log behavior where applicable, with platform adapters for operating-system services. Preserve stored data through supported updates and report failures without claiming success.
+
+## Overlay close and restoration
+
+- Explicitly closing an individual overlay removes it from the set to restore. This applies to every supported individual close control, including the operating system's close action where available. Finish or invalidate pending position, size, and heartbeat writes before recording the close so a late write cannot recreate that overlay. Preserve other open overlays and saved layouts.
+- Exiting the client preserves the overlays still open at shutdown, including their layouts and positions, for the next startup. A closed overlay must not reappear because of an old process record, a delayed write, a stale session, or a later normal exit. If all overlays were individually closed, startup opens one fresh layout-selection window without restoring the closed overlays.
+- Restore only windows belonging to the last valid client session, including after a long interval between exit and restart. Recovery from interruption or failed persistence must not treat arbitrary old heartbeat records as an authoritative clean shutdown. Restore at most five overlays without deleting layout definitions, user settings, or unrelated stored data.
+- Cover individual close versus full client exit, all versus some windows closed, late and in-flight saves, stale records, a long delay between sessions, interrupted startup and shutdown, and both desktop platforms. On macOS, close four overlays, exit and restart, and confirm only one fresh chooser opens. Verify that overlays left open at client exit are restored and individually closing an overlay does not shut down the client.
 
 ## Sign-in and remembered credentials
 

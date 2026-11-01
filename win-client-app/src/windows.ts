@@ -6,6 +6,9 @@ import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
+import { excludeClosed, selectRestoredWindows, type OverlaySnapshot } from './overlayLifecycle';
+
+const overlaySnapshotKey = 'overlay-session';
 
 const usedLayouts = new WindowLayoutRegistry(ids => sendMessageToRelay('used-layouts', ids));
 let _gcIntervalId: ReturnType<typeof setInterval>;
@@ -100,24 +103,20 @@ async function openLastGameWindows() {
         Neutralino.storage.getKeys(),
         readClientSettings(),
     ]);
-    _initWindowData = (await Promise.all(winKeys.filter(key => key.startsWith(storeWindowKeyStart))
-        .map(async key => {
-            const data = await Neutralino.storage.getData(key);
-            await Neutralino.storage.setData(key, null!);
-            const parsed: WindowData = JSON.parse(data);
-            return parsed;
-        })))
-        .sort((a, b) => a.time - b.time);
-
-    if (_initWindowData.length > 0) {
-        _initWindowData = _initWindowData
-            .filter(d => d.time > _initWindowData[0].time - 60000)  // open last 60 seconds, they send keep alive every 40 seconds
-            .slice(-5);                                             // open up to 5, in case there was a problem in last run that opened too many windows
+    const records = await readOverlayRecords(winKeys);
+    let snapshot: OverlaySnapshot<WindowData> | undefined;
+    try { snapshot = JSON.parse(await Neutralino.storage.getData(overlaySnapshotKey)); } catch { /* Legacy or interrupted startup. */ }
+    if (snapshot?.state === 'clean' && Array.isArray(snapshot.windows)) {
+        snapshot.windows = excludeClosed(snapshot.windows as (WindowData & { restorePid?: string })[], winKeys);
     }
+    _initWindowData = selectRestoredWindows(records, snapshot, Date.now());
+    await Neutralino.storage.setData(overlaySnapshotKey, JSON.stringify({ state: 'running', windows: [] }));
+    await Promise.all(winKeys.filter(key => key.startsWith(storeWindowKeyStart) || key.startsWith('overlay-closed-'))
+        .map(key => Neutralino.storage.setData(key, null!)));
     if (_initWindowData.length === 0) {
-        openGameWindow(clientSettings);
+        await openGameWindow(clientSettings);
     } else {
-        _initWindowData.forEach(() => { void openGameWindow(clientSettings); });
+        await Promise.all(_initWindowData.map(() => openGameWindow(clientSettings)));
     }
 
     // garbage collect old windows every 60 seconds
@@ -138,6 +137,21 @@ async function openLastGameWindows() {
     }, 60000);
 }
 
+async function readOverlayRecords(keys: string[]): Promise<WindowData[]> {
+    const prefix = interpolate(STORE_WINDOW, '');
+    const closed = new Set(keys.filter(key => key.startsWith('overlay-closed-')).map(key => key.slice('overlay-closed-'.length)));
+    const records = await Promise.all(keys.filter(key => key.startsWith(prefix) && !closed.has(key.slice(prefix.length))).map(async key => {
+        try { return { ...JSON.parse(await Neutralino.storage.getData(key)), restorePid: key.slice(prefix.length) } as WindowData; } catch { return undefined; }
+    }));
+    return records.filter((item): item is WindowData => item !== undefined);
+}
+
+async function snapshotOverlayWindows(): Promise<void> {
+    const records = await readOverlayRecords(await Neutralino.storage.getKeys());
+    const windows = selectRestoredWindows(records, { state: 'clean', windows: records }, Date.now());
+    await Neutralino.storage.setData(overlaySnapshotKey, JSON.stringify({ state: 'clean', windows }));
+}
+
 export {
     openGameWindow,
     openLayoutEditorWindow,
@@ -145,6 +159,7 @@ export {
     openDesignSystemsWindow,
     openSettingsWindow,
     openLastGameWindows,
+    snapshotOverlayWindows,
     sendUsedLayouts,
     identifyWindow,
     layoutChanged,

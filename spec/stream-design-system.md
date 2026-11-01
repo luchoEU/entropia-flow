@@ -1,11 +1,11 @@
 # Overlay Design System Specification
-**Status:** Contract for generated design-system overviews and their use by layouts. | **Version:** 2.0.0 | **Last modified:** 2026-11-01
+**Status:** Contract for generated design-system overviews and their use by layouts. | **Version:** 2.0.1 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
 Overlay design systems are independent, shareable entities, separate from layouts and [shared formula modules](stream-formula-module.md). The selected design system applies across all Neutralino layout-style surfaces: built-in and user overlays, the layout menu, the design-system manager, and layout overview/editor windows. Built-in layouts use its palette variables and shared component classes so switching systems visibly restyles them. About, Settings, and standard update windows retain their established Windows-style presentation. The [roles UI design system](extension-design-system.md) remains separate.
 
-Each overlay layout selects a palette and a background independently; editor and management surfaces use the selected system’s default palette unless associated with a specific layout, in which case they use that layout’s selected palette. Changing a system or palette refreshes visible surfaces without altering their content or histories. Overlay backgrounds remain independently selected. Each layout selects a palette and a background independently. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
+Each overlay layout selects a palette and a background independently; editor and management surfaces use the selected system’s default palette unless associated with a specific layout, in which case they use that layout’s selected palette. Changing a system or palette refreshes visible surfaces without altering their content, histories, or selected backgrounds. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
 
 ## Design-system fields
 
@@ -22,7 +22,7 @@ The model contains the fields below. Systems are stored by ID and also contain t
 | `customComponents` | map of component name to custom component, optional | Additional named reusable components. |
 | `readonly` | boolean, optional | Whether the system is read-only; omitted from exports and cleared on import or clone. |
 
-Older versions required an agent-authored HTML `specification`; the current model removes it. Existing authored content remains in local data for recovery and is excluded from views, agent input, and new exports.
+The model has no agent-authored HTML `specification` field. Previously authored content remains in local data for recovery and is excluded from views, agent input, and exports.
 
 Each palette contains:
 
@@ -41,7 +41,7 @@ Each custom component contains:
 | `css` | string | Component-specific styles; valid CSS and Mustache syntax. |
 | `exampleMarkup` | string | Reusable example HTML with valid Mustache syntax. |
 
-Example markup must not autoplay audio or video. Selection, per-layout palette choices, fallback styles, trash, conversations, and undo/redo histories belong to local manager state rather than an individual system. The current export wraps the system in a versioned object and excludes `readonly`; imported systems receive a new ID and are editable.
+Example markup must not autoplay audio or video. Selection, per-layout palette choices, fallback styles, trash, conversations, and undo/redo histories belong to local manager state rather than an individual system. Export wraps the system in a versioned object and excludes `readonly`; imported systems receive a new ID and are editable.
 
 The required palette variables are:
 

@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { publishExecutable } = require('./mac-executable');
-const { runtimePath, migrateRuntime } = require('./mac-runtime');
+const { runtimePath, migrateRuntime, macRuntimeConfig } = require('./mac-runtime');
 const os = require('node:os');
 
 if (process.platform !== 'darwin') throw new Error('The Mac development client must be built on macOS');
@@ -55,12 +55,7 @@ try {
     const editorLauncher = path.join(output, 'launch-editor');
     fs.writeFileSync(editorLauncher, `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(path.join(output, 'mac-editor-launch.js'))} "$@"\n`, { mode: 0o755 });
     fs.chmodSync(editorLauncher, 0o755);
-    const config = JSON.parse(fs.readFileSync(path.join(client, 'neutralino.config.json'), 'utf8'));
-    config.applicationId = 'com.entropia.flow.macdev';
-    config.url = '/mac-dev.html';
-    config.modes.window.hidden = false;
-    config.modes.window.title = 'Entropia Flow';
-    config.modes.window.exitProcessOnClose = false;
+    const config = macRuntimeConfig(JSON.parse(fs.readFileSync(path.join(client, 'neutralino.config.json'), 'utf8')));
     fs.writeFileSync(path.join(output, 'neutralino.config.json'), JSON.stringify(config, null, 2) + '\n');
     const architecture = process.arch === 'arm64' ? 'arm64' : 'x64';
     const binaryName = `neutralino-mac_${architecture}`;

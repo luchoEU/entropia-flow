@@ -41,4 +41,13 @@ function migrateRuntime(legacy, output, isRunning = legacyClientRunning) {
     } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
-module.exports = { runtimePath, legacyClientRunning, migrateRuntime };
+function macRuntimeConfig(source) {
+    return {
+        ...source,
+        applicationId: 'com.entropia.flow.macdev',
+        url: '/mac-dev.html',
+        modes: { ...source.modes, window: { ...source.modes.window, hidden: true, title: 'Entropia Flow', exitProcessOnClose: false } },
+    };
+}
+
+module.exports = { runtimePath, legacyClientRunning, migrateRuntime, macRuntimeConfig };

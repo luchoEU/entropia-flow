@@ -2,7 +2,7 @@ import { STORE_INIT, STORE_OCR, STORE_SCREENS, STORE_SETTINGS, STORE_STREAM } fr
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu } from "./render";
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, closeOverlay } from "./render";
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { interpolate } from "./utils";
 import { readClientSettings } from "./clientSettings";
@@ -11,6 +11,7 @@ import { initMacMenu } from './macMenu';
 
 Neutralino.init();
 initMacMenu(false);
+if (NL_OS === 'Darwin') Neutralino.events.on('windowClose', () => { void closeOverlay(true).catch(error => console.error('Could not close overlay', error)); });
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
 Neutralino.events.on('ready', () => {
     void readClientSettings().then(settings => {

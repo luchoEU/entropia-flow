@@ -1,29 +1,29 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.7.2 | **Last modified:** 2026-11-01
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.7.3 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
-Support standalone and extension-connected operation in the same Windows client. Add settings for standalone operation. Standalone starts with fresh local data; automatic migration of extension data is outside scope.
+The Windows client supports standalone and extension-connected operation. Standalone starts with fresh local data; automatic migration of extension data is outside scope.
 
 Shared desktop requirements, including remembered sign-in credentials, are defined in the [common client specification](client-common.md). This document retains Windows-specific behavior and validation.
 
 Standalone means independent of the extension. It requires an internet connection and shows a message when one is unavailable.
 
-The first standalone release supports inventory, balance, game logs, and overlays. The extension and standalone client must share the same implementation of common behavior; isolate platform differences behind adapters rather than copying domain logic.
+Standalone supports inventory, balance, game logs, and overlays. The extension and standalone client share common behavior, with platform differences isolated behind adapters.
 
 ## Operating modes
 
 | Mode | Responsibilities |
 | --- | --- |
 | Standalone | The client manages account login, inventory refresh, and local data. Settings provide account controls, and stream layouts present standalone data. |
-| Extension-connected | The extension retains its current account, inventory, storage, background, and interface responsibilities. The client preserves its current overlay, game-log, and relay behavior. |
+| Extension-connected | The extension manages account, inventory, storage, background, and interface responsibilities. The client provides overlays, game-log processing, and the relay. |
 
 - Provide an explicit mode setting and persist it across restarts. Default both existing and new installations to extension-connected mode.
 - Display the selected mode and its connection or account status. A missing extension connection must not automatically switch modes or start standalone monitoring.
 - Modes are exclusive: run the client connected to the extension or in standalone mode, never both. Switching modes restarts the client into the selected mode, stopping the previous mode's services and connections before starting the new mode.
 - On switching, close any login window, cancel in-flight standalone refreshes, and ignore late results from the previous mode so they cannot alter the selected mode's data or overlays.
 - Only the selected mode supplies inventory and stream state to overlays. Clear transient source-specific state on restart and load the selected mode's state.
-- Keep inventories, histories, layouts, and new mode-specific settings separate and persistent. Existing client settings, including game-log path and update settings, are shared. Switching back must preserve each mode's data; do not automatically migrate or merge data between modes.
+- Inventories, histories, layouts, and mode-specific settings are separate and persistent. Client settings, including game-log path and update settings, are shared. Switching modes preserves each mode's data; data is not automatically migrated or merged between modes.
 - The client does not control whether an independently running extension continues refreshing its own inventory after disconnection.
 - In extension-connected mode, retain existing connection, reconnect, and disconnection behavior without requiring standalone login. In standalone mode, the extension must not be required or control client state.
 - If the selected source is unavailable, show its disconnected or stale state instead of displaying data from the other mode.
@@ -44,18 +44,18 @@ Apply the extension's existing inventory-history retention and pruning rules to 
 
 ## Client UI
 
-Build on the current Settings window and overlay layout menu. Keep the existing tray entries and overlay window controls.
+The client provides a Settings window, tray menu, overlay layout menu, and overlay window controls.
 
 | Surface | Design |
 | --- | --- |
 | Tray | In standalone mode, show **Sign in** when the account needs authentication, using the same availability rules as Settings. Selecting it starts the existing account sign-in flow. Update the menu as account state changes; hide the action while signing in, when a session is active, and in extension-connected mode. Keep each existing tray entry exactly once after every update. When Sign in is hidden, do not leave a placeholder, adjacent separators, or any other orphaned separator; retain separators that meaningfully divide menu groups. |
-| Settings: operating mode | Add an **Operating mode** control at the top, with **Extension-connected** and **Standalone** options. Show the selected mode and its current status. |
+| Settings: operating mode | An **Operating mode** control at the top offers **Extension-connected** and **Standalone** options and shows the selected mode and status. |
 | Settings: account | In standalone mode, show account status, last successful inventory update, and the actions appropriate to the current state. Provide **Sign in**, **Refresh inventory**, and **Sign out** when available. Hide **Refresh inventory** until an account is signed in, including while signing in or when authentication is required; show it for an active session and retain the existing rules for disabling refresh. Add controls to pause or resume monitoring and change the refresh interval. |
 | Settings: relay | Keep the existing relay and extension connection details available in extension-connected mode. Preserve the game-log, update, developer, and shortcut settings in both modes. |
 | Stream layouts | Keep the current overlay menu, role tabs, layout search, favorites, and layout selection. Populate them from the selected mode and present standalone data through layouts. |
 | Login window | Open the account site's own login page. Show verified status and provide the finish-early control defined by the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials). Cancellation returns to Settings. |
 
-The current Neutralino 6.1 runtime can retain stale tray entries when the menu shrinks. If removing the account placeholder requires updating the native runtime, validate a version with a corrected tray implementation on Windows before adopting it. Treat the runtime change as a binary update, preserve existing window, tray, update, and macOS behavior, and verify repeated sign-in visibility transitions without duplicate actions or extra separators.
+Neutralino 6.1 can retain stale tray entries when the menu shrinks. A runtime used to remove the account placeholder must have a corrected tray implementation validated on Windows. A native runtime change is a binary update and preserves window, tray, update, and macOS behavior. Repeated sign-in visibility transitions must not produce duplicate actions or extra separators.
 
 Settings saves API key edits and clears locally after a debounce, and retrieves the Gemini model list using the saved key when opened and after a successful save. It lists Gemini models supporting generateContent, excludes dedicated media variants by name, preserves an available saved selection, and asks the user to select again if it is absent. Model-list failures retain the saved setting and offer retry. The model-list metadata does not guarantee support for every text-agent request.
 
@@ -65,7 +65,7 @@ Show only one account session action at a time: Sign in when signed out or authe
 
 Show loading or switching progress, actionable errors, and a retry where appropriate. Disable actions that cannot run during login, refresh, or a mode switch, and explain why when the reason is not evident. When an inventory snapshot is unavailable or stale, display its status rather than an empty or current-looking result. Use the existing settings and overlay visual styles, labeled controls, keyboard navigation, and visible focus states.
 
-No separate standalone dashboard or main interface is required. Start a fresh standalone installation with the default layouts. Users may transfer individual layouts through export and import; no automatic migration occurs. Additional layouts, data, and actions will be added as needed. A future layout server may simplify sharing and is outside this scope.
+Standalone operation uses the client interface and layouts and does not require a separate dashboard. A fresh standalone installation has the default layouts. Users can transfer individual layouts through export and import; automatic migration and a layout server are outside scope.
 
 Implemented stream actions operate on the active mode's data. Unavailable or failed actions provide clear feedback and must not appear to have succeeded.
 
@@ -73,9 +73,7 @@ Implemented stream actions operate on the active mode's data. Unavailable or fai
 
 After authentication, destroy the login web view and have the background service reuse the authenticated session, such as its cookies, for inventory and balance requests. Closing the client interface must not stop monitoring while the client remains running in the tray; exiting the application stops its background work.
 
-The account site and its authentication behavior must be tested on Windows before selecting the session implementation:
-
-Prototype login with the existing Neutralino window first. Validate isolation, login detection, secure session handoff, web view destruction, refresh, expiry, and restart. Add a native WebView2 integration only if the prototype shows it is needed for the session handoff.
+The login window and session handoff must be validated on Windows for isolation, login detection, secure handoff, web view destruction, refresh, expiry, and restart. A native WebView2 integration is used if required for session handoff.
 
 Use the WebView2 Runtime already required by the Windows client. If it is unavailable, report the missing prerequisite at native startup and direct the user to Microsoft's installer. If the login window cannot open, show an actionable error in Settings and allow retry.
 
@@ -101,9 +99,9 @@ Confirm login with an authenticated request and identify the account before sele
 
 | Area | Standalone responsibility |
 | --- | --- |
-| Desktop shell | Extend the existing client windows, tray, settings, updater, game-log reader, and overlays. Add an account login window. |
-| Client interface | Add standalone account and mode controls to Settings. Present other standalone data and functionality through stream layouts. |
-| Background services | Run reusable TypeScript services in the client's existing hidden app window. Supply desktop implementations of storage, alarms, notifications, and messaging. |
+| Desktop shell | Client windows, tray, settings, updater, game-log reader, overlays, and an account login window. |
+| Client interface | Settings provide standalone account and mode controls. Stream layouts present other standalone data and functionality. |
+| Background services | Reusable TypeScript services run in the client's hidden app window, using desktop storage, alarms, notifications, and messaging. |
 | Account integration | Obtain inventory and balance through the authenticated session, parse responses with existing rules where applicable, and communicate status and results to the background services. |
 | Local data | Persist standalone settings, inventory history, role data, and layouts under separate Neutralino storage keys. Validate storage capacity and update performance; protect account-session secrets separately. |
 | Client communication | Reuse existing local messaging and relay mechanisms where suitable to connect the interface, services, game-log reader, and overlays. Maintain a single authoritative inventory and avoid duplicate processing. |
@@ -112,7 +110,7 @@ For a standalone avatar with no selected inventory session boundary, the first s
 
 In standalone overlays, the `flowSetLast` layout action starts a new session for the active avatar: select the latest valid inventory snapshot as the baseline, clear session game-log data using the shared session-reset behavior, persist both changes, and refresh affected overlay values. If no valid snapshot is available or the reset fails, report the failure without presenting a successful reset. The Hunting and Skills reset controls both use this action. A click executes only the nearest clickable element's action, once; clicking the nested Skills reset must not also trigger its parent sort action. Layout `set:` actions must persist only the originating layout's state, and `copy:` actions copy their payload to the clipboard. Unsupported actions must not fail silently.
 
-Existing interfaces in `chrome-extension/src/background/wiring.ts` provide a starting point for desktop adapters. Preserve the existing client security boundaries when hosting remote account content.
+Desktop adapters use the interfaces in `chrome-extension/src/background/wiring.ts`. Remote account content is subject to the client security boundaries.
 
 Resource updates stream to a unique staged file and replace the existing bundle with a recoverable backup after the download completes. An explicitly saved manifest address is honored in packaged and development modes. Both resource and full client updates must preserve standalone data. Before any future stored-data format conversion, create a recoverable backup so data can be restored if the conversion fails.
 

@@ -1,31 +1,31 @@
 # macOS Standalone Development Client Specification
-**Status:** Approved contract for a local macOS standalone development client. | **Version:** 4.2.0 | **Last modified:** 2026-11-01
+**Status:** Approved contract for a local macOS standalone development client. | **Version:** 4.3.1 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
-Run the existing standalone client locally on macOS for fast iteration and direct interface testing. Share the Windows client's code, layouts, account coordination, inventory, game-log processing, and settings wherever behavior is common. Reuse the Go relay and its account-worker protocol, networking, and game-log services; isolate operating-system differences behind platform adapters rather than maintaining a separate client or relay.
+The macOS development client runs locally for fast iteration and direct interface testing. It shares desktop code, layouts, account coordination, inventory, game-log processing, and settings with the Windows client. The Go relay provides the account-worker protocol, networking, and game-log services; platform adapters provide operating-system services.
 
-Shared desktop requirements, including remembered sign-in credentials, are defined in the [common client specification](client-common.md). This document retains macOS-specific behavior and validation.
+Shared desktop requirements, including remembered sign-in credentials, are defined in the [common client specification](client-common.md). This document specifies macOS behavior and validation.
 
-Define small platform interfaces for the operations the shared client and relay require. Provide Windows and macOS implementations behind those interfaces and select them for the current platform. Use Go interfaces and platform-specific files in the relay, and shared TypeScript interfaces with platform implementations in the client. Keep common behavior in shared code; do not duplicate it in the platform implementations.
+The relay uses Go interfaces and platform-specific files for operating-system services. The client uses shared TypeScript interfaces with platform-specific implementations. Common behavior resides in shared code.
 
-This initial target is a local development build for the current Mac. Public distribution, code signing, notarization, and macOS auto-update are outside scope. Do not run the Windows updater or replace the installed Windows client or its data.
+The client is a local development build for the current Mac. Public distribution, code signing, notarization, and macOS auto-update are outside scope. The Windows updater is disabled, and the Windows client and its data remain separate.
 
 ## Contract
 
 | Area | Required behavior |
 | --- | --- |
 | Build and launch | Provide a documented local command that builds and starts the Mac client and its required background services without a Windows build server. Support the current Mac architecture and stop processes started by the client on exit. |
-| Shared client | Use the existing interface, layout rendering, standalone data pipeline, and account and inventory logic. Keep Windows behavior intact. |
-| Standalone account | Provide native macOS sign-in using the account site's own authentication and existing verification flow. Validate authenticated-session handoff, cancellation, sign-out, expiry, and cleanup on macOS; do not expose credentials or session secrets to logs or layouts. |
-| Data and game log | Keep Mac development data separate from Windows data. Allow selecting a readable game log, including a shared Windows VM log when accessible. Preserve the selected native macOS path when saving and watching it; retain existing Windows path behavior. Missing paths or permissions must produce an actionable status. |
+| Shared client | Use the shared interface, layout rendering, standalone data pipeline, and account and inventory logic. Windows and macOS behavior follow their platform contracts. |
+| Standalone account | Provide native macOS sign-in using the account site's authentication and session verification. Validate authenticated-session handoff, cancellation, sign-out, expiry, and cleanup on macOS; do not expose credentials or session secrets to logs or layouts. |
+| Data and game log | Keep Mac development data separate from Windows data. Allow selecting a readable game log, including a shared Windows VM log when accessible. Save and watch the selected native macOS path. Missing paths or permissions must produce an actionable status. |
 | Windows and overlays | Open and interact with settings and layouts on the Mac desktop. Apply the window-ordering contract below. Verify the app can be inspected and operated with computer use. |
-| Platform services | Adapt the Go relay's platform-specific configuration and dependencies, plus executable paths and lifecycle, screen capture and OCR where available. Use a macOS login host where needed while retaining the existing Go session verification and worker protocol. Unavailable features must report their limitation rather than silently succeed. |
+| Platform services | Provide platform-specific relay configuration and dependencies, executable paths and lifecycle, screen capture, and OCR where available. The macOS login host uses the Go session verification and worker protocol. Unavailable features report their limitation. |
 
 ## Runtime location and data migration
 
-- Place the Mac development runtime, generated window app bundles, shared storage, and relay state under `~/Library/Application Support/Entropia Flow Mac Dev` by default, outside the project's `Documents` folder. The source checkout remains where it is. Keep independent application identities for editor and overlay inspection, and support paths containing spaces.
-- On the first build using the new location, migrate the existing `.mac-dev` user storage and relay state without deleting the original or overwriting data already present at the destination. Prevent migration while the old client is writing data; report conflicts or failures and leave the existing data recoverable. Subsequent builds preserve the destination's current data and do not reimport stale copies. Never copy session data into logs or the Windows client.
+- Store the Mac development runtime, generated window app bundles, shared storage, and relay state under `~/Library/Application Support/Entropia Flow Mac Dev` by default. Editor and overlay apps have independent identities for inspection. Paths containing spaces are supported.
+- If legacy `.mac-dev` storage or relay state exists, migrate it once without deleting the original or overwriting destination data. Prevent migration while the legacy client is writing data; report conflicts or failures and leave the data recoverable. Later builds retain destination data and do not reimport legacy copies. Session data is excluded from logs and the Windows client.
 - Verify a migrated client can access its existing settings and layouts, launch and capture separate editor and overlay windows, and restart without a Documents permission prompt for ordinary client operation. Access to a user-selected game log or other protected location may still require macOS permission. Cover location selection, migration, conflict handling, and repeated builds with automated tests.
 
 ## Acceptance and validation
@@ -36,35 +36,44 @@ This initial target is a local development build for the current Mac. Public dis
 - Verify selecting a macOS log path in Settings saves and watches the same path, including paths containing spaces; cover Windows path behavior with automated tests. Verify newly appended global events reach the Globals layout, and distinguish log delivery, parsing, and layout rendering failures without exposing chat contents. With Globals open and All selected, publish the calculated list and view state to the overlay and display matching entries; do not silently discard required layout data during initialization or subsequent updates. Cover the path from game-log events to published layout data with automated tests.
 - Verify actual account sign-in, inventory retrieval, sign-out, cancellation, and session cleanup on macOS where account access is available. Report any unvalidated site or session behavior rather than claiming it works.
 - Verify Mac data and process lifecycle are isolated from the Windows client and that Windows builds and tests retain their existing behavior.
-- Verify exiting the Mac control window and restarting the client cleanly closes its windows and owned background services without a macOS crash report. Exercise the native shutdown path on macOS and cover any platform-specific lifecycle changes with automated tests; preserve Windows shutdown behavior.
+- Verify exiting the Mac client and restarting it cleanly closes its windows and owned background services without a macOS crash report. Exercise the native shutdown path on macOS and cover any platform-specific lifecycle changes with automated tests; preserve Windows shutdown behavior.
 - Measure local rebuild and launch time and report the result. Cover platform adapters and shared behavior with meaningful automated tests.
 
 ## Window ordering
 
-- Visible macOS client windows use ordinary window ordering and do not request always-on-top status. This includes the development control, layouts, settings, layout manager, editors, and account sign-in. Other apps can cover them when brought to the foreground. Preserve normal interaction, focus, closing, and ordering between client windows.
+- Visible macOS client windows use ordinary window ordering and do not request always-on-top status. This includes layouts, settings, layout manager, editors, and account sign-in. Other apps can cover them when brought to the foreground. Preserve normal interaction, focus, closing, and ordering between client windows.
 - Apply this behavior to newly opened and restored windows without changing Windows client behavior.
 - macOS Spaces, full-screen applications, and Parallels display modes can affect visibility. Client windows are not guaranteed to remain visible over a game; verify the user's actual setup and report any observed limitation.
 - Verify each window type can be covered by an ordinary Mac app after switching focus, including newly opened and restored windows. Test sign-in and system prompts, and test the actual Parallels game setup where available. Cover platform-specific window configuration with meaningful automated tests.
+
+## Background startup
+
+- The client runs its main host and relay in the background. The host coordinates account state, storage, overlays, and application commands. Each overlay uses the same client and relay.
+- Startup shows the layout chooser when no overlays are restored. Overlays left open at the previous normal exit are restored according to the [overlay lifecycle contract](client-common.md#overlay-close-and-restoration); individually closed overlays remain closed. A separate chooser is unnecessary when restored overlays are visible.
+- The application and status-bar menus provide **New Window**, **Settings**, **Sign in** when applicable, **Version**, and **Exit**. The client and status-bar menu remain available when all overlays are closed. **Exit** shuts down the client and its owned services; closing an individual overlay closes that overlay.
+- Startup and background-service failures are presented in a visible, actionable message. Account security, saved layouts and settings, overlay capture, and Windows behavior follow their respective contracts.
+- Validate background initialization, failure reporting, menu routing, and shutdown. On macOS, verify a fresh chooser, restoration of open overlays, menu commands with and without overlays, and a clean Exit.
 
 ## Application menus
 
 - Each independently addressable temporary Mac application created for an overlay or editor, including layout overview and conversation windows, exposes the same client commands as the Windows tray menu in the macOS menu bar while that application is active. The main Mac development application exposes the same commands as well. This applies to new and restored windows and preserves their independent identities and capture support.
 - Provide **New Window** to open a new overlay, **Settings** to open the shared client settings, **Sign in** when the shared account state permits the Windows tray action, **Version** to show the Mac development build and version, and **Exit** to shut down the whole Mac development client and its owned windows and services. Keep **Sign in** hidden when unavailable, as in the Windows contract. Follow normal macOS menu conventions where the platform requires them and retain any standard window-specific commands.
-- Route actions through the existing main client and its shared state: an auxiliary window must not start a second relay, create an independent account session, or change saved data merely by opening its menu. Account-state changes must update the menu of every open auxiliary application. Version must not offer the Windows updater on macOS.
-- Closing an individual overlay or editor continues to close only that window; **Exit** explicitly shuts down the entire client. If the main client is unavailable, disable or report unavailable client-wide actions rather than silently launching another client or discarding work. Preserve existing data, Windows menu behavior, sign-in security, and the account login host's separate credential controls.
-- Test command mapping, account-state visibility and updates, unavailable-client handling, and shutdown routing. On macOS, exercise the menu from the main app, a new and a restored overlay, and both an overview and a conversation window; confirm settings and new windows open once, version is correct, and **Exit** performs the existing clean shutdown. Verify ordinary window closing remains independent and capture remains functional.
+- Route actions through the main client's shared state. An auxiliary window does not start a relay, create an account session, or change saved data by opening its menu. Account-state changes update every open auxiliary application's menu. Version does not offer the Windows updater on macOS.
+- Closing an individual overlay or editor closes that window; **Exit** shuts down the client. If the main client is unavailable, client-wide actions are disabled or report that they are unavailable. Saved data, Windows behavior, sign-in security, and the account login host's credential controls follow their respective contracts.
+- Test command mapping, account-state visibility and updates, unavailable-client handling, and shutdown routing. On macOS, exercise the menu from the main app, a new and a restored overlay, and both an overview and a conversation window; confirm settings and new windows open once, version is correct, and **Exit** shuts down cleanly. Verify ordinary window closing remains independent and capture remains functional.
 
 ## Editor inspection
 
-- Make the separate layout overview/editor window individually discoverable and capturable by the available macOS computer-use tools while the control window remains open. Preserve its editing, navigation, shared data, window lifecycle, and existing Windows behavior.
-- Closing an editor window must finish its local cleanup and terminate without a macOS crash report, while leaving the control window, relay, other editors, and saved data intact. Verify this on macOS for overview and conversation windows and cover platform-specific close handling with automated tests.
-- Validate targeting the actual editor window, reading its accessibility content, and capturing its visible content with multiple client windows open. Determine a viable window or application identity approach before implementation; if the tool cannot address the window even with client-side changes, report the specific tooling limitation rather than claiming capture works. Do not bypass macOS permissions or expose account data.
+- Make the separate layout overview/editor window individually discoverable and capturable by the available macOS computer-use tools while the background client remains running. Preserve its editing, navigation, shared data, window lifecycle, and existing Windows behavior.
+- Closing an editor finishes its local cleanup and terminates without a macOS crash report; the background client, relay, other editors, and saved data remain intact. Verify this for overview and conversation windows and cover platform-specific close handling with automated tests.
+- Validate targeting the editor, reading its accessibility content, and capturing its visible content with multiple client windows open. Report specific tooling limitations without bypassing macOS permissions or exposing account data.
 
 ## Overlay inspection
 
-- Make every new and restored macOS overlay individually discoverable, selectable, and capturable by the available computer-use tools while the control window and other overlays remain open. Give each overlay an independently addressable application identity, as already done for editor windows; a shared title or bundle identifier must not cause inspection to select the control window instead.
-- Preserve overlay selection, restoration, data delivery, window ordering and resizing, and independent close behavior. Closing an overlay or exiting the client must clean up its processes and temporary application bundle without a crash report or loss of saved data. Preserve Windows behavior and avoid interrupting the separate Windows build.
-- Verify on macOS that the actual overlay can be selected by the computer-use tool, its accessibility content can be read, and its screenshot can be captured alongside the control window and another overlay. Exercise both new and restored overlays and test process, failure, and cleanup behavior. Report any remaining tool limitation without bypassing macOS permissions.
+- Individual close and later restoration follow the [common overlay lifecycle contract](client-common.md#overlay-close-and-restoration), including separate temporary Mac app processes and native close actions.
+- Make every new and restored macOS overlay individually discoverable, selectable, and capturable by the available computer-use tools while the background client and other overlays remain running. Give each overlay an independently addressable application identity, as already done for editor windows; a shared title or bundle identifier must not cause inspection to select the background client instead.
+- Overlays support selection, restoration, data delivery, window ordering and resizing, and independent closing. Closing an overlay or exiting the client cleans up its processes and temporary application bundle without a crash report or loss of saved data.
+- Verify on macOS that the overlay can be selected by the computer-use tool, its accessibility content can be read, and its screenshot can be captured alongside another overlay. Exercise both new and restored overlays and test process, failure, and cleanup behavior. Report tooling limitations without bypassing macOS permissions.
 
 ## Account verification
 
@@ -72,13 +81,13 @@ The sign-in web view permits `about:blank` and `about:srcdoc` for embedded frame
 
 ## Remembered Mac sign-in
 
-The user requested an app-owned macOS Keychain entry, not credentials shared with Safari or other apps. The following flow supplements the [common credential contract](client-common.md#sign-in-and-remembered-credentials).
+The client uses an app-owned macOS Keychain entry. This flow supplements the [common credential contract](client-common.md#sign-in-and-remembered-credentials).
 
 ### Credential controls
 
 Provide exactly three credential-control buttons, **Load**, **Save**, and **Clear**, with accessible labels and brief explanations. Keep normal account-page sign-in and the existing verification and window controls available. The native form clearly explains that the Mac login host handles the entered username and password.
 
-| Control | Proposed behavior |
+| Control | Behavior |
 | --- | --- |
 | Load | On an explicit user action, read the app's saved Keychain entry and fill the matching account form without submitting it. Respect Keychain authorization and report missing, locked, denied, or otherwise unavailable credentials without exposing them. |
 | Save | On an explicit user action, take the username and password entered in the native secure form, fill the matching account form without submitting it, and stage the credential for saving. Store or replace the app's Keychain entry only after the account worker verifies sign-in. If storage fails, report that sign-in succeeded but saving failed. |

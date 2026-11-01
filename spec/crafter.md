@@ -1,39 +1,39 @@
 # Crafter Role Specification
-**Status:** Final contract for the Crafter role; implemented behavior is described below. | **Version:** 1.0.1 | **Last modified:** 2026-10-31
+**Status:** Final contract for the Crafter role. | **Version:** 1.0.2 | **Last modified:** 2026-11-01
 
 ## Purpose
 
-Add a Crafter role where players can search their own blueprints, discover blueprints in the connected catalog, and inspect recipes without entering Legacy mode. The Crafter role includes blueprint discovery, ownership, favorites, recipe planning and editing, material details, inventory-based sessions, and optional Google Sheets budgets.
+The Crafter role lets players search their own blueprints, discover blueprints in the connected catalog, and inspect recipes without entering Legacy mode. It includes blueprint discovery, ownership, favorites, recipe planning and editing, material details, inventory-based sessions, and optional Google Sheets budgets.
 
 “All blueprints” means all names returned by the configured catalog plus blueprints found in the player's inventory. The catalog may be incomplete. It does not mean other players' inventories, auction listings, or proof that every blueprint in the game is indexed.
 
-## Legacy behavior and reuse
+## Shared crafting capabilities
 
 Paths below are relative to `chrome-extension/`.
 
-| Capability | Existing implementation | Implication for Crafter |
+| Capability | Implementation | Crafter behavior |
 |------------|-------------------------|-------------------------|
-| Blueprint list and detail | `src/view/components/craft/CraftPage.tsx` | Preserve the list-to-detail workflow in the role dashboard. |
+| Blueprint list and detail | `src/view/components/craft/CraftPage.tsx` | The role dashboard supports list-to-detail navigation. |
 | Catalog plus owned blueprints | `src/view/application/atoms/craftTables.ts`, `craftBlueprintsItemsAtom` | Reuse the union and quantity aggregation, with explicit scopes. |
-| Owned and edited filters | `src/view/components/craft/CraftBlueprintList.tsx` | Replace single-letter controls with clear labels. Edited-only filtering is deferred. |
-| Catalog source | `src/web/nexus.background.ts`, `src/background/view/viewTab.ts` | Nexus `/blueprints` API supplies names; the former HTML extraction no longer matches the client-rendered page. Startup loading is conditional; Crafter also requests loads explicitly and receives loading/error responses. |
+| Owned and edited filters | `src/view/components/craft/CraftBlueprintList.tsx` | Filter controls use clear labels. Edited-only filtering is deferred. |
+| Catalog source | `src/web/nexus.background.ts`, `src/background/view/viewTab.ts` | Nexus `/blueprints` API supplies names; HTML extraction is unsuitable for the client-rendered page. Startup loading is conditional; Crafter also requests loads explicitly and receives loading/error responses. |
 | Favorites | `src/view/application/atoms/craft.ts`, `staredAtom`, `setBlueprintStaredAtom`; `CraftFavoriteList.tsx` | Share favorites across Legacy and Crafter. Favorites must remain visible without loaded recipe data. |
 | Recipe data | `src/web/state.ts`, `BlueprintWebData`; `loadCraftBlueprintAtom` in `atoms/craft.ts` | Load details on selection; names do not require recipe preloading. |
-| Recipe editing, material navigation, budget actions | `src/view/components/craft/craftStubs.ts` | Legacy editing callbacks log TODO messages. Crafter uses new validated edit, material-navigation, and budget actions instead. |
-| Unloaded detail | `src/view/components/craft/CraftBlueprint.tsx` | The prior missing-blueprint effect contained a TODO and returned empty. Crafter actively loads selections with visible states; Legacy detail selection now also starts a load. |
-| Planet selector | `src/view/components/craft/CraftPlanet.tsx` | Legacy has no valid planets. Crafter derives them from real inventory storage locations and resolves nested containers. |
-| Click calculations | `src/view/application/atoms/craft.ts`, `blueprintAutoCalcAtom` | Current calculations depend on budget and custom materials, and its `owned` field reflects the list option. Do not use that field as proof of ownership or promise general craftability. |
+| Recipe editing, material navigation, budget actions | `src/view/components/craft/craftStubs.ts` | Legacy editing callbacks log TODO messages. Crafter provides validated edit, material-navigation, and budget actions. |
+| Unloaded detail | `src/view/components/craft/CraftBlueprint.tsx` | Crafter loads selections with visible states; Legacy detail selection also starts a load. |
+| Planet selector | `src/view/components/craft/CraftPlanet.tsx` | Legacy has no valid planets. Crafter derives them from inventory storage locations and resolves nested containers. |
+| Click calculations | `src/view/application/atoms/craft.ts`, `blueprintAutoCalcAtom` | Calculations depend on budget and custom materials, and the `owned` field reflects the list option. It is not proof of ownership or general craftability. |
 
-The legacy ownership helper selects inventory names containing `Blueprint` (`src/view/application/helpers/inventory.ts`, `getBlueprintList`). Reuse this supported inventory representation initially, and cover limited variants and duplicate stacks in tests.
+The ownership helper selects inventory names containing `Blueprint` (`src/view/application/helpers/inventory.ts`, `getBlueprintList`). Tests cover limited variants and duplicate stacks.
 
 ## Role and navigation
 
-- Add `Role.CRAFTER = 'crafter'`, label `Crafter`, and emblem `⚒️` to the role model. Follow existing dashboard-only routing with no Legacy tab bar.
+- The role model contains `Role.CRAFTER = 'crafter'`, label `Crafter`, and emblem `⚒️`. Crafter uses dashboard-only routing without the Legacy tab bar.
 - Selecting Crafter opens `CrafterDashboard` through `DashboardRouter`. Role selection persists through the existing role atom.
 - Keep Legacy's crafting routes available and share underlying blueprint/favorite data.
 - Use `/dashboard` for the list and `/dashboard/blueprints/:bpName` for Crafter details, gated to the Crafter role. Use existing name encoding helpers.
 - Opening a detail directly, refreshing it, and browser Back must work. Returning to the list preserves query, scope, favorites filter, sorting, and scroll position during the current view session.
-- Switching to a different role from a Crafter detail returns to that role's dashboard. Verify current route handling and role-change behavior rather than assuming the new nested route is already supported.
+- Switching to a different role from a Crafter detail returns to that role's dashboard. Verify nested-route handling and role changes.
 
 ## Page layout
 
@@ -102,13 +102,13 @@ Reuse `rawInventoryItemsAtom`, `craftWebDataAtom`, `blueprintsAtom`, and `stared
 
 Derive a Crafter row model containing canonical name, ownership state, owned quantity, and favorite status. Ownership comes from inventory availability and positive aggregate quantities, independently of `blueprintAutoCalcAtom`. Put matching, merging, and inventory aggregation logic in helpers/derived atoms, not the dashboard component.
 
-Extend catalog state with load status, error, and last successful refresh time while accepting the existing persisted `simpleBlueprintList` shape. Request catalog loading when Crafter needs it, including when the background startup flag is disabled; add a retry request and success/error response through the existing background/view messaging boundary. Keep the last successful list on failure. Timestamp existing cache as unknown until a successful refresh.
+Catalog state includes load status, error, and last successful refresh time while accepting the persisted `simpleBlueprintList` shape. Crafter requests catalog loading when needed, including when the background startup flag is disabled; retry requests and success/error responses use the background/view messaging boundary. The last successful list is retained on failure. The timestamp of a cache without one is unknown until a successful refresh.
 
-Use `loadCraftBlueprintAtom` as the starting point for detail loading. The shared loader now deduplicates concurrent requests, preserves cached data, and stores visible errors. `reloadBlueprintAtom` issues a real load, and favoriting a catalog-only name creates a shared blueprint entry for Legacy.
+`loadCraftBlueprintAtom` loads details, deduplicates concurrent requests, preserves cached data, and stores visible errors. `reloadBlueprintAtom` issues a load, and favoriting a catalog-only name creates a shared blueprint entry for Legacy.
 
 ## Expanded blueprint details
 
-All capabilities listed in the Legacy comparison are included in the detail implementation. Working controls replace Legacy placeholders; disabled Legacy purchase columns and unwired session actions are not treated as completed behavior.
+Blueprint details provide the shared crafting capabilities above with functional controls. Disabled Legacy purchase columns and unwired Legacy session actions are not treated as completed behavior.
 
 ### Recipe planning and costs
 
@@ -190,7 +190,7 @@ Provide material Buy/Sell/Move ledger controls with quantity, PED amount, and ex
 9. Catalog failures retain cached results; Retry requests data again. List search does not load every recipe.
 10. Existing roles, Legacy crafting routes, favorites, and persisted data remain compatible.
 
-For implementation, add AAA tests for pure search/merge/ownership helpers, derived state, catalog messaging/cache behavior, detail loading, and role routing. Add focused component coverage for accessible controls, filters, list restoration, and visible error/retry states. Follow the repository's test-first rules for any legacy bugs fixed during implementation. Run `npm run build` and the full `npm test` in `chrome-extension`, then manually test a large catalog and keyboard navigation before requesting a commit.
+Validation covers search, merge, and ownership helpers; derived state; catalog messaging and caching; detail loading; role routing; accessible controls; filters; list restoration; and visible error and retry states. Tests use the repository's AAA and bug-fix rules. Run the `chrome-extension` build and full test suite, and manually test a large catalog and keyboard navigation before requesting a commit.
 
 
 ### Expanded detail validation

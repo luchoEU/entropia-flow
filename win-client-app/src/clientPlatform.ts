@@ -47,7 +47,7 @@ async function openMacEditorWindow(url: string, options: Neutralino.window.Windo
 async function openOverlayWindow(os: string, options: Neutralino.window.WindowOptions,
     mac: (url: string, options: Neutralino.window.WindowOptions) => Promise<unknown>,
     native: (url: string, options: Neutralino.window.WindowOptions) => Promise<unknown>): Promise<void> {
-    await (os === 'Darwin' ? mac : native)('/streamView.html', options);
+    await (os === 'Darwin' ? mac : native)('/streamView.html', os === 'Darwin' ? { ...options, exitProcessOnClose: false } : options);
 }
 
 /** Neutralino's macOS app.exit closes AppKit windows from its background API thread. */
