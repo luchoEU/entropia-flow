@@ -1,3 +1,5 @@
+import { LIVE_VOICE_MODELS } from './liveVoiceProtocol';
+
 export interface GeminiModel { id: string; displayName: string }
 
 type ModelResponse = {
@@ -11,7 +13,7 @@ function isTextAgentModel(id: string): boolean {
     return /^gemini-/i.test(id) && !/(?:^|[-_.])(image|audio|tts|robotics|live)(?:[-_.]|$)/i.test(id);
 }
 
-export async function listGeminiModels(apiKey: string, fetcher: typeof fetch = fetch): Promise<GeminiModel[]> {
+export async function listGeminiModels(apiKey: string, fetcher: typeof fetch = fetch, kind: 'chat' | 'voice' = 'chat'): Promise<GeminiModel[]> {
     const models = new Map<string, GeminiModel>();
     const seenTokens = new Set<string>();
     let token = '';
@@ -24,9 +26,9 @@ export async function listGeminiModels(apiKey: string, fetcher: typeof fetch = f
         const page = await result.json() as ModelResponse;
         if (!page || (page.models !== undefined && !Array.isArray(page.models))) throw new Error('Invalid Gemini model list');
         for (const model of page.models ?? []) {
-            if (!model || typeof model.name !== 'string' || !model.name.startsWith('models/') || !Array.isArray(model.supportedGenerationMethods) || !model.supportedGenerationMethods.includes('generateContent')) continue;
+            if (!model || typeof model.name !== 'string' || !model.name.startsWith('models/') || !Array.isArray(model.supportedGenerationMethods) || !model.supportedGenerationMethods.includes(kind === 'chat' ? 'generateContent' : 'bidiGenerateContent')) continue;
             const id = model.name.slice('models/'.length);
-            if (isTextAgentModel(id) && !models.has(id)) models.set(id, { id, displayName: typeof model.displayName === 'string' && model.displayName.trim() ? model.displayName : id });
+            if ((kind === 'chat' ? isTextAgentModel(id) : LIVE_VOICE_MODELS.has(id)) && !models.has(id)) models.set(id, { id, displayName: typeof model.displayName === 'string' && model.displayName.trim() ? model.displayName : id });
         }
         token = typeof page.nextPageToken === 'string' ? page.nextPageToken : '';
         if (token && seenTokens.has(token)) throw new Error('Invalid Gemini model pagination');
@@ -41,12 +43,13 @@ export class GeminiModelSelector {
     private saved = '';
 
     constructor(private readonly select: HTMLSelectElement, private readonly status: HTMLElement,
-        private readonly retry: HTMLButtonElement, private readonly load: (key: string) => Promise<GeminiModel[]> = listGeminiModels) {
+        private readonly retry: HTMLButtonElement, private readonly load: (key: string) => Promise<GeminiModel[]> = listGeminiModels,
+        private readonly defaultModel = 'gemini-3.8-flash', private readonly modelType = 'text') {
         retry.addEventListener('click', () => { void this.refresh(this.key, this.saved); });
     }
 
     setSavedModel(model: string): void { this.saved = model; }
-    refreshForKey(key: string): Promise<void> { return this.refresh(key, this.saved || 'gemini-3.5-flash'); }
+    refreshForKey(key: string): Promise<void> { return this.refresh(key, this.saved || this.defaultModel); }
 
     invalidate(): void {
         ++this.generation;
@@ -67,7 +70,7 @@ export class GeminiModelSelector {
         try {
             const models = await this.load(key);
             if (generation !== this.generation) return;
-            if (!models.length) { this.status.textContent = 'No supported text models were returned. Try refreshing or check the key.'; this.retry.disabled = false; return; }
+            if (!models.length) { this.status.textContent = `No supported ${this.modelType} models were returned. Try refreshing or check the key.`; this.retry.disabled = false; return; }
             const exists = models.some(model => model.id === saved);
             if (!exists) {
                 const placeholder = this.select.ownerDocument.createElement('option');

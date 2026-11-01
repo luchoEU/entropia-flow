@@ -71,11 +71,16 @@
             <button id="getGeminiApiKey" type="button">Get key ↗</button>
             <p class="info">Saved locally as you type for the layout agent.</p>
             <p id="geminiApiKeyStatus" class="info" role="status" aria-live="polite"></p>
-            <p><label for="geminiModel">Model</label>
+            <p><label for="geminiModel">Chat and editing model</label>
                 <select id="geminiModel" disabled aria-describedby="geminiModelStatus"></select>
                 <button id="refreshGeminiModels" type="button" disabled>Refresh models</button>
             </p>
             <p id="geminiModelStatus" class="info" role="status" aria-live="polite"></p>
+            <p><label for="geminiVoiceModel">Live voice model</label>
+                <select id="geminiVoiceModel" disabled aria-describedby="geminiVoiceModelStatus"></select>
+                <button id="refreshGeminiVoiceModels" type="button" disabled>Refresh voice models</button>
+            </p>
+            <p id="geminiVoiceModelStatus" class="info" role="status" aria-live="polite"></p>
         </div>
         <div class='setting' id="updateSettings">
             <label>Auto-Update</label>

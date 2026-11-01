@@ -91,7 +91,7 @@ describe('live voice session', () => {
         globalThis.fetch = (async () => ({ ok: true, json: async () => ({ name: 'ephemeral-token' }) })) as any;
         globalThis.WebSocket = FakeSocket as any; globalThis.AudioContext = FakeAudio as any;
         Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => { trackStopped = true; } }] }) } } });
-        const session = new LiveVoiceSession({ kind: 'layout', apiKey: 'secret', history: [], status: value => statuses.push(value), record: async () => {}, edit: async () => '', cancelEdit: () => {} });
+        const session = new LiveVoiceSession({ kind: 'layout', apiKey: 'secret', model: 'gemini-3.8-live-extended-thinking', history: [], status: value => statuses.push(value), record: async () => {}, edit: async () => '', cancelEdit: () => {} });
 
         // ============================================================================
         // ACT
@@ -107,7 +107,7 @@ describe('live voice session', () => {
             // ============================================================================
             expect(socket.url).toContain('access_token=ephemeral-token');
             expect(socket.url).not.toContain('secret');
-            expect(sent[0].setup.model).toContain('gemini-3.8-live');
+            expect(sent[0].setup.model).toBe('models/gemini-3.8-live-extended-thinking');
             expect(sent[1].realtimeInput.audio.mimeType).toBe('audio/pcm;rate=48000');
             expect(statuses.some(value => value.includes('microphone audio'))).toBe(true);
             expect(trackStopped).toBe(true);

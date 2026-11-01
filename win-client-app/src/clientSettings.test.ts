@@ -290,6 +290,27 @@ describe('client settings', () => {
         expect(cleared.operatingMode).toBe('standalone');
     });
 
+    it('migrates the voice model independently and preserves other settings', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { normalizeClientSettings } = await import('./clientSettings');
+        const legacy = { autoUpdateEnabled: false, geminiApiKey: 'key', geminiModel: 'gemini-2.5-flash' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const migrated = normalizeClientSettings(legacy);
+        const changed = normalizeClientSettings({ ...migrated, geminiVoiceModel: 'gemini-3.8-live-extended-thinking' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(migrated.geminiVoiceModel).toBe('gemini-3.8-live');
+        expect(changed.geminiVoiceModel).toBe('gemini-3.8-live-extended-thinking');
+        expect(changed.geminiModel).toBe(legacy.geminiModel);
+        expect(changed.geminiApiKey).toBe(legacy.geminiApiKey);
+        expect(changed.autoUpdateEnabled).toBe(false);
+    });
+
     it('defaults the Gemini model and persists a selected model', async () => {
         // ============================================================================
         // ARRANGE
@@ -308,7 +329,7 @@ describe('client settings', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(initial.geminiModel).toBe('gemini-3.5-flash');
+        expect(initial.geminiModel).toBe('gemini-3.8-flash');
         expect(saved.geminiModel).toBe('gemini-2.5-flash');
         expect(saved.geminiApiKey).toBe('test-key');
     });

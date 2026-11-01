@@ -31,7 +31,7 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 - It has a tray icon
 - Automatically restarts the local relay after three consecutive failed WebSocket connections (three seconds between attempts); a successful connection resets the failure count
 - Optional DevTools inspector toggle in Settings for debugging
-- Settings can store or clear a Gemini API key, select a model, and open Google AI Studio for future layout agent use.
+- Settings can store or clear a Gemini API key, select separate chat/editing and compatible Live voice models, and open Google AI Studio.
 - Operating mode selection in Settings; switching modes restarts the client. In standalone mode, the tray offers account sign-in when needed, and Settings shows inventory refresh for an active session. Sign-in closes automatically after verification and a 15-second password-prompt grace period. Standalone account sign-in uses the existing WebView2 Runtime and requires Windows validation.
 - Standalone game-log history and inventory refresh timing are stored locally per avatar.
 - Standalone layout timing summaries are written to `neutralinojs.log` every five seconds when activity is recorded. Search for `Standalone layout timing`; each stage reports a count and mean and maximum duration in milliseconds, without game or account data. Separate `main` and `overlay` summaries identify the originating window.

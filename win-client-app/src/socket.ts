@@ -98,13 +98,13 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
             const types: string = await stream.describeVariables(layoutId);
             const designs = await designSystems.load();
-            return createLayoutGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.5-flash', types, designs.systems[designs.selectedId])(layout, conversation, input, signal, layoutId);
+            return createLayoutGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', types, designs.systems[designs.selectedId])(layout, conversation, input, signal, layoutId);
         },
         designSystems,
         async (system, messages, input, signal) => {
             const settings = await readClientSettings();
             if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
-            return createDesignGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.5-flash')(system, messages, input, signal);
+            return createDesignGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash')(system, messages, input, signal);
         },
         viewSettings,
     );

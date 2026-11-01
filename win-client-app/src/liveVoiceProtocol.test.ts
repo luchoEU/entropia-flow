@@ -23,6 +23,22 @@ describe('Gemini Live voice protocol', () => {
         expect(liveUrl(token)).not.toContain('private-key');
     });
 
+    it('uses the selected compatible voice model and rejects unknown profiles', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const selected = 'gemini-3.8-live-extended-thinking';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const setup = liveSetup('layout', [], selected);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(setup.setup.model).toBe(`models/${selected}`);
+        expect(() => liveSetup('layout', [], 'unsupported')).toThrow('Settings');
+    });
+
     it('sets up a native audio session with the editing tool and encodes little-endian PCM', () => {
         // ============================================================================
         // ARRANGE

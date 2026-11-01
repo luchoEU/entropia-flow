@@ -3,6 +3,7 @@ import { createLiveToken, liveSetup, liveUrl, pcm16, type VoiceMessage } from '.
 type LiveVoiceOptions = {
     kind: 'layout' | 'design system';
     apiKey: string;
+    model?: string;
     history: VoiceMessage[];
     record(message: VoiceMessage): Promise<void>;
     edit(instruction: string): Promise<string>;
@@ -39,10 +40,13 @@ class LiveVoiceSession {
             await this.audio.resume();
             if (this.stopped) return;
             const socket = this.socket = new WebSocket(liveUrl(token));
-            socket.onopen = () => { if (!this.stopped) socket.send(JSON.stringify(liveSetup(this.options.kind, this.options.history))); };
+            socket.onopen = () => {
+                try { if (!this.stopped) socket.send(JSON.stringify(liveSetup(this.options.kind, this.options.history, this.options.model))); }
+                catch { this.fail('The selected voice model is not supported. Choose a voice model in Settings.'); }
+            };
             socket.onmessage = event => { void this.handle(event.data).catch(() => this.fail('Voice session failed. Please retry.')); };
             socket.onerror = () => this.fail('Voice connection failed. Check your connection and try again.');
-            socket.onclose = () => { if (!this.stopped) this.fail('Voice session ended. Start voice again to continue.'); };
+            socket.onclose = () => { if (!this.stopped) this.fail('Voice session ended. Check the model and quota in Settings, then try again.'); };
         } catch (error) {
             const message = error instanceof DOMException && error.name === 'NotAllowedError' ? 'Microphone permission was denied.' : error instanceof Error ? error.message : 'Could not start voice.';
             this.fail(message);

@@ -1,7 +1,7 @@
 import { initMacMenu } from './macMenu';
 import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
 import { applyAccountControls, refreshVisible } from "./accountControls";
-import { GeminiKeyAutosave, GeminiModelSelector } from "./geminiModels";
+import { GeminiKeyAutosave, GeminiModelSelector, listGeminiModels } from "./geminiModels";
 import { STORE_SETTINGS } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { createDesktopShortcut } from "./shortcut";
@@ -148,8 +148,15 @@ const geminiModel = document.getElementById('geminiModel') as HTMLSelectElement;
 const geminiModelStatus = document.getElementById('geminiModelStatus') as HTMLElement;
 const refreshGeminiModels = document.getElementById('refreshGeminiModels') as HTMLButtonElement;
 const modelSelector = new GeminiModelSelector(geminiModel, geminiModelStatus, refreshGeminiModels);
+const geminiVoiceModel = document.getElementById('geminiVoiceModel') as HTMLSelectElement;
+const geminiVoiceModelStatus = document.getElementById('geminiVoiceModelStatus') as HTMLElement;
+const refreshGeminiVoiceModels = document.getElementById('refreshGeminiVoiceModels') as HTMLButtonElement;
+const voiceSelector = new GeminiModelSelector(geminiVoiceModel, geminiVoiceModelStatus, refreshGeminiVoiceModels,
+    key => listGeminiModels(key, fetch, 'voice'), 'gemini-3.8-live', 'voice');
+refreshGeminiModels.addEventListener('click', () => { void voiceSelector.refreshForKey(geminiApiKey.value.trim()); });
+refreshGeminiVoiceModels.addEventListener('click', () => { void modelSelector.refreshForKey(geminiApiKey.value.trim()); });
 let geminiSettingsWrites: Promise<void> = Promise.resolve();
-function updateGeminiSettings(change: { geminiApiKey?: string; geminiModel?: string }): Promise<void> {
+function updateGeminiSettings(change: { geminiApiKey?: string; geminiModel?: string; geminiVoiceModel?: string }): Promise<void> {
     const write = geminiSettingsWrites.then(async () => {
         const settings = await readClientSettings();
         await saveClientSettings({ ...settings, ...change });
@@ -159,8 +166,8 @@ function updateGeminiSettings(change: { geminiApiKey?: string; geminiModel?: str
 }
 const keyAutosave = new GeminiKeyAutosave(geminiApiKey, geminiApiKeyStatus,
     key => updateGeminiSettings({ geminiApiKey: key }),
-    key => { void modelSelector.refreshForKey(key); },
-    () => modelSelector.invalidate());
+    key => { void modelSelector.refreshForKey(key); void voiceSelector.refreshForKey(key); },
+    () => { modelSelector.invalidate(); voiceSelector.invalidate(); });
 
 function updateUrlDisplay(url: string) {
     devManifestUrlText.textContent = normalizeManifestUrl(url);
@@ -171,7 +178,8 @@ async function loadClientSettings() {
         const settings = await readClientSettings();
         if (!keyAutosave.hasEdits) {
             geminiApiKey.value = settings.geminiApiKey ?? '';
-            void modelSelector.refresh(settings.geminiApiKey ?? '', settings.geminiModel ?? 'gemini-3.5-flash');
+            void modelSelector.refresh(settings.geminiApiKey ?? '', settings.geminiModel ?? 'gemini-3.8-flash');
+            void voiceSelector.refresh(settings.geminiApiKey ?? '', settings.geminiVoiceModel ?? 'gemini-3.8-live');
         }
         if (operatingMode) operatingMode.value = settings.operatingMode ?? 'extension';
         if (accountSettings) accountSettings.hidden = settings.operatingMode !== 'standalone';
@@ -212,9 +220,25 @@ geminiModel?.addEventListener('change', async () => {
     } catch {
         geminiModelStatus.textContent = 'Could not save the model. Please try again.';
         const settings = await readClientSettings();
-        geminiModel.value = settings.geminiModel ?? 'gemini-3.5-flash';
+        geminiModel.value = settings.geminiModel ?? 'gemini-3.8-flash';
     } finally {
         geminiModel.disabled = false;
+    }
+});
+
+geminiVoiceModel?.addEventListener('change', async () => {
+    const selected = geminiVoiceModel.value;
+    geminiVoiceModel.disabled = true;
+    try {
+        await updateGeminiSettings({ geminiVoiceModel: selected });
+        voiceSelector.setSavedModel(selected);
+        geminiVoiceModelStatus.textContent = 'Model saved.';
+    } catch {
+        geminiVoiceModelStatus.textContent = 'Could not save the model. Please try again.';
+        const settings = await readClientSettings();
+        geminiVoiceModel.value = settings.geminiVoiceModel ?? 'gemini-3.8-live';
+    } finally {
+        geminiVoiceModel.disabled = false;
     }
 });
 

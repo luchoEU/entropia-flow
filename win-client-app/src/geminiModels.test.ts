@@ -34,6 +34,26 @@ describe('Gemini model discovery', () => {
         expect((calls[0].init?.headers as Record<string, string>)['x-goog-api-key']).toBe('secret-key');
     });
 
+    it('offers only discovered Live models with supported application profiles', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const fetcher = (async () => response({ models: [
+            { name: 'models/gemini-3.8-live', supportedGenerationMethods: ['bidiGenerateContent'] },
+            { name: 'models/gemini-3.8-live-extended-thinking', supportedGenerationMethods: ['bidiGenerateContent'] },
+            { name: 'models/gemini-3.1-flash-live-preview', supportedGenerationMethods: ['bidiGenerateContent'] },
+            { name: 'models/gemini-3.8-live', supportedGenerationMethods: ['generateContent'] },
+        ] })) as typeof fetch;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const models = await listGeminiModels('key', fetcher, 'voice');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(models.map(model => model.id)).toEqual(['gemini-3.8-live', 'gemini-3.8-live-extended-thinking']);
+    });
+
     it('keeps a saved model selected and asks for a selection if it disappears', async () => {
         // ============================================================================
         // ARRANGE

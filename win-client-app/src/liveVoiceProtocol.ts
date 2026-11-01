@@ -1,5 +1,6 @@
 /** Gemini Live wire format. API keys are used only in the token request header. */
 const LIVE_VOICE_MODEL = 'gemini-3.8-live';
+const LIVE_VOICE_MODELS = new Set([LIVE_VOICE_MODEL, 'gemini-3.8-live-extended-thinking']);
 const TOKEN_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const LIVE_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 
@@ -22,10 +23,11 @@ async function createLiveToken(apiKey: string, fetcher: typeof fetch = fetch): P
 
 function liveUrl(token: string): string { return `${LIVE_ENDPOINT}?access_token=${encodeURIComponent(token)}`; }
 
-function liveSetup(kind: 'layout' | 'design system', history: VoiceMessage[]) {
+function liveSetup(kind: 'layout' | 'design system', history: VoiceMessage[], model = LIVE_VOICE_MODEL) {
+    if (!LIVE_VOICE_MODELS.has(model)) throw new Error('The selected voice model is not supported. Choose a voice model in Settings.');
     const recent = history.filter(message => message.role !== 'system').slice(-40);
     return { setup: {
-        model: `models/${LIVE_VOICE_MODEL}`, generationConfig: { responseModalities: ['AUDIO'] },
+        model: `models/${model}`, generationConfig: { responseModalities: ['AUDIO'] },
         inputAudioTranscription: {}, outputAudioTranscription: {},
         systemInstruction: { parts: [{ text: `You are the spoken assistant for an Entropia Flow ${kind}. Converse naturally. Delegate every edit, undo or redo to the edit_entity tool. Never claim work succeeded until the tool returns success; explain failures. Ask clarifying questions when needed. Recent conversation: ${JSON.stringify(recent)}` }] },
         tools: [{ functionDeclarations: [{ name: 'edit_entity', behavior: 'NON_BLOCKING', description: `Ask the ${kind} editing agent to make a change, undo, or redo.`, parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING', description: 'Complete user request for the editing agent.' } }, required: ['instruction'] } }] }],
@@ -38,5 +40,5 @@ function pcm16(samples: Float32Array): Uint8Array {
     return bytes;
 }
 
-export { LIVE_VOICE_MODEL, createLiveToken, liveUrl, liveSetup, pcm16 };
+export { LIVE_VOICE_MODEL, LIVE_VOICE_MODELS, createLiveToken, liveUrl, liveSetup, pcm16 };
 export type { VoiceMessage };

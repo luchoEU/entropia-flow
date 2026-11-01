@@ -35,7 +35,7 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
             if (current !== generation) return;
             const localBridge = bridge = new LiveVoiceBridge(kind, id());
             const session = active = new LiveVoiceSession({
-                kind: kind === 'layout' ? 'layout' : 'design system', apiKey: settings.geminiApiKey, history: messages,
+                kind: kind === 'layout' ? 'layout' : 'design system', apiKey: settings.geminiApiKey, model: settings.geminiVoiceModel, history: messages,
                 record: message => localBridge.record(message), edit: instruction => localBridge.edit(instruction), cancelEdit: () => localBridge.cancel(),
                 status: message => { if (current !== generation) return; status.textContent = message; if (!message.startsWith('Voice active') && !message.startsWith('Connecting')) stop(); },
             });

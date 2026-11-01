@@ -44,30 +44,39 @@ Apply the extension's existing inventory-history retention and pruning rules to 
 
 ## Client UI
 
-The client provides a Settings window, tray menu, overlay layout menu, and overlay window controls.
+The client provides Settings, a tray menu, an overlay layout menu, and overlay window controls.
 
-| Surface | Design |
+| Surface | Requirements |
 | --- | --- |
-| Tray | In standalone mode, show **Sign in** when the account needs authentication, using the same availability rules as Settings. Selecting it starts the existing account sign-in flow. Update the menu as account state changes; hide the action while signing in, when a session is active, and in extension-connected mode. Keep each existing tray entry exactly once after every update. When Sign in is hidden, do not leave a placeholder, adjacent separators, or any other orphaned separator; retain separators that meaningfully divide menu groups. |
-| Settings: operating mode | An **Operating mode** control at the top offers **Extension-connected** and **Standalone** options and shows the selected mode and status. |
-| Settings: account | In standalone mode, show account status, last successful inventory update, and the actions appropriate to the current state. Provide **Sign in**, **Refresh inventory**, and **Sign out** when available. Hide **Refresh inventory** until an account is signed in, including while signing in or when authentication is required; show it for an active session and retain the existing rules for disabling refresh. Add controls to pause or resume monitoring and change the refresh interval. |
-| Settings: relay | Keep the existing relay and extension connection details available in extension-connected mode. Preserve the game-log, update, developer, and shortcut settings in both modes. |
-| Stream layouts | Keep the current overlay menu, role tabs, layout search, favorites, and layout selection. Populate them from the selected mode and present standalone data through layouts. |
-| Login window | Open the account site's own login page. Show verified status and provide the finish-early control defined by the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials). Cancellation returns to Settings. |
+| Operating mode | Place the **Extension-connected** / **Standalone** control at the top of Settings and show the selected mode and status. |
+| Account | In standalone mode, show account status, last successful inventory update, monitoring pause/resume and refresh interval controls. Show **Refresh inventory** only for an active session, retaining existing disabling rules. Show exactly one session action: **Sign in** when signed out or authentication expires, **Sign out** for an active session, or **Cancel sign-in** during sign-in. Cancellation uses the existing sign-out path. |
+| Tray | In standalone mode, offer **Sign in** under the same availability rules as Settings and start the existing sign-in flow. Hide it during sign-in, for an active session, and in extension-connected mode. Update with account state; retain each entry once and only meaningful separators, without placeholders or orphaned separators. |
+| Relay and other settings | Show existing relay and extension connection details in extension-connected mode. Preserve game-log, update, developer, and shortcut settings in both modes. |
+| Layouts | Keep the overlay menu, role tabs, search, favorites, and layout selection; populate from the selected mode and present standalone data through layouts. |
+| Login window | Open the account site's login page, show verified status and the finish-early control in the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials); cancellation returns to Settings. |
 
-Neutralino 6.1 can retain stale tray entries when the menu shrinks. A runtime used to remove the account placeholder must have a corrected tray implementation validated on Windows. A native runtime change is a binary update and preserves window, tray, update, and macOS behavior. Repeated sign-in visibility transitions must not produce duplicate actions or extra separators.
+**Tray runtime:** Neutralino 6.1 can retain stale entries when the menu shrinks. Any runtime used to remove the account placeholder must correct this and be validated on Windows. A native runtime change is a binary update and preserves window, tray, update, and macOS behavior. Repeated sign-in visibility transitions must not duplicate actions or leave extra separators.
 
-Settings saves API key edits and clears locally after a debounce, and retrieves the Gemini model list using the saved key when opened and after a successful save. It lists Gemini models supporting generateContent, excludes dedicated media variants by name, preserves an available saved selection, and asks the user to select again if it is absent. Model-list failures retain the saved setting and offer retry. The model-list metadata does not guarantee support for every text-agent request.
+### Gemini settings and discovery
 
-About and update decisions retain their existing Windows-style dialogs. Settings and update progress use Windows-style presentation; update progress uses system colors, Segoe UI, and the browser’s platform progress control inside the existing Neutralino window. Other application dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the operating system picker.
+| Setting | Selection and use | Default and migration |
+| --- | --- | --- |
+| Chat and editing model | Gemini models supporting `generateContent`, excluding dedicated media variants by name. Used for chat and delegated layout and design-system editing. | Preserve an existing `geminiModel`; default missing or blank values to `gemini-3.8-flash`. |
+| Live voice model | Models advertising `bidiGenerateContent` that also have an application compatibility profile for native audio input/output, transcription, and the editing tool. Each new voice session snapshots this setting for its WebSocket setup; changes apply to the next session. | A separate setting defaults to the existing `gemini-3.8-live` when missing or blank. |
 
-Show only one account session action at a time: Sign in when signed out or authentication expires, Sign out while a session is active, and Cancel sign-in while authentication is in progress. Cancel sign-in uses the existing sign-out/cancellation path.
+- Both selectors use the same saved API key; key edits and clears are saved locally after a debounce. Preserve the key and all unrelated settings when reading or saving older settings.
+- On opening Settings, after a successful key save, and on refresh, retrieve all pages of [Google's model list](https://ai.google.dev/api/models). Populate the lists independently, showing identifiers and display names; deduplicate results and discard stale responses after key changes or newer refreshes.
+- Maintain voice profiles against [Google's Live capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities) and [model documentation](https://ai.google.dev/gemini-api/docs/models). Preserve current `gemini-3.8-live` behavior. Offer other documented models only after handling and testing their differing setup and tool behavior; omit unknown models until supported. Method metadata alone does not guarantee required capabilities, tool-call modes, account access, quota, or support for every request.
+- Persist selections independently. Never overwrite a saved model because discovery fails, the list is empty, or the model is absent. When a successful list omits the saved model, show an unselected placeholder and invite a new selection; changing one selector must not change the other.
+- For missing keys, loading, empty compatible lists, and key changes, show clear status and disable controls as appropriate. On discovery or save failure, retain saved values, show an actionable credential-safe error, and offer retry. Never silently substitute a model at request time; report unavailable or rejected models and direct the user to Settings.
+- Voice tool calls delegate edits and undo/redo to the existing editing agent using the chat model. Configure setup and tool calling for the chosen voice profile, including synchronous calls where asynchronous calls are unsupported. Preserve ephemeral-token authentication, audio and transcription handling, cancellation, and credential privacy. Report connection, model, quota, and setup failures without claiming success or changing saved selections; release microphone and session resources on failure.
 
-Show loading or switching progress, actionable errors, and a retry where appropriate. Disable actions that cannot run during login, refresh, or a mode switch, and explain why when the reason is not evident. When an inventory snapshot is unavailable or stale, display its status rather than an empty or current-looking result. Use the existing settings and overlay visual styles, labeled controls, keyboard navigation, and visible focus states.
+### Presentation and behavior
 
-Standalone operation uses the client interface and layouts and does not require a separate dashboard. A fresh standalone installation has the default layouts. Users can transfer individual layouts through export and import; automatic migration and a layout server are outside scope.
-
-Implemented stream actions operate on the active mode's data. Unavailable or failed actions provide clear feedback and must not appear to have succeeded.
+- **Dialogs:** Retain Windows-style About and update decisions. Settings and update progress use Windows-style presentation; progress uses system colors, Segoe UI, and the browser's platform progress control inside the existing Neutralino window. Other dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the OS picker.
+- **Feedback and accessibility:** Show loading or switching progress, actionable errors, and retry where appropriate. Disable unavailable actions during login, refresh, or mode switching and explain non-obvious reasons. Mark unavailable or stale inventory snapshots instead of presenting them as empty or current. Use existing Settings and overlay styles, labeled controls, keyboard navigation, and visible focus states.
+- **Standalone:** Use the client interface and layouts without a separate dashboard. Fresh installations include default layouts. Support transfer of individual layouts by export/import; automatic migration and a layout server are outside scope.
+- **Stream actions:** Operate on the active mode's data; provide clear feedback for unavailable or failed actions without implying success.
 
 ## Account session and background operation
 

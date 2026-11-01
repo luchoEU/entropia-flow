@@ -14,6 +14,7 @@ interface ClientSettings {
     operatingMode?: OperatingMode;
     geminiApiKey?: string;
     geminiModel?: string;
+    geminiVoiceModel?: string;
 }
 
 type OperatingMode = 'extension' | 'standalone';
@@ -26,7 +27,8 @@ const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
     autoUpdateEnabled: true,
     devToolsEnabled: false,
     operatingMode: 'extension',
-    geminiModel: 'gemini-3.5-flash',
+    geminiModel: 'gemini-3.8-flash',
+    geminiVoiceModel: 'gemini-3.8-live',
 };
 
 function normalizeClientSettings(settings?: Partial<ClientSettings> | null): ClientSettings {
@@ -36,6 +38,7 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
         devToolsEnabled: settings?.devToolsEnabled === true,
         operatingMode: settings?.operatingMode === 'standalone' ? 'standalone' : 'extension',
         geminiApiKey: typeof settings?.geminiApiKey === 'string' ? settings.geminiApiKey.trim() : '',
+        geminiVoiceModel: typeof settings?.geminiVoiceModel === 'string' && settings.geminiVoiceModel.trim() ? settings.geminiVoiceModel.trim() : DEFAULT_CLIENT_SETTINGS.geminiVoiceModel,
         geminiModel: typeof settings?.geminiModel === 'string' && settings.geminiModel.trim() ? settings.geminiModel : DEFAULT_CLIENT_SETTINGS.geminiModel,
     };
 }
