@@ -9,6 +9,34 @@ import { createStandaloneStream } from '../../chrome-extension/src/stream/standa
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
 
 describe('standalone stream runtime', () => {
+    it('provides live layout-specific overview data without an open overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api, new StandaloneStorage(storage, 'signed-out'), async () => {});
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('change-state', { layoutId: 'entropiaflow.globals', key: { viewMode: 'mine' } });
+        const first = runtime.overviewData('entropiaflow.globals');
+        await runtime.command('change-state', { layoutId: 'entropiaflow.globals', key: { viewMode: 'all' } });
+        const second = runtime.overviewData('entropiaflow.globals');
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first?.isMine).toBe(true);
+        expect(second?.isAll).toBe(true);
+        expect(second?.isMine).toBe(false);
+    });
     it('recalculates a changed layout after an already running update finishes', async () => {
         // ============================================================================
         // ARRANGE

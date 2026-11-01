@@ -10,8 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Add a local macOS standalone development client using shared client and relay logic.
 - Record bounded standalone layout timing summaries to help diagnose delayed updates.
+- Offer opt-in Mac Keychain controls for loading, saving, and clearing sign-in credentials.
 
 ### Fixed
+- Keep Mac development data outside Documents and make overlay windows individually inspectable.
+- Show current layout variable values and a single title in the generated overview.
+- Close Manage layouts after the requested overview or editor has opened, retaining it on failure.
+- Make Mac layout editor windows independently discoverable for inspection.
+- Avoid the native macOS editor crash when closing an overview window.
+- Open a layout from Manage layouts in the current overlay, closing the menu.
 - Deliver Mac overlay actions promptly in the background and restore active layouts after restarting.
 - Keep overlay controls responsive when the macOS client runs in the background.
 - Show Globals in standalone mode before account sign-in and preserve macOS log paths selected in Settings.

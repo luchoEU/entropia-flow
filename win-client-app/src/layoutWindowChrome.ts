@@ -34,6 +34,22 @@ export function setEditorReadonly(root: ParentNode, readonly: boolean): void {
     if (notice) notice.hidden = !readonly;
 }
 
+export function setOverviewTitle(doc: Document, name: string): void {
+    doc.title = name;
+    const dragRegion = doc.getElementById('spec-drag-region');
+    if (dragRegion) dragRegion.textContent = name;
+}
+
+/** Conversation windows have a heading; the overview already has a title bar. */
+export function appendLayoutEditorHeading(doc: Document, app: HTMLElement, chat: boolean): void {
+    if (!chat) return;
+    const heading = doc.createElement('h1');
+    heading.classList.add('flow-heading');
+    heading.id = 'title';
+    heading.textContent = 'Layout conversation';
+    app.append(heading);
+}
+
 type Size = { width: number; height: number };
 interface ChromeApi {
     close(): Promise<void>;

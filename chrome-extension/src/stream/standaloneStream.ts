@@ -20,6 +20,7 @@ import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
 /** Runs the same layout and game-log builders used by the extension. */
 class StandaloneStream {
     private readonly builder: StreamDataBuilder
+    private latestRenderData?: Awaited<ReturnType<StreamDataBuilder['getVariablesAndData']>>['renderData']
     private readonly parser = new GameLogParser()
     private readonly gameLog: GameLogHistory
 
@@ -41,6 +42,7 @@ class StandaloneStream {
         })
         const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
         this.builder = new StreamDataBuilder(api)
+        this.builder.onDataChanged = async (_variables, data) => { this.latestRenderData = data }
         this.builder.timing = timing
         this.builder.setRoles(ROLES.filter(role => role !== Role.ADVANCED))
         this.builder.addBuilder(new LastDeltaVariablesBuilder(settings, inventory))
@@ -68,6 +70,16 @@ class StandaloneStream {
         const { variables, renderData } = await this.builder.getVariablesAndData()
         const descriptions = Object.fromEntries(Object.values(variables.single).flat().filter(variable => variable.description).map(variable => [variable.name, variable.description!]))
         return describeStandaloneVariableTypes(renderData.commonData, renderData.layoutData[layoutId] ?? {}, descriptions)
+    }
+
+    overviewData(layoutId: string): Record<string, any> | undefined {
+        const data = this.latestRenderData
+        if (!data) return undefined
+        let local = data.layoutData[layoutId]
+        if (layoutId === 'entropiaflow.variables' && local && !local.variableRows) {
+            local = { ...local, variableRows: Object.entries(data.commonData).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => ({ name, value: (typeof value === 'string' ? value : JSON.stringify(value)) ?? '' })) }
+        }
+        return local ? { ...data.commonData, ...local, img: { ...data.commonData.img as object, ...local.img as object } } : data.commonData
     }
 
     setLayoutStyles(styles: Record<string, string>): void {

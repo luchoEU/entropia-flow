@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction } from './menuLayout';
+import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction } from './menuLayout';
 
 describe('layout menu rendering', () => {
     it('renders standalone layout choices without management actions', () => {
@@ -171,10 +171,32 @@ describe('layout menu rendering', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(actions.map(action => action?.type)).toEqual(['open-layout-overlay', 'edit-layout', 'edit-layout', 'clone-layout', 'export', 'delete-layout', 'restore-layout', 'permanently-delete-layout']);
+        expect(actions.map(action => action?.type)).toEqual(['select-layout', 'edit-layout', 'edit-layout', 'clone-layout', 'export', 'delete-layout', 'restore-layout', 'permanently-delete-layout']);
         expect(actions[3]?.payload).toEqual({ sourceId: 'custom', id: 'new-id', name: 'Custom copy', lastModified: 123 });
-        expect(actions[0]?.destination).toBe('entropia-flow-client');
+        expect(actions[0]?.destination).toBeUndefined();
         expect(actions[5]?.payload).toEqual({ id: 'custom' });
+    });
+
+    it('opens built-in and editable layouts in the current overlay without issuing a new-window command', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layouts = { builtin: { name: 'Built in' }, custom: { name: 'Custom' } };
+        const selected: string[] = [];
+        const commands: string[] = [];
+        const handlers = { select: (id: string) => selected.push(id), command: (type: string) => commands.push(type), export: () => {} };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const id of ['builtin', 'custom']) runManagementAction(resolveManagementAction({ open: id }, layouts)!, handlers);
+        runManagementAction(resolveManagementAction({ edit: 'custom' }, layouts)!, handlers);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(selected).toEqual(['builtin', 'custom']);
+        expect(commands).toEqual(['edit-layout']);
     });
 
     it('preserves the Variables query and caret across refresh without leaking to another layout', async () => {

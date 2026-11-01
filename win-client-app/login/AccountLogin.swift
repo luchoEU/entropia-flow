@@ -11,6 +11,22 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
     private var window: NSWindow!
     private var web: WKWebView!
     private var status: NSTextField!
+    private var username: NSTextField!
+    private var password: NSSecureTextField!
+    private var loadButton: NSButton!
+    private var saveButton: NSButton!
+    private var clearButton: NSButton!
+    private var retry: NSButton!
+    private var credentialTransaction = CredentialTransaction()
+    private let credentialCoordinator = CredentialCoordinator()
+    private var transactionToken: Int?
+    private var clearInProgress = false
+    private var closeAfterClear = false
+    private var terminationDeferred = false
+    private var navigationGeneration = 0
+    private var pageReady = false
+    private var closing = false
+    private var finishTimer: Timer?
     private var checking = false
     private var verified = false
     private var parentTimer: Timer?
@@ -24,8 +40,16 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
         web.navigationDelegate = self
         web.uiDelegate = self
         status = NSTextField(labelWithString: "Sign in to your Entropia Universe account.")
-        let retry = NSButton(title: "Retry account verification", target: self, action: #selector(retryVerification))
-        let controls = NSStackView(views: [status, retry])
+        retry = NSButton(title: "Retry account verification", target: self, action: #selector(retryVerification))
+        username = NSTextField(); username.placeholderString = "Account username"; username.setAccessibilityLabel("Account username")
+        password = NSSecureTextField(); password.placeholderString = "Account password"; password.setAccessibilityLabel("Account password")
+        let explanation = NSTextField(wrappingLabelWithString: "Load fills a saved login. Save fills the entered credentials and stores them in macOS Keychain after verified sign-in. Clear removes the saved login and form values. Submit the account page yourself.")
+        loadButton = NSButton(title: "Load", target: self, action: #selector(loadCredential))
+        saveButton = NSButton(title: "Save", target: self, action: #selector(saveCredential))
+        clearButton = NSButton(title: "Clear", target: self, action: #selector(clearCredential))
+        let fields = NSStackView(views: [username, password]); fields.orientation = .horizontal; fields.distribution = .fillEqually; fields.spacing = 8
+        let actions = NSStackView(views: [loadButton, saveButton, clearButton]); actions.orientation = .horizontal; actions.spacing = 8
+        let controls = NSStackView(views: [status, explanation, fields, actions, retry])
         controls.orientation = .vertical
         controls.alignment = .leading
         controls.spacing = 6
@@ -52,14 +76,103 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
     }
 
     @objc private func retryVerification() {
+        if verified { requestClose(); return }
         if !checking && !verified, let url = URL(string: "https://\(origin)/account/inventory") { web.load(URLRequest(url: url)) }
     }
 
-    func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
-    func applicationWillTerminate(_ notification: Notification) { parentTimer?.invalidate(); web?.stopLoading() }
+    private func clearFields() { username?.stringValue = ""; password?.stringValue = "" }
+    private func requestClose() { if clearInProgress { closeAfterClear = true } else { window.close() } }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { if clearInProgress { closeAfterClear = true; return false }; return true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if clearInProgress { terminationDeferred = true; return .terminateLater }
+        return .terminateNow
+    }
+    func windowWillClose(_ notification: Notification) { closing = true; credentialTransaction.cancel(); clearFields(); finishTimer?.invalidate(); NSApp.terminate(nil) }
+    func applicationWillTerminate(_ notification: Notification) { closing = true; credentialTransaction.cancel(); clearFields(); finishTimer?.invalidate(); parentTimer?.invalidate(); web?.stopLoading() }
+
+    @objc private func saveCredential() {
+        guard !username.stringValue.isEmpty, !password.stringValue.isEmpty else { status.stringValue = "Enter a username and password first."; return }
+        let credential = LoginCredential(username: username.stringValue, password: password.stringValue)
+        clearFields()
+        let token = credentialCoordinator.begin()
+        fill(credential, saveAfterVerification: true, token: token)
+    }
+
+    @objc private func loadCredential() {
+        credentialTransaction.cancel()
+        let token = credentialCoordinator.begin()
+        credentialCoordinator.load(token) { result in
+            DispatchQueue.main.async {
+                guard !self.closing, !self.clearInProgress, self.credentialCoordinator.isCurrent(token), let result = result else { return }
+                switch result {
+                case .success(.some(let credential)): self.fill(credential, saveAfterVerification: false, token: token)
+                case .success(.none): self.status.stringValue = "No saved credential was found. You can sign in manually."
+                case .failure: self.status.stringValue = "Could not read the saved credential. You can sign in manually."
+                }
+            }
+        }
+    }
+
+    @objc private func clearCredential() {
+        guard !clearInProgress else { return }
+        credentialTransaction.cancel(); transactionToken = nil; clearFields()
+        clearInProgress = true
+        loadButton.isEnabled = false; saveButton.isEnabled = false; clearButton.isEnabled = false
+        status.stringValue = "Clearing credentials…"
+        var keychainResult: Bool?
+        var pageResult: Bool?
+        func finishIfReady() {
+            guard let keychainOK = keychainResult, let pageOK = pageResult else { return }
+            self.clearInProgress = false
+            self.loadButton.isEnabled = !self.verified; self.saveButton.isEnabled = !self.verified; self.clearButton.isEnabled = true
+            self.status.stringValue = keychainOK && pageOK ? "Credentials cleared." : "Could not fully clear credentials. Check the account page and Keychain, then retry."
+            if self.terminationDeferred { self.terminationDeferred = false; NSApp.reply(toApplicationShouldTerminate: true) }
+            else if self.closeAfterClear { self.closeAfterClear = false; self.window.close() }
+        }
+        let token = credentialCoordinator.clear { result in
+            DispatchQueue.main.async {
+                if case .success = result { keychainResult = true } else { keychainResult = false }
+                finishIfReady()
+            }
+        }
+        guard pageReady, !web.isLoading, allowsCredentialFill(url: web.url),
+              let scriptURL = Bundle.main.url(forResource: "credentialFill", withExtension: "js"),
+              let script = try? String(contentsOf: scriptURL, encoding: .utf8) else {
+            pageResult = false; finishIfReady(); return
+        }
+        let navigation = navigationGeneration
+        let timeout = DispatchWorkItem { if pageResult == nil { pageResult = false; finishIfReady() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
+        web.callAsyncJavaScript(script, arguments: ["username": "", "password": "", "expectedOrigin": "https://\(origin)", "operation": "clear", "generation": token], in: nil, in: .defaultClient) { result in
+            guard pageResult == nil else { return }
+            timeout.cancel()
+            if case .success(let value) = result, value as? Bool == true, navigation == self.navigationGeneration, self.pageReady, allowsCredentialFill(url: self.web.url) { pageResult = true }
+            else { pageResult = false }
+            finishIfReady()
+        }
+    }
+
+    private func fill(_ credential: LoginCredential, saveAfterVerification: Bool, token: Int) {
+        credentialTransaction.cancel()
+        guard !closing, !verified, pageReady, !web.isLoading, allowsCredentialFill(url: web.url),
+              let scriptURL = Bundle.main.url(forResource: "credentialFill", withExtension: "js"),
+              let script = try? String(contentsOf: scriptURL, encoding: .utf8) else {
+            status.stringValue = "Cannot fill this page. Sign in manually."; return
+        }
+        let generation = navigationGeneration
+        web.callAsyncJavaScript(script, arguments: ["username": credential.username, "password": credential.password, "expectedOrigin": "https://\(origin)", "operation": "fill", "generation": token], in: nil, in: .defaultClient) { result in
+            guard !self.closing, !self.clearInProgress, self.credentialCoordinator.isCurrent(token), generation == self.navigationGeneration, self.pageReady, allowsCredentialFill(url: self.web.url) else { return }
+            if case .success(let value) = result, value as? Bool == true {
+                self.credentialTransaction.stage(credential, remember: saveAfterVerification)
+                self.transactionToken = saveAfterVerification ? token : nil
+                self.status.stringValue = "Credentials filled. Submit the account page yourself."
+            } else { self.status.stringValue = "The account form could not be safely identified. Sign in manually." }
+        }
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard allowsLoginNavigation(url: action.request.url, isEmbeddedFrame: action.targetFrame?.isMainFrame == false) else { decisionHandler(.cancel); return }
+        if action.targetFrame?.isMainFrame != false { navigationGeneration += 1; pageReady = false }
         decisionHandler(.allow)
     }
 
@@ -69,6 +182,7 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageReady = true
         guard !checking, !verified, let url = webView.url, url.scheme == "https", url.host?.lowercased() == origin,
               url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "account/inventory" else { return }
         checking = true
@@ -84,10 +198,31 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
                 let result = readLine()
                 DispatchQueue.main.async {
                     self.checking = false
-                    if result == "ok" { self.verified = true; self.window.close() }
+                    if result == "ok" { self.finishVerifiedLogin() }
                     else if result == nil { NSApp.terminate(nil) }
-                    else { self.status.stringValue = "Account could not be verified. Sign in and try again." }
+                    else { self.credentialTransaction.cancel(); self.status.stringValue = "Account could not be verified. Sign in and try again." }
                 }
+            }
+        }
+    }
+
+    private func finishVerifiedLogin() {
+        verified = true
+        retry.title = "Finish sign-in"
+        let credential = credentialTransaction.verified(); clearFields()
+        let token = transactionToken; transactionToken = nil
+        loadButton.isEnabled = false; saveButton.isEnabled = false
+        finishTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in self?.requestClose() }
+        let updateStatus: (Bool) -> Void = { saved in
+            guard !self.closing else { return }
+            self.status.stringValue = saved ? "Account verified. Sign-in finishes automatically in 15 seconds." : "Account verified, but the credential could not be saved. Sign-in finishes in 15 seconds."
+        }
+        guard let credential = credential, let token = token else { updateStatus(true); return }
+        status.stringValue = "Account verified. Saving credential…"
+        credentialCoordinator.save(credential, token: token) { result in
+            DispatchQueue.main.async {
+                guard !self.clearInProgress, self.credentialCoordinator.isCurrent(token), let result = result else { return }
+                if case .success = result { updateStatus(true) } else { updateStatus(false) }
             }
         }
     }

@@ -4,17 +4,23 @@ import { LiveVoiceSession } from './liveVoiceSession';
 import type { VoiceMessage } from './liveVoiceProtocol';
 
 /** Bind one editor's explicit voice control to its own conversation and agent. */
-function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'layout' | 'design', id: () => string, history: () => Promise<VoiceMessage[]>): () => void {
+function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'layout' | 'design', id: () => string, history: () => Promise<VoiceMessage[]>): (() => void) & { settled(): Promise<void> } {
     let active: LiveVoiceSession | undefined;
     let bridge: LiveVoiceBridge | undefined;
     let generation = 0;
     let starting = false;
+    let stopping: Promise<void> = Promise.resolve();
     const stop = () => {
         generation++; starting = false; const session = active; const oldBridge = bridge; active = undefined; bridge = undefined;
         session?.stop();
-        if (session) void session.settled().finally(() => oldBridge?.close()); else oldBridge?.close();
+        if (session) {
+            const finished = session.settled().finally(() => oldBridge?.close());
+            stopping = Promise.all([stopping, finished]).then(() => {});
+            void stopping.catch(() => {});
+        } else oldBridge?.close();
         button.textContent = 'Start voice'; button.disabled = false; button.setAttribute('aria-pressed', 'false');
     };
+    stop.settled = () => stopping;
     button.title = 'Voice sends microphone audio and this conversation to Google while active.';
     button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => {

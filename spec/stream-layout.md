@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.2.0 | **Last modified:** 2026-11-01
+**Status:** Layout contract for generated overviews and standalone agent-led editing. | **Version:** 3.4.1 | **Last modified:** 2026-11-01
 
 ## Purpose
 
@@ -56,11 +56,15 @@ The client provides an overlay layout menu with role tabs, search, favorites, la
 
 In standalone mode, **Manage layouts** switches the existing overlay menu into an in-place management view. Provide a way back to layout selection, plus create and import actions. List each layout on its own row with labeled icon actions on the right for opening the overlay, viewing its overview or editing it, cloning, exporting, and moving editable layouts to trash. Built-in layouts are read-only: users can view, clone, export, and open them, but cannot edit or delete them. Show trash with restore and permanent-delete actions only when it contains layouts. Use a consistent monochrome icon style matching the favorite star, with a lined document symbol for viewing overviews. Provide tooltips and accessible labels for every icon, report failures, and refresh the view after changes. Management shows all layouts independent of the active selection role; search can narrow the list. The normal chooser keeps its existing roles, favorites, selection, and background behavior.
 
+The **Open overlay** action selects that layout in the current overlay window and closes the menu, just like normal layout selection. The **View overview** action for a built-in layout and **Edit** action for an editable layout open the separate overview/editor and also select that layout in the current overlay window, closing the menu. If the overview/editor cannot be opened, report the failure and retain the management view. Other management actions retain the management view. Verify both built-in and editable layouts, including persistence, failure handling, and reopening the menu.
+
 A user-resized overlay keeps its chosen size during redraws and restores it after minimization and window restoration. The layout menu expands or contracts its content to the available size when manually resized, including in the management view. Automatic content sizing remains in effect until the user resizes the window. Existing position and screen-boundary behavior remains in effect.
 
 Layout-local search fields retain their query, focus, and caret when the same overlay redraws, without transferring that state to another layout or window.
 
 The layout overview opens in a borderless, transparent Neutralino layout-style window with a draggable title area, close control, and mouse- and keyboard-accessible resizing. Its overview remains sandboxed. Read-only layouts visibly say they are read-only and hide chat, voice, undo, redo, and conversation editing controls; viewing and cloning remain available. Creating a layout opens only its overview window. Its empty state guides the user to describe the goal, data to show, and appearance. The overview is generated as described below. An optional chat opens in a separate window; voice can be started and stopped from the overview window. Chat and voice use the same persistent per-layout conversation history. The user can clear that history independently of the layout and its undo history. A clone starts with empty conversation and undo histories.
+
+The overview window's visible title bar displays the layout's current name once, without appending “overview” or repeating the name as a separate heading beneath it or in the generated overview content. Update the title when the layout is renamed; a generic title may be used while the layout is loading. Verify built-in and editable layouts, including rename updates and the absence of duplicate visible names.
 
 Standalone layout edits are made through conversation with the agent, rather than direct manual editing. The agent asks about important missing information and makes lesser decisions that the user can revise. It receives the current layout and conversation, plus the structure and types of available stream variables, but not their live values.
 
@@ -84,9 +88,11 @@ Generate a consistent, sandboxed overview from the current layout data, followin
 
 | Section | Displayed content |
 | --- | --- |
-| Name | The current layout name. |
+| Title | The current layout name once in the window title bar, with no duplicate heading beneath it or in the generated content. |
 | Description | The current description, or guidance to describe the goal, data, and appearance when absent. |
-| Template variables | A table of variable names referenced by the HTML and CSS templates, or an empty-state message. |
+| Template variables | A table of names referenced by the HTML and CSS templates and their current values, or an empty-state message when there are no references. |
+
+Use the same current data and layout-specific context as overlay rendering, even when the overview is open without an overlay. Refresh displayed values as that data changes. Represent nested values and section variables in their relevant context; distinguish unavailable values from empty or zero values, and present structured values in a readable, bounded form. Render names and values safely in the sandbox without logging or sending live values to the agent. Verify changing values, missing data, and nested or repeated template contexts in both supported runtimes.
 
 The existing separate overlay preview supplies live appearance and data. Retain legacy authored specifications in local data, including imports and historical snapshots, for recovery; do not display them, send them to the agent, or include them in new exports.
 

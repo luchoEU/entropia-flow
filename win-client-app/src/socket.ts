@@ -5,7 +5,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_MESSAGE, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { identifyWindow, layoutChanged, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts } from './windows';
+import { identifyWindow, layoutChanged, layoutClosed, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -19,6 +19,7 @@ import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend
 import { Tray } from './tray';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { platform } from './clientPlatform';
+import { editorOpenResultKey } from './editorOpen';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
@@ -57,7 +58,7 @@ async function initializeWebSocketData() {
 
 function parseAndLogMessage(json: string, from = 'server') {
     const message = JSON.parse(json);
-    if (DEBUG) {
+    if (DEBUG && message.type !== 'overview-data') {
         console.log(`Message from ${from}:`, message.type, message.data ?? message.payload);
     }
     return message;
@@ -400,10 +401,27 @@ async function pollWindowMessages(): Promise<void> {
                         }
                         break;
                     case 'edit-layout':
-                        if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id);
+                        if (typeof message.payload?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(message.payload.requestId)) {
+                            const { id, requestId } = message.payload;
+                            void (async () => {
+                                try {
+                                    if (operatingMode !== 'standalone' || typeof id !== 'string') throw new Error('The layout editor is unavailable');
+                                    await openLayoutEditorWindow(id, requestId);
+                                } catch (error) {
+                                    const detail = error instanceof Error ? error.message : 'Could not open the layout editor';
+                                    await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: detail }));
+                                }
+                            })();
+                        } else if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id);
                         break;
                     case 'open-layout-overlay':
                         if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openGameWindow(undefined, message.payload.id);
+                        break;
+                    case 'overview-data':
+                        if (operatingMode === 'standalone' && standaloneStream && typeof message.payload?.id === 'string' && Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) {
+                            const data = standaloneStream.overviewData(message.payload.id);
+                            await Neutralino.storage.setData(`overview-${message.payload.pid}`, JSON.stringify({ id: message.payload.id, data }));
+                        }
                         break;
                     case "menu":
                         if (waitingForIdentify) {
@@ -419,6 +437,9 @@ async function pollWindowMessages(): Promise<void> {
                         break;
                     case 'layout-changed':
                         layoutChanged(message.payload.pid, message.payload.layoutId);
+                        break;
+                    case 'layout-closed':
+                        if (Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) layoutClosed(message.payload.pid);
                         break;
                     case "set-auto-update":
                         if (NL_OS !== 'Windows') break;

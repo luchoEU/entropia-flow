@@ -1,9 +1,11 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.6.0 | **Last modified:** 2026-11-01
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.6.1 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
 Support standalone and extension-connected operation in the same Windows client. Add settings for standalone operation. Standalone starts with fresh local data; automatic migration of extension data is outside scope.
+
+Shared desktop requirements, including remembered sign-in credentials, are defined in the [common client specification](client-common.md). This document retains Windows-specific behavior and validation.
 
 Standalone means independent of the extension. It requires an internet connection and shows a message when one is unavailable.
 
@@ -51,7 +53,7 @@ Build on the current Settings window and overlay layout menu. Keep the existing 
 | Settings: account | In standalone mode, show account status, last successful inventory update, and the actions appropriate to the current state. Provide **Sign in**, **Refresh inventory**, and **Sign out** when available. Hide **Refresh inventory** until an account is signed in, including while signing in or when authentication is required; show it for an active session and retain the existing rules for disabling refresh. Add controls to pause or resume monitoring and change the refresh interval. |
 | Settings: relay | Keep the existing relay and extension connection details available in extension-connected mode. Preserve the game-log, update, developer, and shortcut settings in both modes. |
 | Stream layouts | Keep the current overlay menu, role tabs, layout search, favorites, and layout selection. Populate them from the selected mode and present standalone data through layouts. |
-| Login window | Open the account site's own login page. After authenticated-session verification succeeds, finish sign-in and close the window automatically after a 15-second grace period; show that sign-in succeeded and allow the user to finish sooner. Cancellation returns to Settings. |
+| Login window | Open the account site's own login page. Show verified status and provide the finish-early control defined by the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials). Cancellation returns to Settings. |
 
 Settings saves API key edits and clears locally after a debounce, and retrieves the Gemini model list using the saved key when opened and after a successful save. It lists Gemini models supporting generateContent, excludes dedicated media variants by name, preserves an available saved selection, and asks the user to select again if it is absent. Model-list failures retain the saved setting and offer retry. The model-list metadata does not guarantee support for every text-agent request.
 
@@ -84,14 +86,12 @@ Do not assume session cookies alone are sufficient: verify the actual login, ini
 
 Persist the monitoring state and chosen interval. After a successful sign-in, start the initial inventory refresh immediately when no saved or in-memory wait applies; otherwise honor the existing deadline. The interval control must respect the extension's existing minimum wait and longer backoffs for rate limits or access blocks. Pausing stops automatic inventory refreshes; resuming follows those same timing rules. Settings show a live countdown only when a real next refresh is scheduled, including a retry after a temporary failure; hide it while paused, refreshing, signed out, authentication is required, or scheduling has failed.
 
-The user enters credentials only into the account site's login interface. The application must not record passwords, authentication tokens, or cookies in logs, diagnostics, or UI. Restrict persisted session data to the local user and clear it on sign out. Keep native application privileges and the authenticated account page separated; expose only the narrow communication needed for account monitoring.
+Restrict persisted session data to the local user. Keep native application privileges and the authenticated account page separated; expose only the narrow communication needed for account monitoring. Credential and session handling follows the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials).
 
 ### Remembered sign-in credentials
 
-- With the user's consent, WebView2 saves and offers the username and password for later sign-ins, including after restart or update. Keep credentials in a persistent, protected profile for the current Windows user; do not extract them from the page or send them through application storage, pipes, or the relay.
-- After verification, leave the window open for the 15-second grace period so the user can respond to any password-save prompt, unless the user finishes sooner. An unanswered prompt may be dismissed when the window closes; credential saving is optional and must not block automatic sign-in completion indefinitely. Do not submit the form automatically or bypass additional verification. Verify the authenticated session before handing it off, then destroy the login web view.
-- Sign out stops monitoring and clears the authenticated session but retains saved credentials. Also clear cookies and other session-bearing site data after cancellation or interrupted login, without deleting credentials. Never reuse a browser session in place of signing in.
-- Test saving, autofill, and prompt timing with the real account site and WebView2 Runtime on Windows. Report any site or runtime limitation that prevents saving or autofill.
+- Implement the [common remembered-credentials contract](client-common.md#sign-in-and-remembered-credentials) with WebView2 password autosave and a persistent, protected profile for the current Windows user.
+- Clear WebView2 cookies and other session-bearing site data without deleting saved credentials. Test with the real account site and WebView2 Runtime on Windows.
 
 Confirm login with an authenticated request and identify the account before selecting its data. Show sign-in required only for a confirmed authentication failure or login redirect; pause authenticated refresh until sign-in succeeds. Treat network failures and unexpected or malformed responses as refresh errors, retain the last inventory as stale, and allow retry. Do not interpret an unexpected response as an empty inventory. Apply existing rate-limit and access-block backoffs. Establish the site's exact responses in the Windows prototype and share the resulting classification logic with the extension.
 
@@ -159,6 +159,7 @@ Provide lightweight, bounded timing diagnostics for standalone game-log-driven l
 
 ## Related specs
 
+- [Common desktop client](client-common.md)
 - [Roles](roles.md)
 - [Stream](stream.md)
 - [Crafter](crafter.md)

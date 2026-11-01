@@ -1,16 +1,20 @@
 import { setupLiveVoice } from './liveVoiceControl';
 import { applyDocumentTheme, buildClientTheme, themedSpecification, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
-import { setEditorReadonly, setupLayoutWindowChrome } from './layoutWindowChrome';
+import { appendLayoutEditorHeading, setEditorReadonly, setOverviewTitle, setupLayoutWindowChrome } from './layoutWindowChrome';
 import { layoutOverview } from '../../chrome-extension/src/stream/layoutOverview';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
-import { sendMessageToMain } from './messages';
+import { flushWindowMessages, sendMessageToMain } from './messages';
 import { readClientSettings, withInspectorEnabled } from './clientSettings';
+import { closeEditorWindow, openMacEditorWindow } from './clientPlatform';
+import { editorOpenResultKey } from './editorOpen';
 
 Neutralino.init();
 const params = new URLSearchParams(location.search);
 const id = params.get('id') ?? '';
 const chat = params.get('mode') === 'chat';
+const openRequest = params.get('openRequest');
+let openConfirmed = false;
 const native = {
     getData: (key: string) => Neutralino.storage.getData(key),
     setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string),
@@ -23,9 +27,19 @@ let currentTheme: ClientTheme | undefined;
 let stopThemeWatch: (() => void) | undefined;
 let localError = '';
 let lastMessages = '';
-let stopVoice: (() => void) | undefined;
+let stopVoice: ReturnType<typeof setupLiveVoice> | undefined;
 let wasReadonly = false;
 let poll: ReturnType<typeof setInterval> | undefined;
+let overviewData: Record<string, any> | undefined;
+let overviewRequestPending = false;
+
+function cleanupEditor(): void {
+    if (poll) clearInterval(poll);
+    poll = undefined;
+    stopThemeWatch?.(); stopThemeWatch = undefined;
+    stopVoice?.(); stopVoice = undefined;
+    if (!chat) void Neutralino.storage.setData(`overview-${NL_PID}`, null as any).catch(() => {});
+}
 
 function send(type: string, payload: unknown) { return sendMessageToMain(type, payload, 'chrome-extension'); }
 function button(label: string, action: () => void | Promise<void>): HTMLButtonElement {
@@ -42,22 +56,30 @@ function showError(error: unknown) {
 }
 async function openChat() {
     const settings = await readClientSettings();
-    await Neutralino.window.create(`/layoutEditor.html?mode=chat&id=${encodeURIComponent(id)}`, withInspectorEnabled({
+    const url = `/layoutEditor.html?mode=chat&id=${encodeURIComponent(id)}`;
+    const options = withInspectorEnabled({
         title: 'Layout conversation', width: 480, height: 650, minWidth: 300, minHeight: 300,
         center: true, hidden: false, exitProcessOnClose: true,
-    } as any, settings));
+    } as any, settings);
+    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') await openMacEditorWindow(url, options);
+    else await Neutralino.window.create(url, options);
 }
 function editControl<T extends HTMLElement>(element: T): T { element.dataset.editorEdit = ''; element.hidden = true; return element; }
 function renderShell() {
     if (!chat) setupLayoutWindowChrome(document, app, {
-        close: () => Neutralino.app.exit(),
+        close: () => closeEditorWindow(NL_OS, Number(NL_PID), async () => {
+            const voice = stopVoice;
+            cleanupEditor();
+            await voice?.settled();
+            await flushWindowMessages();
+        }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit()),
         setDragRegion: async id => { await Neutralino.window.setDraggableRegion(id); },
         getSize: async () => { const size = await Neutralino.window.getSize(); return { width: size.width ?? 800, height: size.height ?? 650 }; },
         setSize: size => Neutralino.window.setSize(size),
         onError: showError,
     });
     app.classList.add('flow-panel', 'flow-text');
-    const heading = document.createElement('h1'); heading.classList.add('flow-heading'); heading.id = 'title'; heading.textContent = chat ? 'Layout conversation' : 'Layout overview'; app.append(heading);
+    appendLayoutEditorHeading(document, app, chat);
     const status = document.createElement('div'); status.id = 'status'; status.textContent = 'Loading…'; app.append(status);
     const notice = document.createElement('p'); notice.dataset.editorReadonly = ''; notice.hidden = true; notice.textContent = 'Read-only. Clone this layout to edit it.'; app.append(notice);
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
@@ -83,8 +105,10 @@ async function refresh() {
     const stream = await storage.loadStream();
     const layout = stream.layouts[id];
     if (!layout) { showError('This layout is no longer available.'); return; }
-    document.title = chat ? `${layout.name} conversation` : `${layout.name} overview`;
-    document.getElementById('title')!.textContent = document.title;
+    if (chat) {
+        document.title = `${layout.name} conversation`;
+        document.getElementById('title')!.textContent = document.title;
+    } else setOverviewTitle(document, layout.name);
     if (layout.readonly && !wasReadonly) stopVoice?.();
     wasReadonly = !!layout.readonly;
     setEditorReadonly(app, wasReadonly);
@@ -104,8 +128,20 @@ async function refresh() {
             container.scrollTop = container.scrollHeight;
         }
     } else {
-        const spec = layoutOverview(layout);
+        try {
+            const response = JSON.parse(await Neutralino.storage.getData(`overview-${NL_PID}`));
+            if (response.id === id) overviewData = response.data;
+        } catch { /* Data is unavailable until the main process responds. */ }
+        if (!overviewRequestPending) {
+            overviewRequestPending = true;
+            void sendMessageToMain('overview-data', { id, pid: Number(NL_PID) }).finally(() => { overviewRequestPending = false; }).catch(() => {});
+        }
+        const spec = layoutOverview(layout, overviewData);
         if (spec !== lastSpec) { lastSpec = spec; (document.getElementById('spec') as HTMLIFrameElement).srcdoc = currentTheme ? themedSpecification(spec, currentTheme) : spec; }
+    }
+    if (!openConfirmed && openRequest && /^[a-f0-9-]{36}$/.test(openRequest)) {
+        await Neutralino.storage.setData(editorOpenResultKey(openRequest), JSON.stringify({ ok: true }));
+        openConfirmed = true;
     }
 }
 Neutralino.events.on('ready', () => {
@@ -119,4 +155,4 @@ Neutralino.events.on('ready', () => {
     void refresh().catch(showError);
     poll = setInterval(() => { void refresh().catch(showError); }, 500);
 });
-window.addEventListener('beforeunload', () => { if (poll) clearInterval(poll); stopThemeWatch?.(); stopVoice?.(); });
+window.addEventListener('beforeunload', cleanupEditor);

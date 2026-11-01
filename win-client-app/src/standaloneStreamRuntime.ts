@@ -14,6 +14,7 @@ interface StreamPublisher {
     refreshItems(): Promise<void>;
     setLayoutStyles(styles: Record<string, string>): void;
     describeVariables(layoutId: string): Promise<string>;
+    overviewData(layoutId: string): Record<string, any> | undefined;
     validateLayout(id: string, layout: StreamSavedLayout): Promise<void>;
     setUsedLayouts(ids: string[]): void;
     toggleFavorite(role: string, layoutId: string): Promise<void>;
@@ -228,6 +229,10 @@ class StandaloneStreamRuntime {
     async describeVariables(layoutId: string): Promise<string> {
         if (!this.active || !this.publisher) throw new Error('Standalone stream is unavailable');
         return this.publisher.describeVariables(layoutId);
+    }
+
+    overviewData(layoutId: string): Record<string, any> | undefined {
+        return this.active ? this.publisher?.overviewData(layoutId) : undefined;
     }
 
     private async refreshDesignStyles(): Promise<void> {

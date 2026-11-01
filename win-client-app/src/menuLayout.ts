@@ -308,7 +308,7 @@ export function resolveManagementAction(
     now: () => number = () => Date.now(),
 ): { type: string; payload: Record<string, unknown>; destination?: string } | undefined {
     const { open, view, edit, clone, export: exportId, delete: deleteId, restore, purge } = data;
-    if (open) return { type: 'open-layout-overlay', payload: { id: open }, destination: 'entropia-flow-client' };
+    if (open) return { type: 'select-layout', payload: { id: open } };
     if (view || edit) return { type: 'edit-layout', payload: { id: view || edit }, destination: 'entropia-flow-client' };
     if (clone) return { type: 'clone-layout', payload: { sourceId: clone, id: newId(), name: `${layouts[clone]?.name || 'Layout'} copy`, lastModified: now() } };
     if (exportId) return { type: 'export', payload: { id: exportId } };
@@ -316,6 +316,15 @@ export function resolveManagementAction(
     if (restore) return { type: 'restore-layout', payload: { id: restore } };
     if (purge) return { type: 'permanently-delete-layout', payload: { id: purge } };
     return undefined;
+}
+
+export function runManagementAction(
+    action: { type: string; payload: Record<string, unknown>; destination?: string },
+    handlers: { select(id: string): void; export(id: string): void; command(type: string, payload: Record<string, unknown>, destination?: string): void },
+): void {
+    if (action.type === 'select-layout') handlers.select(action.payload.id as string);
+    else if (action.type === 'export') handlers.export(action.payload.id as string);
+    else handlers.command(action.type, action.payload, action.destination);
 }
 
 export function resolveDesignAction(

@@ -1,0 +1,42 @@
+interface EditorOpenApi {
+    send(id: string, requestId: string): Promise<void>;
+    read(key: string): Promise<string>;
+    remove(key: string): Promise<void>;
+    sleep(ms: number): Promise<void>;
+}
+
+function editorOpenResultKey(requestId: string): string { return `eor-${requestId}`; }
+
+/** Wait for the editor itself to report readiness; queueing a launch is not success. */
+async function requestEditorOpen(id: string, requestId: string, api: EditorOpenApi, timeoutMs = 15000): Promise<void> {
+    const key = editorOpenResultKey(requestId);
+    const deadline = Date.now() + timeoutMs;
+    try {
+        await api.send(id, requestId);
+        while (Date.now() < deadline) {
+            let value: string | undefined;
+            try { value = await api.read(key); }
+            catch (error) { if ((error as { code?: string })?.code !== 'NE_ST_NOSTKEX') throw error; }
+            if (value) {
+                const result = JSON.parse(value) as { ok?: boolean; error?: string };
+                if (result.error) throw new Error(result.error);
+                if (result.ok === true) return;
+                throw new Error('The editor returned an invalid response');
+            }
+            await api.sleep(100);
+        }
+        throw new Error('The layout editor did not open in time');
+    } finally { await api.remove(key).catch(() => {}); }
+}
+
+async function openEditorForSelection(id: string, handlers: {
+    open(id: string): Promise<void>;
+    isCurrent(): boolean;
+    select(id: string): void;
+    error(error: unknown): void;
+}): Promise<void> {
+    try { await handlers.open(id); if (handlers.isCurrent()) handlers.select(id); }
+    catch (error) { if (handlers.isCurrent()) handlers.error(error); }
+}
+
+export { editorOpenResultKey, openEditorForSelection, requestEditorOpen };

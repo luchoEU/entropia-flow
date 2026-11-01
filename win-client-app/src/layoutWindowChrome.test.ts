@@ -1,7 +1,48 @@
 import { describe, expect, it } from 'bun:test';
-import { setEditorReadonly, setupLayoutWindowChrome, specificationWindowOptions, designSystemWindowOptions, designSystemWindowUrl, designSystemChatUrl, designSystemHistoryButtons } from './layoutWindowChrome';
+import { appendLayoutEditorHeading, setEditorReadonly, setOverviewTitle, setupLayoutWindowChrome, specificationWindowOptions, designSystemWindowOptions, designSystemWindowUrl, designSystemChatUrl, designSystemHistoryButtons } from './layoutWindowChrome';
 
 describe('layout specification window', () => {
+    it('shows the layout name once and updates the title bar when renamed', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<main id="app"><header id="spec-drag-region"></header></main>');
+        const doc = dom.window.document as Document;
+        appendLayoutEditorHeading(doc, doc.getElementById('app')!, false);
+        setOverviewTitle(doc, 'Original');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        setOverviewTitle(doc, 'Renamed');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(doc.title).toBe('Renamed');
+        expect(doc.getElementById('spec-drag-region')?.textContent).toBe('Renamed');
+        expect(doc.querySelector('h1')).toBeNull();
+        expect(doc.getElementById('app')?.textContent).toBe('Renamed');
+        dom.window.close();
+    });
+
+    it('retains the conversation heading', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<main id="app"></main>');
+        const doc = dom.window.document as Document;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        appendLayoutEditorHeading(doc, doc.getElementById('app')!, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(doc.querySelector('h1')?.textContent).toBe('Layout conversation');
+        expect(doc.querySelector('h1')?.id).toBe('title');
+        dom.window.close();
+    });
     it('uses a borderless overlay window and exposes accessible close and resize controls', async () => {
         // ============================================================================
         // ARRANGE

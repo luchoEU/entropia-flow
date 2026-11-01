@@ -34,6 +34,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
+| [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |
 | [spec/macos-development-client.md](spec/macos-development-client.md) | Shared-code macOS standalone development client and validation |
 | [win-client-app/relay/config_windows.go](win-client-app/relay/config_windows.go) | Windows Documents path adapter |
 | [win-client-app/relay/config_nonwindows.go](win-client-app/relay/config_nonwindows.go) | Non-Windows Documents path adapter |
@@ -43,12 +44,22 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/loginhost_darwin.go](win-client-app/relay/loginhost_darwin.go) | macOS account login app executable path |
 | [win-client-app/login/NavigationPolicy.swift](win-client-app/login/NavigationPolicy.swift) | macOS sign-in navigation policy |
 | [win-client-app/login/NavigationPolicyTests.swift](win-client-app/login/NavigationPolicyTests.swift) | macOS sign-in navigation policy tests |
+| [win-client-app/login/credentialFill.js](win-client-app/login/credentialFill.js) | Origin-restricted Mac sign-in form filling |
+| [win-client-app/login/credentialFill.test.js](win-client-app/login/credentialFill.test.js) | Synthetic sign-in form and origin security coverage |
+| [win-client-app/login/CredentialStore.swift](win-client-app/login/CredentialStore.swift) | Mac login-host Keychain credential storage |
+| [win-client-app/login/CredentialStoreTests.swift](win-client-app/login/CredentialStoreTests.swift) | Keychain storage failure and deletion coverage using synthetic credentials |
 | [win-client-app/relay/ocr_windows.go](win-client-app/relay/ocr_windows.go) | Windows OCR executable and data paths |
 | [win-client-app/relay/ocr_nonwindows.go](win-client-app/relay/ocr_nonwindows.go) | Non-Windows OCR executable and data paths |
 | [win-client-app/login/AccountLogin.swift](win-client-app/login/AccountLogin.swift) | macOS isolated account sign-in host |
 | [win-client-app/src/clientPlatform.ts](win-client-app/src/clientPlatform.ts) | Shared relay lifecycle interface and Windows and macOS adapters |
 | [win-client-app/src/clientPlatform.test.ts](win-client-app/src/clientPlatform.test.ts) | Platform relay lifecycle and Windows compatibility tests |
 | [win-client-app/script/mac-dev.js](win-client-app/script/mac-dev.js) | Local macOS development build and launch command |
+| [win-client-app/script/mac-executable.js](win-client-app/script/mac-executable.js) | Atomic macOS executable publication |
+| [win-client-app/script/mac-executable.test.js](win-client-app/script/mac-executable.test.js) | Running executable preservation and failure coverage |
+| [win-client-app/script/mac-runtime.js](win-client-app/script/mac-runtime.js) | Mac runtime location and non-destructive data migration |
+| [win-client-app/script/mac-runtime.test.js](win-client-app/script/mac-runtime.test.js) | Mac runtime migration and conflict coverage |
+| [win-client-app/script/mac-editor-launch.js](win-client-app/script/mac-editor-launch.js) | Individually addressable macOS editor and overlay window launcher |
+| [win-client-app/script/mac-editor-launch.test.js](win-client-app/script/mac-editor-launch.test.js) | macOS window identity and launch argument coverage |
 | [win-client-app/resources/mac-dev.html](win-client-app/resources/mac-dev.html) | macOS development client control window |
 | [win-client-app/src/layoutTiming.ts](win-client-app/src/layoutTiming.ts) | Bounded standalone layout timing summaries |
 | [win-client-app/src/layoutTiming.test.ts](win-client-app/src/layoutTiming.test.ts) | Timing aggregation and bounded logging coverage |
@@ -128,6 +139,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/layoutWindowChrome.ts](win-client-app/src/layoutWindowChrome.ts) | Borderless layout-style window controls and sizing |
 | [win-client-app/src/layoutWindowChrome.test.ts](win-client-app/src/layoutWindowChrome.test.ts) | Layout-style window control accessibility coverage |
 | [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Standalone overview and conversation windows |
+| [win-client-app/src/layoutOverview.test.ts](win-client-app/src/layoutOverview.test.ts) | Generated overview variable and escaping coverage |
 | [win-client-app/resources/layoutEditor.html](win-client-app/resources/layoutEditor.html) | Standalone layout editor window shell |
 | [win-client-app/resources/css/layoutEditor.css](win-client-app/resources/css/layoutEditor.css) | Standalone layout editor styling |
 | [win-client-app/src/binaryUpdate.ts](win-client-app/src/binaryUpdate.ts) | Supervised full-update download, validation, and extraction |
@@ -164,6 +176,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/windowWake.ts](win-client-app/src/windowWake.ts) | Relay wake signal for pending Mac window messages |
 | [win-client-app/src/windowWake.test.ts](win-client-app/src/windowWake.test.ts) | Window-message wake and connection coverage |
 | [win-client-app/src/messages.test.ts](win-client-app/src/messages.test.ts) | Ordered window action queue coverage |
+| [win-client-app/src/editorOpen.ts](win-client-app/src/editorOpen.ts) | Confirmed editor opening and management selection |
+| [win-client-app/src/editorOpen.test.ts](win-client-app/src/editorOpen.test.ts) | Editor readiness, failure, and stale-selection coverage |
 | [win-client-app/src/windowLayoutRegistry.ts](win-client-app/src/windowLayoutRegistry.ts) | Active and restored overlay layout registration |
 | [win-client-app/src/windowLayoutRegistry.test.ts](win-client-app/src/windowLayoutRegistry.test.ts) | Restored overlay registration and replay coverage |
 | [win-client-app/src/streamAvailability.ts](win-client-app/src/streamAvailability.ts) | Stream window loading and connection-state coordination |

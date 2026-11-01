@@ -52,8 +52,11 @@ function sendInitMessageToWindow(pid: number, payload?: any) {
     Neutralino.storage.setData(interpolate(STORE_INIT, pid.toString()), payload ? JSON.stringify(payload) : '');
 }
 
+function flushWindowMessages(): Promise<void> { return messageWrites; }
+
 export {
     receiveUpdates,
     sendMessageToMain,
-    sendInitMessageToWindow
+    sendInitMessageToWindow,
+    flushWindowMessages
 }

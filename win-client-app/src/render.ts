@@ -11,12 +11,14 @@ import { setContentSize, getUserContentSize, restoreUserContentSize } from "./po
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_INIT, STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction } from "./menuLayout";
+import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
 import { nextBackgroundType, reconcilePendingBackgroundTypes, setPendingBackgroundType } from "./windowBackgroundState";
 import { recordLayoutTiming } from './layoutTiming';
+import { openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { closeEditorWindow } from './clientPlatform';
 
 /// Menu ///
 
@@ -27,6 +29,7 @@ let _manageNotice = '';
 let _manageTimer: ReturnType<typeof setInterval> | undefined;
 let _manageLoading = false;
 let _manageGeneration = 0;
+let _editorOpening = false;
 let _manageStorage: Promise<import('./standaloneStreamStorage').StandaloneStreamStorage> | undefined;
 function managementStorage() {
     return _manageStorage ??= Promise.all([import('./standaloneStorage'), import('./standaloneStreamStorage')]).then(([{ StandaloneStorage }, { StandaloneStreamStorage }]) => {
@@ -52,18 +55,20 @@ async function refreshManagement() {
     } finally { _manageLoading = false; }
 }
 function showManagementError(error: unknown) {
-    const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
+    const detail = typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string'
+        ? (error as { message: string }).message : String(error);
+    const message = `Error: ${detail}`;
     if (_manageNotice === message) return;
     _manageNotice = message;
     if (_layoutId === MENU_LAYOUT_ID && _menuState.managing) _reRenderMenu();
 }
-function setManaging(value: boolean) {
+function setManaging(value: boolean, refresh = true) {
     _menuState.managing = value;
     ++_manageGeneration;
     if (_manageTimer) clearInterval(_manageTimer);
     _manageTimer = undefined;
     if (value) { void refreshManagement(); _manageTimer = setInterval(() => { void refreshManagement(); }, 1000); }
-    _reRenderMenu();
+    if (refresh) _reRenderMenu();
 }
 async function managementCommand(type: string, payload: unknown, destination = 'chrome-extension') {
     try {
@@ -72,6 +77,40 @@ async function managementCommand(type: string, payload: unknown, destination = '
         _manageNotice = '';
         await sendMessageToMain(type, payload, destination);
     } catch (error) { showManagementError(error); }
+}
+async function openManagedEditor(id: string) {
+    if (_editorOpening) return;
+    _editorOpening = true;
+    const generation = _manageGeneration;
+    const isCurrent = () => _menuState.managing === true && _layoutId === MENU_LAYOUT_ID && _manageGeneration === generation;
+    let failure: unknown;
+    try {
+        const storage = await managementStorage();
+        await storage.setLayoutManagerNotice('');
+        _manageNotice = '';
+        await openEditorForSelection(id, {
+            open: layoutId => requestEditorOpen(layoutId, crypto.randomUUID(), {
+                send: (layoutId, requestId) => sendMessageToMain('edit-layout', { id: layoutId, requestId }, 'entropia-flow-client'),
+                read: key => Neutralino.storage.getData(key),
+                remove: key => Neutralino.storage.setData(key, null!),
+                sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+            }),
+            isCurrent,
+            select: layoutId => {
+                if (!_lastData.layouts[layoutId]) { failure = new Error('The layout is no longer available'); return; }
+                setManaging(false, false); selectLayout(layoutId);
+            },
+            error: error => { failure = error; },
+        });
+        if (failure && isCurrent()) {
+            const detail = typeof failure === 'object' && failure !== null && typeof (failure as { message?: unknown }).message === 'string'
+                ? (failure as { message: string }).message : String(failure);
+            const message = `Error: ${detail}`;
+            await storage.setLayoutManagerNotice(message).catch(() => {});
+            showManagementError(failure);
+        }
+    } catch (error) { if (isCurrent()) showManagementError(error); }
+    finally { _editorOpening = false; }
 }
 async function importManagedLayout() {
     try {
@@ -287,8 +326,12 @@ let _lastData: StreamWindowRenderData = {
                     event.stopPropagation();
                     const action = resolveManagementAction(button.dataset, _lastData.layouts);
                     if (!action) return;
-                    if (action.type === 'export') void exportManagedLayout(action.payload.id as string);
-                    else void managementCommand(action.type, action.payload, action.destination);
+                    if (action.type === 'edit-layout') { void openManagedEditor(action.payload.id as string); return; }
+                    runManagementAction(action, {
+                        select: id => { setManaging(false, false); selectLayout(id); },
+                        export: id => { void exportManagedLayout(id); },
+                        command: (type, payload, destination) => { void managementCommand(type, payload, destination); },
+                    });
                 });
 
                 container.querySelector('.design-body')?.addEventListener('click', event => {
@@ -481,8 +524,7 @@ function _setupButtons() {
 
     closeButton?.addEventListener('click', (e) => {
         e.stopPropagation();
-        Neutralino.storage.setData(STORE_WINDOW, null!);
-        Neutralino.app.exit(); // close only this window
+        void closeOverlay(true).catch(error => console.error('Could not close overlay', error));
     });
 
     setupWindowHoverControls(hoverArea, minimizeButton);
@@ -675,7 +717,7 @@ function streamChanged(payload: any) {
     const started = performance.now();
     try {
     if (payload?.kill) {
-        Neutralino.app.exit();
+        void closeOverlay(false).catch(error => console.error('Could not close overlay', error));
         return;
     }
     _availability.onStream(payload);
@@ -694,6 +736,27 @@ function streamChanged(payload: any) {
 let _storeIntervalId: number = 0;
 let _resizeSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let _storeReady = false;
+let _closing = false;
+async function closeOverlay(removeSavedData: boolean): Promise<void> {
+    if (_closing) return;
+    _closing = true;
+    try {
+        if (NL_OS !== 'Darwin') {
+            if (removeSavedData) void Neutralino.storage.setData(STORE_WINDOW, null!);
+            await Neutralino.app.exit();
+            return;
+        }
+        await closeEditorWindow(NL_OS, Number(NL_PID), async () => {
+            _storeReady = false;
+            if (_storeIntervalId) window.clearInterval(_storeIntervalId);
+            if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
+            if (removeSavedData) {
+                await Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), null!);
+                await sendMessageToMain('layout-closed', { pid: Number(NL_PID) });
+            }
+        }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
+    } catch (error) { _closing = false; throw error; }
+}
 async function persistWindowData() {
     const pos = await Neutralino.window.getPosition();
     const size = await Neutralino.window.getSize();

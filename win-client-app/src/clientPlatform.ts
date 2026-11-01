@@ -37,6 +37,27 @@ class WindowsRelayPlatform implements RelayPlatform {
 
 function quoteShell(value: string): string { return `'${value.replace(/'/g, "'\\''")}'`; }
 
+/** Each Mac editor is a separate app identity so accessibility tools can target it. */
+async function openMacEditorWindow(url: string, options: Neutralino.window.WindowOptions): Promise<void> {
+    const root = NL_PATH.replace(/\/+$/, '');
+    const command = [ `${root}/launch-editor`, root, url, JSON.stringify(options) ].map(quoteShell).join(' ');
+    await Neutralino.os.spawnProcess(command);
+}
+
+async function openOverlayWindow(os: string, options: Neutralino.window.WindowOptions,
+    mac: (url: string, options: Neutralino.window.WindowOptions) => Promise<unknown>,
+    native: (url: string, options: Neutralino.window.WindowOptions) => Promise<unknown>): Promise<void> {
+    await (os === 'Darwin' ? mac : native)('/streamView.html', options);
+}
+
+/** Neutralino's macOS app.exit closes AppKit windows from its background API thread. */
+async function closeEditorWindow(os: string, pid: number, cleanup: () => Promise<void>, terminate: (command: string) => Promise<void>, nativeExit: () => Promise<void>): Promise<void> {
+    if (os === 'Darwin' && (!Number.isSafeInteger(pid) || pid <= 1)) throw new Error('Invalid editor process ID');
+    await cleanup();
+    if (os === 'Darwin') await terminate(`/bin/kill -TERM -- ${pid}`);
+    else await nativeExit();
+}
+
 class MacRelayPlatform implements RelayPlatform {
     private processId?: number;
     constructor(private readonly root: string, private readonly process: ProcessAPI = nativeProcess) {}
@@ -60,5 +81,5 @@ function accountWorkerCommand(selected: RelayPlatform = platform): string {
     return `${typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? quoteShell(selected.relayPath()) : `"${selected.relayPath()}"`} --account-worker`;
 }
 
-export { MacRelayPlatform, WindowsRelayPlatform, accountWorkerCommand, platform };
+export { MacRelayPlatform, WindowsRelayPlatform, accountWorkerCommand, closeEditorWindow, openMacEditorWindow, openOverlayWindow, platform };
 export type { RelayPlatform, ProcessAPI };

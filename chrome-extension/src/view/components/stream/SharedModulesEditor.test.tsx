@@ -147,6 +147,7 @@ describe('shared formula module screens', () => {
         const store = createStore()
         const layout = { name: 'Custom <name>', backgroundType: 0, author: '', lastModified: 0, description: 'Current description', htmlTemplate: '{{value}}', specification: '<script>legacy()</script>' }
         store.set(streamInAtom, { ...store.get(streamInAtom), layouts: { custom: layout } })
+        store.set(streamRenderDataAtom, { ...store.get(streamRenderDataAtom), commonData: { value: 1 }, layoutData: { custom: { value: 2 } } })
         // ============================================================================
         // ACT
         // ============================================================================
@@ -157,10 +158,14 @@ describe('shared formula module screens', () => {
         // ============================================================================
         expect(frame.getAttribute('sandbox')).toBe('')
         expect(frame.srcdoc).toContain('Content-Security-Policy')
-        expect(frame.srcdoc).toContain('Custom &lt;name&gt;')
+        expect(screen.getByText('Custom <name>')).toBeTruthy()
+        expect(frame.srcdoc).not.toContain('Custom &lt;name&gt;')
         expect(frame.srcdoc).toContain('Current description')
         expect(frame.srcdoc).toContain('value')
+        expect(frame.srcdoc).toContain('<td>2</td>')
         expect(frame.srcdoc).not.toContain('legacy()')
+        act(() => store.set(streamRenderDataAtom, { ...store.get(streamRenderDataAtom), layoutData: { custom: { value: 3 } } }))
+        expect(frame.srcdoc).toContain('<td>3</td>')
     })
 
     it('rejects duplicate IDs without changing any module', () => {

@@ -5,6 +5,7 @@ import { sendMessageToRelay } from "./socket";
 import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
+import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
 
 const usedLayouts = new WindowLayoutRegistry(ids => sendMessageToRelay('used-layouts', ids));
 let _gcIntervalId: ReturnType<typeof setInterval>;
@@ -28,10 +29,12 @@ async function layoutChanged(pid: number, layoutId: string) {
     usedLayouts.set(pid, layoutId);
 }
 
+function layoutClosed(pid: number) { usedLayouts.remove(pid); }
+
 async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string) {
     const clientSettings = savedSettings ?? await readClientSettings();
     if (layoutId) _initWindowData.push({ layoutId, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 });
-    await Neutralino.window.create('/streamView.html', withInspectorEnabled({
+    const options = withInspectorEnabled({
         title: 'Entropia Flow Client',
         icon: '/resources/img/appIcon.png',
         minWidth: 30,
@@ -42,12 +45,17 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string)
         borderless: true,
         hidden: false,
         exitProcessOnClose: true,
-    } as any, clientSettings)); // use any since the definition is wrong in center, x, y
+    } as any, clientSettings); // use any since the definition is wrong in center, x, y
+    await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
+        (url, windowOptions) => Neutralino.window.create(url, windowOptions));
 }
 
-async function openLayoutEditorWindow(id: string) {
+async function openLayoutEditorWindow(id: string, requestId?: string) {
     const settings = await readClientSettings();
-    await Neutralino.window.create(`/layoutEditor.html?id=${encodeURIComponent(id)}`, withInspectorEnabled(specificationWindowOptions as any, settings));
+    const url = `/layoutEditor.html?id=${encodeURIComponent(id)}${requestId ? `&openRequest=${encodeURIComponent(requestId)}` : ''}`;
+    const options = withInspectorEnabled(specificationWindowOptions as any, settings);
+    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') await openMacEditorWindow(url, options);
+    else await Neutralino.window.create(url, options);
 }
 
 async function openLayoutManagerWindow() {
@@ -140,6 +148,7 @@ export {
     sendUsedLayouts,
     identifyWindow,
     layoutChanged,
+    layoutClosed,
     withInspectorEnabled,
     WindowData
 }

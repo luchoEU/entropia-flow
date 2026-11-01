@@ -1,11 +1,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { publishExecutable } = require('./mac-executable');
+const { runtimePath, migrateRuntime } = require('./mac-runtime');
+const os = require('node:os');
 
 if (process.platform !== 'darwin') throw new Error('The Mac development client must be built on macOS');
 const client = path.resolve(__dirname, '..');
 const extension = path.resolve(client, '..', 'chrome-extension');
-const output = path.join(client, '.mac-dev');
+const legacy = path.join(client, '.mac-dev');
+const output = runtimePath(os.homedir());
 const started = Date.now();
 const run = (command, args, cwd, env = process.env) => {
     const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
@@ -14,6 +18,7 @@ const run = (command, args, cwd, env = process.env) => {
 };
 
 try {
+    migrateRuntime(legacy, output);
     const loginBundle = path.join(output, 'relay', 'login', 'AccountLogin.app', 'Contents');
     fs.mkdirSync(path.join(loginBundle, 'MacOS'), { recursive: true });
     fs.mkdirSync(path.join(output, 'bin'), { recursive: true });
@@ -22,8 +27,15 @@ try {
     const go = process.env.ENTROPIA_GO || 'go';
     run(go, ['build', '-buildvcs=false', '-o', path.join(output, 'relay', 'EntropiaFlowClient-relay'), '.'], path.join(client, 'relay'));
     const loginSource = path.join(output, 'AccountLogin.generated.swift');
-    fs.writeFileSync(loginSource, fs.readFileSync(path.join(client, 'login', 'NavigationPolicy.swift'), 'utf8') + '\n' + fs.readFileSync(path.join(client, 'login', 'AccountLogin.swift'), 'utf8'));
-    run('swiftc', ['-module-cache-path', path.join(output, 'swift-module-cache'), '-o', path.join(loginBundle, 'MacOS', 'AccountLogin'), loginSource, '-framework', 'AppKit', '-framework', 'WebKit'], client);
+    fs.writeFileSync(loginSource, ['NavigationPolicy.swift', 'CredentialStore.swift', 'AccountLogin.swift'].map(name => fs.readFileSync(path.join(client, 'login', name), 'utf8')).join('\n'));
+    const loginBuild = fs.mkdtempSync(path.join(os.tmpdir(), 'entropia-login-build-'));
+    try {
+        const loginExecutable = path.join(loginBuild, 'AccountLogin');
+        run('swiftc', ['-module-cache-path', path.join(output, 'swift-module-cache'), '-o', loginExecutable, loginSource, '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'Security'], client);
+        publishExecutable(loginExecutable, path.join(loginBundle, 'MacOS', 'AccountLogin'));
+    } finally { fs.rmSync(loginBuild, { recursive: true, force: true }); }
+    fs.mkdirSync(path.join(loginBundle, 'Resources'), { recursive: true });
+    fs.copyFileSync(path.join(client, 'login', 'credentialFill.js'), path.join(loginBundle, 'Resources', 'credentialFill.js'));
     fs.writeFileSync(path.join(loginBundle, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev.login</string><key>CFBundleName</key><string>Entropia Sign In</string><key>CFBundleExecutable</key><string>AccountLogin</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n');
     run('npm', ['run', 'stream-types'], extension);
     const webpack = path.join(extension, 'node_modules', '.bin', 'webpack');
@@ -32,6 +44,11 @@ try {
     run('npm', ['run', 'build'], client);
     fs.cpSync(path.join(client, 'resources'), path.join(output, 'resources'), { recursive: true, force: true });
     fs.cpSync(path.join(extension, 'dist.win'), path.join(output, 'resources', 'stream'), { recursive: true, force: true });
+    fs.copyFileSync(path.join(client, 'script', 'mac-editor-launch.js'), path.join(output, 'mac-editor-launch.js'));
+    const quoteShell = value => `'${value.replace(/'/g, "'\\''")}'`;
+    const editorLauncher = path.join(output, 'launch-editor');
+    fs.writeFileSync(editorLauncher, `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(path.join(output, 'mac-editor-launch.js'))} "$@"\n`, { mode: 0o755 });
+    fs.chmodSync(editorLauncher, 0o755);
     const config = JSON.parse(fs.readFileSync(path.join(client, 'neutralino.config.json'), 'utf8'));
     config.applicationId = 'com.entropia.flow.macdev';
     config.url = '/mac-dev.html';
@@ -45,8 +62,7 @@ try {
     const executableDir = path.join(bundle, 'MacOS');
     fs.mkdirSync(executableDir, { recursive: true });
     const executable = path.join(executableDir, binaryName);
-    fs.copyFileSync(path.join(client, 'bin', binaryName), executable);
-    fs.chmodSync(executable, 0o755);
+    publishExecutable(path.join(client, 'bin', binaryName), executable);
     fs.writeFileSync(path.join(bundle, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev</string><key>CFBundleName</key><string>Entropia Flow Dev</string><key>CFBundleExecutable</key><string>${binaryName}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/></dict></plist>\n`);
     const binary = path.join(output, 'bin', binaryName);
     fs.rmSync(binary, { force: true });
