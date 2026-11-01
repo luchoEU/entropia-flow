@@ -69,7 +69,13 @@ The client provides Settings, a tray menu, an overlay layout menu, and overlay w
 - Maintain voice profiles against [Google's Live capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities) and [model documentation](https://ai.google.dev/gemini-api/docs/models). Preserve current `gemini-3.8-live` behavior. Offer other documented models only after handling and testing their differing setup and tool behavior; omit unknown models until supported. Method metadata alone does not guarantee required capabilities, tool-call modes, account access, quota, or support for every request.
 - Persist selections independently. Never overwrite a saved model because discovery fails, the list is empty, or the model is absent. When a successful list omits the saved model, show an unselected placeholder and invite a new selection; changing one selector must not change the other.
 - For missing keys, loading, empty compatible lists, and key changes, show clear status and disable controls as appropriate. On discovery or save failure, retain saved values, show an actionable credential-safe error, and offer retry. Never silently substitute a model at request time; report unavailable or rejected models and direct the user to Settings.
-- Voice tool calls delegate edits and undo/redo to the existing editing agent using the chat model. Configure setup and tool calling for the chosen voice profile, including synchronous calls where asynchronous calls are unsupported. Preserve ephemeral-token authentication, audio and transcription handling, cancellation, and credential privacy. Report connection, model, quota, and setup failures without claiming success or changing saved selections; release microphone and session resources on failure.
+
+### Live voice conversation
+
+- Delegate edits and undo/redo to the existing editing agent using the chat model.
+- Configure setup and tool calling for the selected voice profile, including synchronous calls where asynchronous calls are unsupported.
+- Preserve ephemeral-token authentication, audio and transcription handling, cancellation, and credential privacy.
+- Report connection, model, quota, and setup failures without claiming success or changing saved selections. Release microphone and session resources on failure.
 
 ### Presentation and behavior
 

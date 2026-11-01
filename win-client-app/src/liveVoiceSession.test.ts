@@ -68,6 +68,94 @@ describe('live voice session', () => {
         expect(cancelled).toBe(true);
         session.stop();
     });
+    it('accepts Live setup acknowledgments in binary WebSocket frames', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const session = new LiveVoiceSession({ kind: 'layout', apiKey: '', history: [], status: () => {}, record: async () => {}, edit: async () => '', cancelEdit: () => {} });
+        let calls = 0;
+        (session as any).beginAudio = () => { calls++; };
+        const payload = JSON.stringify({ setupComplete: {} });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await (session as any).handle(new Blob([payload]));
+        await (session as any).handle(new TextEncoder().encode(payload).buffer);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calls).toBe(2);
+        session.stop();
+    });
+
+    it('sends changed layout metadata to an active voice session without triggering a response', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sent: any[] = [];
+        const session = new LiveVoiceSession({ kind: 'layout', apiKey: '', history: [], status: () => {}, record: async () => {}, edit: async () => '', cancelEdit: () => {} });
+        (session as any).ready = true;
+        (session as any).socket = { readyState: WebSocket.OPEN, send: (data: string) => sent.push(JSON.parse(data)), close: () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        session.updateLayout({ name: 'Updated', description: 'New details' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent[0].clientContent.turnComplete).toBe(false);
+        expect(sent[0].clientContent.turns[0].parts[0].text).toContain('Updated');
+        expect(sent[0].clientContent.turns[0].parts[0].text).toContain('New details');
+        session.stop();
+    });
+
+    it('discards an unsent layout update if the layout returns to its initial value', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const initial = { name: 'Original', description: 'Original description' };
+        const sent: string[] = [];
+        const session = new LiveVoiceSession({ kind: 'layout', apiKey: '', layout: initial, history: [], status: () => {}, record: async () => {}, edit: async () => '', cancelEdit: () => {} });
+        (session as any).socket = { readyState: WebSocket.OPEN, send: (data: string) => sent.push(data), close: () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        session.updateLayout({ name: 'Temporary', description: 'Changed' });
+        session.updateLayout(initial);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((session as any).pendingLayout).toBeUndefined();
+        expect(sent).toEqual([]);
+        session.stop();
+    });
+
+    it('reports unavailable microphone APIs without exposing a JavaScript exception', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch;
+        const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+        const statuses: string[] = [];
+        globalThis.fetch = (async () => ({ ok: true, json: async () => ({ name: 'token' }) })) as any;
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
+        const session = new LiveVoiceSession({ kind: 'layout', apiKey: 'key', history: [], status: value => statuses.push(value), record: async () => {}, edit: async () => '', cancelEdit: () => {} });
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await session.start();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(statuses.at(-1)).toContain('Microphone access is unavailable');
+            expect(statuses.at(-1)).not.toContain('undefined');
+        } finally {
+            session.stop(); globalThis.fetch = originalFetch;
+            if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator); else delete (globalThis as any).navigator;
+        }
+    });
+
     it('opens a token-authenticated microphone session and releases resources on stop', async () => {
         // ============================================================================
         // ARRANGE

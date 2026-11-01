@@ -31,6 +31,30 @@ describe('standalone layout Gemini generator', () => {
         }
     });
 
+    it('records the actual editing prompt and history without the API key', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch; const originalNeutralino = (globalThis as any).Neutralino;
+        const records = new Map<string, string>(); let request: any;
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
+        globalThis.fetch = (async (_url: any, init: any) => { request = JSON.parse(init.body); return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"explanation":"Done"}' }] } }] })); }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await createLayoutGenerator('private-key', 'model', 'loot: number')({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [{ role: 'user', text: 'Explain' }], 'Explain', new AbortController().signal, 'one');
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const snapshot = JSON.parse([...records.values()][0]);
+            expect(snapshot.system).toBe(request.system_instruction.parts[0].text);
+            expect(snapshot.input).toBe('Explain');
+            expect(snapshot.status).toBe('completed');
+            expect(JSON.stringify(snapshot)).not.toContain('private-key');
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
+
     it('does not send custom component definitions without approval', async () => {
         // ============================================================================
         // ARRANGE

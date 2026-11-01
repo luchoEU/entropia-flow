@@ -24,7 +24,7 @@ function createEditorBundle(root, id, kind = 'editor') {
     const name = `neutralino-mac_${arch}`;
     fs.copyFileSync(path.join(root, 'bin', name), path.join(executableDir, name));
     fs.chmodSync(path.join(executableDir, name), 0o755);
-    fs.writeFileSync(path.join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev.${kind}.e${id.replace(/-/g, '')}</string><key>CFBundleName</key><string>Entropia Flow ${kind === 'overlay' ? 'Overlay' : 'Editor'} ${id.slice(0, 8)}</string><key>CFBundleExecutable</key><string>${name}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/></dict></plist>\n`);
+    fs.writeFileSync(path.join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev.${kind}.e${id.replace(/-/g, '')}</string><key>CFBundleName</key><string>Entropia Flow ${kind === 'overlay' ? 'Overlay' : 'Editor'} ${id.slice(0, 8)}</string><key>CFBundleExecutable</key><string>${name}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>Entropia Flow uses the microphone for voice conversations when you start voice.</string></dict></plist>\n`);
     return bundle;
 }
 

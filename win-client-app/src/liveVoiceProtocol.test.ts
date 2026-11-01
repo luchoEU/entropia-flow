@@ -39,6 +39,22 @@ describe('Gemini Live voice protocol', () => {
         expect(() => liveSetup('layout', [], 'unsupported')).toThrow('Settings');
     });
 
+    it('includes the layout name and description in the initial voice context', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { name: 'My layout', description: 'Tracks mining' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const setup = liveSetup('layout', [], 'gemini-3.8-live', layout);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(setup.setup.systemInstruction.parts[0].text).toContain('My layout');
+        expect(setup.setup.systemInstruction.parts[0].text).toContain('Tracks mining');
+    });
+
     it('sets up a native audio session with the editing tool and encodes little-endian PCM', () => {
         // ============================================================================
         // ARRANGE

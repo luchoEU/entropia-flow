@@ -48,6 +48,7 @@ describe('Mac editor launcher', () => {
             // ============================================================================
             expect(first).not.toBe(second);
             expect(fs.readFileSync(path.join(first, 'Contents', 'Info.plist'), 'utf8')).toContain('com.entropia.flow.macdev.editor.e11111111111141118111111111111111');
+            expect(fs.readFileSync(path.join(first, 'Contents', 'Info.plist'), 'utf8')).toContain('NSMicrophoneUsageDescription');
             expect(fs.readFileSync(path.join(second, 'Contents', 'MacOS', name), 'utf8')).toBe('test executable');
         } finally { fs.rmSync(root, { recursive: true, force: true }); }
     });

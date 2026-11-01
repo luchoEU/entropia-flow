@@ -1,3 +1,5 @@
+import { readClientSettings } from './clientSettings';
+import { writeDebug, clearConversationDebug } from './layoutDebug';
 import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
@@ -114,12 +116,22 @@ class StandaloneStreamRuntime {
                         if (!result) throw new Error('The editing agent did not complete the request.');
                         payload.respond(result.explanation);
                     } finally { if (this.voiceEdits.get(key) === token) this.voiceEdits.delete(key); }
-                } else { this.voiceEdits.delete(`layout:${payload.id}`); void agent.send(payload.input); }
+                } else {
+                    this.voiceEdits.delete(`layout:${payload.id}`);
+                    const activityId = crypto.randomUUID(); const activity = { source: 'typed', time: Date.now(), request: payload.input, status: 'pending' };
+                    void (async () => {
+                        const request = agent!.send(payload.input);
+                        const secret = (await readClientSettings()).geminiApiKey ?? '';
+                        await writeDebug(payload.id, 'activity', activityId, activity, secret).catch(() => {});
+                        const result = await request;
+                        await writeDebug(payload.id, 'activity', activityId, { ...activity, status: result ? 'completed' : 'failed or interrupted', result: result?.explanation }, secret).catch(() => {});
+                    })();
+                }
                 return true;
             }
             case 'voice-layout-cancel': { const key = `layout:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.layoutAgents.get(payload.id)?.cancel(); } return true; }
             case 'voice-design-cancel': { const key = `design:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.designAgents.get(payload.id)?.cancel(); } return true; }
-            case 'clear-layout-conversation': await this.api.saveLayoutConversation(payload.id, []); break;
+            case 'clear-layout-conversation': await this.api.saveLayoutConversation(payload.id, []); await clearConversationDebug(payload.id).catch(() => {}); break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
             case 'toggle-favorite': await this.publisher.toggleFavorite(payload.role, payload.layoutId); break;
             case 'set-background': await this.publisher.setBackground(payload.layoutId, payload.backgroundType); await this.refreshDesignStyles(); break;

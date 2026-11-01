@@ -1,3 +1,4 @@
+import { readDebug } from './layoutDebug';
 import { setupLiveVoice } from './liveVoiceControl';
 import { applyDocumentTheme, buildClientTheme, themedSpecification, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
 import { appendLayoutEditorHeading, setEditorReadonly, setOverviewTitle, setupLayoutWindowChrome } from './layoutWindowChrome';
@@ -104,6 +105,18 @@ function renderShell() {
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
     if (chat) {
         toolbar.append(editControl(button('Clear conversation', () => send('clear-layout-conversation', { id }))));
+        const context = document.createElement('details'); context.dataset.editorEdit = '';
+        const contextTitle = document.createElement('summary'); contextTitle.textContent = 'Model context'; context.append(contextTitle);
+        for (const [name, label] of [['editing', 'Chat and editing model'], ['voice', 'Live voice model']] as const) {
+            const section = document.createElement('details'); const title = document.createElement('summary'); title.textContent = label;
+            const content = document.createElement('pre'); content.id = `debug-${name}`; content.textContent = 'No context sent yet.'; content.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto';
+            section.append(title, content); context.append(section);
+        }
+        app.append(context);
+        const activity = document.createElement('details'); activity.dataset.editorEdit = '';
+        const activityTitle = document.createElement('summary'); activityTitle.textContent = 'Editing activity';
+        const activityContent = document.createElement('pre'); activityContent.id = 'debug-activity'; activityContent.textContent = 'No editing activity yet.'; activityContent.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto';
+        activity.append(activityTitle, activityContent); app.append(activity);
         const messages = document.createElement('div'); messages.id = 'messages'; app.append(messages);
         const form = editControl(document.createElement('form'));
         const input = document.createElement('textarea'); input.placeholder = 'Describe the layout or ask for a change…'; input.setAttribute('aria-label', 'Message');
@@ -113,7 +126,11 @@ function renderShell() {
         const chatButton = button('Open chat', openChat); chatButton.id = 'open-chat'; toolbar.append(editControl(chatButton));
         const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; toolbar.append(editControl(voice));
         const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(editControl(voiceStatus));
-        stopVoice = setupLiveVoice(voice, voiceStatus, 'layout', () => id, () => storage.loadLayoutConversation(id));
+        stopVoice = setupLiveVoice(voice, voiceStatus, 'layout', () => id, () => storage.loadLayoutConversation(id), async () => {
+            const layout = (await storage.loadStream()).layouts[id];
+            if (!layout) throw new Error('This layout is no longer available.');
+            return { name: layout.name, description: layout.description ?? '' };
+        });
         const undo = button('Undo', () => send('undo-layout', { id })); undo.id = 'undo';
         const redo = button('Redo', () => send('redo-layout', { id })); redo.id = 'redo';
         const cloneButton = button('Clone', () => clone.run());
@@ -153,12 +170,28 @@ async function refresh() {
         document.title = `${layout.name} conversation`;
         document.getElementById('title')!.textContent = document.title;
     } else setOverviewTitle(document, layout.name);
+    if (!chat) stopVoice?.updateLayout({ name: layout.name, description: layout.description ?? '' });
     if (layout.readonly && !wasReadonly) stopVoice?.();
     wasReadonly = !!layout.readonly;
     setEditorReadonly(app, wasReadonly);
     const status = await storage.loadLayoutAgentStatus(id);
     document.getElementById('status')!.textContent = localError || (status.state === 'error' ? `Error: ${status.detail ?? 'Please retry.'}` : status.state === 'updating' ? 'Updating…' : 'Ready');
     if (chat) {
+        try {
+            const records = await readDebug(id);
+            for (const category of ['editing', 'voice', 'activity'] as const) {
+                const entries = records.filter(entry => entry.category === category || (category === 'voice' && entry.category === 'update')).sort((a, b) => (b.value.time ?? 0) - (a.value.time ?? 0));
+                const target = document.getElementById(`debug-${category}`);
+                if (target) {
+                    const selected = category === 'editing' ? entries.slice(0, 1) : entries.slice(0, 50);
+                    const text = selected.map(entry => JSON.stringify(entry.value, null, 2)).join('\n\n');
+                    const truncated = text.length > 30000 || entries.length > selected.length && category !== 'editing';
+                    target.textContent = entries.length ? text.slice(0, 30000) + (truncated ? '\n[Display truncated; additional content is hidden.]' : '') : category === 'activity' ? 'No editing activity yet.' : category === 'voice' ? 'Voice is inactive or no session has started.' : 'No context sent yet.';
+                }
+            }
+        } catch {
+            for (const category of ['editing', 'voice', 'activity']) { const target = document.getElementById(`debug-${category}`); if (target) target.textContent = 'Could not refresh context. Reopen this chat to retry.'; }
+        }
         const conversation = await storage.loadLayoutConversation(id);
         const key = JSON.stringify(conversation);
         if (key !== lastMessages) {
