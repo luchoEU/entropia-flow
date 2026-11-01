@@ -2,6 +2,11 @@ import { clientVersion } from "./const";
 import { Socket } from "./socket";
 import { Updater } from "./updater";
 import { openGameWindow, openSettingsWindow } from "./windows";
+import { accountNeedsSignIn } from './accountControls';
+import { trayMenuItems } from './trayMenu';
+
+let showSignIn = false;
+let trayUpdates = Promise.resolve();
 
 /*
     Set up a system tray menu with options specific to the window mode.
@@ -16,17 +21,11 @@ function setTray() {
     // Define tray menu items
     let tray = {
         icon: "/resources/img/appIcon.png",
-        menuItems: [
-            {id: "NEW", text: "New Window"},
-            {id: "SETTINGS", text: "Settings"},
-            {id: "VERSION", text: `Version (${clientVersion})`},
-            {id: "SEP", text: "-"},
-            {id: "QUIT", text: "Exit"}
-        ]
+        menuItems: trayMenuItems(showSignIn, clientVersion)
     };
 
     // Set the tray menu
-    Neutralino.os.setTray(tray);
+    trayUpdates = trayUpdates.catch(() => {}).then(() => Neutralino.os.setTray(tray));
 }
 
 /*
@@ -36,6 +35,9 @@ function setTray() {
 */
 async function onTrayMenuItemClicked(event: any) {
     switch(event.detail.id) {
+        case "SIGN_IN":
+            if (showSignIn) Socket.signIn();
+            break;
         case "SETTINGS":
             openSettingsWindow();
             break;
@@ -109,6 +111,10 @@ async function handleCheckForUpdates() {
 }
 
 const Tray = {
+    setAccountState: (account: { status: string; avatar?: string }) => {
+        const next = accountNeedsSignIn(account);
+        if (next !== showSignIn) { showSignIn = next; setTray(); }
+    },
     init: () => {
         setTray();
         Neutralino.events.on("trayMenuItemClicked", onTrayMenuItemClicked);

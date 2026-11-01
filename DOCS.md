@@ -34,6 +34,28 @@ Quick-reference index of all documentation files in the project.
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
+| [win-client-app/src/trayMenu.test.ts](win-client-app/src/trayMenu.test.ts) | Tray menu transition and duplicate-entry regression tests |
+| [win-client-app/src/trayMenu.ts](win-client-app/src/trayMenu.ts) | Tray menu entries and account-action presentation |
+| [spec/windows-build-server.md](spec/windows-build-server.md) | Remote Windows build cancellation and artifact publication contract |
+| [win-client-app/script/build-server.js](win-client-app/script/build-server.js) | Identified remote build queue and shared-folder protocol |
+| [win-client-app/script/build-server-core.js](win-client-app/script/build-server-core.js) | Build lifecycle and cancellation coordination |
+| [win-client-app/script/build-server.test.js](win-client-app/script/build-server.test.js) | Build cancellation and process isolation tests |
+| [win-client-app/script/build-client.js](win-client-app/script/build-client.js) | Remote build and cancellation command client |
+| [win-client-app/script/build-client.test.js](win-client-app/script/build-client.test.js) | Build client and server integration test |
+| [win-client-app/script/build-job.ps1](win-client-app/script/build-job.ps1) | Windows job-object process-tree management |
+| [win-client-app/script/build-job.test.js](win-client-app/script/build-job.test.js) | Windows job-object descendant cancellation coverage |
+| [win-client-app/script/build-worker.js](win-client-app/script/build-worker.js) | Isolated Windows package worker |
+| [win-client-app/script/build-worker.test.js](win-client-app/script/build-worker.test.js) | Snapshot worker isolation test |
+| [win-client-app/script/snapshot.js](win-client-app/script/snapshot.js) | Isolated build source snapshot creation |
+| [win-client-app/script/snapshot.test.js](win-client-app/script/snapshot.test.js) | Build snapshot isolation coverage |
+| [win-client-app/script/publication.js](win-client-app/script/publication.js) | Recoverable update artifact publication |
+| [win-client-app/script/publication.test.js](win-client-app/script/publication.test.js) | Artifact publication and recovery coverage |
+| [win-client-app/script/build-publish.js](win-client-app/script/build-publish.js) | Package verification and versioned publication |
+| [win-client-app/script/build-publish.test.js](win-client-app/script/build-publish.test.js) | Package and version verification coverage |
+| [win-client-app/script/update-server-check.js](win-client-app/script/update-server-check.js) | Update server publication-guard detection |
+| [win-client-app/script/update-server-check.test.js](win-client-app/script/update-server-check.test.js) | Publication-guard detection coverage |
+| [win-client-app/script/serve-update.test.js](win-client-app/script/serve-update.test.js) | Update server publication lock coverage |
+| [win-client-app/script/protocol.test.js](win-client-app/script/protocol.test.js) | Build identification, cancellation and restart protocol tests |
 | [win-client-app/src/standaloneStorage.ts](win-client-app/src/standaloneStorage.ts) | Namespaced Neutralino storage adapter for shared background data |
 | [win-client-app/src/standaloneStorage.test.ts](win-client-app/src/standaloneStorage.test.ts) | Standalone storage isolation and error coverage |
 | [win-client-app/src/standaloneAlarm.ts](win-client-app/src/standaloneAlarm.ts) | Desktop timer adapter for shared background services |

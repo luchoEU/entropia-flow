@@ -1,5 +1,5 @@
 import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
-import { applyAccountControls } from "./accountControls";
+import { applyAccountControls, refreshVisible } from "./accountControls";
 import { GeminiKeyAutosave, GeminiModelSelector } from "./geminiModels";
 import { STORE_SETTINGS } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
@@ -59,6 +59,7 @@ async function loadSettings(payload: any) {
             accountStatus.textContent = [label, account.avatar, account.message].filter(Boolean).join(' — ');
             accountLastUpdate.textContent = account.lastUpdated ? `Last inventory: ${new Date(account.lastUpdated).toLocaleString()}` : 'No inventory synced yet.';
             applyAccountControls(accountSignIn, accountSignOut, account);
+            accountRefresh.hidden = !refreshVisible(account);
             accountRefresh.disabled = !account.avatar || !account.monitoring || ['signing-in', 'refreshing', 'sign-in-required'].includes(account.status);
             accountMonitoring.checked = account.monitoring === true;
             if (document.activeElement !== accountInterval) accountInterval.value = String(account.intervalSeconds ?? 60);

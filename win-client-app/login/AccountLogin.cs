@@ -23,6 +23,7 @@ internal sealed class AccountLoginForm : Form
     private bool verified;
     private bool closing;
     private bool closeComplete;
+    private readonly Timer finishTimer = new Timer();
 
     internal AccountLoginForm(int parentPid, string profilePath)
     {
@@ -38,6 +39,8 @@ internal sealed class AccountLoginForm : Form
         retry.Dock = DockStyle.Bottom;
         retry.Height = 30;
         retry.Text = "Retry account verification";
+        finishTimer.Interval = 15000;
+        finishTimer.Tick += delegate { finishTimer.Stop(); Close(); };
         retry.Click += delegate {
             if (verified) Close();
             else if (!checking && web.CoreWebView2 != null) web.Source = new Uri(Origin + "/account/inventory");
@@ -119,8 +122,9 @@ internal sealed class AccountLoginForm : Form
             if (result == "ok")
             {
                 verified = true;
-                status.Text = "Account verified. Respond to any password prompt, then finish sign-in.";
+                status.Text = "Account verified. Respond to any password prompt; sign-in finishes automatically in 15 seconds.";
                 retry.Text = "Finish sign-in";
+                finishTimer.Start();
                 return;
             }
             status.Text = "Account could not be verified. Sign in and try again.";
@@ -150,6 +154,7 @@ internal sealed class AccountLoginForm : Form
         args.Cancel = true;
         if (closing) return;
         closing = true;
+        finishTimer.Stop();
         parentCheck.Stop();
         web.Enabled = false;
         try { if (web.CoreWebView2 != null) await ClearSessionData(); }

@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'bun:test';
-import { applyAccountControls } from './accountControls';
+import { applyAccountControls, accountNeedsSignIn, refreshVisible } from './accountControls';
 
 describe('account controls', () => {
+    it('shows sign-in and refresh for the appropriate account states', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const states = [undefined, { status: 'signed-out' }, { status: 'signing-in' },
+            { status: 'sign-in-required', avatar: 'Avatar' }, { status: 'waiting', avatar: 'Avatar' },
+            { status: 'error', avatar: 'Avatar' }, { status: 'error' }];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = states.map(state => [state && accountNeedsSignIn(state), refreshVisible(state)]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual([[undefined, false], [true, false], [false, false], [true, false],
+            [false, true], [false, true], [true, false]]);
+    });
     it('shows only the appropriate action, retaining cancellation while signing in', () => {
         // ============================================================================
         // ARRANGE

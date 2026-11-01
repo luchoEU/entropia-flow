@@ -32,7 +32,7 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 - Automatically restarts the local relay after three consecutive failed WebSocket connections (three seconds between attempts); a successful connection resets the failure count
 - Optional DevTools inspector toggle in Settings for debugging
 - Settings can store or clear a Gemini API key, select a model, and open Google AI Studio for future layout agent use.
-- Operating mode selection in Settings; switching modes restarts the client. Standalone account sign-in uses the existing WebView2 Runtime and requires Windows validation.
+- Operating mode selection in Settings; switching modes restarts the client. In standalone mode, the tray offers account sign-in when needed, and Settings shows inventory refresh for an active session. Sign-in closes automatically after verification and a 15-second password-prompt grace period. Standalone account sign-in uses the existing WebView2 Runtime and requires Windows validation.
 - Standalone game-log history and inventory refresh timing are stored locally per avatar.
 
 ## Go: client backend
@@ -102,7 +102,7 @@ Start the build server by double-clicking `script\build-server.bat` or running:
 powershell -ExecutionPolicy Bypass -File Y:\Documents\ME\dev\entropia-flow\win-client-app\script\build-server.ps1
 ```
 
-The server polls for a `.build-trigger` file every 2 seconds.
+Restart the server after updating its scripts. It watches for identified build and cancellation requests in the shared folder.
 
 ### Trigger a build from macOS
 
@@ -110,4 +110,12 @@ The server polls for a `.build-trigger` file every 2 seconds.
 bash win-client-app/script/build-trigger.sh
 ```
 
-This writes a trigger file, waits for the Windows build server to complete `npm run pack`, and reports the result. The built zip appears at `dist/EntropiaFlowClient.zip`.
+The command prints a build ID and waits for its result. To cancel that build from another terminal, run:
+
+```bash
+bash win-client-app/script/build-trigger.sh cancel BUILD_ID
+```
+
+Interrupting the waiting command does not cancel the build. A timeout, `UNKNOWN`, or `CANCEL_FAILED` does not confirm that processes stopped. Per-build state and logs are in `.build-jobs/BUILD_ID/`.
+
+The server builds in an isolated temporary snapshot, verifies the package, and publishes versioned package and resource files before switching the update manifest. Bump the client version before a new package: published versioned files are not overwritten. Restart any older update server so it honors the shared publication lock. If publication is interrupted, the update server returns 503 until the build server recovers the previous manifest on startup. If a forcibly stopped build server leaves `.build-server.lock`, confirm the old server is stopped before removing the stale lock. A build interrupted by server restart is reported as `UNKNOWN`. Install Tesseract before starting a remote build; the worker does not install software outside its snapshot.

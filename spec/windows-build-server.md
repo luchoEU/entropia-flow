@@ -1,0 +1,21 @@
+# Windows Build Server Specification
+**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.0.0 | **Last modified:** 2026-11-01
+
+## Contract
+
+- The macOS trigger starts one identified Windows build and waits for that build's result. A separate explicit cancel command requests cancellation of that identified build without relying on interrupting the waiting trigger process.
+- The server remains responsive to cancellation while building. It stops the build and its child processes, waits until they have exited, and reports `CANCELLED` only when they can no longer write build outputs. It remains available for later builds.
+- Cancellation of a queued build prevents it from starting. Cancellation of a finished or unknown build reports its actual state without cancelling a later build. Repeated requests are safe.
+- Results distinguish success, failure, cancellation, and cancellation failure or unknown status. The trigger and cancel command must not report a successful cancellation merely because a request was sent or a wait timed out. Match requests and results by build identity so stale files cannot determine a new build's outcome.
+- A cancelled or failed build must not publish a partial package or manifest, or replace the last successful update artifacts. Only a completed successful build may publish its verified outputs. The update server must not expose files while they are being replaced.
+- Cancellation must not stop the Windows VM, the game, the installed client, unrelated processes, or delete source files, account data, or prior successful packages.
+
+## Acceptance and validation
+
+- Cancel a queued build and a running build during dependency installation and packaging. Verify the matching result, process-tree termination, no subsequent output writes, preserved prior artifacts, and successful execution of a later build.
+- Exercise repeated, stale, unknown, and late cancellation requests, a cancellation failure, a disconnected or stopped server, and a wait timeout. Verify each reports its actual or unknown state and does not affect another build.
+- Verify a successful build publishes a matching versioned package and manifest and that neither partial nor cancelled output is served.
+
+## Related specs
+
+- [Standalone Windows client](standalone-client.md)

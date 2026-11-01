@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+# Version 0.2.0-dev.103 - [Unreleased]
+
+### Fixed
+- Prevent duplicate tray entries when the standalone sign-in action disappears.
+
+# Version 0.2.0-dev.102 - [Unreleased]
+
+### Fixed
+- Offer standalone sign-in in the tray, hide unavailable inventory refresh, and finish verified sign-in automatically after allowing time for the password prompt.
+
 # Version 0.2.0-dev.101 - [Unreleased]
 
 ### Fixed

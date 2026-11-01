@@ -16,6 +16,7 @@ import { createDesignGenerator } from './standaloneDesignGemini';
 import { createLayoutGenerator } from './standaloneLayoutGemini';
 import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
+import { Tray } from './tray';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
@@ -519,6 +520,9 @@ async function killRelay() {
 }
 
 const Socket = {
+    signIn: () => {
+        if (operatingMode === 'standalone') void standaloneAccount?.signIn();
+    },
     init: async () => {
         operatingMode = (await readClientSettings()).operatingMode ?? 'extension';
         // Replace a previous exit signal before publishing the new stream.
@@ -536,6 +540,7 @@ const Socket = {
                     setStream: setStandaloneStream,
                     onState: state => {
                         _settingsData.account = state;
+                        Tray.setAccountState(state);
                         void sendDataToWindow('settings', ++_settingsVer, _settingsData);
                     },
                 });

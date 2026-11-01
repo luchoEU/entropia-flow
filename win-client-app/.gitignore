@@ -24,6 +24,11 @@ relay/login/
 .build-trigger
 .build-result
 .build-log
+.build-jobs/
+.build-server.lock
+.build-publishing
+.build-publishing.*.tmp
+.build-publish-*/
 
 # node
 node_modules

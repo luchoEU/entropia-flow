@@ -41,8 +41,9 @@ const manifestPath = path.join(__dirname, "..", "update-manifest.json");
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 manifest.version = version;
 const currentUrl = manifest.resourcesURL || "";
-const baseUrl = currentUrl.replace(/\/dist\/resources\.neu$/, "");
-if (baseUrl) {
+const baseUrl = currentUrl.replace(/\/dist\/[^/]+$/, "");
+if (baseUrl !== currentUrl) {
+    manifest.resourcesURL = `${baseUrl}/dist/resources.neu`;
     manifest.binaryURL = `${baseUrl}/dist/EntropiaFlowClient_v${version}.zip`;
 }
 // Sync binaryVersion from const.ts so it never drifts
