@@ -1,3 +1,4 @@
+import { initMacMenu } from './macMenu';
 import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
 import { applyAccountControls, refreshVisible } from "./accountControls";
 import { GeminiKeyAutosave, GeminiModelSelector } from "./geminiModels";
@@ -92,6 +93,7 @@ async function saveSettings() {
     sendMessageToMain('set-settings', { logPath, wsPort });
 }
 
+initMacMenu(false);
 Neutralino.init();
 if (NL_OS === 'Darwin') {
     document.getElementById('updateSettings')?.setAttribute('hidden', '');

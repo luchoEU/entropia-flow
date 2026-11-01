@@ -10,7 +10,7 @@ const optionNames = {
 };
 
 function editorLaunchArguments(root, bundle, url, options) {
-    return ['-W', '-n', '-a', bundle, '--args', '--load-dir-res', `--path=${root}`, `--url=${url}`,
+    return ['-W', '-n', '-a', bundle, '--env', `DYLD_INSERT_LIBRARIES=${path.join(root, 'bin', 'mac-menu.dylib')}`, '--args', '--load-dir-res', `--path=${root}`, `--url=${url}`,
         ...Object.entries(optionNames).flatMap(([key, name]) => options[key] === undefined ? [] : [`--window-${name}=${options[key]}`])];
 }
 

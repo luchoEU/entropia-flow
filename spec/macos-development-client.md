@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Approved contract for a local macOS standalone development client. | **Version:** 4.1.0 | **Last modified:** 2026-11-01
+**Status:** Approved contract for a local macOS standalone development client. | **Version:** 4.2.0 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
@@ -45,6 +45,14 @@ This initial target is a local development build for the current Mac. Public dis
 - Apply this behavior to newly opened and restored windows without changing Windows client behavior.
 - macOS Spaces, full-screen applications, and Parallels display modes can affect visibility. Client windows are not guaranteed to remain visible over a game; verify the user's actual setup and report any observed limitation.
 - Verify each window type can be covered by an ordinary Mac app after switching focus, including newly opened and restored windows. Test sign-in and system prompts, and test the actual Parallels game setup where available. Cover platform-specific window configuration with meaningful automated tests.
+
+## Application menus
+
+- Each independently addressable temporary Mac application created for an overlay or editor, including layout overview and conversation windows, exposes the same client commands as the Windows tray menu in the macOS menu bar while that application is active. The main Mac development application exposes the same commands as well. This applies to new and restored windows and preserves their independent identities and capture support.
+- Provide **New Window** to open a new overlay, **Settings** to open the shared client settings, **Sign in** when the shared account state permits the Windows tray action, **Version** to show the Mac development build and version, and **Exit** to shut down the whole Mac development client and its owned windows and services. Keep **Sign in** hidden when unavailable, as in the Windows contract. Follow normal macOS menu conventions where the platform requires them and retain any standard window-specific commands.
+- Route actions through the existing main client and its shared state: an auxiliary window must not start a second relay, create an independent account session, or change saved data merely by opening its menu. Account-state changes must update the menu of every open auxiliary application. Version must not offer the Windows updater on macOS.
+- Closing an individual overlay or editor continues to close only that window; **Exit** explicitly shuts down the entire client. If the main client is unavailable, disable or report unavailable client-wide actions rather than silently launching another client or discarding work. Preserve existing data, Windows menu behavior, sign-in security, and the account login host's separate credential controls.
+- Test command mapping, account-state visibility and updates, unavailable-client handling, and shutdown routing. On macOS, exercise the menu from the main app, a new and a restored overlay, and both an overview and a conversation window; confirm settings and new windows open once, version is correct, and **Exit** performs the existing clean shutdown. Verify ordinary window closing remains independent and capture remains functional.
 
 ## Editor inspection
 

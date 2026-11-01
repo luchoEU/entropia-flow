@@ -4,12 +4,15 @@ import { appendLayoutEditorHeading, setEditorReadonly, setOverviewTitle, setupLa
 import { layoutOverview } from '../../chrome-extension/src/stream/layoutOverview';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
-import { flushWindowMessages, sendMessageToMain } from './messages';
+import { flushWindowMessages, receiveUpdates, sendMessageToMain } from './messages';
+import { STORE_SETTINGS } from './const';
 import { readClientSettings, withInspectorEnabled } from './clientSettings';
 import { closeEditorWindow, openMacEditorWindow } from './clientPlatform';
 import { editorOpenResultKey } from './editorOpen';
+import { initMacMenu } from './macMenu';
 
 Neutralino.init();
+initMacMenu(false);
 const params = new URLSearchParams(location.search);
 const id = params.get('id') ?? '';
 const chat = params.get('mode') === 'chat';
@@ -32,6 +35,26 @@ let wasReadonly = false;
 let poll: ReturnType<typeof setInterval> | undefined;
 let overviewData: Record<string, any> | undefined;
 let overviewRequestPending = false;
+let closingEditor = false;
+
+async function closeThisEditor(): Promise<void> {
+    if (closingEditor) return;
+    closingEditor = true;
+    try {
+        await closeEditorWindow(NL_OS, Number(NL_PID), async () => {
+            const voice = stopVoice;
+            cleanupEditor();
+            await voice?.settled();
+            await flushWindowMessages();
+        }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
+    } catch (error) { closingEditor = false; throw error; }
+}
+
+if (NL_OS === 'Darwin') {
+    const shutdownPoll = receiveUpdates(STORE_SETTINGS, 200, payload => {
+        if (payload?.kill) { clearInterval(shutdownPoll); void closeThisEditor().catch(showError); }
+    });
+}
 
 function cleanupEditor(): void {
     if (poll) clearInterval(poll);
@@ -67,12 +90,7 @@ async function openChat() {
 function editControl<T extends HTMLElement>(element: T): T { element.dataset.editorEdit = ''; element.hidden = true; return element; }
 function renderShell() {
     if (!chat) setupLayoutWindowChrome(document, app, {
-        close: () => closeEditorWindow(NL_OS, Number(NL_PID), async () => {
-            const voice = stopVoice;
-            cleanupEditor();
-            await voice?.settled();
-            await flushWindowMessages();
-        }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit()),
+        close: closeThisEditor,
         setDragRegion: async id => { await Neutralino.window.setDraggableRegion(id); },
         getSize: async () => { const size = await Neutralino.window.getSize(); return { width: size.width ?? 800, height: size.height ?? 650 }; },
         setSize: size => Neutralino.window.setSize(size),

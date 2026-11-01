@@ -1,0 +1,40 @@
+import { sendMessageToMain } from './messages';
+
+const stateKey = 'mac-menu-state';
+const maxAge = 5000;
+type MenuState = { time: number; signIn: boolean };
+const commands = ['NEW', 'SETTINGS', 'SIGN_IN', 'VERSION', 'QUIT'];
+export async function dispatchMacMenuCommand(os: string, command: unknown, run: (command: string) => Promise<void>): Promise<boolean> {
+    if (os !== 'Darwin' || typeof command !== 'string' || !commands.includes(command)) return false;
+    await run(command);
+    return true;
+}
+export function menuAvailability(value: string, now = Date.now()): { available: boolean; signIn: boolean } {
+    try {
+        const state = JSON.parse(value) as MenuState;
+        const available = Number.isFinite(state.time) && state.time <= now && now - state.time < maxAge;
+        return { available, signIn: available && state.signIn === true };
+    } catch { return { available: false, signIn: false }; }
+}
+
+export function initMacMenu(main: boolean, signIn: () => boolean = () => false): void {
+    if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return;
+    const target = window as any;
+    target.__flowMenuState = { available: false, signIn: false };
+    target.__flowMenuCommand = (command: string) => {
+        if (!commands.includes(command) || !target.__flowMenuState.available) return;
+        if (command === 'SIGN_IN' && !target.__flowMenuState.signIn) return;
+        void sendMessageToMain('mac-menu-command', { command }).catch(() => { target.__flowMenuState = { available: false, signIn: false }; });
+    };
+    let busy = false;
+    const update = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+            if (main) await Neutralino.storage.setData(stateKey, JSON.stringify({ time: Date.now(), signIn: signIn() }));
+            target.__flowMenuState = menuAvailability(await Neutralino.storage.getData(stateKey));
+        } catch { target.__flowMenuState = { available: false, signIn: false }; }
+        finally { busy = false; }
+    };
+    Neutralino.events.on('ready', () => { void update(); window.setInterval(() => { void update(); }, 1000); });
+}

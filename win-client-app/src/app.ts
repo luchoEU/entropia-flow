@@ -2,8 +2,10 @@ import { Socket } from "./socket";
 import { Tray } from "./tray";
 import { Updater } from "./updater";
 import { openGameWindow, openLastGameWindows, openSettingsWindow } from "./windows";
+import { initMacMenu } from './macMenu';
 
 Neutralino.init();
+initMacMenu(true, Tray.canSignIn);
 const startup = Socket.init();
 Tray.init();
 if (NL_OS === 'Windows') Updater.init();

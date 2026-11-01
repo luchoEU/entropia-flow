@@ -7,8 +7,10 @@ import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layou
 import { interpolate } from "./utils";
 import { readClientSettings } from "./clientSettings";
 import { WindowData } from "./windows";
+import { initMacMenu } from './macMenu';
 
 Neutralino.init();
+initMacMenu(false);
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
 Neutralino.events.on('ready', () => {
     void readClientSettings().then(settings => {

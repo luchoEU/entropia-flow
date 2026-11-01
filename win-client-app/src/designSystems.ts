@@ -1,3 +1,4 @@
+import { initMacMenu } from './macMenu';
 import { setupLiveVoice } from './liveVoiceControl';
 import { applyDocumentTheme, buildClientTheme, designSystemSpecification, watchClientDesignTheme } from './clientDesignTheme';
 import { designSystemChatUrl, designSystemHistoryButtons, setEditorReadonly, setupLayoutWindowChrome } from './layoutWindowChrome';
@@ -7,6 +8,7 @@ import { OverlayDesignSystems, DEFAULT_SYSTEM_ID, type DesignState } from './ove
 import { sendMessageToMain } from './messages';
 import { readClientSettings, withInspectorEnabled } from './clientSettings';
 
+initMacMenu(false);
 Neutralino.init();
 const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
 const manager = new OverlayDesignSystems(new StandaloneStorage(native, 'design-systems'));

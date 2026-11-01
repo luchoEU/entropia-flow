@@ -22,6 +22,12 @@ try {
     const loginBundle = path.join(output, 'relay', 'login', 'AccountLogin.app', 'Contents');
     fs.mkdirSync(path.join(loginBundle, 'MacOS'), { recursive: true });
     fs.mkdirSync(path.join(output, 'bin'), { recursive: true });
+    const menuBuild = fs.mkdtempSync(path.join(os.tmpdir(), 'entropia-menu-build-'));
+    try {
+        const menuLibrary = path.join(menuBuild, 'mac-menu.dylib');
+        run('clang', ['-fobjc-arc', '-dynamiclib', '-framework', 'AppKit', '-framework', 'WebKit', '-o', menuLibrary, path.join(client, 'script', 'mac-menu.m')], client);
+        publishExecutable(menuLibrary, path.join(output, 'bin', 'mac-menu.dylib'));
+    } finally { fs.rmSync(menuBuild, { recursive: true, force: true }); }
     // The shared window-restoration path enumerates storage on first launch.
     fs.mkdirSync(path.join(output, '.storage'), { recursive: true });
     const go = process.env.ENTROPIA_GO || 'go';
@@ -69,6 +75,6 @@ try {
     fs.symlinkSync(path.relative(path.dirname(binary), executable), binary);
     console.log(`Mac development build completed in ${((Date.now() - started) / 1000).toFixed(1)} seconds.`);
     if (!process.argv.includes('--build-only')) {
-        run('open', ['-g', '-n', '-a', path.join(output, 'Entropia Flow Dev.app'), '--args', '--load-dir-res', `--path=${output}`], output);
+        run('open', ['-g', '-n', '-a', path.join(output, 'Entropia Flow Dev.app'), '--env', `DYLD_INSERT_LIBRARIES=${path.join(output, 'bin', 'mac-menu.dylib')}`, '--args', '--load-dir-res', `--path=${output}`], output);
     }
 } catch (error) { console.error('Mac development build failed:', error.message); process.exitCode = 1; }

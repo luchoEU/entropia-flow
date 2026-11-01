@@ -17,6 +17,7 @@ import { createLayoutGenerator } from './standaloneLayoutGemini';
 import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
+import { dispatchMacMenuCommand } from './macMenu';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { platform } from './clientPlatform';
 import { editorOpenResultKey } from './editorOpen';
@@ -335,6 +336,9 @@ async function pollWindowMessages(): Promise<void> {
             const message = parseAndLogMessage(messageJson, 'window');
             if (message.to === clientId) {
                 switch (message.type) {
+                    case 'mac-menu-command':
+                        await dispatchMacMenuCommand(NL_OS, message.payload?.command, Tray.command);
+                        break;
                     case 'refined-markup-request': {
                         const { requestId, name, value, unit } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;

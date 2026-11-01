@@ -1,8 +1,10 @@
+import { initMacMenu } from './macMenu';
 import { applyDocumentTheme, buildClientTheme, watchClientDesignTheme } from './clientDesignTheme';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { sendMessageToMain } from './messages';
 
+initMacMenu(false);
 Neutralino.init();
 const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
 const storage = new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));

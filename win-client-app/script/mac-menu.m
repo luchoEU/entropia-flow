@@ -1,0 +1,63 @@
+#import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
+
+static WKWebView *findWebView(NSView *view) {
+    if ([view isKindOfClass:[WKWebView class]]) return (WKWebView *)view;
+    for (NSView *child in view.subviews) { WKWebView *found = findWebView(child); if (found) return found; }
+    return nil;
+}
+
+@interface FlowMenu : NSObject
+@property NSMenuItem *signIn;
+@property NSArray<NSMenuItem *> *commands;
+@end
+@implementation FlowMenu
+- (WKWebView *)webView {
+    for (NSWindow *window in NSApp.windows) { WKWebView *view = findWebView(window.contentView); if (view) return view; }
+    return nil;
+}
+- (void)command:(NSMenuItem *)item {
+    WKWebView *view = [self webView];
+    if (!view) { NSBeep(); return; }
+    NSString *source = [NSString stringWithFormat:@"window.__flowMenuCommand && window.__flowMenuCommand('%@')", item.representedObject];
+    [view evaluateJavaScript:source completionHandler:^(id result, NSError *error) { if (error) NSBeep(); }];
+}
+- (NSMenuItem *)item:(NSString *)title action:(NSString *)action {
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(command:) keyEquivalent:@""];
+    item.target = self; item.representedObject = action; return item;
+}
+- (void)install {
+    NSMenu *bar = NSApp.mainMenu;
+    if (!bar || [bar itemWithTag:731824]) return;
+    NSMenuItem *root = [[NSMenuItem alloc] initWithTitle:@"Entropia Flow" action:nil keyEquivalent:@""];
+    root.tag = 731824;
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Entropia Flow"];
+    NSMenuItem *newWindow = [self item:@"New Window" action:@"NEW"];
+    NSMenuItem *settings = [self item:@"Settings" action:@"SETTINGS"];
+    self.signIn = [self item:@"Sign in" action:@"SIGN_IN"];
+    NSMenuItem *version = [self item:@"Version" action:@"VERSION"];
+    NSMenuItem *exit = [self item:@"Exit" action:@"QUIT"];
+    self.commands = @[newWindow, settings, self.signIn, version, exit];
+    for (NSMenuItem *item in self.commands) { item.enabled = NO; [menu addItem:item]; }
+    menu.autoenablesItems = NO; root.submenu = menu; [bar addItem:root];
+}
+- (void)refresh:(NSTimer *)timer {
+    [self install];
+    WKWebView *view = [self webView];
+    if (!view) { for (NSMenuItem *item in self.commands) item.enabled = NO; return; }
+    [view evaluateJavaScript:@"window.__flowMenuState || null" completionHandler:^(id value, NSError *error) {
+        NSDictionary *state = [value isKindOfClass:[NSDictionary class]] ? value : @{};
+        BOOL available = [state[@"available"] boolValue];
+        for (NSMenuItem *item in self.commands) item.enabled = available;
+        self.signIn.hidden = !available || ![state[@"signIn"] boolValue];
+    }];
+}
+@end
+
+__attribute__((constructor)) static void flowMenuStart(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static FlowMenu *controller;
+        controller = [FlowMenu new];
+        [NSTimer scheduledTimerWithTimeInterval:0.5 target:controller selector:@selector(refresh:) userInfo:nil repeats:YES];
+    });
+}

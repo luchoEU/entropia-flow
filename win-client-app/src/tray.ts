@@ -115,6 +115,8 @@ async function handleCheckForUpdates() {
 }
 
 const Tray = {
+    canSignIn: () => showSignIn,
+    command: (id: string) => onTrayMenuItemClicked({ detail: { id } }),
     setAccountState: (account: { status: string; avatar?: string }) => {
         const next = accountNeedsSignIn(account);
         if (next !== showSignIn) { showSignIn = next; setTray(); }
