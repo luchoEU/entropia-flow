@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.6.1 | **Last modified:** 2026-11-01
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.7.2 | **Last modified:** 2026-11-01
 
 ## Purpose and scope
 
@@ -48,12 +48,14 @@ Build on the current Settings window and overlay layout menu. Keep the existing 
 
 | Surface | Design |
 | --- | --- |
-| Tray | In standalone mode, show **Sign in** when the account needs authentication, using the same availability rules as Settings. Selecting it starts the existing account sign-in flow. Update the menu as account state changes; hide the action while signing in, when a session is active, and in extension-connected mode. Keep each existing tray entry exactly once after every update. |
+| Tray | In standalone mode, show **Sign in** when the account needs authentication, using the same availability rules as Settings. Selecting it starts the existing account sign-in flow. Update the menu as account state changes; hide the action while signing in, when a session is active, and in extension-connected mode. Keep each existing tray entry exactly once after every update. When Sign in is hidden, do not leave a placeholder, adjacent separators, or any other orphaned separator; retain separators that meaningfully divide menu groups. |
 | Settings: operating mode | Add an **Operating mode** control at the top, with **Extension-connected** and **Standalone** options. Show the selected mode and its current status. |
 | Settings: account | In standalone mode, show account status, last successful inventory update, and the actions appropriate to the current state. Provide **Sign in**, **Refresh inventory**, and **Sign out** when available. Hide **Refresh inventory** until an account is signed in, including while signing in or when authentication is required; show it for an active session and retain the existing rules for disabling refresh. Add controls to pause or resume monitoring and change the refresh interval. |
 | Settings: relay | Keep the existing relay and extension connection details available in extension-connected mode. Preserve the game-log, update, developer, and shortcut settings in both modes. |
 | Stream layouts | Keep the current overlay menu, role tabs, layout search, favorites, and layout selection. Populate them from the selected mode and present standalone data through layouts. |
 | Login window | Open the account site's own login page. Show verified status and provide the finish-early control defined by the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials). Cancellation returns to Settings. |
+
+The current Neutralino 6.1 runtime can retain stale tray entries when the menu shrinks. If removing the account placeholder requires updating the native runtime, validate a version with a corrected tray implementation on Windows before adopting it. Treat the runtime change as a binary update, preserve existing window, tray, update, and macOS behavior, and verify repeated sign-in visibility transitions without duplicate actions or extra separators.
 
 Settings saves API key edits and clears locally after a debounce, and retrieves the Gemini model list using the saved key when opened and after a successful save. It lists Gemini models supporting generateContent, excludes dedicated media variants by name, preserves an available saved selection, and asks the user to select again if it is absent. Model-list failures retain the saved setting and offer retry. The model-list metadata does not guarantee support for every text-agent request.
 
@@ -136,7 +138,7 @@ Provide lightweight, bounded timing diagnostics for standalone game-log-driven l
 - Switch modes during login and refresh; verify the login window closes, requests are cancelled, and late results cannot update the new mode.
 - Verify existing client settings are shared across modes and new mode-specific settings remain separate.
 - Verify the selected session approach after application restart and after actual session expiry; show sign-in required when appropriate. Cancel login and sign out without leaving monitoring active.
-- Verify the tray offers sign-in in standalone mode when signed out or authentication is required, starts the same sign-in flow as Settings, and updates after sign-in, cancellation, sign-out, and expiry. Verify it is absent while signing in, with an active session, and in extension-connected mode. On Windows, repeat these transitions and verify each existing tray entry, especially **Exit**, appears exactly once and continues to work.
+- Verify the tray offers sign-in in standalone mode when signed out or authentication is required, starts the same sign-in flow as Settings, and updates after sign-in, cancellation, sign-out, and expiry. Verify it is absent while signing in, with an active session, and in extension-connected mode, without orphaned or duplicate separators. On Windows, repeat these transitions and verify each existing tray entry, especially **Exit**, appears exactly once and continues to work.
 - Verify Settings hides **Refresh inventory** before account state is available, while signed out or signing in, and when authentication is required. Verify it appears for an active session, including transient refresh errors, and remains disabled when refresh cannot run.
 - Verify successful account verification closes the sign-in window automatically after the grace period without a further click, and that finishing early works. On Windows, verify the password-save prompt can be answered during that period and that an unanswered prompt does not prevent completion; verify failed verification does not close as a successful sign-in.
 - Sign in to two avatars in turn and verify each sees only its own inventory and history, including after signing back in. Verify a partial or missing name cannot select another avatar's data.
