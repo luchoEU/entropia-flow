@@ -91,11 +91,14 @@ class StandaloneStream {
         return describeStandaloneVariableTypes(renderData.commonData, renderData.layoutData[layoutId] ?? {}, descriptions)
     }
 
-    overviewData(layoutId: string): Record<string, any> | undefined {
+    overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined {
         if (this.pendingOverviews.has(layoutId)) return undefined
         const data = this.latestRenderData
         if (!data) return undefined
-        let local = data.layoutData[layoutId]
+        const overlayState = overlayId ? this.builder.overviewOverlayState(overlayId, layoutId) : undefined
+        if (overlayId && overlayState === undefined) return undefined
+        let local = overlayState !== undefined ? data.layoutData[`overlay:${overlayId}`] : data.layoutData[layoutId]
+        if (overlayState !== undefined && (!local || local.__definitionId !== layoutId)) return undefined
         const layouts = this.builder.getSavedLayouts()
         if (usesCommonVariables(layoutId, layouts[layoutId], layouts['entropiaflow.variables'])
             && !Object.prototype.hasOwnProperty.call(local ?? {}, 'variableRows')) {
@@ -104,14 +107,16 @@ class StandaloneStream {
         return local ? { ...data.commonData, ...local, img: { ...data.commonData.img as object, ...local.img as object } } : data.commonData
     }
 
-    overviewVariables(layoutId: string): { source: string, name: string, value: unknown, description?: string }[] | undefined {
+    overviewVariables(layoutId: string, overlayId?: string): { source: string, name: string, value: unknown, description?: string }[] | undefined {
         if (this.pendingOverviews.has(layoutId) || !this.latestVariables) return undefined
         const { variables, layoutVariables, sharedFormulaVariables } = this.latestVariables
-        const data = this.overviewData(layoutId)
+        const data = this.overviewData(layoutId, overlayId)
+        if (!data) return undefined
         const common = Object.entries(variables.single).filter(([source]) => source !== 'formula' && source !== 'layout')
-            .flatMap(([source, entries]) => entries.filter(v => !v.isImage).map(v => ({ source, ...v, formula: typeof v.value === 'string' && v.value.startsWith('=') ? v.value : undefined, value: Object.prototype.hasOwnProperty.call(data ?? {}, v.name) ? data![v.name] : v.value })))
+            .flatMap(([source, entries]) => entries.filter(v => !v.isImage).map(v => ({ source, ...v, formula: typeof v.value === 'string' && v.value.startsWith('=') ? v.value : undefined, value: Object.prototype.hasOwnProperty.call(this.latestRenderData?.commonData ?? {}, v.name) ? this.latestRenderData!.commonData[v.name] : v.value })))
         const shared = sharedFormulaVariables.map(v => ({ ...v, source: v.moduleId ? `module:${v.moduleId}` : 'local' }))
-        const local = (layoutVariables[layoutId] ?? []).map(v => ({ ...v, source: 'local' }))
+        const associated = overlayId && this.builder.overviewOverlayState(overlayId, layoutId) !== undefined ? `overlay:${overlayId}` : layoutId
+        const local = (layoutVariables[associated] ?? []).map(v => ({ ...v, source: 'local' }))
         const imageEntries = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula')
             .flatMap(([, entries]) => entries.filter(v => v.isImage))
         const images = new Map(imageEntries.map(v => [v.name, v]))
@@ -123,6 +128,10 @@ class StandaloneStream {
             return [{ name: `${namespace}.${v.name}`, value: v.value, source: 'image', description: v.description }]
         }))
         return [...common, ...shared, ...local, ...imageRows]
+    }
+
+    overviewState(layoutId: string, overlayId?: string): Record<string, unknown> | undefined {
+        return overlayId ? this.builder.overviewOverlayState(overlayId, layoutId) : undefined
     }
 
     setLayoutStyles(styles: Record<string, string>): void {

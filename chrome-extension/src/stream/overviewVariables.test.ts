@@ -439,4 +439,36 @@ describe('overview variables', () => {
         expect(rows.map(row => row.name).sort()).toEqual(['items', 'stats'])
     })
 
+    it('classifies click state as local and uses only the associated overlay state', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { htmlTemplate: '<button data-click="set:viewMode=mine;set:pinnedName={{player}}">Pin</button><button data-click="copy:notState=1">Copy</button>' } as any
+        const variables = [{ source: 'common', name: 'viewMode', value: 'shared' }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, { viewMode: 'shared' }, variables, { viewMode: 'mine' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'viewMode', source: 'local', value: 'mine' }), expect.objectContaining({ name: 'pinnedName', source: 'local', value: 'Unavailable' })]))
+        expect(rows.some(row => row.name === 'notState')).toBe(false)
+    })
+
+    it('does not guess a click-state value when no overlay is associated', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { formulaJavaScript: 'return { mode: viewMode || "all" };', htmlTemplate: '<button data-click="set:viewMode=mine">Mine</button>' } as any
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, { viewMode: 'common value' }, [])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toContainEqual(expect.objectContaining({ source: 'local', name: 'viewMode', value: 'Unavailable' }))
+    })
+
 })

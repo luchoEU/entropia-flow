@@ -37,6 +37,8 @@ let stopVoice: ReturnType<typeof setupLiveVoice> | undefined;
 let wasReadonly = false;
 let poll: ReturnType<typeof setInterval> | undefined;
 let overviewData: Record<string, any> | undefined;
+let overviewState: Record<string, unknown> | undefined;
+let overviewAssociated = false;
 let overviewRequestPending = false;
 let overviewVariables: OverviewVariable[] | undefined;
 let updateOverviewTable: ((rows: ReturnType<typeof overviewRows>, code?: OverviewCode, content?: OverviewContent) => void) | undefined;
@@ -261,14 +263,14 @@ async function refresh() {
     } else {
         try {
             const response = JSON.parse(await Neutralino.storage.getData(`overview-${NL_PID}`));
-            if (response.id === id) { overviewData = response.data; overviewVariables = response.variables; }
+            if (response.id === id) { overviewData = response.data; overviewState = response.state; overviewAssociated = response.associated === true; overviewVariables = response.variables; }
         } catch { /* Data is unavailable until the main process responds. */ }
         if (!closingEditor && !overviewRequestPending) {
             overviewRequestPending = true;
-            void sendOverviewRequest(id, Number(NL_PID), currentMacSession()).finally(() => { overviewRequestPending = false; }).catch(() => {});
+            void sendOverviewRequest(id, Number(NL_PID), currentMacSession(), hasOrigin ? originPid : undefined).finally(() => { overviewRequestPending = false; }).catch(() => {});
         }
         if (overviewData?.__imageNamespaceError && !localError && status.state === 'ready') document.getElementById('status')!.textContent = `Error: ${overviewData.__imageNamespaceError}`;
-        const rows = overviewRows(layout, overviewData, overviewVariables);
+        const rows = overviewRows(layout, overviewData, overviewVariables, overviewState);
         const timestamp = Number(layout.lastModified);
         const modified = Number.isFinite(timestamp) && timestamp > 0 && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleString() : 'Not specified';
         const list = (items: string[] | undefined) => items?.filter(item => typeof item === 'string' && item.trim()).join(', ') || 'Not specified';
@@ -278,7 +280,7 @@ async function refresh() {
             author: layout.author?.trim() || 'Not specified', lastModified: modified, roles: list(layout.roles),
             dependencies: list(layout.dependencies),
             resizeMode: layout.resizeMode === 'reflow' ? 'Reflow' : 'Scale',
-        }, usageUncertain: overviewJavaScriptUsage(layout.formulaJavaScript).uncertain, images: layout.images ?? [] };
+        }, overlayContext: overviewAssociated ? 'Values from the associated overlay.' : 'No associated overlay; overlay state is unavailable.', usageUncertain: overviewJavaScriptUsage(layout.formulaJavaScript).uncertain, images: layout.images ?? [] };
         const rowsKey = JSON.stringify([rows, content, layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate]);
         if (rowsKey !== lastRows) { lastRows = rowsKey; updateOverviewTable?.(rows, highlightOverviewCode(layout), content); }
     }

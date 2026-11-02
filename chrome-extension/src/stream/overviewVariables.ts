@@ -46,8 +46,22 @@ export function overviewJavaScriptUsage(code?: string): { names: Set<string>; un
 }
 
 /** Show used root variables, not properties of structured values. */
-export function overviewRows(layout: StreamSavedLayout, data?: Record<string, any>, variables: OverviewVariable[] = []): OverviewRow[] {
+export function overviewRows(layout: StreamSavedLayout, data?: Record<string, any>, variables: OverviewVariable[] = [], overlayState?: Record<string, unknown>): OverviewRow[] {
     const usage = overviewJavaScriptUsage(layout.formulaJavaScript);
+    const clickState = new Set<string>();
+    if (layout.htmlTemplate && typeof document !== 'undefined') {
+        const template = document.createElement('template'); template.innerHTML = layout.htmlTemplate;
+        for (const element of Array.from(template.content.querySelectorAll('[data-click]'))) {
+            const action = element.getAttribute('data-click')?.trim() ?? '';
+            if (!action.startsWith('set:')) continue;
+            for (const part of action.slice(4).split(/[;&]/)) {
+                const assignment = part.trim().replace(/^set:/, ''); const index = assignment.indexOf('=');
+                if (index < 0) continue;
+                const key = assignment.slice(0, index).trim();
+                if (/^[A-Za-z_$][\w$]*$/.test(key)) clickState.add(key);
+            }
+        }
+    }
     const referenced = new Set<string>();
     const roots = variables.filter(variable => !variable.name.includes('.') && variable.source !== 'image');
     const builtins = new Set(['undefined', 'NaN', 'Infinity', 'Math', 'Date', 'JSON', 'Object', 'Array', 'String', 'Number', 'Boolean', 'RegExp', 'Error', 'TypeError', 'Map', 'Set', 'Promise', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'console', 'globalThis', 'window', 'self', 'eval', 'Function']);
@@ -98,6 +112,12 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
         if ((v.source !== 'local' && !referenced.has(v.name)) || rows.some(row => row.name === v.name && row.source === v.source)) continue;
         rows.push({ source: v.source, name: v.name, value: format(v.value), description: v.description ?? '', formula: v.formula, copyValue: format(v.value, false) });
     }
+    for (const name of clickState) {
+        const value = overlayState && Object.prototype.hasOwnProperty.call(overlayState, name) ? overlayState[name] : undefined;
+        const existing = rows.find(row => row.name === name && row.source === 'local');
+        if (existing) { existing.value = format(value); existing.copyValue = format(value, false); }
+        else rows.push({ source: 'local', name, value: format(value), description: '', copyValue: format(value, false) });
+    }
     for (const name of referenced) {
         if (rows.some(row => row.name === name)) continue;
         const image = (name === 'image' || name === 'img') && variables.some(v => v.source === 'image' && v.name.startsWith(`${name}.`));
@@ -107,7 +127,7 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
     return rows;
 }
 
-export type OverviewContent = { information?: { name?: string; editable?: boolean; description: string; author: string; lastModified: string; roles: string; dependencies: string; resizeMode?: string }; usageUncertain?: boolean; images: { name: string; value: string; description?: string }[] };
+export type OverviewContent = { information?: { name?: string; editable?: boolean; description: string; author: string; lastModified: string; roles: string; dependencies: string; resizeMode?: string }; usageUncertain?: boolean; overlayContext?: string; images: { name: string; value: string; description?: string }[] };
 export type OverviewCode = { javascript: string; css: string; html: string };
 export function highlightOverviewCode(layout: StreamSavedLayout): OverviewCode {
     const highlight = (source: string | undefined, language: string) => source ? Prism.highlight(source, Prism.languages[language], language) : '';
@@ -148,6 +168,7 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
     const title = document.createElement('summary'); title.textContent = 'Variables'; variablesSection.append(title);
     const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Filter variables'; search.setAttribute('aria-label', 'Filter variables');
     const status = document.createElement('p'); status.setAttribute('role', 'status');
+    const overlayNotice = document.createElement('p'); variablesSection.append(overlayNotice);
     const usageNotice = document.createElement('p'); usageNotice.setAttribute('role', 'status'); usageNotice.hidden = true; variablesSection.append(usageNotice);
     const table = document.createElement('table'); const head = document.createElement('thead'); const header = document.createElement('tr');
     const body = document.createElement('tbody');
@@ -182,7 +203,7 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
         const pre = document.createElement('pre'); const code = document.createElement('code'); pre.append(code); section.append(summary, pre); container.append(section); codeBlocks[key] = code;
     }
     return (next: OverviewRow[], code?: OverviewCode, content?: OverviewContent) => {
-        rows = next; usageNotice.hidden = !content?.usageUncertain; usageNotice.textContent = content?.usageUncertain ? 'Some variable usage could not be determined from the layout code.' : ''; draw();
+        rows = next; overlayNotice.textContent = content?.overlayContext ?? ''; usageNotice.hidden = !content?.usageUncertain; usageNotice.textContent = content?.usageUncertain ? 'Some variable usage could not be determined from the layout code.' : ''; draw();
         if (content && JSON.stringify(content) !== contentKey) {
             contentKey = JSON.stringify(content);
             for (const child of Array.from(informationContent.children)) if (child !== nameTerm && child !== nameDetail) child.remove();

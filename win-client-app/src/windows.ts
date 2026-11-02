@@ -37,6 +37,7 @@ async function layoutChanged(pid: number, layoutId: string, overlayId?: string) 
 function layoutClosed(pid: number) { usedLayouts.remove(pid); }
 function overlayFocused(pid: number) { usedLayouts.markFocused(pid); }
 function findOverlayForLayout(id: string, preferred?: number): number | undefined { return usedLayouts.find(id, preferred); }
+function overlayForOrigin(pid: number, layoutId: string): string | undefined { return usedLayouts.overlayFor(pid, layoutId); }
 
 async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string) {
     const clientSettings = savedSettings ?? await readClientSettings();
@@ -168,6 +169,7 @@ export {
     identifyWindow,
     overlayFocused,
     findOverlayForLayout,
+    overlayForOrigin,
     layoutChanged,
     layoutClosed,
     withInspectorEnabled,

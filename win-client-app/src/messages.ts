@@ -49,9 +49,9 @@ function sendMessageToMain(type: string, payload: any, to: string = 'entropia-fl
     return write;
 }
 
-function sendOverviewRequest(id: string, pid: number, session?: string): Promise<void> {
-    if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return sendMessageToMain('overview-data', { id, pid });
-    return Neutralino.storage.setData(`overview-request-${pid}`, JSON.stringify({ type: 'overview-data', payload: { id, pid, session, time: Date.now() }, to: 'entropia-flow-client' }));
+function sendOverviewRequest(id: string, pid: number, session?: string, originPid?: number): Promise<void> {
+    if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return sendMessageToMain('overview-data', { id, pid, originPid });
+    return Neutralino.storage.setData(`overview-request-${pid}`, JSON.stringify({ type: 'overview-data', payload: { id, pid, session, originPid, time: Date.now() }, to: 'entropia-flow-client' }));
 }
 
 function sendInitMessageToWindow(pid: number, payload?: any) {

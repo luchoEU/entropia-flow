@@ -6,7 +6,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { identifyWindow, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows } from './windows';
+import { identifyWindow, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -594,8 +594,11 @@ async function pollWindowMessages(): Promise<void> {
                     case 'overview-data':
                         if (NL_OS === 'Darwin' && (!key.startsWith('overview-request-') || !validOverviewRequest(message.payload, macSession(), Date.now()))) break;
                         if (operatingMode === 'standalone' && standaloneStream && typeof message.payload?.id === 'string' && Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) {
-                            const data = standaloneStream.overviewData(message.payload.id, message.payload.pid);
-                            await Neutralino.storage.setData(`overview-${message.payload.pid}`, JSON.stringify({ id: message.payload.id, data, variables: standaloneStream.overviewVariables(message.payload.id) }));
+                            const originPid = message.payload.originPid;
+                            const overlayId = Number.isSafeInteger(originPid) && originPid > 0 ? overlayForOrigin(originPid, message.payload.id) : undefined;
+                            const data = standaloneStream.overviewData(message.payload.id, message.payload.pid, overlayId);
+                            const state = data ? standaloneStream.overviewState(message.payload.id, overlayId) : undefined;
+                            await Neutralino.storage.setData(`overview-${message.payload.pid}`, JSON.stringify({ id: message.payload.id, data, state, associated: overlayId !== undefined && state !== undefined, variables: standaloneStream.overviewVariables(message.payload.id, overlayId) }));
                         }
                         break;
                     case 'overview-closed':

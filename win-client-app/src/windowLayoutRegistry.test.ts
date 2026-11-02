@@ -51,4 +51,23 @@ describe('restored overlay layouts', () => {
         expect(sent.at(-1)).toEqual([{ overlayId: 'first', layoutId: 'same' }, { overlayId: 'second', layoutId: 'same' }]);
     });
 
+    it('resolves only the originating overlay when it still displays the same layout', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const registry = new WindowLayoutRegistry(() => {});
+        registry.set(1, 'layout', 'first'); registry.set(2, 'layout', 'second');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const associated = registry.overlayFor(1, 'layout');
+        registry.set(1, 'other', 'first');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(associated).toBe('first');
+        expect(registry.overlayFor(1, 'layout')).toBeUndefined();
+        expect(registry.overlayFor(999, 'layout')).toBeUndefined();
+    });
+
 });

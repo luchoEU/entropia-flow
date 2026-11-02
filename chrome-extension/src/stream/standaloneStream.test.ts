@@ -172,6 +172,45 @@ describe('standalone stream publisher', () => {
         expect(await new ViewSettings(area).getLast()).toBe(10)
     })
 
+    it('uses only the associated overlay state and calculated values in a Definition', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        const layout = { name: 'Example', author: '', lastModified: 0, backgroundType: 0, formulaJavaScript: 'return { chosen: typeof viewMode === "undefined" ? "default" : viewMode };', htmlTemplate: '<button data-click="set:viewMode=mine">Mine</button>{{chosen}}' }
+        api.loadStreamMock.mockResolvedValue({ layouts: { example: layout, other: { ...layout, name: 'Other' } } })
+        ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        await stream.initialize()
+        await stream.registerOverlay('first', 'example'); await stream.registerOverlay('second', 'example')
+        await stream.changeOverlayState('first', 'viewMode', 'mine'); await stream.changeOverlayState('second', 'viewMode', 'pinned')
+        stream.setUsedLayouts(['example']); stream.setOverviewLayouts(['example'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        const first = stream.overviewData('example', 'first')
+        const second = stream.overviewData('example', 'second')
+        const firstRows = overviewRows(layout, first, stream.overviewVariables('example', 'first'), stream.overviewState('example', 'first'))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first?.chosen).toBe('mine')
+        expect(second?.chosen).toBe('pinned')
+        expect(stream.overviewState('example', 'first')).toEqual({ viewMode: 'mine' })
+        expect(stream.overviewState('other', 'first')).toBeUndefined()
+        expect(stream.overviewData('other', 'first')).toBeUndefined()
+        expect(stream.overviewState('example')).toBeUndefined()
+        expect(firstRows).toContainEqual(expect.objectContaining({ name: 'viewMode', source: 'local', value: 'mine' }))
+        await stream.changeOverlayState('first', 'viewMode', 'all')
+        await stream.tick()
+        expect(stream.overviewData('example', 'first')?.chosen).toBe('all')
+        expect(stream.overviewState('example', 'second')).toEqual({ viewMode: 'pinned' })
+    })
+
     it('updates only the layout that originated a state action', async () => {
         // ============================================================================
         // ARRANGE

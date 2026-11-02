@@ -20,8 +20,9 @@ interface StreamPublisher {
     refreshItems(): Promise<void>;
     setLayoutStyles(styles: Record<string, string>): void;
     describeVariables(layoutId: string): Promise<string>;
-    overviewData(layoutId: string): Record<string, any> | undefined;
-    overviewVariables?(layoutId: string): OverviewVariable[] | undefined;
+    overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined;
+    overviewVariables?(layoutId: string, overlayId?: string): OverviewVariable[] | undefined;
+    overviewState?(layoutId: string, overlayId?: string): Record<string, unknown> | undefined;
     validateLayout(id: string, layout: StreamSavedLayout): Promise<void>;
     setUsedLayouts(ids: string[]): void;
     setOverviewLayouts?(ids: string[]): void;
@@ -335,17 +336,21 @@ class StandaloneStreamRuntime {
         return this.publisher.describeVariables(layoutId);
     }
 
-    overviewData(layoutId: string, consumerId = 0): Record<string, any> | undefined {
+    overviewData(layoutId: string, consumerId = 0, overlayId?: string): Record<string, any> | undefined {
         if (!this.active || !this.publisher) return undefined;
         if (this.overviewConsumers.get(consumerId) !== layoutId) {
             this.overviewConsumers.set(consumerId, layoutId);
             this.publisher.setOverviewLayouts?.([...new Set(this.overviewConsumers.values())]);
         }
-        return this.publisher.overviewData(layoutId);
+        return this.publisher.overviewData(layoutId, overlayId);
     }
 
-    overviewVariables(layoutId: string): OverviewVariable[] | undefined {
-        return this.active ? this.publisher?.overviewVariables?.(layoutId) : undefined;
+    overviewVariables(layoutId: string, overlayId?: string): OverviewVariable[] | undefined {
+        return this.active ? this.publisher?.overviewVariables?.(layoutId, overlayId) : undefined;
+    }
+
+    overviewState(layoutId: string, overlayId?: string): Record<string, unknown> | undefined {
+        return this.active ? this.publisher?.overviewState?.(layoutId, overlayId) : undefined;
     }
 
     closeOverview(consumerId: number): void {

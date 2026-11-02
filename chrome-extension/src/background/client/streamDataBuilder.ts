@@ -156,6 +156,12 @@ class StreamDataBuilder {
         });
     }
 
+    public overviewOverlayState(id: string, definitionId: string): Record<string, unknown> | undefined {
+        const overlay = this._overlayInstances[id];
+        if (!this._activeOverlays.has(id) || !overlay || overlay.definitionId !== definitionId) return undefined;
+        return { ...overlay.state };
+    }
+
     public unregisterOverlay(id: string): void { this._activeOverlays.delete(id); this._isDirty = true; }
 
     public setOverlayBackground(id: string, backgroundType: number, settings?: SettingsState): Promise<void> {
