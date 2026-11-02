@@ -99,6 +99,41 @@ export function executeFormulaJavaScript(code: string, context: Record<string, a
     return getExports(interpreter, context)
 }
 
+const layoutReturnModes = new Map<string, boolean>()
+
+/** Only a return in the layout body opts in; returns inside helpers remain legacy. */
+function hasLayoutReturn(code: string): boolean {
+    const cached = layoutReturnModes.get(code)
+    if (cached !== undefined) return cached
+    const ast = Babel.transform(code, { ast: true, code: false, parserOpts: { allowReturnOutsideFunction: true } }).ast as any
+    const pending = [ast?.program]
+    const nested = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'ObjectMethod', 'ClassMethod', 'ClassPrivateMethod'])
+    let found = false
+    while (pending.length) {
+        const node = pending.pop()
+        if (!node || typeof node !== 'object') continue
+        if (Array.isArray(node)) { pending.push(...node); continue }
+        if (nested.has(node.type)) continue
+        if (node.type === 'ReturnStatement') { found = true; break }
+        for (const [key, value] of Object.entries(node)) if (key !== 'loc' && key !== 'start' && key !== 'end' && value && typeof value === 'object') pending.push(value)
+    }
+    if (layoutReturnModes.size >= 32) layoutReturnModes.clear()
+    layoutReturnModes.set(code, found)
+    return found
+}
+
+/** Layouts may explicitly return public values; shared modules retain their own export rules. */
+export function executeLayoutJavaScript(code: string, context: Record<string, any>, maxSteps?: number): StreamStateVariable[] {
+    if (!hasLayoutReturn(code)) return executeFormulaJavaScript(code, context, maxSteps)
+    const interpreter = createInterpreter(`var __layoutReturn = (function () {\n${code}\n}).call(this);`, context)
+    if (maxSteps === undefined) interpreter.run()
+    else { let steps = 0; while (interpreter.step()) if (++steps > maxSteps) throw new Error('Execution limit exceeded') }
+    const result = interpreter.globalScope.object.properties.__layoutReturn
+    const value = result === undefined ? undefined : interpreter.pseudoToNative(result)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Layout JavaScript must return an object of template variables.')
+    return Object.entries(value as Record<string, any>).map(([name, item]) => ({ name, value: item }))
+}
+
 function yieldToEvents(): Promise<void> {
     if (typeof MessageChannel === 'undefined') return new Promise(resolve => setTimeout(resolve, 0))
     return new Promise(resolve => {

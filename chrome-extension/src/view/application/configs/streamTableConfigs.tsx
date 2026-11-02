@@ -123,17 +123,19 @@ export function createStreamTrashConfig(
  * Stream Variables Table Config
  * Shows computed variables available for use in templates
  */
+export const variableSourceLabel = (item: { source: string, moduleId?: string }): string => item.moduleId ? `module:${item.moduleId}` : item.source === 'formula' ? 'local' : item.source
+
 export const streamVariablesConfig: JotaiTableConfig<StreamComputedVariable> = {
   title: 'Variables',
   columns: [
     {
       id: 'source',
       header: 'Source',
-      sortAccessor: (item) => item.source === 'formula' ? 'local' : item.source,
-      filterAccessor: (item) => item.source === 'formula' ? 'local' : item.source,
+      sortAccessor: variableSourceLabel,
+      filterAccessor: variableSourceLabel,
       renderRow: (item): CellElement => ({
         type: 'text',
-        value: item.source === 'formula' ? 'local' : item.source
+        value: variableSourceLabel(item)
       })
     },
     {

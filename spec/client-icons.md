@@ -26,12 +26,12 @@ The catalog below records the current assets and usages as conversion references
 | Copy | ![Copy](../win-client-app/resources/img/copy.png) ▤ | `copy.png` | Waiting view and Settings. |
 | Loading | ![Loading](../win-client-app/resources/img/loading.gif) | `loading.gif` | Waiting view. |
 | Favorite | ☆ ★ | — | Layout chooser. |
-| Open overlay | ↗ | — | Layout management; layout overview. |
-| View overview | Outlined document with three horizontal lines | — | Layout and design-system management. |
-| Edit | ✎︎ | — | Layout and design-system management; Settings manifest URL. |
-| Clone | ⧉ | — | Layout and design-system management; layout overview. |
-| Export | ⇩ | — | Layout and design-system management. |
-| Move to trash | 🗑︎ | — | Layout and design-system management. |
+| Overlay | ↗ | — | Layout overview; opens or focuses the overlay. |
+| View overview | Outlined document with three horizontal lines | — | Design-system management. |
+| Edit | ✎︎ | — | Design-system management; Settings manifest URL. |
+| Clone | ⧉ | — | Design-system management; layout overview. |
+| Export | ⇩ | — | Design-system management; layout overview. |
+| Move to trash | 🗑︎ | — | Design-system management; layout overview. |
 | Restore from trash | ↶ | — | Layout and design-system trash. |
 | Permanently delete | ✕︎ | — | Layout and design-system trash. |
 | Use design system | ✓ | — | Design-system management. |
@@ -46,13 +46,13 @@ Next layout advances to the next layout. Its icon has black, centered, separated
 
 Next background advances to the next background. Its image has an explicit 128 × 128 canvas and preserves the recognizable framed landscape artwork with 13 px lines. The client displays the image at 14 × 14 px within the existing 20 × 20 px control.
 
-Loading is animated where the renderer supports GIF animation. Favorite has outline and filled states. Open overlay and Clone use text in the layout overview. View overview uses a CSS-drawn icon. Undo and Redo use symbols in the design-system overview. Start / stop voice text changes with voice state. Back and External link are accompanied by text.
+Loading is animated where the renderer supports GIF animation. Favorite has outline and filled states. Overlay and Clone use text in the layout overview. View overview uses a CSS-drawn icon. Undo and Redo use symbols in the design-system overview. Start / stop voice text changes with voice state. Back and External link are accompanied by text.
 
 The same symbol can have different meanings in context: the curved left arrow is used for both undo and trash restoration, and the diagonal arrow for opening an overlay and an external link. Accessible names and context distinguish these actions.
 
 ## Open questions
 
-1. Should Open chat, Start/Stop voice, and Open overlay in the layout overview become SVG icon buttons? If so, which icon designs should represent chat and the two voice states, and should the matching design-system overview controls use the same icons?
+1. Should Open chat, Start/Stop voice, and Overlay in the layout overview become SVG icon buttons? If so, which icon designs should represent chat and the two voice states, and should the matching design-system overview controls use the same icons?
 
 ## Related specs
 

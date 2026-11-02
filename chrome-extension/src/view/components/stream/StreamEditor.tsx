@@ -282,6 +282,7 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
                 />
             )}
             <ExpandableSection selector='StreamEditor-overview' title='Overview' subtitle='Generated from the current layout'>
+                {typeof streamRenderData.layoutData[layoutId]?.__imageNamespaceError === 'string' && <p role='alert'>{streamRenderData.layoutData[layoutId].__imageNamespaceError}</p>}
                 <iframe title='Layout overview' sandbox='' srcDoc={overview} style={{ width: '100%', minHeight: '320px', border: 0 }} />
             </ExpandableSection>
             <ExpandableSection selector='StreamEditor-preview' title='Preview' subtitle='Preview your layout'>

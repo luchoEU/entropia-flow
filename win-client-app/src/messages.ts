@@ -41,11 +41,17 @@ let messageSequence = 0;
 function sendMessageToMain(type: string, payload: any, to: string = 'entropia-flow-client'): Promise<void> {
     const key = `${Date.now().toString().padStart(13, '0')}-${String(++messageSequence).padStart(10, '0')}-${Math.floor(Math.random() * 1000000)}`;
     const write = messageWrites.then(async () => {
-        await Neutralino.storage.setData(interpolate(STORE_MESSAGE, key), JSON.stringify({ type, payload, to }));
+        const prefix = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && type === 'mac-menu-command' ? 'mac-command-' : 'message-';
+        await Neutralino.storage.setData(prefix + key, JSON.stringify({ type, payload, to }));
         if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') void windowWake.notify().catch(() => {});
     });
     messageWrites = write.catch(() => {});
     return write;
+}
+
+function sendOverviewRequest(id: string, pid: number, session?: string): Promise<void> {
+    if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return sendMessageToMain('overview-data', { id, pid });
+    return Neutralino.storage.setData(`overview-request-${pid}`, JSON.stringify({ type: 'overview-data', payload: { id, pid, session, time: Date.now() }, to: 'entropia-flow-client' }));
 }
 
 function sendInitMessageToWindow(pid: number, payload?: any) {
@@ -57,6 +63,7 @@ function flushWindowMessages(): Promise<void> { return messageWrites; }
 export {
     receiveUpdates,
     sendMessageToMain,
+    sendOverviewRequest,
     sendInitMessageToWindow,
     flushWindowMessages
 }

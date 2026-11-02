@@ -18,6 +18,7 @@ interface StreamStateVariable extends StreamBaseVariable<StreamRenderValue> {
     isImage?: boolean
     isParameter?: boolean
     isSelectedModuleVariable?: boolean
+    moduleId?: string
 }
 
 interface StreamTemporalVariable extends StreamBaseVariable<TemporalValue> {
@@ -30,6 +31,7 @@ type StreamComputedVariable = (StreamUserImageVariable | StreamStateVariable) & 
     computed?: StreamRenderValue
     isImage?: boolean
     isParameter?: boolean
+    moduleId?: string
 }
 
 interface StreamRenderLayout {

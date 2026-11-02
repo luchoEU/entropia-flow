@@ -25,6 +25,12 @@ describe('standalone layout Gemini generator', () => {
             // ============================================================================
             expect(result.action).toBe('undo');
             expect(request.system_instruction.parts[0].text).toContain('loot: number');
+            expect(request.system_instruction.parts[0].text).toContain('return { total: helper }');
+            expect(request.system_instruction.parts[0].text).toContain('legacy automatic exports');
+            expect(request.system_instruction.parts[0].text).toContain('{{image.name}}');
+            expect(request.system_instruction.parts[0].text).toContain('return { total: helper }');
+            expect(request.system_instruction.parts[0].text).toContain('legacy automatic exports');
+            expect(request.system_instruction.parts[0].text).toContain('{{image.name}}');
             expect(request.contents).toEqual([{ role: 'user', parts: [{ text: 'Undo' }] }]);
         } finally {
             globalThis.fetch = original;

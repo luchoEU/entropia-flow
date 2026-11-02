@@ -1,7 +1,7 @@
 import { createInitialStreamState } from './defaultLayouts'
 import { exportToSavedLayout, savedToExportLayout } from './data.convert'
 import { renderHtmlTemplate } from './template'
-import { executeFormulaJavaScript } from '../background/client/formulaJavaScript'
+import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
 
 describe('default stream layouts', () => {
     it('creates the same built-in layouts for a fresh runtime', () => {
@@ -75,8 +75,8 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const result = executeFormulaJavaScript(layout.formulaJavaScript!, { items })
-        const empty = executeFormulaJavaScript(layout.formulaJavaScript!, {})
+        const result = executeLayoutJavaScript(layout.formulaJavaScript!, { items })
+        const empty = executeLayoutJavaScript(layout.formulaJavaScript!, {})
 
         // ============================================================================
         // ASSERT
@@ -111,4 +111,37 @@ describe('default stream layouts', () => {
         expect(secondLayout.state?.standaloneTest).toBeUndefined()
         expect(secondWithRoles.roles).not.toContain('standalone-test')
     })
+    it('returns the bundled calculated values explicitly and retains conditional Hunting exports', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layouts = createInitialStreamState().layouts
+        const empty = { history: [] }
+        const hunt = { inventoryTime: 1, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 5, huntingDeltaWithMarkup: 6 }, inventorySessionSettings: { showMarkup: false }, loot: [], damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: { history: [{ time: 10 }, { time: 1 }] }, baseDPP: '2.8', fixedDPP: '' }
+        const cases: [string, any, string[]][] = [
+            ['hunt', hunt, ['huntingAvailable', 'huntingDelta', 'dpp', 'dps', 'lastKillLoot_', 'lastKillDmg', 'prevKillTime']],
+            ['globals', { global: [], raw: [] }, ['isAll', 'isMine', 'isPinned', 'list', 'filtered']],
+            ['history', {}, ['historyView']],
+            ['inventory', {}, ['inventoryRows']],
+            ['loot', { lootMode: 'solo', lootView: 'list', loot: [], kills: [], team: {} }, ['isSolo', 'isSoloList', 'total', 'soloTree', 'teamTable']],
+            ['skills', { skill: [] }, ['currentSortKey', 'sortedSkills', 'totalRow', 'sortIconName']],
+        ]
+        // ============================================================================
+        // ACT / ASSERT
+        // ============================================================================
+        for (const [id, context, expected] of cases) {
+            const source = layouts[`entropiaflow.${id}`].formulaJavaScript!
+            expect(source).toMatch(/return __layoutValues;\s*$/)
+            const result = Object.fromEntries(executeLayoutJavaScript(source, context).map(item => [item.name, item.value]))
+            expect(Object.keys(result)).toEqual(expect.arrayContaining(expected))
+            expect(result).not.toHaveProperty('pad')
+            expect(result).not.toHaveProperty('on')
+            expect(result).not.toHaveProperty('__layoutValues')
+        }
+        const noKill = Object.fromEntries(executeLayoutJavaScript(layouts['entropiaflow.hunt'].formulaJavaScript!, { ...hunt, killsStats: empty }).map(item => [item.name, item.value]))
+        expect(noKill).not.toHaveProperty('lastKillLoot_')
+        expect(noKill).not.toHaveProperty('prevKillTime')
+        expect(noKill.dps).toBe('0.0')
+    })
+
 })

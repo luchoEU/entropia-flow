@@ -1,3 +1,4 @@
+import { layoutEditorUrl } from './editorOpen';
 import { designSystemWindowOptions, designSystemWindowUrl, specificationWindowOptions } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
 import { sendInitMessageToWindow } from "./messages";
@@ -33,6 +34,8 @@ async function layoutChanged(pid: number, layoutId: string) {
 }
 
 function layoutClosed(pid: number) { usedLayouts.remove(pid); }
+function overlayFocused(pid: number) { usedLayouts.markFocused(pid); }
+function findOverlayForLayout(id: string, preferred?: number): number | undefined { return usedLayouts.find(id, preferred); }
 
 async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string) {
     const clientSettings = savedSettings ?? await readClientSettings();
@@ -53,9 +56,9 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string)
         (url, windowOptions) => Neutralino.window.create(url, windowOptions));
 }
 
-async function openLayoutEditorWindow(id: string, requestId?: string) {
+async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number) {
     const settings = await readClientSettings();
-    const url = `/layoutEditor.html?id=${encodeURIComponent(id)}${requestId ? `&openRequest=${encodeURIComponent(requestId)}` : ''}`;
+    const url = layoutEditorUrl(id, requestId, originPid);
     const options = withInspectorEnabled(specificationWindowOptions as any, settings);
     if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') await openMacEditorWindow(url, options);
     else await Neutralino.window.create(url, options);
@@ -162,6 +165,8 @@ export {
     snapshotOverlayWindows,
     sendUsedLayouts,
     identifyWindow,
+    overlayFocused,
+    findOverlayForLayout,
     layoutChanged,
     layoutClosed,
     withInspectorEnabled,

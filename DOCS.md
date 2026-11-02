@@ -171,6 +171,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/geminiModels.ts](win-client-app/src/geminiModels.ts) | Gemini model discovery and Settings selection state |
 | [win-client-app/src/geminiModels.test.ts](win-client-app/src/geminiModels.test.ts) | Model pagination, filtering, selection, and error recovery coverage |
 | [win-client-app/src/standaloneLayoutGemini.ts](win-client-app/src/standaloneLayoutGemini.ts) | Standalone layout agent model transport |
+| [win-client-app/src/standaloneLayoutPrompt.ts](win-client-app/src/standaloneLayoutPrompt.ts) | Standalone layout editing-model prompt |
+| [chrome-extension/src/view/services/streamLayoutPrompt.ts](chrome-extension/src/view/services/streamLayoutPrompt.ts) | Extension layout editing-model prompt |
 | [win-client-app/src/standaloneLayoutGemini.test.ts](win-client-app/src/standaloneLayoutGemini.test.ts) | Standalone model prompt and history action coverage |
 | [win-client-app/src/standaloneLayoutAgent.ts](win-client-app/src/standaloneLayoutAgent.ts) | Standalone layout conversation and result coordination |
 | [win-client-app/src/standaloneLayoutAgent.test.ts](win-client-app/src/standaloneLayoutAgent.test.ts) | Agent result, undo, and interruption coverage |

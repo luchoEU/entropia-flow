@@ -1,6 +1,7 @@
 jest.mock('./backgroundGetLogo', () => ({ getLogoUrl: () => '/logo.svg' }))
 
 import { StandaloneStream } from './standaloneStream'
+import { overviewRows } from './overviewVariables'
 import { createInitialStreamState } from './defaultLayouts'
 import InventoryStorage from '../background/inventory/inventoryStorage'
 import InventoryManager from '../background/inventory/inventory'
@@ -301,6 +302,63 @@ describe('standalone stream publisher', () => {
         expect(second).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'local', name: 'beta', value: 9 })]))
         expect(second.some(v => v.name === 'alpha')).toBe(false)
         expect(first).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'background', name: 'backDark', description: expect.any(String) })]))
+    })
+
+    it('labels only referenced layout and shared images in an independently opened overview', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        const state = createInitialStreamState()
+        const layout = { name: 'Images', author: '', lastModified: 0, backgroundType: 0, images: [{ id: 1, name: 'new', value: 'data:image/png;base64,AA==', description: 'Reset' }], htmlTemplate: '{{image.new}} {{img.new}} {{image.logoWhite}} {{image.missing}}' }
+        state.layouts.example = layout
+        api.loadStreamMock.mockResolvedValue(state)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), dark => dark ? 'white-logo' : 'black-logo', async () => {})
+        await stream.initialize()
+        stream.setOverviewLayouts(['example'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        const rows = overviewRows(layout, stream.overviewData('example'), stream.overviewVariables('example'))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'image.new', source: 'image', description: 'Reset' }),
+            expect.objectContaining({ name: 'img.new', source: 'image' }),
+            expect.objectContaining({ name: 'image.logoWhite', source: 'image', value: 'white-logo' }),
+            expect.objectContaining({ name: 'image.missing', source: '', value: 'Unavailable' })
+        ]))
+        expect(rows.some(row => row.name === 'img.logoBlack')).toBe(false)
+    })
+
+    it('labels module outputs with their originating module in the overview', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        const state = createInitialStreamState()
+        state.modules = [{ id: 'metrics', name: 'Metrics', dependencies: [], source: 'var total = 7;' }]
+        state.layouts.example = { name: 'Example', author: '', lastModified: 0, backgroundType: 0, formulaJavaScript: 'var localValue = 2;' }
+        api.loadStreamMock.mockResolvedValue(state)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        await stream.initialize(); stream.setOverviewLayouts(['example'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        const variables = stream.overviewVariables('example')!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'metrics.total', source: 'module:metrics' }), expect.objectContaining({ name: 'localValue', source: 'local' })]))
     })
 
 })

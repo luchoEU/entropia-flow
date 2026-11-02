@@ -12,6 +12,152 @@ import { evaluateSharedModules } from './sharedFormulaModules'
 import { renderHtmlTemplate } from '../../stream/template'
 
 describe('stream data builder temporal refresh', () => {
+    test('exposes layout and shared images under both namespaces to templates and calculations', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', images: [{ id: 1, name: 'new', value: 'local' }, { id: 2, name: 'logo', value: 'override' }], formulaJavaScript: 'var localResult = image.new; var legacyResult = img.new;', htmlTemplate: '{{image.new}} {{img.new}} {{image.logo}}', cssTemplate: 'url({{image.other}})' } }, modules: [{ id: 'metrics', name: 'Metrics', dependencies: [], source: 'var selected = image.other;' }] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'shared', getVariables: async () => [{ name: 'logo', value: 'shared', isImage: true }, { name: 'other', value: 'shared-other', isImage: true }] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        const local = renderData.layoutData.demo
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((renderData.commonData.metrics as any).selected).toBe('shared-other')
+        expect(renderHtmlTemplate('url({{image.other}})', { ...renderData.commonData, ...local })).toBe('url(shared-other)')
+        expect(local.localResult).toBe('local')
+        expect(local.legacyResult).toBe('local')
+        expect(local.image).toEqual(expect.objectContaining({ new: 'local', logo: 'override', other: 'shared-other' }))
+        expect(local.img).toEqual(expect.objectContaining({ new: 'local', logo: 'override', other: 'shared-other' }))
+        expect(renderHtmlTemplate('{{image.new}} {{img.new}} {{image.logo}}', { ...renderData.commonData, ...local })).toBe('local local override')
+    })
+    test('preserves conflicting image values and reports the namespace conflict', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', images: [{ id: 1, name: 'new', value: 'asset' }], state: { image: 'custom' } } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.demo.image).toBe('custom')
+        expect((renderData.layoutData.demo.img as any).new).toBe('asset')
+        expect(String(renderData.layoutData.demo.__imageNamespaceError)).toContain('image')
+    })
+    test('preserves a shared module named image and leaves the old image namespace usable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', images: [{ id: 1, name: 'new', value: 'asset' }], formulaJavaScript: 'var result = image.total;' } }, modules: [{ id: 'image', name: 'Existing module', dependencies: [], source: 'var total = 7;' }] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.commonData.image).toEqual({ total: 7 })
+        expect(renderData.layoutData.demo.result).toBe(7)
+        expect((renderData.layoutData.demo.img as any).new).toBe('asset')
+        expect(String(renderData.layoutData.demo.__imageNamespaceError)).toContain('image')
+    })
+    test('exports only properties explicitly returned by layout JavaScript', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { explicit: { name: 'Explicit', formulaJavaScript: 'const helper = input * 2; function internal() { return helper + 1; } const total = internal(); return { total };' }, legacy: { name: 'Legacy', formulaJavaScript: 'function helper() { return 4; } var result = helper();' }, empty: { name: 'Empty', formulaJavaScript: 'var hidden = 9; return {};' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'common', getVariables: async () => [{ name: 'input', value: 3 }] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['explicit', 'legacy', 'empty']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.layoutData.explicit.total).toBe(7)
+        expect(result.layoutVariables.explicit.map(v => v.name)).toEqual(['total'])
+        expect(result.renderData.layoutData.legacy.result).toBe(4)
+        expect(result.layoutVariables.empty).toEqual([])
+    })
+    test.each(['return null;', 'return [1];', 'return 3;', 'if (false) return {};'])('reports invalid explicit layout return: %s', async code => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: code } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(String(renderData.layoutData.demo.__layoutError)).toMatch(/return.*object/i)
+    })
+    test('preserves image aliases and explicit returns through export, import, and cloning', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = { name: 'Original', author: '', lastModified: 1, backgroundType: 0, images: [{ id: 1, name: 'new', value: 'asset' }], formulaJavaScript: 'const helper = 2; return { total: helper };', htmlTemplate: '{{image.new}} {{img.new}} {{total}}' }
+        const exported = savedToExportLayout(original)
+        const imported = exportToSavedLayout(exported)
+        const clone = { ...original, name: 'Clone' }
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { original, imported, clone }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['original', 'imported', 'clone']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(imported.formulaJavaScript).toBe(original.formulaJavaScript)
+        expect(imported.htmlTemplate).toBe(original.htmlTemplate)
+        for (const id of ['original', 'imported', 'clone']) {
+            const data = { ...result.renderData.commonData, ...result.renderData.layoutData[id] }
+            expect(renderHtmlTemplate(original.htmlTemplate, data)).toBe('asset asset 2')
+            expect(result.layoutVariables[id].map(v => v.name)).toEqual(['total'])
+        }
+    })
+    test('retains the originating module ID for shared exports', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [{ id: 'metrics', name: 'Metrics', dependencies: [], source: 'var total = 7;' }] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { sharedFormulaVariables } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sharedFormulaVariables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'metrics.total', value: 7, moduleId: 'metrics' })]))
+    })
     test('keeps selected editors, dashboard consumers, and extension previews current', async () => {
         // ============================================================================
         // ARRANGE

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { sendMessageToMain } from './messages';
+import { sendMessageToMain, sendOverviewRequest } from './messages';
 
 describe('window message queue', () => {
     it('writes rapid actions in their original order', async () => {
@@ -35,4 +35,21 @@ describe('window message queue', () => {
             (globalThis as any).NL_OS = originalOs;
         }
     });
+    it('coalesces repeated Mac overview requests into one per window', async () => {
+        // ARRANGE
+        const previous = (globalThis as any).Neutralino;
+        const originalOs = (globalThis as any).NL_OS;
+        const values = new Map<string, string>();
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => { values.set(key, value); }, getData: async () => '16522' } };
+        // ACT
+        try {
+            await sendOverviewRequest('first', 42);
+            await sendOverviewRequest('second', 42);
+            // ASSERT
+            expect([...values.keys()]).toEqual(['overview-request-42']);
+            expect(JSON.parse(values.get('overview-request-42')!).payload.id).toBe('second');
+        } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = originalOs; }
+    });
+
 });

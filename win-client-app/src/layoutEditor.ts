@@ -1,18 +1,17 @@
 import { createOverviewTable, highlightOverviewCode, overviewRows, type OverviewCode, type OverviewContent, type OverviewVariable } from '../../chrome-extension/src/stream/overviewVariables';
 import { readDebug } from './layoutDebug';
 import { setupLiveVoice } from './liveVoiceControl';
-import { applyDocumentTheme, buildClientTheme, themedSpecification, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
+import { applyDocumentTheme, buildClientTheme, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
 import { appendLayoutEditorHeading, setEditorReadonly, setOverviewTitle, setupLayoutWindowChrome } from './layoutWindowChrome';
-import { layoutOverview } from '../../chrome-extension/src/stream/layoutOverview';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
-import { flushWindowMessages, receiveUpdates, sendMessageToMain } from './messages';
+import { flushWindowMessages, receiveUpdates, sendMessageToMain, sendOverviewRequest } from './messages';
 import { STORE_SETTINGS } from './const';
 import { readClientSettings, withInspectorEnabled } from './clientSettings';
 import { closeEditorWindow, openMacEditorWindow } from './clientPlatform';
 import { editorOpenResultKey, requestEditorOpen } from './editorOpen';
-import { CloneOutcomeUnknown, OverviewClone } from './overviewClone';
-import { initMacMenu } from './macMenu';
+import { CloneOutcomeUnknown, OverviewClone, overlayCloneSwitchKey } from './overviewClone';
+import { initMacMenu, currentMacSession } from './macMenu';
 
 Neutralino.init();
 initMacMenu(false);
@@ -20,6 +19,8 @@ const params = new URLSearchParams(location.search);
 const id = params.get('id') ?? '';
 const chat = params.get('mode') === 'chat';
 const openRequest = params.get('openRequest');
+const originPid = Number(params.get('originPid'));
+const hasOrigin = Number.isSafeInteger(originPid) && originPid > 0;
 let openConfirmed = false;
 const native = {
     getData: (key: string) => Neutralino.storage.getData(key),
@@ -28,7 +29,7 @@ const native = {
 };
 const storage = new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
 const app = document.getElementById('app')!;
-let lastSpec: string | undefined;
+let nativeTitle = '';
 let currentTheme: ClientTheme | undefined;
 let stopThemeWatch: (() => void) | undefined;
 let localError = '';
@@ -143,8 +144,6 @@ function renderShell() {
             return { name: layout.name, description: layout.description ?? '' };
         });
         const cloneButton = button('Clone', () => clone.run());
-        cloneButton.dataset.editorClone = '';
-        cloneButton.hidden = true;
         const requestApi = {
             read: (key: string) => Neutralino.storage.getData(key),
             remove: (key: string) => Neutralino.storage.setData(key, null!),
@@ -165,17 +164,48 @@ function renderShell() {
             return copyId;
         }, copyId => requestEditorOpen(copyId, crypto.randomUUID(), {
             ...requestApi,
-            send: (copy, requestId) => sendMessageToMain('edit-layout', { id: copy, requestId }),
-        }), showError, busy => { cloneButton.disabled = busy; });
-        toolbar.append(button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })), cloneButton);
-        const frame = document.createElement('iframe'); frame.id = 'spec'; frame.title = 'Layout overview'; frame.setAttribute('sandbox', ''); app.append(frame);
+            send: (copy, requestId) => sendMessageToMain('edit-layout', { id: copy, requestId, originPid: hasOrigin ? originPid : undefined }),
+        }), showError, busy => { cloneButton.disabled = busy; }, async copy => {
+            if (!hasOrigin) return;
+            await requestEditorOpen(copy, crypto.randomUUID(), {
+                ...requestApi,
+                send: (next, requestId) => Neutralino.storage.setData(overlayCloneSwitchKey(originPid), JSON.stringify({ sourceId: id, id: next, requestId, deadline: Date.now() + 14000 })),
+            }, 15000, 'The associated overlay did not confirm the change.');
+        }, closeThisEditor);
+        const overlayButton = button('Overlay', async () => {
+            if (overlayButton.disabled) return;
+            overlayButton.disabled = true;
+            try {
+                await requestEditorOpen(id, crypto.randomUUID(), { ...requestApi,
+                    send: (layoutId, requestId) => sendMessageToMain('focus-or-open-layout-overlay', { id: layoutId, requestId, originPid: hasOrigin ? originPid : undefined }),
+                }, 15000, 'The overlay did not confirm it opened or received focus.');
+            } finally { overlayButton.disabled = false; }
+        });
+        const exportButton = button('Export', async () => {
+            const layout = (await storage.loadStream()).layouts[id];
+            if (!layout) throw new Error('This layout is no longer available.');
+            const blob = new Blob([await storage.exportLayout(id)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url;
+            link.download = `${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+        const trashButton = editControl(button('Move to trash', async () => {
+            if (trashButton.disabled) return;
+            trashButton.disabled = true;
+            try {
+                await requestEditorOpen(id, crypto.randomUUID(), { ...requestApi,
+                    send: (layoutId, requestId) => sendMessageToMain('delete-layout-from-overview', { id: layoutId, requestId }),
+                }, 15000, 'The trash action could not be confirmed. Check Trash before retrying.');
+                await closeThisEditor();
+            } finally { trashButton.disabled = false; }
+        }));
+        toolbar.append(overlayButton, cloneButton, exportButton, trashButton);
         app.classList.add('variables-overview');
-        const variablesFrame = document.createElement('iframe'); variablesFrame.id = 'overview-variables'; variablesFrame.title = 'Variables';
+        const variablesFrame = document.createElement('iframe'); variablesFrame.id = 'overview-variables'; variablesFrame.title = 'Layout overview sections';
         variablesFrame.setAttribute('sandbox', 'allow-scripts');
         const script = `const update = (${createOverviewTable.toString()})(document.getElementById('variables'), value => { parent.postMessage({type:'overview-copy', value}, '*'); return Promise.resolve(); });
             addEventListener('message', event => { if (event.source !== parent) return; if (event.data?.type === 'overview-rows' && Array.isArray(event.data.rows)) update(event.data.rows, event.data.code, event.data.content); if (event.data?.type === 'overview-theme' && event.data.variables) for (const [key, value] of Object.entries(event.data.variables)) if (/^--[a-z0-9-]+$/i.test(key) && typeof value === 'string') document.documentElement.style.setProperty(key, value); });
             parent.postMessage({type:'overview-ready'}, '*');`;
-        variablesFrame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px system-ui;color:var(--color-text,#e8edf5);background:var(--color-surface,#202d40)}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}button,summary{cursor:pointer}td button{margin-right:5px}details{margin:10px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}.token.comment{color:#9aabae}.token.keyword,.token.tag,.token.selector{color:#e795d0}.token.string,.token.attr-value{color:#a9d78b}.token.function,.token.property{color:#8fc8ef}.token.number{color:#e5b67f}</style></head><body><section id="variables"></section><script>${script}<\/script></body></html>`;
+        variablesFrame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px system-ui;color:var(--color-text,#e8edf5);background:var(--color-surface,#202d40)}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}button,summary{cursor:pointer}td button{margin-right:5px}details{margin:10px 0}summary{position:sticky;top:0;z-index:1;padding:6px 0;background:var(--color-surface,#202d40)}summary:focus-visible{outline:2px solid var(--color-accent,#a9cbff);outline-offset:2px}dl{display:grid;grid-template-columns:auto 1fr;gap:.4em 1em}dt{font-weight:bold}dd{margin:0;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}.token.comment{color:#9aabae}.token.keyword,.token.tag,.token.selector{color:#e795d0}.token.string,.token.attr-value{color:#a9d78b}.token.function,.token.property{color:#8fc8ef}.token.number{color:#e5b67f}</style></head><body><section id="variables"></section><script>${script}<\/script></body></html>`;
         app.append(variablesFrame);
         let currentRows: ReturnType<typeof overviewRows> = [];
         let currentCode: OverviewCode | undefined;
@@ -196,7 +226,14 @@ async function refresh() {
     if (chat) {
         document.title = `${layout.name} conversation`;
         document.getElementById('title')!.textContent = document.title;
-    } else setOverviewTitle(document, layout.name);
+    } else {
+        setOverviewTitle(document, layout.name);
+        if (nativeTitle !== document.title) {
+            const title = document.title;
+            await Neutralino.window.setTitle(title);
+            nativeTitle = title;
+        }
+    }
     if (!chat) stopVoice?.updateLayout({ name: layout.name, description: layout.description ?? '' });
     if (layout.readonly && !wasReadonly) stopVoice?.();
     wasReadonly = !!layout.readonly;
@@ -238,14 +275,20 @@ async function refresh() {
         } catch { /* Data is unavailable until the main process responds. */ }
         if (!closingEditor && !overviewRequestPending) {
             overviewRequestPending = true;
-            void sendMessageToMain('overview-data', { id, pid: Number(NL_PID) }).finally(() => { overviewRequestPending = false; }).catch(() => {});
+            void sendOverviewRequest(id, Number(NL_PID), currentMacSession()).finally(() => { overviewRequestPending = false; }).catch(() => {});
         }
-        const spec = layoutOverview(layout, overviewData, false, true);
+        if (overviewData?.__imageNamespaceError && !localError && status.state === 'ready') document.getElementById('status')!.textContent = `Error: ${overviewData.__imageNamespaceError}`;
         const rows = overviewRows(layout, overviewData, overviewVariables);
-        const content: OverviewContent = { images: layout.images ?? [], parameters: layout.parameters ?? [] };
+        const timestamp = Number(layout.lastModified);
+        const modified = Number.isFinite(timestamp) && timestamp > 0 && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleString() : 'Not specified';
+        const list = (items: string[] | undefined) => items?.filter(item => typeof item === 'string' && item.trim()).join(', ') || 'Not specified';
+        const content: OverviewContent = { information: {
+            description: layout.description?.trim() || 'Describe the goal, data to show, and appearance in chat or voice.',
+            author: layout.author?.trim() || 'Not specified', lastModified: modified, roles: list(layout.roles),
+            font: 'Cannot be determined', dependencies: list(layout.dependencies),
+        }, images: layout.images ?? [], parameters: layout.parameters ?? [] };
         const rowsKey = JSON.stringify([rows, content, layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate]);
         if (rowsKey !== lastRows) { lastRows = rowsKey; updateOverviewTable?.(rows, highlightOverviewCode(layout), content); }
-        if (spec !== lastSpec) { lastSpec = spec; (document.getElementById('spec') as HTMLIFrameElement).srcdoc = currentTheme ? themedSpecification(spec, currentTheme) : spec; }
     }
     if (!openConfirmed && openRequest && /^[a-f0-9-]{36}$/.test(openRequest)) {
         await Neutralino.storage.setData(editorOpenResultKey(openRequest), JSON.stringify({ ok: true }));
@@ -258,7 +301,6 @@ Neutralino.events.on('ready', () => {
         currentTheme = buildClientTheme(state, id);
         applyDocumentTheme(document, currentTheme);
         updateOverviewTheme?.(currentTheme);
-        lastSpec = undefined;
         void refresh().catch(showError);
     }, showError);
     void refresh().catch(showError);

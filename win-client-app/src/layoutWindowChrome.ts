@@ -30,15 +30,14 @@ export function designSystemHistoryButtons(doc: Document, onAction: (command: st
 /** Hide editing controls and announce the read-only state without affecting viewing. */
 export function setEditorReadonly(root: ParentNode, readonly: boolean): void {
     for (const element of Array.from(root.querySelectorAll<HTMLElement>('[data-editor-edit]'))) element.hidden = readonly;
-    for (const element of Array.from(root.querySelectorAll<HTMLElement>('[data-editor-clone]'))) element.hidden = !readonly;
     const notice = root.querySelector<HTMLElement>('[data-editor-readonly]');
     if (notice) notice.hidden = !readonly;
 }
 
 export function setOverviewTitle(doc: Document, name: string): void {
-    doc.title = name;
+    doc.title = `${name} Overview`;
     const dragRegion = doc.getElementById('spec-drag-region');
-    if (dragRegion) dragRegion.textContent = name;
+    if (dragRegion) dragRegion.textContent = doc.title;
 }
 
 /** Conversation windows have a heading; the overview already has a title bar. */

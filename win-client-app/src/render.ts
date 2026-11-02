@@ -17,7 +17,8 @@ import { setupWindowHoverControls } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
 import { nextBackgroundType, reconcilePendingBackgroundTypes, setPendingBackgroundType } from "./windowBackgroundState";
 import { recordLayoutTiming } from './layoutTiming';
-import { openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState } from './overviewControl';
@@ -92,7 +93,7 @@ async function openManagedEditor(id: string) {
         _manageNotice = '';
         await openEditorForSelection(id, {
             open: layoutId => requestEditorOpen(layoutId, crypto.randomUUID(), {
-                send: (layoutId, requestId) => sendMessageToMain('edit-layout', { id: layoutId, requestId }, 'entropia-flow-client'),
+                send: (layoutId, requestId) => sendMessageToMain('edit-layout', { id: layoutId, requestId, originPid: Number(NL_PID) }, 'entropia-flow-client'),
                 read: key => Neutralino.storage.getData(key),
                 remove: key => Neutralino.storage.setData(key, null!),
                 sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
@@ -309,7 +310,7 @@ let _lastData: StreamWindowRenderData = {
                 // version, so we must stop propagation explicitly.
                 container.addEventListener('pointerdown', (e) => e.stopPropagation())
 
-                container.querySelector('[data-manage-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(true); });
+                container.querySelector('[data-trash-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(true); });
                 container.querySelector('[data-back-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(false); });
                 container.querySelector('[data-create-layout]')?.addEventListener('click', event => { event.stopPropagation(); void managementCommand('create-layout-editor', {}, 'entropia-flow-client'); });
                 container.querySelector('[data-import-layout]')?.addEventListener('click', event => { event.stopPropagation(); void importManagedLayout(); });
@@ -543,7 +544,7 @@ function _setupButtons() {
         overviewOpening = true;
         updateOverviewControl();
         void openCurrentOverview(id, layoutId => requestEditorOpen(layoutId, crypto.randomUUID(), {
-            send: (layout, requestId) => sendMessageToMain('edit-layout', { id: layout, requestId }, 'entropia-flow-client'),
+            send: (layout, requestId) => sendMessageToMain('edit-layout', { id: layout, requestId, originPid: Number(NL_PID) }, 'entropia-flow-client'),
             read: key => Neutralino.storage.getData(key),
             remove: key => Neutralino.storage.setData(key, null!),
             sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
@@ -774,7 +775,11 @@ function streamChanged(payload: any) {
     }
     if (payload.layouts) _lastData.layouts = replaceRemoteLayouts(_lastData.layouts, payload.layouts);
     receive(payload);
-    if (payload.layouts) _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);
+    if (payload.layouts) {
+        const previous = _layoutId;
+        _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);
+        if (previous !== _layoutId && _storeReady) void storeWindowData().catch(error => console.warn('Could not save fallback layout', error));
+    }
     if (_availability.waiting) void renderWaiting();
     else void render({ layoutId: _layoutId, minimized: _minimized });
     } finally { if (_standaloneMenu) recordLayoutTiming('overlay.receive', performance.now() - started); }
@@ -858,8 +863,61 @@ function switchMinimized() {
     render({ layoutId: _layoutId, minimized: _minimized });
 }
 
+let cloneSwitchPolling = false;
+async function pollCloneSwitch(): Promise<void> {
+    if (cloneSwitchPolling) return;
+    cloneSwitchPolling = true;
+    const key = overlayCloneSwitchKey(Number(NL_PID));
+    try {
+        let raw: string;
+        try { raw = await Neutralino.storage.getData(key); } catch { return; }
+        if (!raw) return;
+        const request = JSON.parse(raw) as { sourceId: string; id: string; requestId: string; deadline: number };
+        if (typeof request.sourceId !== 'string' || typeof request.id !== 'string' || !/^[a-f0-9-]{36}$/.test(request.requestId)) {
+            await Neutralino.storage.setData(key, null!); return;
+        }
+        const decision = decideOverlayCloneSwitch(request, _layoutId, !!_lastData.layouts[request.id]);
+        if (decision === 'pending' && Date.now() < request.deadline) return;
+        await Neutralino.storage.setData(key, null!);
+        if (decision === 'select') {
+            selectLayout(request.id);
+            await Neutralino.storage.setData(editorOpenResultKey(request.requestId), JSON.stringify({ ok: true }));
+        } else {
+            const error = decision === 'changed' ? 'The associated overlay changed layouts before the copy was selected.' : 'The copy did not become available in the associated overlay.';
+            await Neutralino.storage.setData(editorOpenResultKey(request.requestId), JSON.stringify({ error }));
+        }
+    } catch (error) { console.error('Could not process clone selection', error); }
+    finally { cloneSwitchPolling = false; }
+}
+
+let overlayFocusPolling = false;
+async function pollOverlayFocus(): Promise<void> {
+    if (overlayFocusPolling) return;
+    overlayFocusPolling = true;
+    const key = overlayFocusKey(Number(NL_PID));
+    try {
+        let raw: string;
+        try { raw = await Neutralino.storage.getData(key); } catch { return; }
+        if (!raw) return;
+        const request = JSON.parse(raw) as { id: string; requestId: string };
+        await Neutralino.storage.setData(key, null!);
+        if (typeof request.id !== 'string' || !/^[a-f0-9-]{36}$/.test(request.requestId)) return;
+        try {
+            if (_layoutId !== request.id) throw new Error('The overlay changed layouts before it could be focused.');
+            await Neutralino.window.show(); await Neutralino.window.focus();
+            await Neutralino.storage.setData(editorOpenResultKey(request.requestId), JSON.stringify({ ok: true }));
+        } catch (error) {
+            await Neutralino.storage.setData(editorOpenResultKey(request.requestId), JSON.stringify({ error: error instanceof Error ? error.message : 'Could not focus the overlay.' }));
+        }
+    } catch (error) { console.error('Could not process overlay focus', error); }
+    finally { overlayFocusPolling = false; }
+}
+window.addEventListener('focus', () => { void sendMessageToMain('overlay-focused', { pid: Number(NL_PID) }).catch(() => {}); });
+
 document.addEventListener("DOMContentLoaded", async function () {
     _setupButtons();
+    const cloneSwitchTimer = setInterval(() => { void pollCloneSwitch(); void pollOverlayFocus(); }, 250);
+    window.addEventListener('beforeunload', () => clearInterval(cloneSwitchTimer), { once: true });
     
     // Load initialization data
     const initKey = interpolate(STORE_INIT, NL_PID);

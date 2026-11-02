@@ -1,6 +1,24 @@
+import { buildLayoutEditingPrompt } from './streamLayoutPrompt'
 import { extractVarsFromRenderData, describeVariableTypes, parseAgentResponse, validateFormulaJavaScript } from './streamAgentService'
 
 describe('streamAgentService', () => {
+    it('guides new layouts toward explicit returns and preserves legacy outputs', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { name: 'Example', author: '', lastModified: 0, backgroundType: 0 } as any
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const prompt = buildLayoutEditingPrompt(layout, '- input (number)')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(prompt).toContain('return { total: helper }')
+        expect(prompt).toContain('preserve its exposed values')
+        expect(prompt).toContain('{{image.name}}')
+        expect(prompt).toContain('- input (number)')
+    })
     describe('extractVarsFromRenderData', () => {
         it('should correctly flatten nested data fields into dot-notated variables', () => {
             // ============================================================================
@@ -101,6 +119,20 @@ describe('streamAgentService', () => {
     })
 
     describe('validateFormulaJavaScript', () => {
+        it('accepts an explicit layout return object', () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const code = 'const helper = 2; return { total: helper };'
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const validate = () => validateFormulaJavaScript(code)
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(validate).not.toThrow()
+        })
         it('should not throw an error for valid JavaScript code', () => {
             // ============================================================================
             // ARRANGE

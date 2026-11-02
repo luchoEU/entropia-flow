@@ -37,10 +37,8 @@ body.design-chat #design-messages { height: calc(100vh - 220px); min-height: 120
 #status:empty { min-height: 0; }
 
 /* Read-only editor controls stay hidden even when the active theme styles buttons or toolbars. */
-[data-editor-edit][hidden], [data-editor-clone][hidden] { display: none !important; }
+[data-editor-edit][hidden] { display: none !important; }
 
-/* The sandboxed description and the interactive variables table share the overview. */
+/* All overview sections share one scrollable sandbox. */
 .spec-overlay #app.variables-overview { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
-.spec-overlay #spec { height: 130px; }
 #overview-variables { width: 100%; flex: 1 1 0; min-height: 0; border: 0; }
-.spec-overlay #spec { flex: 0 0 130px; }

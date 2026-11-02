@@ -2,7 +2,18 @@ import { sendMessageToMain } from './messages';
 
 const stateKey = 'mac-menu-state';
 const maxAge = 5000;
-type MenuState = { time: number; signIn: boolean };
+type MenuState = { time: number; signIn: boolean; session?: string };
+const mainSession = crypto.randomUUID();
+let observedSession: string | undefined;
+export const macSession = () => mainSession;
+export const currentMacSession = () => observedSession;
+export const validMenuSession = (received: unknown, current: string) => typeof received === 'string' && received === current;
+export const validOverviewRequest = (payload: any, current: string, now: number) => validMenuSession(payload?.session, current) && Number.isFinite(payload?.time) && payload.time <= now && now - payload.time <= 5000;
+export function selectWindowMessages(keys: string[], mac: boolean): string[] {
+    const messages = keys.filter(key => key.startsWith('message-')).sort();
+    if (!mac) return messages;
+    return [...keys.filter(key => key.startsWith('mac-command-')).sort(), ...keys.filter(key => key.startsWith('overview-request-')).sort().slice(0, 25), ...messages.slice(0, 25)];
+}
 const commands = ['NEW', 'SETTINGS', 'SIGN_IN', 'VERSION', 'QUIT'];
 export async function dispatchMacMenuCommand(os: string, command: unknown, run: (command: string) => Promise<void>): Promise<boolean> {
     if (os !== 'Darwin' || typeof command !== 'string' || !commands.includes(command)) return false;
@@ -24,16 +35,23 @@ export function initMacMenu(main: boolean, signIn: () => boolean = () => false):
     target.__flowMenuCommand = (command: string) => {
         if (!commands.includes(command) || !target.__flowMenuState.available) return;
         if (command === 'SIGN_IN' && !target.__flowMenuState.signIn) return;
-        void sendMessageToMain('mac-menu-command', { command }).catch(() => { target.__flowMenuState = { available: false, signIn: false }; });
+        void sendMessageToMain('mac-menu-command', { command, session: observedSession }).catch(() => {
+            target.__flowMenuState = { available: false, signIn: false };
+            void Neutralino.os.showMessageBox('Client action failed', 'The client could not receive this command. Please retry.', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
+        });
     };
     let busy = false;
     const update = async () => {
         if (busy) return;
         busy = true;
         try {
-            if (main) await Neutralino.storage.setData(stateKey, JSON.stringify({ time: Date.now(), signIn: signIn() }));
-            target.__flowMenuState = menuAvailability(await Neutralino.storage.getData(stateKey));
-        } catch { target.__flowMenuState = { available: false, signIn: false }; }
+            if (main) await Neutralino.storage.setData(stateKey, JSON.stringify({ time: Date.now(), signIn: signIn(), session: mainSession }));
+            const value = await Neutralino.storage.getData(stateKey);
+            target.__flowMenuState = menuAvailability(value);
+            const state = JSON.parse(value) as MenuState;
+            observedSession = target.__flowMenuState.available && typeof state.session === 'string' ? state.session : undefined;
+            if (!observedSession) target.__flowMenuState = { available: false, signIn: false };
+        } catch { observedSession = undefined; target.__flowMenuState = { available: false, signIn: false }; }
         finally { busy = false; }
     };
     Neutralino.events.on('ready', () => { void update(); window.setInterval(() => { void update(); }, 1000); });

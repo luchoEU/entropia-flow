@@ -24,8 +24,10 @@ describe('layout menu rendering', () => {
         expect(rows.map((row: any) => row.querySelector('.menu-item-name')?.textContent)).toEqual(['Custom', 'Built in']);
         expect(rows.every((row: any) => !row.querySelector('[data-edit], [data-clone], [data-export], [data-delete]'))).toBe(true);
         expect(rows[0].querySelector('[data-fav]')?.getAttribute('data-fav')).toBe('custom');
-        expect(dom.window.document.querySelector('[data-manage-layouts]')).not.toBeNull();
-        expect(dom.window.document.querySelector('[data-create-layout]')).toBeNull();
+        expect(dom.window.document.querySelector('[data-manage-layouts]')).toBeNull();
+        expect(dom.window.document.querySelector('[data-create-layout]')).not.toBeNull();
+        expect(dom.window.document.querySelector('[data-import-layout]')).not.toBeNull();
+        expect(dom.window.document.querySelector('[data-trash-layouts]')).not.toBeNull();
         dom.window.close();
     });
 
@@ -47,12 +49,12 @@ describe('layout menu rendering', () => {
         const extension = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData(state, data, false)));
         const standalone = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData(state, data, true)));
         const doc = standalone.window.document;
-        const shortcuts = [...doc.querySelectorAll('[data-manage-layouts], [data-design-systems]')];
+        const shortcuts = [...doc.querySelectorAll('[data-create-layout], [data-import-layout], [data-trash-layouts], [data-design-systems]')];
         shortcuts.forEach((element: Element) => element.remove());
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(shortcuts).toHaveLength(2);
+        expect(shortcuts).toHaveLength(4);
         expect(doc.querySelector('.menu-container')?.outerHTML).toBe(extension.window.document.querySelector('.menu-container')?.outerHTML);
         expect([...doc.querySelectorAll('[data-layout]')].map((item: Element) => item.getAttribute('data-layout'))).toEqual(['hunt', 'all']);
         expect(doc.querySelector('[data-role="hunter"]')?.classList.contains('active')).toBe(true);
@@ -60,82 +62,26 @@ describe('layout menu rendering', () => {
         standalone.window.close(); extension.window.close();
     });
 
-    it('shows management rows and appropriate icon actions including trash', () => {
+    it('shows only trash actions in the trash view, including an empty state', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const Mustache = require('../../chrome-extension/node_modules/mustache');
         const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-        const data = { layouts: { builtIn: { name: 'Built in', readonly: true, roles: ['trader'] }, custom: { name: 'Custom' } }, trashLayouts: { old: { name: 'Old layout' } } };
+        const data = { layouts: { custom: { name: 'Custom' } }, trashLayouts: { old: { name: 'Old layout' } } };
         // ============================================================================
         // ACT
         // ============================================================================
-        const menu = buildMenuData({ activeRole: 'hunter', searchQuery: '', managing: true }, data, true);
-        const dom = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, menu));
-        const doc = dom.window.document;
-        const builtin = doc.querySelector('[data-manage-row="builtIn"]');
-        const custom = doc.querySelector('[data-manage-row="custom"]');
-        const trashed = doc.querySelector('[data-trash-row="old"]');
+        const doc = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'all', searchQuery: '', managing: true }, data, true))).window.document;
+        const empty = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'all', searchQuery: '', managing: true }, { layouts: {}, trashLayouts: {} }, true))).window.document;
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(doc.querySelector('[data-back-layouts]')).not.toBeNull();
-        expect(doc.querySelector('[data-create-layout]')).not.toBeNull();
-        expect(doc.querySelector('[data-import-layout]')).not.toBeNull();
-        expect(builtin.querySelector('[data-view="builtIn"]')).not.toBeNull();
-        expect(builtin.querySelector('[data-view="builtIn"] .icon-document[aria-hidden="true"]')).not.toBeNull();
-        expect(builtin.querySelector('[data-delete]')).toBeNull();
-        expect(builtin.querySelector('[data-edit]')).toBeNull();
-        for (const action of ['open', 'edit', 'clone', 'export', 'delete']) {
-            const button = custom.querySelector(`[data-${action}="custom"]`);
-            expect(button?.getAttribute('aria-label')).toBeTruthy();
-            expect(button?.getAttribute('title')).toBeTruthy();
-            expect(button?.classList.contains('menu-icon-action')).toBe(true);
-            expect(button?.querySelector('[aria-hidden="true"]')).not.toBeNull();
-        }
-        expect(trashed.querySelector('[data-restore="old"]')).not.toBeNull();
-        expect(trashed.querySelector('[data-purge="old"]')).not.toBeNull();
-        dom.window.close();
-    });
-
-    it('preserves management actions and labels through the overlay renderer', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-        const dom = new JSDOM('<div id="stream"></div>');
-        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
-        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
-        const previousAnimationFrame = globalThis.requestAnimationFrame;
-        for (const name of names) (globalThis as any)[name] = dom.window[name];
-        globalThis.requestAnimationFrame = () => 0;
-        try {
-            const { render } = await import('../../chrome-extension/src/stream/clientRender');
-            const data = buildMenuData({ activeRole: 'all', searchQuery: '', managing: true }, {
-                layouts: { custom: { name: 'My layout' }, builtin: { name: 'Built in', readonly: true } }, trashLayouts: { old: { name: 'Old' } }, menuSize: { width: 720, height: 560 },
-            }, true);
-            // ============================================================================
-            // ACT
-            // ============================================================================
-            await render({ data, layout: { htmlTemplate: MENU_HTML_TEMPLATE, cssTemplate: '' } } as any, () => {});
-            // ============================================================================
-            // ASSERT
-            // ============================================================================
-            expect(document.querySelector('[data-edit="custom"]')?.getAttribute('aria-label')).toBe('Edit My layout');
-            expect(document.querySelector('[data-view="builtin"] .icon-document[aria-hidden="true"]')).not.toBeNull();
-            expect(document.querySelector('[data-purge="old"]')?.getAttribute('title')).toBe('Permanently delete Old');
-            expect(document.querySelector('[data-import-layout]')?.textContent).toBe('Import');
-            expect((document.querySelector('.menu-container') as HTMLElement).style.width).toBe('720px');
-            expect((document.querySelector('.menu-container') as HTMLElement).style.height).toBe('560px');
-        } finally {
-            for (const name of names) {
-                const value = previous.get(name);
-                if (value === undefined) delete (globalThis as any)[name];
-                else (globalThis as any)[name] = value;
-            }
-            globalThis.requestAnimationFrame = previousAnimationFrame;
-            dom.window.close();
-        }
+        expect(doc.querySelector('[data-manage-row]')).toBeNull();
+        expect(doc.querySelector('[data-restore="old"]')).not.toBeNull();
+        expect(doc.querySelector('[data-purge="old"]')).not.toBeNull();
+        expect(empty.body.textContent).toContain('Trash is empty');
     });
 
     it('keeps management search independent of the chooser search and role', () => {

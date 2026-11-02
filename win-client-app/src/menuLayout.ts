@@ -20,8 +20,8 @@ export function resolveAvailableLayout(id: string, layouts: Record<string, unkno
 export const MENU_HTML_TEMPLATE = `
 <div class="menu-container flow-panel flow-text" {{#hasMenuSize}}style="width: {{menuWidth}}px; height: {{menuHeight}}px; min-height: 0; max-height: none;"{{/hasMenuSize}}>
   <div class="menu-header">
-    {{#standalone}}{{#choosing}}<button class="menu-item-action" data-manage-layouts>Manage layouts</button><button class="menu-item-action" data-design-systems>Design systems</button>{{/choosing}}{{/standalone}}
-    {{#managing}}<div class="manage-toolbar"><button data-back-layouts>← Back</button><button data-create-layout>New layout</button><button data-import-layout>Import</button></div>{{/managing}}
+    {{#standalone}}{{#choosing}}<button class="menu-item-action" data-create-layout>New layout</button><button class="menu-item-action" data-import-layout>Import</button><button class="menu-item-action" data-trash-layouts>Trash</button><button class="menu-item-action" data-design-systems>Design systems</button>{{/choosing}}{{/standalone}}
+    {{#managing}}<div class="manage-toolbar"><button data-back-layouts>← Back</button><strong>Trash</strong></div>{{/managing}}
     {{#designing}}<div class="manage-toolbar"><button data-back-designs>← Back</button><button data-design-create>New design system</button><button data-design-import>Import</button></div>{{/designing}}
     <input class="menu-search flow-text" type="text" aria-label="{{#designing}}Filter design systems{{/designing}}{{^designing}}Filter layouts{{/designing}}" placeholder="{{#designing}}Filter design systems...{{/designing}}{{^designing}}Filter layouts...{{/designing}}" value="{{searchQuery}}">
   </div>
@@ -39,16 +39,6 @@ export const MENU_HTML_TEMPLATE = `
   {{#managing}}
   <div class="menu-body manage-body">
     <div class="manage-status" role="status" aria-live="polite">{{notice}}</div>
-    <div class="manage-list">
-    {{#layouts}}<div class="manage-row" data-manage-row="{{id}}"><span class="manage-name">{{name}}{{#readonly}} · built-in{{/readonly}}</span><span class="manage-actions">
-      <button class="menu-item-fav menu-icon-action" data-open="{{id}}" aria-label="Open {{name}} overlay" title="Open {{name}} overlay"><span aria-hidden="true">&#8599;</span></button>
-      {{#readonly}}<button class="menu-item-fav menu-icon-action" data-view="{{id}}" aria-label="View {{name}} overview" title="View {{name}} overview"><span class="icon-document" aria-hidden="true"></span></button>{{/readonly}}
-      {{^readonly}}<button class="menu-item-fav menu-icon-action" data-edit="{{id}}" aria-label="Edit {{name}}" title="Edit {{name}}"><span aria-hidden="true">&#9998;&#65038;</span></button>{{/readonly}}
-      <button class="menu-item-fav menu-icon-action" data-clone="{{id}}" aria-label="Clone {{name}}" title="Clone {{name}}"><span aria-hidden="true">&#10697;</span></button>
-      <button class="menu-item-fav menu-icon-action" data-export="{{id}}" aria-label="Export {{name}}" title="Export {{name}}"><span aria-hidden="true">&#8681;</span></button>
-      {{^readonly}}<button class="menu-item-fav menu-icon-action" data-delete="{{id}}" aria-label="Move {{name}} to trash" title="Move {{name}} to trash"><span aria-hidden="true">&#128465;&#65038;</span></button>{{/readonly}}
-    </span></div>{{/layouts}}
-    </div>
     {{#hasTrash}}<div class="trash-heading">Trash</div><div class="manage-list">
     {{#trash}}<div class="manage-row" data-trash-row="{{id}}"><span class="manage-name">{{name}}</span><span class="manage-actions">
       <button class="menu-item-fav menu-icon-action" data-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}"><span aria-hidden="true">&#8630;</span></button>
@@ -56,6 +46,7 @@ export const MENU_HTML_TEMPLATE = `
     </span></div>{{/trash}}
     {{^trash}}<div class="manage-empty">No matching trashed layouts</div>{{/trash}}
     </div>{{/hasTrash}}
+    {{^hasTrash}}<div class="manage-empty">Trash is empty</div>{{/hasTrash}}
   </div>
   {{/managing}}
   {{#designing}}

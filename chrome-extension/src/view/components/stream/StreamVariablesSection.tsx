@@ -1,7 +1,7 @@
 import React from 'react'
 import { STREAM_TABULAR_VARIABLES } from '../../application/state/stream'
 import { streamVariablesItemsAtom } from '../../application/atoms/streamTables'
-import { streamVariablesConfig } from '../../application/configs/streamTableConfigs'
+import { streamVariablesConfig, variableSourceLabel } from '../../application/configs/streamTableConfigs'
 import { JotaiSortableTableSection } from '../common/jotai/JotaiSortableTableSection'
 
 const moduleConfig = {
@@ -9,8 +9,8 @@ const moduleConfig = {
     title: 'Module variables',
     columns: streamVariablesConfig.columns.map(column => column.id === 'source' ? {
         ...column,
-        sortAccessor: (item: { source: string, isSelectedModuleVariable?: boolean }) => item.source === 'formula'
-            ? (item.isSelectedModuleVariable ? '0' : '1') : `2${item.source}`
+        sortAccessor: (item: { source: string, moduleId?: string, isSelectedModuleVariable?: boolean }) =>
+            `${item.isSelectedModuleVariable ? '0' : item.source === 'formula' ? '1' : '2'}${variableSourceLabel(item)}`
     } : column)
 }
 

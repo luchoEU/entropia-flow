@@ -252,7 +252,7 @@ describe('shared formula module screens', () => {
         // ACT
         // ============================================================================
         act(() => {
-            store.set(streamVariablesAtom, { single: { inventory: [{ name: 'uniqueInventoryValue', value: 5 }], formula: [{ name: 'dep', value: { total: 3 } }, { name: 'dep.total', value: 3 }] }, temporal: {} })
+            store.set(streamVariablesAtom, { single: { inventory: [{ name: 'uniqueInventoryValue', value: 5 }], formula: [{ name: 'dep', value: { total: 3 }, moduleId: 'dep' }, { name: 'dep.total', value: 3, moduleId: 'dep' }] }, temporal: {} })
             store.set(streamRenderDataAtom, { commonData: { uniqueInventoryValue: 5, dep: { total: 3 } }, layoutData: {}, layouts: {} })
         })
         // ============================================================================
@@ -261,7 +261,7 @@ describe('shared formula module screens', () => {
         expect(screen.getByText('uniqueInventoryValue')).toBeTruthy()
         expect(screen.getByText('dep')).toBeTruthy()
         expect(screen.getByText('dep.total')).toBeTruthy()
-        expect(screen.getAllByText('local').length).toBeGreaterThan(0)
+        expect(screen.getAllByText('module:dep').length).toBeGreaterThan(0)
         expect(screen.getByText('{"total":3}')).toBeTruthy()
     })
 
@@ -275,7 +275,7 @@ describe('shared formula module screens', () => {
         // ACT
         // ============================================================================
         act(() => {
-            store.set(streamVariablesAtom, { single: { background: Object.entries(commonValues).map(([name, value]) => ({ name, value })), formula: [{ name: 'testModule', value: { loot: 42 } }, { name: 'testModule.loot', value: 42 }, { name: 'loot', value: 42, isSelectedModuleVariable: true }] }, temporal: {} })
+            store.set(streamVariablesAtom, { single: { background: Object.entries(commonValues).map(([name, value]) => ({ name, value })), formula: [{ name: 'testModule', value: { loot: 42 }, moduleId: 'testModule' }, { name: 'testModule.loot', value: 42, moduleId: 'testModule' }, { name: 'loot', value: 42, isSelectedModuleVariable: true, moduleId: 'testModule' }] }, temporal: {} })
             store.set(streamRenderDataAtom, { commonData: { ...commonValues, testModule: { loot: 42 } }, layoutData: {}, layouts: {} })
         })
         // ============================================================================
@@ -283,7 +283,7 @@ describe('shared formula module screens', () => {
         // ============================================================================
         expect(screen.getByText('loot')).toBeTruthy()
         expect(screen.getAllByText('42').length).toBeGreaterThan(0)
-        expect(screen.getAllByText('local').length).toBeGreaterThan(0)
+        expect(screen.getAllByText('module:testModule').length).toBeGreaterThan(0)
     })
 
     it('shows an exported variable from the background stream calculation', async () => {
@@ -315,7 +315,7 @@ describe('shared formula module screens', () => {
         expect(send).toHaveBeenCalledWith('testModule')
         expect(rows.getByText('loot')).toBeTruthy()
         expect(rows.getAllByText('42').length).toBeGreaterThan(0)
-        expect(rows.getAllByText('local').length).toBeGreaterThan(0)
+        expect(rows.getAllByText('module:testModule').length).toBeGreaterThan(0)
         expect(renderData.commonData.testModule).toEqual({ loot: 42 })
     })
 
@@ -324,7 +324,7 @@ describe('shared formula module screens', () => {
         // ARRANGE
         // ============================================================================
         const store = createStore()
-        store.set(streamVariablesAtom, { single: { formula: [{ name: 'testModule', value: { loot: 42 } }, { name: 'testModule.loot', value: 42 }, { name: 'loot', value: 42, isSelectedModuleVariable: true }] }, temporal: {} })
+        store.set(streamVariablesAtom, { single: { formula: [{ name: 'testModule', value: { loot: 42 }, moduleId: 'testModule' }, { name: 'testModule.loot', value: 42, moduleId: 'testModule' }, { name: 'loot', value: 42, isSelectedModuleVariable: true, moduleId: 'testModule' }] }, temporal: {} })
         store.set(streamRenderDataAtom, { commonData: { testModule: { loot: 42 } }, layoutData: {}, layouts: {} })
         // ============================================================================
         // ACT

@@ -14,7 +14,7 @@ import { StreamStateIn } from "../../view/application/state/stream";
 import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
 import { initialSharedModules } from "../../stream/defaultFormulaModules";
-import { executeFormulaJavaScript } from "./formulaJavaScript";
+import { executeLayoutJavaScript } from "./formulaJavaScript";
 import { evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
 import { SettingsState } from "../../view/application/state/settings";
 import { commonVariableRows, usesCommonVariables } from '../../stream/data';
@@ -291,7 +291,10 @@ class StreamDataBuilder {
     private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[], layoutVariables: Record<string, StreamStateVariable[]> }> {
         const vars = Object.values(variables.single).flat();
         const data = Object.fromEntries(vars.filter(v => !v.isImage).map(v => [v.name, v.value]));
-        data.img = Object.fromEntries(vars.filter(v => v.isImage).map(v => [v.name, v.value]));
+        const sharedImages = Object.fromEntries(Object.entries(variables.single).filter(([source]) => source !== 'layout').flatMap(([, entries]) => entries.filter(v => v.isImage).map(v => [v.name, v.value])));
+        data.img = sharedImages;
+        const commonImageConflict = Object.prototype.hasOwnProperty.call(data, 'image') || (this._builderState.modules ?? []).some(module => module.id === 'image');
+        if (!commonImageConflict) data.image = sharedImages;
         const tObj = Object.fromEntries(Object.values(variables.temporal).flat().map(v => [v.name, v.value]))
         const layoutsToRender: StreamRenderLayoutSet = Object.fromEntries(Object.entries(layouts).map(([k, v]) => [k, savedToRenderLayout(v)]));
 
@@ -308,10 +311,11 @@ class StreamDataBuilder {
         commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
         const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal: this.signal, timing: this.timing, trustedPlainContext: this.trustedPlainContext });
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
+        const sharedImageConflict = commonImageConflict || Object.prototype.hasOwnProperty.call(moduleResults.outputs, 'image');
         const sharedFormulaVariables: StreamStateVariable[] = Object.entries(moduleResults.outputs).flatMap(([id, value]) => [
-            { name: id, value },
+            { name: id, value, moduleId: id },
             ...(value && typeof value === 'object' && !Array.isArray(value)
-                ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested })) : [])
+                ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested, moduleId: id })) : [])
         ]);
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
         let rows: { name: string; value: string }[] | undefined
@@ -328,7 +332,9 @@ class StreamDataBuilder {
             const parameters = Object.fromEntries(layout.parameters?.map(v => [v.name, v.value]) ?? []);
             const state = layout.state ?? {};
             const backDark = getBackgroundSpec(layout.backgroundType)?.dark ?? false;
-            const backComputed = computeFormulas({ ...commonData, backDark, ...backDarkFormulaObj, ...parameters, ...state }, tObj);
+            const imageAssets = { ...sharedImages, ...Object.fromEntries((layout.images ?? []).map(v => [v.name, v.value])) };
+            const namespaceConflict = sharedImageConflict || Object.prototype.hasOwnProperty.call(parameters, 'image') || Object.prototype.hasOwnProperty.call(state, 'image');
+            const backComputed = computeFormulas({ ...commonData, img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...parameters, ...state }, tObj);
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutVariables = failedDependency
@@ -349,8 +355,10 @@ class StreamDataBuilder {
                 rows ??= commonVariableRows(commonData);
                 layoutObj.variableRows = rows;
             }
-            if (layout.images)
-                layoutObj.img = Object.fromEntries(layout.images.map(v => [v.name, v.value]))
+            const imageConflict = namespaceConflict || layoutVariables.some(v => v.name === 'image');
+            layoutObj.img = imageAssets;
+            if (!imageConflict) layoutObj.image = imageAssets;
+            else layoutObj.__imageNamespaceError = 'The name image is already used. Rename that value to use image.name; img.name remains available.';
             layoutTuple.push([id, layoutVariables, layoutObj]);
             this.trace('layout', 'complete', currentIndex)
         }
@@ -362,9 +370,9 @@ class StreamDataBuilder {
         if (showingModuleId) {
             const error = moduleResults.errors[showingModuleId]
             const output = moduleResults.outputs[showingModuleId]
-            formulaVariables = error ? [{ name: '!error', value: error, isSelectedModuleVariable: true }] :
+            formulaVariables = error ? [{ name: '!error', value: error, isSelectedModuleVariable: true, moduleId: showingModuleId }] :
                 output && typeof output === 'object' && !Array.isArray(output)
-                    ? Object.entries(output).map(([name, value]) => ({ name, value, isSelectedModuleVariable: true })) : []
+                    ? Object.entries(output).map(([name, value]) => ({ name, value, isSelectedModuleVariable: true, moduleId: showingModuleId })) : []
         } else if (showingLayoutId) {
             formulaVariables = layoutTuple.find(([id]) => id === showingLayoutId)?.[1];
         }
@@ -383,7 +391,7 @@ class StreamDataBuilder {
         if (!jsCode?.trim()) return [];
     
         try {
-            return executeFormulaJavaScript(jsCode, context, maxSteps)
+            return executeLayoutJavaScript(jsCode, context, maxSteps)
         } catch (e) {
             return [{ name: '!error', value: e.message }];
         }

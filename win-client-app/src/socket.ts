@@ -1,11 +1,12 @@
+import { overlayFocusKey } from './overviewClone';
 import { WindowDataPublisher } from './windowDataPublisher';
 import { VoiceRequestOrder } from './voiceRequestOrder';
 import { RelayRecovery } from './relayRecovery';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
-import { clientId, clientVersion, STORE_MESSAGE, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
+import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { identifyWindow, layoutChanged, layoutClosed, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows } from './windows';
+import { identifyWindow, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -17,7 +18,7 @@ import { createLayoutGenerator } from './standaloneLayoutGemini';
 import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
-import { dispatchMacMenuCommand } from './macMenu';
+import { dispatchMacMenuCommand, macSession, selectWindowMessages, validMenuSession, validOverviewRequest } from './macMenu';
 import { recordLayoutTiming, recordStreamOperation, flushStreamOperations, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { platform } from './clientPlatform';
 import { editorOpenResultKey } from './editorOpen';
@@ -377,7 +378,6 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
 }
 
 let waitingForIdentify = false;
-const messageKeyStart = interpolate(STORE_MESSAGE, '');
 const voiceRequestOrder = new VoiceRequestOrder();
 let _pollingMessages = false;
 let _pollMessagesAgain = false;
@@ -386,7 +386,7 @@ async function pollWindowMessages(): Promise<void> {
     _pollingMessages = true;
     try {
         const msgKeys = await Neutralino.storage.getKeys();
-        const messageKeys = msgKeys.filter(key => key.startsWith(messageKeyStart)).sort();
+        const messageKeys = selectWindowMessages(msgKeys, NL_OS === 'Darwin');
         for (const key of messageKeys) {
             const messageJson = await Neutralino.storage.getData(key);
             await Neutralino.storage.setData(key, null!);
@@ -394,7 +394,7 @@ async function pollWindowMessages(): Promise<void> {
             if (message.to === clientId) {
                 switch (message.type) {
                     case 'mac-menu-command':
-                        await dispatchMacMenuCommand(NL_OS, message.payload?.command, Tray.command);
+                        if (validMenuSession(message.payload?.session, macSession())) await dispatchMacMenuCommand(NL_OS, message.payload?.command, Tray.command);
                         break;
                     case 'refined-markup-request': {
                         const { requestId, name, value, unit } = message.payload ?? {};
@@ -463,17 +463,17 @@ async function pollWindowMessages(): Promise<void> {
                         break;
                     case 'edit-layout':
                         if (typeof message.payload?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(message.payload.requestId)) {
-                            const { id, requestId } = message.payload;
+                            const { id, requestId, originPid } = message.payload;
                             void (async () => {
                                 try {
                                     if (operatingMode !== 'standalone' || typeof id !== 'string') throw new Error('The layout editor is unavailable');
-                                    await openLayoutEditorWindow(id, requestId);
+                                    await openLayoutEditorWindow(id, requestId, originPid);
                                 } catch (error) {
                                     const detail = error instanceof Error ? error.message : 'Could not open the layout editor';
                                     await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: detail }));
                                 }
                             })();
-                        } else if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id);
+                        } else if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id, undefined, message.payload.originPid);
                         break;
                     case 'clone-layout-from-overview': {
                         const { sourceId, id, requestId } = message.payload ?? {};
@@ -486,7 +486,7 @@ async function pollWindowMessages(): Promise<void> {
                                 if (operatingMode !== 'standalone' || !standaloneStream) throw new Error('Layout cloning is unavailable');
                                 const stream = await storage.loadStream();
                                 const source = stream.layouts[sourceId];
-                                if (!source?.readonly) throw new Error('The read-only layout is no longer available');
+                                if (!source) throw new Error('The layout is no longer available');
                                 if (stream.layouts[id] || stream.trashLayouts?.[id]) throw new Error('The copy ID is already in use');
                                 writeMayHaveOccurred = true;
                                 cloned = await standaloneStream.command('clone-layout', { sourceId, id, name: `${source.name || 'Layout'} copy`, lastModified: Date.now() });
@@ -500,10 +500,55 @@ async function pollWindowMessages(): Promise<void> {
                         })();
                         break;
                     }
+                    case 'focus-or-open-layout-overlay': {
+                        const { id, requestId, originPid } = message.payload ?? {};
+                        if (typeof id !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            try {
+                                if (operatingMode !== 'standalone') throw new Error('The overlay is unavailable.');
+                                const pid = findOverlayForLayout(id, Number.isSafeInteger(originPid) ? originPid : undefined);
+                                if (pid !== undefined) {
+                                    await Neutralino.storage.setData(overlayFocusKey(pid), JSON.stringify({ id, requestId }));
+                                    return; // The target confirms focus itself.
+                                }
+                                await openGameWindow(undefined, id);
+                                const deadline = Date.now() + 14000;
+                                while (Date.now() < deadline && findOverlayForLayout(id) === undefined) await new Promise(resolve => setTimeout(resolve, 100));
+                                if (findOverlayForLayout(id) === undefined) throw new Error('The overlay did not confirm it opened.');
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                            } catch (error) {
+                                const detail = error instanceof Error ? error.message : 'Could not open or focus the overlay.';
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: detail }));
+                            }
+                        })();
+                        break;
+                    }
+                    case 'delete-layout-from-overview': {
+                        const { id, requestId } = message.payload ?? {};
+                        if (typeof id !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            try {
+                                if (operatingMode !== 'standalone' || !standaloneStream) throw new Error('Layout management is unavailable.');
+                                if (!await standaloneStream.command('delete-layout', { id })) throw new Error('Layout management is unavailable.');
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                            } catch (error) {
+                                let moved = false;
+                                try {
+                                    const storage = new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream'));
+                                    const stream = await storage.loadStream();
+                                    moved = !stream.layouts[id] && !!stream.trashLayouts?.[id];
+                                } catch { /* Report the original failure if state cannot be checked. */ }
+                                const detail = error instanceof Error ? error.message : 'Could not move the layout to trash.';
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify(moved ? { ok: true } : { error: detail }));
+                            }
+                        })();
+                        break;
+                    }
                     case 'open-layout-overlay':
                         if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openGameWindow(undefined, message.payload.id);
                         break;
                     case 'overview-data':
+                        if (NL_OS === 'Darwin' && (!key.startsWith('overview-request-') || !validOverviewRequest(message.payload, macSession(), Date.now()))) break;
                         if (operatingMode === 'standalone' && standaloneStream && typeof message.payload?.id === 'string' && Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) {
                             const data = standaloneStream.overviewData(message.payload.id, message.payload.pid);
                             await Neutralino.storage.setData(`overview-${message.payload.pid}`, JSON.stringify({ id: message.payload.id, data, variables: standaloneStream.overviewVariables(message.payload.id) }));
@@ -523,6 +568,9 @@ async function pollWindowMessages(): Promise<void> {
                     case 'identify':
                         identifyWindow(message.payload.pid);
                         waitingForIdentify = false;
+                        break;
+                    case 'overlay-focused':
+                        if (Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) overlayFocused(message.payload.pid);
                         break;
                     case 'layout-changed':
                         layoutChanged(message.payload.pid, message.payload.layoutId);

@@ -104,9 +104,19 @@ class StandaloneStream {
         const data = this.overviewData(layoutId)
         const common = Object.entries(variables.single).filter(([source]) => source !== 'formula' && source !== 'layout')
             .flatMap(([source, entries]) => entries.filter(v => !v.isImage && !v.isParameter).map(v => ({ source, ...v, formula: typeof v.value === 'string' && v.value.startsWith('=') ? v.value : undefined, value: Object.prototype.hasOwnProperty.call(data ?? {}, v.name) ? data![v.name] : v.value })))
-        const shared = sharedFormulaVariables.map(v => ({ ...v, source: 'local' }))
+        const shared = sharedFormulaVariables.map(v => ({ ...v, source: v.moduleId ? `module:${v.moduleId}` : 'local' }))
         const local = (layoutVariables[layoutId] ?? []).map(v => ({ ...v, source: 'local' }))
-        return [...common, ...shared, ...local]
+        const imageEntries = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula')
+            .flatMap(([, entries]) => entries.filter(v => v.isImage))
+        const images = new Map(imageEntries.map(v => [v.name, v]))
+        for (const image of this.builder.getSavedLayouts()[layoutId]?.images ?? []) images.set(image.name, image)
+        const imageRows = [...images.values()].flatMap(v => ['image', 'img'].flatMap(namespace => {
+            const actual = data?.[namespace]
+            if (namespace === 'image' && data?.__imageNamespaceError) return []
+            if (!v.value || !actual || typeof actual !== 'object' || actual[v.name] !== v.value) return []
+            return [{ name: `${namespace}.${v.name}`, value: v.value, source: 'image', description: v.description }]
+        }))
+        return [...common, ...shared, ...local, ...imageRows]
     }
 
     setLayoutStyles(styles: Record<string, string>): void {

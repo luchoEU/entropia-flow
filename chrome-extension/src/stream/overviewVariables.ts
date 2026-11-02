@@ -17,23 +17,51 @@ function format(value: unknown, bounded = true): string {
 
 /** Combine source metadata with the template's nested and missing references. */
 export function overviewRows(layout: StreamSavedLayout, data?: Record<string, any>, variables: OverviewVariable[] = []): OverviewRow[] {
-    const rows: OverviewRow[] = variables.map(v => ({ source: v.source, name: v.name, value: format(v.value), description: v.description ?? '', formula: v.formula, copyValue: format(v.value, false) }));
-    const values = new Map<string, string[]>();
-    const visit = (tokens: any[], contexts: any[]) => {
+    const rows: OverviewRow[] = variables.filter(v => v.source !== 'image').map(v => ({ source: v.source, name: v.name, value: format(v.value), description: v.description ?? '', formula: v.formula, copyValue: format(v.value, false) }));
+    type Frame = { context: any; source: string; parent?: Frame };
+    const values = new Map<string, Map<string, string[]>>();
+    const hasPath = (view: any, name: string): boolean => {
+        if (name === '.') return true;
+        const parts = name.split('.'); let current = view;
+        for (let i = 0; i < parts.length; i++) {
+            if (current == null) return false;
+            if (i === parts.length - 1 && !(parts[i] in Object(current))) return false;
+            current = current[parts[i]];
+        }
+        return parts.length > 1 || (view !== null && typeof view === 'object');
+    };
+    const sourceFor = (frame: Frame, name: string, value: unknown): string => {
+        if (value === undefined) return '';
+        let owner: Frame | undefined = frame;
+        while (owner && !hasPath(owner.context.view, name)) owner = owner.parent;
+        if (!owner) return '';
+        if (owner.parent || name === '.') return owner.source;
+        const candidates = variables.filter(v => name === v.name || name.startsWith(`${v.name}.`));
+        if (!candidates.length) return '';
+        const longest = Math.max(...candidates.map(v => v.name.length));
+        const sources = new Set(candidates.filter(v => v.name.length === longest).map(v => v.source));
+        return sources.size === 1 ? [...sources][0] : '';
+    };
+    const visit = (tokens: any[], frames: Frame[]) => {
         for (const [type, name, , , children] of tokens) {
             if (!['name', '&', '{', '#', '^'].includes(type)) continue;
-            const found = values.get(name) ?? [];
-            const results = contexts.map(context => context.lookup(name));
-            for (const value of results) { const text = format(value); if (!found.includes(text) && found.length < 5) found.push(text); }
-            values.set(name, found);
+            const groups = values.get(name) ?? new Map<string, string[]>();
+            const results = frames.map(frame => frame.context.lookup(name));
+            for (let i = 0; i < frames.length; i++) {
+                const source = sourceFor(frames[i], name, results[i]);
+                const found = groups.get(source) ?? []; const text = format(results[i]);
+                if (!found.includes(text) && found.length < 5) found.push(text);
+                groups.set(source, found);
+            }
+            values.set(name, groups);
             if (Array.isArray(children)) {
-                const nested: any[] = [];
-                for (let i = 0; i < contexts.length && nested.length < 50; i++) {
-                    const value = results[i];
-                    if (type === '^') { if (!value || (Array.isArray(value) && !value.length)) nested.push(contexts[i]); }
-                    else if (Array.isArray(value)) { for (const item of value.slice(0, 50 - nested.length)) nested.push(contexts[i].push(item)); }
-                    else if (value && typeof value === 'object') nested.push(contexts[i].push(value));
-                    else if (value) nested.push(contexts[i]);
+                const nested: Frame[] = [];
+                for (let i = 0; i < frames.length && nested.length < 50; i++) {
+                    const frame = frames[i]; const value = results[i]; const source = sourceFor(frame, name, value);
+                    if (type === '^') { if (!value || (Array.isArray(value) && !value.length)) nested.push(frame); }
+                    else if (Array.isArray(value)) { for (const item of value.slice(0, 50 - nested.length)) nested.push({ context: frame.context.push(item), source, parent: frame }); }
+                    else if (value && typeof value === 'object') nested.push({ context: frame.context.push(value), source, parent: frame });
+                    else if (value) nested.push(frame);
                 }
                 visit(children, nested);
             }
@@ -41,13 +69,21 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
     };
     for (const template of [layout.htmlTemplate, layout.cssTemplate]) {
         if (!template) continue;
-        try { visit(Mustache.parse(template), data === undefined ? [] : [new (Mustache as any).Context(data)]); } catch { /* Incomplete templates remain editable. */ }
+        try { visit(Mustache.parse(template), data === undefined ? [] : [{ context: new (Mustache as any).Context(data), source: '' }]); } catch { /* Incomplete templates remain editable. */ }
     }
-    for (const [name, found] of values) if (!rows.some(row => row.name === name)) rows.push({ source: '', name, value: found.length ? found.join(', ') : 'Unavailable', description: '' });
+    for (const [name, groups] of values) {
+        if (!groups.size) groups.set('', []);
+        for (const [resolvedSource, found] of groups) {
+            const image = variables.find(v => v.source === 'image' && v.name === name && (!found.length || found.some(value => value !== 'Unavailable')));
+            const source = resolvedSource || (image ? 'image' : '');
+            if (rows.some(row => row.name === name && row.source === source)) continue;
+            rows.push({ source, name, value: found.length ? found.join(', ') : image ? format(image.value) : 'Unavailable', description: image?.description ?? '' });
+        }
+    }
     return rows;
 }
 
-export type OverviewContent = { images: { name: string; value: string; description?: string }[]; parameters: { name: string; value: string; description?: string }[] };
+export type OverviewContent = { information?: { description: string; author: string; lastModified: string; roles: string; font: string; dependencies: string }; images: { name: string; value: string; description?: string }[]; parameters: { name: string; value: string; description?: string }[] };
 export type OverviewCode = { javascript: string; css: string; html: string };
 export function highlightOverviewCode(layout: StreamSavedLayout): OverviewCode {
     const highlight = (source: string | undefined, language: string) => source ? Prism.highlight(source, Prism.languages[language], language) : '';
@@ -55,6 +91,9 @@ export function highlightOverviewCode(layout: StreamSavedLayout): OverviewCode {
 }
 
 export function createOverviewTable(container: HTMLElement, copy: (value: string) => Promise<void>) {
+    const informationSection = document.createElement('details');
+    const informationTitle = document.createElement('summary'); informationTitle.textContent = 'Information';
+    const informationContent = document.createElement('dl'); informationSection.append(informationTitle, informationContent); container.append(informationSection);
     const variablesSection = document.createElement('details');
     const title = document.createElement('summary'); title.textContent = 'Variables'; variablesSection.append(title);
     const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Filter variables'; search.setAttribute('aria-label', 'Filter variables');
@@ -97,6 +136,11 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
         rows = next; draw();
         if (content && JSON.stringify(content) !== contentKey) {
             contentKey = JSON.stringify(content);
+            informationContent.replaceChildren();
+            if (content.information) for (const [label, value] of Object.entries(content.information)) {
+                const term = document.createElement('dt'); term.textContent = ({ description: 'Description', author: 'Author', lastModified: 'Last modified', roles: 'Roles', font: 'Font', dependencies: 'Dependencies' } as Record<string, string>)[label] ?? label;
+                const detail = document.createElement('dd'); detail.textContent = value; informationContent.append(term, detail);
+            }
             imageContent.replaceChildren(); parameterContent.replaceChildren();
             if (!content.images.length) imageContent.textContent = 'No images.';
             for (const item of content.images) {

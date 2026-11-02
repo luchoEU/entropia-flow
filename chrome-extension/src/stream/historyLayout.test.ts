@@ -1,5 +1,5 @@
 import { createInitialStreamState } from './defaultLayouts'
-import { executeFormulaJavaScript } from '../background/client/formulaJavaScript'
+import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
 import { renderHtmlTemplate } from './template'
 
 describe('inventory history layout', () => {
@@ -20,7 +20,7 @@ describe('inventory history layout', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const vars = executeFormulaJavaScript(layout.formulaJavaScript!, { inventoryHistory: history, inventorySessionBoundary: 2, historyExpanded: '1,3' })
+        const vars = executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryHistory: history, inventorySessionBoundary: 2, historyExpanded: '1,3' })
         const view = vars.find(v => v.name === 'historyView')!.value as any
         const rendered = renderHtmlTemplate(layout.htmlTemplate!, { historyView: view })
         // ============================================================================
@@ -42,7 +42,7 @@ describe('inventory history layout', () => {
         // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.history']
         const history = [{ meta: { date: 1 }, itemlist: [] }, { meta: { date: 2 }, itemlist: [] }]
-        const view = (context: any) => executeFormulaJavaScript(layout.formulaJavaScript!, context).find(v => v.name === 'historyView')!.value as any
+        const view = (context: any) => executeLayoutJavaScript(layout.formulaJavaScript!, context).find(v => v.name === 'historyView')!.value as any
         // ============================================================================
         // ACT
         // ============================================================================

@@ -3,6 +3,8 @@ import { applyDocumentTheme, buildClientTheme, watchClientDesignTheme } from './
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { sendMessageToMain } from './messages';
+import { requestEditorOpen } from './editorOpen';
+import { CloneOutcomeUnknown, OverviewClone } from './overviewClone';
 
 initMacMenu(false);
 Neutralino.init();
@@ -10,6 +12,7 @@ const native = { getData: (key: string) => Neutralino.storage.getData(key), setD
 const storage = new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
 const app = document.getElementById('app')!;
 let localError = '';
+let cloning = false;
 let last = ''; let timer: ReturnType<typeof setInterval> | undefined;
 let stopThemeWatch: (() => void) | undefined;
 function send(type: string, payload: unknown, destination = 'chrome-extension') { return sendMessageToMain(type, payload, destination); }
@@ -17,6 +20,30 @@ function error(value: unknown) { localError = value instanceof Error ? value.mes
 function button(label: string, action: () => void | Promise<void>): HTMLButtonElement {
     const element = document.createElement('button'); element.classList.add('flow-button'); element.textContent = label;
     element.addEventListener('click', () => { localError = ''; void Promise.resolve(action()).catch(error); }); return element;
+}
+async function cloneLayout(sourceId: string): Promise<void> {
+    if (cloning) return;
+    const copyId = crypto.randomUUID();
+    const api = {
+        read: (key: string) => Neutralino.storage.getData(key),
+        remove: (key: string) => Neutralino.storage.setData(key, null!),
+        sleep: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
+    };
+    const controller = new OverviewClone(async () => {
+        const unknown = 'The copy could not be confirmed. Check layout management before retrying.';
+        try {
+            await requestEditorOpen(copyId, crypto.randomUUID(), { ...api,
+                send: (id, requestId) => send('clone-layout-from-overview', { sourceId, id, requestId }, 'entropia-flow-client'),
+            }, 15000, unknown);
+        } catch (cause) {
+            if (cause instanceof Error && cause.message === unknown) throw new CloneOutcomeUnknown(unknown);
+            throw cause;
+        }
+        return copyId;
+    }, id => requestEditorOpen(id, crypto.randomUUID(), { ...api,
+        send: (next, requestId) => send('edit-layout', { id: next, requestId }, 'entropia-flow-client'),
+    }), message => error(new Error(message)), busy => { cloning = busy; });
+    await controller.run();
 }
 function setup() {
     app.classList.add('flow-panel', 'flow-text');
@@ -40,7 +67,7 @@ async function refresh() {
         const row = document.createElement('div'); row.className = 'system-row flow-panel'; const name = document.createElement('strong'); name.textContent = `${layout.name}${layout.readonly ? ' · built-in' : ''}`; row.append(name);
         row.append(button('Open overlay', () => send('open-layout-overlay', { id }, 'entropia-flow-client')));
         row.append(button(layout.readonly ? 'View overview' : 'Edit', () => send('edit-layout', { id }, 'entropia-flow-client')));
-        row.append(button('Clone', () => send('clone-layout', { sourceId: id, id: crypto.randomUUID(), name: `${layout.name} copy`, lastModified: Date.now() })), button('Export', async () => {
+        row.append(button('Clone', () => cloneLayout(id)), button('Export', async () => {
             const blob = new Blob([await storage.exportLayout(id)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
         }));
         if (!layout.readonly) row.append(button('Delete', () => send('delete-layout', { id })));

@@ -72,6 +72,7 @@ export const streamVariablesItemsAtom = atom<StreamComputedVariable[]>((get) => 
   obj.img = Object.fromEntries(
     allVars.filter(v => v.isImage).map(v => [v.name, `img.${v.name}`])
   )
+  if (!Object.prototype.hasOwnProperty.call(obj, 'image')) obj.image = obj.img
   const tObj = Object.fromEntries(
     Object.values(variables.temporal).flat().map(v => [v.name, v.value])
   )

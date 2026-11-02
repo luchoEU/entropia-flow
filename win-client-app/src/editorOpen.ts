@@ -5,6 +5,10 @@ interface EditorOpenApi {
     sleep(ms: number): Promise<void>;
 }
 
+function layoutEditorUrl(id: string, requestId?: string, originPid?: number): string {
+    return `/layoutEditor.html?id=${encodeURIComponent(id)}${requestId ? `&openRequest=${encodeURIComponent(requestId)}` : ''}${Number.isSafeInteger(originPid) && originPid! > 0 ? `&originPid=${originPid}` : ''}`;
+}
+
 function editorOpenResultKey(requestId: string): string { return `eor-${requestId}`; }
 
 /** Wait for the editor itself to report readiness; queueing a launch is not success. */
@@ -39,4 +43,4 @@ async function openEditorForSelection(id: string, handlers: {
     catch (error) { if (handlers.isCurrent()) handlers.error(error); }
 }
 
-export { editorOpenResultKey, openEditorForSelection, requestEditorOpen };
+export { editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };

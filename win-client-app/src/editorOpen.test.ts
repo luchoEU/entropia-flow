@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
 
 describe('opening a layout overview from management', () => {
     it('uses a readiness key accepted by Neutralino storage', () => {
@@ -17,6 +17,21 @@ describe('opening a layout overview from management', () => {
         // ASSERT
         // ============================================================================
         expect(key).toMatch(/^[a-zA-Z\-_0-9]{1,50}$/);
+    });
+    it('associates an overview with only its originating overlay', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const id = 'original layout';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const url = layoutEditorUrl(id, 'request', 123);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(url).toBe('/layoutEditor.html?id=original%20layout&openRequest=request&originPid=123');
+        expect(layoutEditorUrl(id)).not.toContain('originPid');
     });
     it('selects the current layout only after the editor confirms it opened', async () => {
         // ============================================================================
