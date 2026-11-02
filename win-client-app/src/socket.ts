@@ -469,19 +469,35 @@ async function pollWindowMessages(): Promise<void> {
                         }
                         break;
                     case 'edit-layout':
+                    case 'open-layout-chat':
                         if (typeof message.payload?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(message.payload.requestId)) {
                             const { id, requestId, originPid } = message.payload;
                             void (async () => {
                                 try {
                                     if (operatingMode !== 'standalone' || typeof id !== 'string') throw new Error('The layout editor is unavailable');
-                                    await openLayoutEditorWindow(id, requestId, originPid);
+                                    await openLayoutEditorWindow(id, requestId, originPid, message.type === 'open-layout-chat' ? 'chat' : undefined);
                                 } catch (error) {
                                     const detail = error instanceof Error ? error.message : 'Could not open the layout editor';
                                     await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: detail }));
                                 }
                             })();
-                        } else if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id, undefined, message.payload.originPid);
+                        } else if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id, undefined, message.payload.originPid, message.type === 'open-layout-chat' ? 'chat' : undefined);
                         break;
+                    case 'rename-layout-from-overview': {
+                        const { id, name, requestId } = message.payload ?? {};
+                        if (typeof id !== 'string' || typeof name !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            try {
+                                if (operatingMode !== 'standalone' || !standaloneStream) throw new Error('Layout editing is unavailable.');
+                                if (!await standaloneStream.command('apply-layout-result', { id, changes: { name } })) throw new Error('Layout editing is unavailable.');
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                            } catch (error) {
+                                const detail = error instanceof Error ? error.message : 'Could not rename the layout.';
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: detail }));
+                            }
+                        })();
+                        break;
+                    }
                     case 'clone-layout-from-overview': {
                         const { sourceId, id, requestId } = message.payload ?? {};
                         if (typeof sourceId !== 'string' || typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;

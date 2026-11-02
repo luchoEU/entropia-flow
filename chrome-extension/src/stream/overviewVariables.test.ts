@@ -197,4 +197,74 @@ describe('overview variables', () => {
         expect(section.querySelector('input,textarea,button')).toBeNull()
     })
 
+    it('edits the name with keyboard controls and preserves drafts during refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const container = document.createElement('div')
+        document.body.append(container)
+        const rename = jest.fn().mockResolvedValue(undefined)
+        const update = createOverviewTable(container, jest.fn().mockResolvedValue(undefined), rename)
+        const information = { name: 'Original', editable: true, description: 'Description', author: 'Author', lastModified: 'Today', roles: '', dependencies: '' }
+        update([], undefined, { information, images: [] })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pencil = container.querySelector<HTMLButtonElement>('[aria-label="Edit layout name"]')!
+        expect(pencil.style.background).toBe('transparent')
+        expect(pencil.previousElementSibling?.textContent).toBe('Original')
+        expect((pencil.previousElementSibling as HTMLElement).style.flex).not.toBe('1 1 0%')
+        pencil.click()
+        const input = container.querySelector<HTMLInputElement>('[aria-label="Layout name"]')!
+        expect(input.style.background).toBe('transparent')
+        expect(input.style.fontFamily).toBe('inherit')
+        expect(input.style.fontSize).toBe('1em')
+        expect(container.querySelector<HTMLButtonElement>('[aria-label="Confirm layout name"]')!.style.background).toBe('transparent')
+        expect(container.querySelector<HTMLButtonElement>('[aria-label="Cancel layout name"]')!.style.background).toBe('transparent')
+        input.value = 'Draft'
+        update([], undefined, { information: { ...information, author: 'Updated' }, images: [] })
+        expect(container.querySelector('[aria-label="Layout name"]')).toBe(input)
+        expect(input.value).toBe('Draft')
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        container.querySelector<HTMLButtonElement>('[aria-label="Edit layout name"]')!.click()
+        const next = container.querySelector<HTMLInputElement>('[aria-label="Layout name"]')!
+        next.value = 'Renamed'
+        next.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+        await Promise.resolve()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rename).toHaveBeenCalledTimes(1)
+        expect(rename).toHaveBeenCalledWith('Renamed')
+        expect(container.textContent).toContain('Renamed')
+        expect(container.textContent!.indexOf('Name')).toBeLessThan(container.textContent!.indexOf('Description'))
+        update([], undefined, { information: { ...information, editable: false }, images: [] })
+        expect(container.querySelector('[aria-label="Edit layout name"]')).toBeNull()
+        container.remove()
+    })
+
+    it('retains the name draft after a failed save and supports button cancellation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const container = document.createElement('div')
+        const update = createOverviewTable(container, jest.fn(), jest.fn().mockRejectedValue(new Error('Save failed')))
+        update([], undefined, { information: { name: 'Original', editable: true, description: '', author: '', lastModified: '', roles: '', dependencies: '' }, images: [] })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        container.querySelector<HTMLButtonElement>('[aria-label="Edit layout name"]')!.click()
+        const input = container.querySelector<HTMLInputElement>('[aria-label="Layout name"]')!
+        input.value = 'Draft'
+        container.querySelector<HTMLButtonElement>('[aria-label="Confirm layout name"]')!.click()
+        await Promise.resolve()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(input.value).toBe('Draft')
+        expect(container.querySelector('[role="alert"]')!.textContent).toBe('Save failed')
+        container.querySelector<HTMLButtonElement>('[aria-label="Cancel layout name"]')!.click()
+        expect(container.textContent).toContain('Original')
+    })
+
 })

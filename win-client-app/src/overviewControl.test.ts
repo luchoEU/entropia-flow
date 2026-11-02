@@ -39,11 +39,11 @@ describe('overlay overview control', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(ready).toEqual({ visible: true, enabled: true, title: 'Open layout Definition' });
+        expect(ready).toEqual({ visible: true, enabled: true, title: 'Open layout chat' });
         expect(readonly).toEqual(ready);
         expect(missing.visible).toBe(false);
         expect(disconnected.visible).toBe(false);
-        expect(extension).toEqual({ visible: true, enabled: false, title: 'Layout Definition is available in standalone mode' });
+        expect(extension).toEqual({ visible: true, enabled: false, title: 'Layout chat is available in standalone mode' });
     });
     it('opens the clicked window’s layout without selecting it and reports failures', async () => {
         // ============================================================================

@@ -83,17 +83,43 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
     return rows;
 }
 
-export type OverviewContent = { information?: { description: string; author: string; lastModified: string; roles: string; dependencies: string; resizeMode?: string }; images: { name: string; value: string; description?: string }[] };
+export type OverviewContent = { information?: { name?: string; editable?: boolean; description: string; author: string; lastModified: string; roles: string; dependencies: string; resizeMode?: string }; images: { name: string; value: string; description?: string }[] };
 export type OverviewCode = { javascript: string; css: string; html: string };
 export function highlightOverviewCode(layout: StreamSavedLayout): OverviewCode {
     const highlight = (source: string | undefined, language: string) => source ? Prism.highlight(source, Prism.languages[language], language) : '';
     return { javascript: highlight(layout.formulaJavaScript, 'javascript'), css: highlight(layout.cssTemplate, 'css'), html: highlight(layout.htmlTemplate, 'markup') };
 }
 
-export function createOverviewTable(container: HTMLElement, copy: (value: string) => Promise<void>) {
+export function createOverviewTable(container: HTMLElement, copy: (value: string) => Promise<void>, rename?: (name: string) => Promise<void>) {
     const informationSection = document.createElement('details');
     const informationTitle = document.createElement('summary'); informationTitle.textContent = 'Information';
     const informationContent = document.createElement('dl'); informationSection.append(informationTitle, informationContent); container.append(informationSection);
+    let editing = false; let saving = false; let savedName = ''; let editable = false;
+    const nameTerm = document.createElement('dt'); nameTerm.textContent = 'Name';
+    const nameDetail = document.createElement('dd'); nameDetail.style.cssText = 'display:flex;align-items:center;gap:.4em';
+    const drawName = () => {
+        nameDetail.replaceChildren();
+        if (editing && editable) {
+            const input = document.createElement('input'); input.value = savedName; input.style.cssText = 'flex:1;min-width:0;font-family:inherit;font-size:1em;font-weight:inherit;line-height:inherit;color:inherit;background:transparent;border:0;padding:0'; input.setAttribute('aria-label', 'Layout name');
+            const confirm = document.createElement('button'); confirm.type = 'button'; confirm.textContent = '✓'; confirm.style.cssText = 'background:transparent;border:0;color:inherit;padding:0;flex:none'; confirm.setAttribute('aria-label', 'Confirm layout name');
+            const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '✕'; cancel.style.cssText = 'background:transparent;border:0;color:inherit;padding:0;flex:none'; cancel.setAttribute('aria-label', 'Cancel layout name');
+            const error = document.createElement('span'); error.setAttribute('role', 'alert');
+            const finish = async () => {
+                if (saving || !rename) return;
+                saving = true; input.disabled = confirm.disabled = cancel.disabled = true; error.textContent = '';
+                try { await rename(input.value); savedName = input.value; editing = false; drawName(); nameDetail.querySelector('button')?.focus(); }
+                catch (failure) { error.textContent = failure instanceof Error ? failure.message : String(failure); input.disabled = confirm.disabled = cancel.disabled = false; input.focus(); }
+                finally { saving = false; }
+            };
+            const discard = () => { if (!saving) { editing = false; drawName(); nameDetail.querySelector('button')?.focus(); } };
+            confirm.addEventListener('click', () => { void finish(); }); cancel.addEventListener('click', discard);
+            input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); void finish(); } else if (event.key === 'Escape') { event.preventDefault(); discard(); } });
+            nameDetail.append(input, confirm, cancel, error); input.focus();
+        } else {
+            const text = document.createElement('span'); text.textContent = savedName; text.style.minWidth = '0'; nameDetail.append(text);
+            if (editable && rename) { const button = document.createElement('button'); button.type = 'button'; button.textContent = '✎'; button.style.cssText = 'background:transparent;border:0;color:inherit;padding:0;flex:none'; button.setAttribute('aria-label', 'Edit layout name'); button.addEventListener('click', () => { editing = true; drawName(); }); nameDetail.append(button); }
+        }
+    };
     const variablesSection = document.createElement('details');
     const title = document.createElement('summary'); title.textContent = 'Variables'; variablesSection.append(title);
     const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Filter variables'; search.setAttribute('aria-label', 'Filter variables');
@@ -134,10 +160,17 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
         rows = next; draw();
         if (content && JSON.stringify(content) !== contentKey) {
             contentKey = JSON.stringify(content);
-            informationContent.replaceChildren();
+            for (const child of Array.from(informationContent.children)) if (child !== nameTerm && child !== nameDetail) child.remove();
+            if (content.information?.name !== undefined) {
+                savedName = content.information.name; editable = !!content.information.editable;
+                if (!editable) editing = false;
+                if (nameTerm.parentNode !== informationContent) informationContent.prepend(nameTerm, nameDetail);
+                if (!editing) drawName();
+            }
             if (content.information) for (const [label, value] of Object.entries(content.information)) {
+                if (label === 'name' || label === 'editable') continue;
                 const term = document.createElement('dt'); term.textContent = ({ description: 'Description', author: 'Author', lastModified: 'Last modified', roles: 'Roles', dependencies: 'Dependencies', resizeMode: 'Resize mode' } as Record<string, string>)[label] ?? label;
-                const detail = document.createElement('dd'); detail.textContent = value; informationContent.append(term, detail);
+                const detail = document.createElement('dd'); detail.textContent = String(value); informationContent.append(term, detail);
             }
             imageContent.replaceChildren();
             if (!content.images.length) imageContent.textContent = 'No images.';

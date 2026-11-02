@@ -816,6 +816,31 @@ describe('standalone stream runtime', () => {
         expect(created.author).toBe('');
     });
 
+    it('attributes new and cloned layouts to the current avatar, or leaves author empty when signed out', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const authors: string[] = [];
+        const api = { loadStream: async () => ({ layouts: {} }), createLayout: async (_id: string, layout: any) => { authors.push(layout.author); }, cloneLayout: async (_source: string, _id: string, _name: string, author: string) => { authors.push(author); } };
+        const publisher = { initialize: async () => {}, tick: async () => true, refreshLayouts: async () => {}, setUsedLayouts: () => {}, setAccountState: () => {} };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api as any, {} as any, async () => {});
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        runtime.setAccountState({ status: 'waiting', monitoring: true, avatar: 'Full Avatar Name' });
+        await runtime.command('create-layout', { id: 'one', layout: { name: 'One' } });
+        await runtime.command('clone-layout', { sourceId: 'one', id: 'two', name: 'Two', lastModified: 1 });
+        runtime.setAccountState({ status: 'signed-out', monitoring: true });
+        await runtime.command('create-layout', { id: 'three', layout: { name: 'Three' } });
+        await runtime.command('clone-layout', { sourceId: 'one', id: 'four', name: 'Four', lastModified: 1 });
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(authors).toEqual(['Full Avatar Name', 'Full Avatar Name', '', '']);
+    });
+
     it('does not start a publisher if stopped while loading', async () => {
         // ============================================================================
         // ARRANGE

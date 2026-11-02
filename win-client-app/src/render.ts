@@ -549,13 +549,13 @@ function _setupButtons() {
         overviewOpening = true;
         updateOverviewControl();
         void openCurrentOverview(id, layoutId => requestEditorOpen(layoutId, crypto.randomUUID(), {
-            send: (layout, requestId) => sendMessageToMain('edit-layout', { id: layout, requestId, originPid: Number(NL_PID) }, 'entropia-flow-client'),
+            send: (layout, requestId) => sendMessageToMain('open-layout-chat', { id: layout, requestId, originPid: Number(NL_PID) }, 'entropia-flow-client'),
             read: key => Neutralino.storage.getData(key),
             remove: key => Neutralino.storage.setData(key, null!),
             sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
         }), error => {
             const detail = error instanceof Error ? error.message : String(error);
-            void Neutralino.os.showMessageBox('Layout Definition', `Could not open the layout Definition: ${detail}`).catch(console.error);
+            void Neutralino.os.showMessageBox('Layout chat', `Could not open the layout chat: ${detail}`).catch(console.error);
         }).finally(() => { overviewOpening = false; updateOverviewControl(); });
     });
 

@@ -7,8 +7,8 @@ import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { flushWindowMessages, receiveUpdates, sendMessageToMain, sendOverviewRequest } from './messages';
 import { STORE_SETTINGS } from './const';
-import { readClientSettings, withInspectorEnabled } from './clientSettings';
-import { closeEditorWindow, openMacEditorWindow } from './clientPlatform';
+import { readClientSettings } from './clientSettings';
+import { closeEditorWindow } from './clientPlatform';
 import { editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { CloneOutcomeUnknown, OverviewClone, overlayCloneSwitchKey } from './overviewClone';
 import { initMacMenu, currentMacSession } from './macMenu';
@@ -91,16 +91,6 @@ function showError(error: unknown) {
     const status = document.getElementById('status');
     if (status) status.textContent = localError;
 }
-async function openChat() {
-    const settings = await readClientSettings();
-    const url = `/layoutEditor.html?mode=chat&id=${encodeURIComponent(id)}`;
-    const options = withInspectorEnabled({
-        title: 'Layout conversation', width: 480, height: 650, minWidth: 300, minHeight: 300,
-        center: true, hidden: false, exitProcessOnClose: true,
-    } as any, settings);
-    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') await openMacEditorWindow(url, options);
-    else await Neutralino.window.create(url, options);
-}
 function editControl<T extends HTMLElement>(element: T): T { element.dataset.editorEdit = ''; element.hidden = true; return element; }
 function renderShell() {
     if (!chat) setupLayoutWindowChrome(document, app, {
@@ -116,6 +106,25 @@ function renderShell() {
     const notice = document.createElement('p'); notice.dataset.editorReadonly = ''; notice.hidden = true; notice.textContent = 'Read-only. Clone this layout to edit it.'; app.append(notice);
     const toolbar = document.createElement('div'); toolbar.className = 'toolbar'; app.append(toolbar);
     if (chat) {
+        const definitionButton = button('Open Definition', async () => {
+            definitionButton.disabled = true;
+            try {
+                await requestEditorOpen(id, crypto.randomUUID(), {
+                    send: (layoutId, requestId) => sendMessageToMain('edit-layout', { id: layoutId, requestId, originPid: hasOrigin ? originPid : undefined }),
+                    read: key => Neutralino.storage.getData(key),
+                    remove: key => Neutralino.storage.setData(key, null!),
+                    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+                });
+            } finally { definitionButton.disabled = false; }
+        });
+        toolbar.append(definitionButton);
+        const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; toolbar.append(editControl(voice));
+        const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(editControl(voiceStatus));
+        stopVoice = setupLiveVoice(voice, voiceStatus, 'layout', () => id, () => storage.loadLayoutConversation(id), async () => {
+            const layout = (await storage.loadStream()).layouts[id];
+            if (!layout) throw new Error('This layout is no longer available.');
+            return { name: layout.name, description: layout.description ?? '' };
+        });
         toolbar.append(editControl(button('Clear conversation', () => send('clear-layout-conversation', { id }))));
         const context = document.createElement('details'); context.dataset.editorEdit = '';
         const contextTitle = document.createElement('summary'); contextTitle.textContent = 'Model context'; context.append(contextTitle);
@@ -135,14 +144,6 @@ function renderShell() {
         const submit = document.createElement('button'); submit.classList.add('flow-button'); submit.textContent = 'Send'; submit.type = 'submit';
         form.append(input, submit); form.addEventListener('submit', event => { event.preventDefault(); const text = input.value.trim(); if (text) { localError = ''; input.value = ''; void send('layout-agent-message', { id, input: text }).catch(showError); } }); app.append(form);
     } else {
-        const chatButton = button('Open chat', openChat); chatButton.id = 'open-chat'; toolbar.append(editControl(chatButton));
-        const voice = document.createElement('button'); voice.classList.add('flow-button'); voice.id = 'voice'; voice.textContent = 'Start voice'; toolbar.append(editControl(voice));
-        const voiceStatus = document.createElement('div'); voiceStatus.setAttribute('role', 'status'); voiceStatus.textContent = 'Voice sends microphone audio and this conversation to Google while active.'; app.append(editControl(voiceStatus));
-        stopVoice = setupLiveVoice(voice, voiceStatus, 'layout', () => id, () => storage.loadLayoutConversation(id), async () => {
-            const layout = (await storage.loadStream()).layouts[id];
-            if (!layout) throw new Error('This layout is no longer available.');
-            return { name: layout.name, description: layout.description ?? '' };
-        });
         const cloneButton = button('Clone', () => clone.run());
         const requestApi = {
             read: (key: string) => Neutralino.storage.getData(key),
@@ -202,8 +203,9 @@ function renderShell() {
         app.classList.add('variables-overview');
         const variablesFrame = document.createElement('iframe'); variablesFrame.id = 'overview-variables'; variablesFrame.title = 'Layout Definition sections';
         variablesFrame.setAttribute('sandbox', 'allow-scripts');
-        const script = `const update = (${createOverviewTable.toString()})(document.getElementById('variables'), value => { parent.postMessage({type:'overview-copy', value}, '*'); return Promise.resolve(); });
-            addEventListener('message', event => { if (event.source !== parent) return; if (event.data?.type === 'overview-rows' && Array.isArray(event.data.rows)) update(event.data.rows, event.data.code, event.data.content); if (event.data?.type === 'overview-theme' && event.data.variables) for (const [key, value] of Object.entries(event.data.variables)) if (/^--[a-z0-9-]+$/i.test(key) && typeof value === 'string') document.documentElement.style.setProperty(key, value); });
+        const script = `let renameSequence = 0; const pendingRenames = new Map();
+            const update = (${createOverviewTable.toString()})(document.getElementById('variables'), value => { parent.postMessage({type:'overview-copy', value}, '*'); return Promise.resolve(); }, name => new Promise((resolve, reject) => { const request = ++renameSequence; pendingRenames.set(request, {resolve, reject}); parent.postMessage({type:'overview-rename', name, request}, '*'); }));
+            addEventListener('message', event => { if (event.source !== parent) return; if (event.data?.type === 'overview-rename-result') { const pending = pendingRenames.get(event.data.request); if (pending) { pendingRenames.delete(event.data.request); event.data.error ? pending.reject(new Error(event.data.error)) : pending.resolve(); } } if (event.data?.type === 'overview-rows' && Array.isArray(event.data.rows)) update(event.data.rows, event.data.code, event.data.content); if (event.data?.type === 'overview-theme' && event.data.variables) for (const [key, value] of Object.entries(event.data.variables)) if (/^--[a-z0-9-]+$/i.test(key) && typeof value === 'string') document.documentElement.style.setProperty(key, value); });
             parent.postMessage({type:'overview-ready'}, '*');`;
         variablesFrame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px system-ui;color:var(--color-text,#e8edf5);background:var(--color-surface,#202d40)}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}button,summary{cursor:pointer}td button{margin-right:5px}details{margin:10px 0}summary{position:sticky;top:0;z-index:1;padding:6px 0;background:var(--color-surface,#202d40)}summary:focus-visible{outline:2px solid var(--color-accent,#a9cbff);outline-offset:2px}dl{display:grid;grid-template-columns:auto 1fr;gap:.4em 1em}dt{font-weight:bold}dd{margin:0;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}.token.comment{color:#9aabae}.token.keyword,.token.tag,.token.selector{color:#e795d0}.token.string,.token.attr-value{color:#a9d78b}.token.function,.token.property{color:#8fc8ef}.token.number{color:#e5b67f}</style></head><body><section id="variables"></section><script>${script}<\/script></body></html>`;
         app.append(variablesFrame);
@@ -215,6 +217,14 @@ function renderShell() {
         window.addEventListener('message', event => {
             if (event.source !== variablesFrame.contentWindow) return;
             if (event.data?.type === 'overview-ready') { updateOverviewTable?.(currentRows, currentCode, currentContent); updateOverviewTheme?.(currentTheme); }
+            if (event.data?.type === 'overview-rename' && typeof event.data.name === 'string' && Number.isSafeInteger(event.data.request)) {
+                const { name, request } = event.data;
+                void requestEditorOpen(id, crypto.randomUUID(), { ...requestApi,
+                    send: (layoutId, requestId) => sendMessageToMain('rename-layout-from-overview', { id: layoutId, name, requestId }),
+                }, 15000, 'The rename could not be confirmed. Check the layout before retrying.').then(async () => {
+                    await refresh(); variablesFrame.contentWindow?.postMessage({ type: 'overview-rename-result', request }, '*');
+                }).catch(error => variablesFrame.contentWindow?.postMessage({ type: 'overview-rename-result', request, error: error instanceof Error ? error.message : String(error) }, '*'));
+            }
             if (event.data?.type === 'overview-copy' && typeof event.data.value === 'string') void Neutralino.clipboard.writeText(event.data.value).catch(showError);
         });
     }
@@ -234,7 +244,7 @@ async function refresh() {
             nativeTitle = title;
         }
     }
-    if (!chat) stopVoice?.updateLayout({ name: layout.name, description: layout.description ?? '' });
+    if (chat) stopVoice?.updateLayout({ name: layout.name, description: layout.description ?? '' });
     if (layout.readonly && !wasReadonly) stopVoice?.();
     wasReadonly = !!layout.readonly;
     setEditorReadonly(app, wasReadonly);
@@ -283,6 +293,7 @@ async function refresh() {
         const modified = Number.isFinite(timestamp) && timestamp > 0 && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleString() : 'Not specified';
         const list = (items: string[] | undefined) => items?.filter(item => typeof item === 'string' && item.trim()).join(', ') || 'Not specified';
         const content: OverviewContent = { information: {
+            name: layout.name, editable: !layout.readonly,
             description: layout.description?.trim() || 'Describe the goal, data to show, and appearance in chat or voice.',
             author: layout.author?.trim() || 'Not specified', lastModified: modified, roles: list(layout.roles),
             dependencies: list(layout.dependencies),

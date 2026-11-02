@@ -32,6 +32,7 @@ describe('opening a layout overview from management', () => {
         // ============================================================================
         expect(url).toBe('/layoutEditor.html?id=original%20layout&openRequest=request&originPid=123');
         expect(layoutEditorUrl(id)).not.toContain('originPid');
+        expect(layoutEditorUrl(id, 'request', 123, 'chat')).toBe('/layoutEditor.html?id=original%20layout&mode=chat&openRequest=request&originPid=123');
     });
     it('selects the current layout only after the editor confirms it opened', async () => {
         // ============================================================================

@@ -220,12 +220,11 @@ class StandaloneStreamRuntime {
                 return true;
             }
             case 'create-layout': {
-                const stream = await this.api.loadStream();
-                await this.api.createLayout(payload.id, { ...payload.layout, author: payload.layout.author || stream.defaultAuthor || '' });
+                await this.api.createLayout(payload.id, { ...payload.layout, author: this.accountState.avatar?.trim() || '' });
                 await this.publisher.refreshLayouts(); break;
             }
             case 'import-layout': await this.api.importLayout(payload.id, payload.content); await this.publisher.refreshLayouts(); break;
-            case 'clone-layout': await this.api.cloneLayout(payload.sourceId, payload.id, payload.name, payload.author, payload.lastModified); await this.publisher.refreshLayouts(); break;
+            case 'clone-layout': await this.api.cloneLayout(payload.sourceId, payload.id, payload.name, this.accountState.avatar?.trim() || '', payload.lastModified); await this.publisher.refreshLayouts(); break;
             case 'delete-layout': await this.api.deleteLayout(payload.id); await this.publisher.refreshLayouts(); break;
             case 'restore-layout': await this.api.restoreLayout(payload.id); await this.publisher.refreshLayouts(); break;
             case 'permanently-delete-layout': await this.api.permanentlyDeleteLayout(payload.id); await this.publisher.refreshLayouts(); break;

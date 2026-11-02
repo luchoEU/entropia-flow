@@ -18,7 +18,7 @@ The catalog below records the current assets and usages as conversion references
 | Application icon | ![Application icon](../win-client-app/resources/img/appIcon.svg) | `appIcon.svg` (native: `appIcon.png`) | Client window and application. |
 | Entropia Flow logo / minimize | ![Entropia Flow logo](../win-client-app/resources/img/flow128.svg) | `flow128.svg` | Waiting view; overlay controls. |
 | Open layout menu | ![Up arrow](../win-client-app/resources/img/up.svg) | `up.svg` | Overlay controls. |
-| Open layout Definition | ![Android head](../win-client-app/resources/img/agent.svg) | `agent.svg` | Overlay controls. |
+| Open layout chat | ![Android head](../win-client-app/resources/img/agent.svg) | `agent.svg` | Overlay controls. |
 | Next layout | ![Double right chevron](../win-client-app/resources/img/right.svg) | `right.svg` | Overlay controls. |
 | Next background | ![Background image](../win-client-app/resources/img/background.svg) | `background.svg` | Overlay controls. |
 | Resize window | ![Resize](../win-client-app/resources/img/resize.png) ◢ | `resize.png` | Overlay and layout-style windows; editor chrome. |
@@ -37,8 +37,8 @@ The catalog below records the current assets and usages as conversion references
 | Use design system | ✓ | — | Design-system management. |
 | Undo | ↶ | — | Design-system overview. |
 | Redo | ↷ | — | Design-system overview. |
-| Open chat | — | — | Layout and design-system overviews. |
-| Start / stop voice | — | — | Layout and design-system overviews. |
+| Open chat | — | — | Design-system overview. |
+| Start / stop voice | — | — | Layout chat and design-system overview. |
 | Back | ← | — | Layout and design-system management. |
 | External link | ↗ | — | Settings. |
 
@@ -52,7 +52,7 @@ The same symbol can have different meanings in context: the curved left arrow is
 
 ## Open questions
 
-1. Should Open chat, Start/Stop voice, and Overlay in the layout Definition become SVG icon buttons? If so, which icon designs should represent chat and the two voice states, and should the matching design-system overview controls use the same icons?
+1. Should Overlay in the layout Definition and Start/Stop voice in layout chat become SVG icon buttons? If so, which icon designs should represent chat and the two voice states, and should the matching design-system overview controls use the same icons?
 
 ## Related specs
 

@@ -1,10 +1,10 @@
 type ControlState = { visible: boolean; enabled: boolean; title: string };
 
 export function overviewControlState(id: string, layouts: readonly string[], standalone: boolean, waiting: boolean): ControlState {
-    if (waiting || !layouts.includes(id)) return { visible: false, enabled: false, title: 'Open layout Definition' };
+    if (waiting || !layouts.includes(id)) return { visible: false, enabled: false, title: 'Open layout chat' };
     return standalone
-        ? { visible: true, enabled: true, title: 'Open layout Definition' }
-        : { visible: true, enabled: false, title: 'Layout Definition is available in standalone mode' };
+        ? { visible: true, enabled: true, title: 'Open layout chat' }
+        : { visible: true, enabled: false, title: 'Layout chat is available in standalone mode' };
 }
 
 export async function openCurrentOverview(id: string, open: (id: string) => Promise<void>, report: (error: unknown) => void): Promise<void> {

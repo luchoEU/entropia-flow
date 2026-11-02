@@ -57,10 +57,10 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string)
         (url, windowOptions) => Neutralino.window.create(url, windowOptions));
 }
 
-async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number) {
+async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number, mode?: 'chat') {
     const settings = await readClientSettings();
-    const url = layoutEditorUrl(id, requestId, originPid);
-    const options = withInspectorEnabled(specificationWindowOptions as any, settings);
+    const url = layoutEditorUrl(id, requestId, originPid, mode);
+    const options = withInspectorEnabled((mode === 'chat' ? { title: 'Layout conversation', width: 480, height: 650, minWidth: 300, minHeight: 300, center: true, hidden: false, exitProcessOnClose: true } : specificationWindowOptions) as any, settings);
     if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') await openMacEditorWindow(url, options);
     else await Neutralino.window.create(url, options);
 }

@@ -5,8 +5,8 @@ interface EditorOpenApi {
     sleep(ms: number): Promise<void>;
 }
 
-function layoutEditorUrl(id: string, requestId?: string, originPid?: number): string {
-    return `/layoutEditor.html?id=${encodeURIComponent(id)}${requestId ? `&openRequest=${encodeURIComponent(requestId)}` : ''}${Number.isSafeInteger(originPid) && originPid! > 0 ? `&originPid=${originPid}` : ''}`;
+function layoutEditorUrl(id: string, requestId?: string, originPid?: number, mode?: 'chat'): string {
+    return `/layoutEditor.html?id=${encodeURIComponent(id)}${mode === 'chat' ? '&mode=chat' : ''}${requestId ? `&openRequest=${encodeURIComponent(requestId)}` : ''}${Number.isSafeInteger(originPid) && originPid! > 0 ? `&originPid=${originPid}` : ''}`;
 }
 
 function editorOpenResultKey(requestId: string): string { return `eor-${requestId}`; }
