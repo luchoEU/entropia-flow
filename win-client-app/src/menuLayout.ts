@@ -2,6 +2,7 @@
 
 const PREFIX_LAYOUT_ID = 'entropiaflow.client.';
 const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
+const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, ...['default', 'hunt', 'loot', 'globals', 'skills', 'inventory', 'variables', 'refined', 'history'].map(id => `entropiaflow.${id}`)]);
 
 export const MENU_LAYOUT_ID = PREFIX_LAYOUT_ID + 'menu';
 
@@ -31,7 +32,7 @@ export const MENU_HTML_TEMPLATE = `
   </div>
   <div class="menu-body"><div class="menu-grid">
     {{#layouts}}<div class="menu-item" data-layout="{{id}}" data-description="{{description}}"><div class="menu-item-info">
-      <span class="menu-item-name">{{name}}</span>
+      <div class="menu-item-label"><span class="menu-item-name">{{name}}</span>{{#author}}<span class="menu-item-author">{{author}}</span>{{/author}}</div>
       {{#showFav}}<button class="menu-item-fav{{#isFav}} is-fav{{/isFav}}" data-fav="{{id}}">{{#isFav}}&#9733;{{/isFav}}{{^isFav}}&#9734;{{/isFav}}</button>{{/showFav}}
     </div></div>{{/layouts}}
   </div></div>
@@ -176,12 +177,13 @@ export const MENU_CSS_TEMPLATE = `
     }
     .menu-item-info {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         padding: 4px 6px;
         gap: 4px;
     }
+    .menu-item-label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .menu-item-author { font-size: 11px; color: var(--color-text-muted, #aaa); white-space: nowrap; }
     .menu-item-name {
-        flex: 1;
         white-space: nowrap;
         font-size: 13px;
     }
@@ -236,7 +238,7 @@ export interface MenuState {
 }
 
 export interface MenuDataInput {
-    layouts: Record<string, { name: string; description?: string; roles?: string[]; readonly?: boolean }>;
+    layouts: Record<string, { name: string; author?: string; description?: string; roles?: string[]; readonly?: boolean }>;
     roles?: string[];
     favorites?: Record<string, string[]>;
     trashLayouts?: Record<string, { name: string }>;
@@ -261,7 +263,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         .filter(([k,]) => !k.startsWith(PREFIX_LAYOUT_ID) || k === OCR_LAYOUT_ID)
         .filter(([, l]) => managing || activeRole === 'all' || !l.roles?.length || l.roles.includes(activeRole))
         .filter(([id]) => !managing || !id.startsWith(PREFIX_LAYOUT_ID))
-        .map(([id, l]) => ({ id, name: l.name, description: l.description || '', readonly: !!l.readonly }))
+        .map(([id, l]) => ({ id, name: BUILTIN_LAYOUT_IDS.has(id) ? l.name.replace(/^Entropia Flow\s+/, '') : l.name, author: BUILTIN_LAYOUT_IDS.has(id) ? 'Entropia Flow' : l.author || '', description: l.description || '', readonly: !!l.readonly }))
         .filter(l => !searchQuery || l.name.toLowerCase().includes(searchQuery))
         .sort((a, b) => {
             const aFav = favList.includes(a.id), bFav = favList.includes(b.id);

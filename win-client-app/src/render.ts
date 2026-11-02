@@ -208,6 +208,7 @@ const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
 
 interface StreamWindowLayout {
     name: string;
+    author?: string;
     description?: string;
     htmlTemplate?: string;
     cssTemplate?: string;

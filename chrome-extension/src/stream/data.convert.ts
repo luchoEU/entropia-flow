@@ -42,6 +42,7 @@ function removeLegacyLayoutSpecifications(stream: any): boolean {
 
 const savedToRenderLayout = (layout: StreamSavedLayout): StreamRenderLayout => ({
     name: layout.name,
+    author: layout.author,
     readonly: layout.readonly,
     backgroundType: layout.backgroundType ?? 0,
     htmlTemplate: layout.htmlTemplate,

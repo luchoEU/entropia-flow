@@ -35,6 +35,39 @@ describe('layout menu rendering', () => {
             dom.window.close();
         }
     });
+    it('shows names, authors and per-role favorites in both modes, including older payloads', () => {
+        // ARRANGE
+        const Mustache = require('../../chrome-extension/node_modules/mustache');
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const data = { layouts: {
+            'entropiaflow.hunt': { name: 'Entropia Flow Hunting', author: 'Old author' },
+            'entropiaflow.client.ocr': { name: 'Entropia Flow Scanner' },
+            custom: { name: 'Entropia Flow Custom', author: 'Player' },
+            legacy: { name: 'Legacy' },
+        }, favorites: { hunter: ['entropiaflow.hunt', 'entropiaflow.client.ocr'] } };
+
+        // ACT
+        const menus = [false, true].map(mode => new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'hunter', searchQuery: '' }, data, mode))));
+
+        // ASSERT
+        for (const menu of menus) {
+            const builtin = menu.window.document.querySelector('[data-layout="entropiaflow.hunt"]');
+            expect(builtin.querySelector('.menu-item-name').textContent).toBe('Hunting');
+            expect(builtin.querySelector('.menu-item-author').textContent).toBe('Entropia Flow');
+            expect(builtin.querySelector('[data-fav]').textContent).toBe('★');
+            const scanner = menu.window.document.querySelector('[data-layout="entropiaflow.client.ocr"]');
+            expect(scanner.querySelector('.menu-item-name').textContent).toBe('Scanner');
+            expect(scanner.querySelector('.menu-item-author').textContent).toBe('Entropia Flow');
+            expect(scanner.querySelector('[data-fav]').textContent).toBe('★');
+            expect(menu.window.document.querySelector('[data-layout="custom"] .menu-item-name').textContent).toBe('Entropia Flow Custom');
+            expect(menu.window.document.querySelector('[data-layout="custom"] .menu-item-author').textContent).toBe('Player');
+            expect(menu.window.document.querySelector('[data-layout="legacy"] .menu-item-author')).toBeNull();
+            expect(menu.window.document.querySelector('[data-layout="legacy"] [data-fav]').textContent).toBe('☆');
+            menu.window.close();
+        }
+        expect(buildMenuData({ activeRole: 'hunter', searchQuery: 'hunting' }, data).layouts.map(layout => layout.id)).toEqual(['entropiaflow.hunt']);
+    });
+
     it('renders standalone layout choices without management actions', () => {
         // ============================================================================
         // ARRANGE

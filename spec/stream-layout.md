@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 4.0.0 | **Last modified:** 2026-11-02
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 4.1.0 | **Last modified:** 2026-11-02
 
 ## Purpose
 
@@ -60,6 +60,18 @@ An overlay has an internal identifier, a definition reference, independent curre
 ### Standalone client
 
 The client provides an overlay layout menu with role tabs, search, favorites, layout selection, and background selection. In standalone mode, the layout menu directly provides **New layout**, **Import**, and **Trash**, along with the design-system shortcut; it has no separate **Manage layouts** view. Trash lists deleted layouts with **Restore** and **Permanently delete** actions and a clear empty state. Standalone layouts and their state are stored locally, independently of extension layouts. See [Standalone client](standalone-client.md) for operating-mode behavior. Moving a layout to trash is immediate and reversible; permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
+
+In the client layout chooser, each row has the layout name on the first line, a favorite star at the right, and the author in smaller text below the name. For example:
+
+```text
+Hunting                    ★
+Entropia Flow
+
+Inventory                  ☆
+Entropia Flow
+```
+
+The author lines are smaller than the layout names. ★ indicates a favorite; ☆ indicates a layout that is not a favorite. Built-in layouts show their actual names without the `Entropia Flow` prefix and identify **Entropia Flow** as author. User-created, cloned, and imported layouts retain their own names and authors; missing authors do not prevent selection. Preserve favorite state and its per-role behavior, layout identifiers, selection, search, and ordering behavior in both operating modes. Existing built-ins receive the corrected presentation without resetting user data or favorites. Clients and extensions that lack the author metadata continue to show and select layouts safely.
 
 The Definition provides **Clone** and **Export** for both editable and built-in layouts, and **Move to trash** for editable layouts. Built-in layouts cannot be edited or moved to trash. When an editable layout is moved to trash, close its initiating Definition after deletion is confirmed and switch any overlays displaying it to the layout chooser. Other overlays retain their current layouts. Report failures and retain the original view and selection when trashing does not succeed. Provide accessible labels, keyboard access, focus, and clear error feedback for these controls.
 

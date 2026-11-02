@@ -1,11 +1,20 @@
 import { createInitialStreamState, resetLegacyDefinitions } from './defaultLayouts'
-import { exportToSavedLayout, savedToExportLayout, removeLegacyLayoutSpecifications } from './data.convert'
+import { exportToSavedLayout, savedToExportLayout, savedToRenderLayout, removeLegacyLayoutSpecifications } from './data.convert'
 import { renderHtmlTemplate } from './template'
 import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
 import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
 
 describe('default stream layouts', () => {
+    it('includes the layout author in the client render payload', () => {
+        // ARRANGE
+        const layout = { name: 'Custom', author: 'Player', lastModified: 1 }
+        // ACT
+        const rendered = savedToRenderLayout(layout)
+        // ASSERT
+        expect(rendered).toMatchObject({ name: 'Custom', author: 'Player' })
+    })
+
     it('defaults legacy definitions to Scale and preserves Reflow through export and import', () => {
         // ARRANGE
         const legacy = { name: 'Old', author: '', lastModified: 0 }
