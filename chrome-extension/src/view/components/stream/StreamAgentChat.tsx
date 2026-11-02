@@ -11,7 +11,6 @@ import {
     setStreamFormulaJavaScriptAtom,
     setStreamHtmlTemplateAtom,
     setStreamCssTemplateAtom,
-    setStreamUserParametersAtom,
     setStreamUserImagesAtom,
     setStreamDescriptionAtom,
 } from '../../application/atoms/stream'
@@ -87,7 +86,6 @@ function AgentMessageBubble({
                msg.response.htmlTemplate !== undefined && 'HTML',
                msg.response.cssTemplate !== undefined && 'CSS',
                msg.response.images !== undefined && 'Images',
-               msg.response.parameters !== undefined && 'Parameters',
                msg.response.description !== undefined && 'Description',
            ].filter(Boolean)
          : []
@@ -144,7 +142,6 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
     const setFormula = useSetAtom(setStreamFormulaJavaScriptAtom)
     const setHtml = useSetAtom(setStreamHtmlTemplateAtom)
     const setCss = useSetAtom(setStreamCssTemplateAtom)
-    const setParameters = useSetAtom(setStreamUserParametersAtom)
     const setImages = useSetAtom(setStreamUserImagesAtom)
     const setStreamDescription = useSetAtom(setStreamDescriptionAtom)
 
@@ -305,7 +302,6 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
             htmlTemplate: layout.htmlTemplate,
             cssTemplate: layout.cssTemplate,
             images: layout.images ? [...layout.images] : undefined,
-            parameters: layout.parameters ? [...layout.parameters] : undefined,
             description: layout.description,
         })
 
@@ -337,17 +333,6 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
             setImages(layoutId, newImages)
         }
 
-        // Apply Parameters
-        if (response.parameters !== undefined) {
-            const newParams = response.parameters.map((param, index) => ({
-                id: index + 1,
-                name: param.name,
-                value: param.value,
-                description: param.description ?? '',
-            }))
-            setParameters(layoutId, newParams)
-        }
-
         // Apply Description
         if (response.description !== undefined) {
             setStreamDescription(layoutId, response.description)
@@ -357,7 +342,7 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
         setMessages(prev =>
             prev.map(m => m.id === msg.id ? { ...m, applied: true } : m)
         )
-    }, [layout, layoutId, pushHistory, setFormula, setHtml, setCss, setImages, setParameters, setStreamDescription])
+    }, [layout, layoutId, pushHistory, setFormula, setHtml, setCss, setImages, setStreamDescription])
 
     const handleUndo = useCallback(() => { undoLayout(layoutId) }, [undoLayout, layoutId])
     const handleRedo = useCallback(() => { redoLayout(layoutId) }, [redoLayout, layoutId])

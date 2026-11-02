@@ -1,6 +1,10 @@
+export const overlayIdentity = (existing: unknown, create: () => string): string => typeof existing === 'string' && existing.trim() ? existing : create();
 export interface RestorableOverlay { time: number; layoutId: string }
 export type OverlaySnapshot<T> = { state: 'clean'; windows: T[] } | { state: 'running'; windows: T[] };
 export const overlayClosedKey = (pid: string) => `overlay-closed-${pid}`;
+export function validOverlayGeometry(x: number, y: number, width: number, height: number): boolean {
+    return [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0;
+}
 export function excludeClosed<T extends { restorePid?: string }>(windows: T[], keys: string[]): T[] {
     const closed = new Set(keys.filter(key => key.startsWith('overlay-closed-')).map(key => key.slice('overlay-closed-'.length)));
     return windows.filter(item => !item.restorePid || !closed.has(item.restorePid));

@@ -286,6 +286,49 @@ describe('full', () => {
     })
 
     describe('client', () => {
+        test('reports an overlay persistence failure to the client', async () => {
+            // ARRANGE
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).saveOverlay = jest.fn().mockRejectedValue(new Error('storage unavailable'))
+            await doWiring()
+            // ACT
+            await webSocketClient.onMessage({ type: 'change-state', data: { layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' } })
+            // ASSERT
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('layout-action-error', { error: 'storage unavailable' })
+        })
+        test('routes extension-connected overlay state separately for the same definition', async () => {
+            // ARRANGE
+            const stream: any = { layouts: { one: { name: 'One', author: '', lastModified: 0, backgroundType: 0 } }, overlayInstances: {}, view: [], trashLayouts: {} }
+            apiStorage.loadStreamMock.mockResolvedValue(stream)
+            const save = jest.fn(async (id: string, overlay: any) => { stream.overlayInstances[id] = overlay })
+            ;(apiStorage as any).saveOverlay = save
+            await doWiring()
+            // ACT
+            await webSocketClient.onMessage({ type: 'register-overlay', data: { layoutId: 'one', overlayId: 'first' } })
+            await webSocketClient.onMessage({ type: 'register-overlay', data: { layoutId: 'one', overlayId: 'second' } })
+            await webSocketClient.onMessage({ type: 'change-state', data: { layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' } })
+            // ASSERT
+            expect(stream.overlayInstances.first.state).toEqual({ mode: 'mine' })
+            expect(stream.overlayInstances.second.state).toEqual({})
+        })
+
+        test('routes an overlay state update only to its requested layout', async () => {
+            // ARRANGE
+            const layouts = {
+                one: { name: 'One', author: '', lastModified: 0, backgroundType: 0, state: { mode: 'one' } },
+                two: { name: 'Two', author: '', lastModified: 0, backgroundType: 0, state: { mode: 'two' } },
+            }
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts, view: [], trashLayouts: {} })
+            const save = jest.spyOn(apiStorage, 'saveLayoutState').mockResolvedValue()
+            await doWiring()
+            // ACT
+            await webSocketClient.onMessage({ type: 'change-state', data: { layoutId: 'one', key: 'mode', value: 'updated' } })
+            // ASSERT
+            expect(save).not.toHaveBeenCalled()
+            expect(layouts.one.state.mode).toBe('updated')
+            expect(layouts.two.state.mode).toBe('two')
+        })
+
         test('acknowledges a persisted refined markup and notifies open views', async () => {
             // ============================================================================
             // ARRANGE

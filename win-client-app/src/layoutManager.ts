@@ -66,7 +66,7 @@ async function refresh() {
     for (const [id, layout] of Object.entries(state.layouts)) {
         const row = document.createElement('div'); row.className = 'system-row flow-panel'; const name = document.createElement('strong'); name.textContent = `${layout.name}${layout.readonly ? ' · built-in' : ''}`; row.append(name);
         row.append(button('Open overlay', () => send('open-layout-overlay', { id }, 'entropia-flow-client')));
-        row.append(button(layout.readonly ? 'View overview' : 'Edit', () => send('edit-layout', { id }, 'entropia-flow-client')));
+        row.append(button(layout.readonly ? 'View Definition' : 'Edit', () => send('edit-layout', { id }, 'entropia-flow-client')));
         row.append(button('Clone', () => cloneLayout(id)), button('Export', async () => {
             const blob = new Blob([await storage.exportLayout(id)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
         }));

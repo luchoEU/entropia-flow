@@ -49,7 +49,7 @@ describe('read-only overview cloning', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(events).toEqual(['busy:true', 'The copy was created but its overview could not be opened. Open it from layout management. window failed', 'busy:false']);
+        expect(events).toEqual(['busy:true', 'The copy was created but its Definition could not be opened. Open it from layout management. window failed', 'busy:false']);
     });
     it('reports an unconfirmed result without claiming that cloning failed', async () => {
         // ============================================================================

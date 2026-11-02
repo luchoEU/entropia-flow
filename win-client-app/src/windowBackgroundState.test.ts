@@ -1,7 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { nextBackgroundType, reconcilePendingBackgroundTypes, setPendingBackgroundType } from "./windowBackgroundState";
+import { nextBackgroundType, overlayDataForLayout, reconcilePendingBackgroundTypes, setPendingBackgroundType } from "./windowBackgroundState";
 
 describe('window background state', () => {
+    it('does not display an overlay result from a previously selected definition', () => {
+        // ARRANGE
+        const values = { 'overlay:one': { __definitionId: 'old', count: 5 } };
+        // ACT / ASSERT
+        expect(overlayDataForLayout(values, 'one', 'new')).toBeUndefined();
+        expect(overlayDataForLayout(values, 'one', 'old')?.count).toBe(5);
+        expect(overlayDataForLayout(values, 'two', 'old')).toBeUndefined();
+    });
     it('should cycle through the same background order as the extension', () => {
         // ============================================================================
         // ARRANGE

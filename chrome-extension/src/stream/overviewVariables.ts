@@ -83,7 +83,7 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
     return rows;
 }
 
-export type OverviewContent = { information?: { description: string; author: string; lastModified: string; roles: string; font: string; dependencies: string }; images: { name: string; value: string; description?: string }[]; parameters: { name: string; value: string; description?: string }[] };
+export type OverviewContent = { information?: { description: string; author: string; lastModified: string; roles: string; dependencies: string }; images: { name: string; value: string; description?: string }[] };
 export type OverviewCode = { javascript: string; css: string; html: string };
 export function highlightOverviewCode(layout: StreamSavedLayout): OverviewCode {
     const highlight = (source: string | undefined, language: string) => source ? Prism.highlight(source, Prism.languages[language], language) : '';
@@ -125,8 +125,6 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
     head.append(header); table.append(head, body); search.addEventListener('input', draw); variablesSection.append(search, status, table); container.append(variablesSection);
     const imageSection = document.createElement('details'); const imageSummary = document.createElement('summary'); imageSummary.textContent = 'Images';
     const imageContent = document.createElement('div'); imageSection.append(imageSummary, imageContent); container.append(imageSection);
-    const parameterSection = document.createElement('details'); const parameterSummary = document.createElement('summary'); parameterSummary.textContent = 'Parameters';
-    const parameterContent = document.createElement('div'); parameterSection.append(parameterSummary, parameterContent); container.append(parameterSection);
     const codeBlocks = {} as Record<'javascript' | 'css' | 'html', HTMLElement>;
     for (const [key, label] of [['javascript', 'JavaScript'], ['css', 'CSS'], ['html', 'HTML']] as const) {
         const section = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = label;
@@ -138,10 +136,10 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
             contentKey = JSON.stringify(content);
             informationContent.replaceChildren();
             if (content.information) for (const [label, value] of Object.entries(content.information)) {
-                const term = document.createElement('dt'); term.textContent = ({ description: 'Description', author: 'Author', lastModified: 'Last modified', roles: 'Roles', font: 'Font', dependencies: 'Dependencies' } as Record<string, string>)[label] ?? label;
+                const term = document.createElement('dt'); term.textContent = ({ description: 'Description', author: 'Author', lastModified: 'Last modified', roles: 'Roles', dependencies: 'Dependencies' } as Record<string, string>)[label] ?? label;
                 const detail = document.createElement('dd'); detail.textContent = value; informationContent.append(term, detail);
             }
-            imageContent.replaceChildren(); parameterContent.replaceChildren();
+            imageContent.replaceChildren();
             if (!content.images.length) imageContent.textContent = 'No images.';
             for (const item of content.images) {
                 const entry = document.createElement('div'); const name = document.createElement('strong'); name.textContent = item.name; entry.append(name);
@@ -153,13 +151,7 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
                 entry.append(status); if (item.description) { const description = document.createElement('p'); description.textContent = item.description; entry.append(description); }
                 imageContent.append(entry);
             }
-            if (!content.parameters.length) parameterContent.textContent = 'No parameters.';
-            for (const item of content.parameters) {
-                const entry = document.createElement('div'); const name = document.createElement('strong'); name.textContent = item.name;
-                const value = document.createElement('span'); value.textContent = `: ${item.value}`; entry.append(name, value);
-                if (item.description) { const description = document.createElement('p'); description.textContent = item.description; entry.append(description); }
-                parameterContent.append(entry);
-            }
+
         }
         if (code) for (const key of ['javascript', 'css', 'html'] as const) {
             if (code[key]) codeBlocks[key].innerHTML = code[key]; else codeBlocks[key].textContent = 'No source.';

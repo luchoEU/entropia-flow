@@ -3,9 +3,9 @@
 
 ## Purpose and scope
 
-Overlay design systems are independent, shareable entities, separate from layouts and [shared formula modules](stream-formula-module.md). The selected design system applies across all Neutralino layout-style surfaces: built-in and user overlays, the layout menu, the design-system manager, and layout overview/editor windows. Built-in layouts use its palette variables and shared component classes so switching systems visibly restyles them. About, Settings, and standard update windows retain their established Windows-style presentation. The [roles UI design system](extension-design-system.md) remains separate.
+Overlay design systems are independent, shareable entities, separate from layouts and [shared formula modules](stream-formula-module.md). The selected design system applies across all Neutralino layout-style surfaces: built-in and user overlays, the layout menu, the design-system manager, and layout Definition/editor windows. Built-in layouts use its palette variables and shared component classes so switching systems visibly restyles them. About, Settings, and standard update windows retain their established Windows-style presentation. The [roles UI design system](extension-design-system.md) remains separate.
 
-Each overlay layout selects a palette and a background independently; editor and management surfaces use the selected system’s default palette unless associated with a specific layout, in which case they use that layout’s selected palette. Changing a system or palette refreshes visible surfaces without altering their content, histories, or selected backgrounds. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
+Each overlay owns its background. The selected design system automatically selects the appropriate palette for each overlay from its background information; users do not select palettes manually. Definition windows associated with an overlay use its automatically selected palette; other editor and management surfaces use the system default. Changing a system or background refreshes the applicable visible surfaces without altering their content, histories, state, or other overlays’ backgrounds. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
 
 ## Design-system fields
 
@@ -41,7 +41,7 @@ Each custom component contains:
 | `css` | string | Component-specific styles; valid CSS and Mustache syntax. |
 | `exampleMarkup` | string | Reusable example HTML with valid Mustache syntax. |
 
-Example markup must not autoplay audio or video. Selection, per-layout palette choices, fallback styles, trash, conversations, and undo/redo histories belong to local manager state rather than an individual system. Export wraps the system in a versioned object and excludes `readonly`; imported systems receive a new ID and are editable.
+Example markup must not autoplay audio or video. System selection, fallback styles, trash, conversations, and undo/redo histories belong to local manager state rather than an individual system. Export wraps the system in a versioned object and excludes `readonly`; imported systems receive a new ID and are editable.
 
 The required palette variables are:
 
@@ -78,13 +78,13 @@ The system is implemented in HTML and CSS. Standard components have a common pur
 
 ## Standard components
 
-Standard components use stable names and have documented HTML structure and named parts styled with consistent CSS classes. Exact markup is left to implementation. Define placement for optional parts; they can be omitted and the component must still render cleanly. Use native controls where practical. The layout owns behavior and determines state; the system owns appearance and the markup contract, documents supported states, and styles them.
+Standard components use stable names and have documented HTML structure and named parts styled with consistent CSS classes. Exact markup is left to implementation. Define placement for optional parts; they can be omitted and the component must still render cleanly. Use native controls where practical. The layout definition owns behavior and the overlay owns state; the system owns appearance and the markup contract, documents supported states, and styles them.
 
 | Component | Contract |
 | --- | --- |
 | Text | Heading, body, or label text. |
 | Labeled value | Label and value, with optional unit and icon; label above or beside the value. |
-| Panel | Optional title, icon, and header controls. A panel with title and icon can optionally collapse, using layout state. |
+| Panel | Optional title, icon, and header controls. A panel with title and icon can optionally collapse, using overlay state. |
 | List | Primary text, optional secondary text, icon and value, and an empty state. |
 | Table | Headings and rows, optional column alignment and sorting, and an empty state. |
 | Progress indicator | Current value and target, optional label and percentage; visual form styled by the system. |
@@ -93,9 +93,9 @@ Standard components use stable names and have documented HTML structure and name
 | Image | Description and unavailable fallback. |
 | Separator | Horizontal or vertical. |
 | Audio/video media | Optional playback controls and unavailable fallback; playback starts only on user activation. |
-| Toggle | Label and on, off, and disabled states; uses layout state. |
+| Toggle | Label and on, off, and disabled states; uses overlay state. |
 | Badge | Compact label or count, with optional icon. |
-| Select | Label, options, and disabled state; selection uses layout state. |
+| Select | Label, options, and disabled state; selection uses overlay state. |
 
 ### Scrolling
 
@@ -105,9 +105,9 @@ Charts remain custom components.
 
 ## Management and transfer
 
-The overlay layout menu provides an in-place design-system list styled like the layout management view, with one row per system and accessible icon actions for selecting, viewing the overview, editing editable systems, cloning, exporting, and moving editable systems to trash. It provides create and import actions, a way back to layout selection, and trash restore and permanent-delete actions when trash contains systems. Opening a system overview or editor opens its selected system in a borderless, transparent Neutralino layout-style window, with a draggable title area, close control, and mouse- and keyboard-accessible resizing. The overview window identifies the design system once by name and shows its generated overview with controls for opening chat, starting voice input, clearing the conversation, and undoing or redoing changes. Idle status is unobtrusive; show updating and errors when present. The sandboxed overview preview fills the remaining height of its resizable window after the title, controls, and status; its internal content scrolls without leaving an unused band below the preview. Its scrollbars follow the selected design-system palette. Undo and redo use accessible icon buttons. Chat opens in a separate window and shares the system’s persistent conversation with voice input. Management and palette controls remain available independently; design-system data and conversation histories stay independent from layout data and histories. It supports selecting, creating, editing, cloning, importing, exporting, and deleting systems, as well as managing trash. Read-only systems visibly say they are read-only and hide chat, voice, undo, redo, and conversation editing controls; viewing and cloning remain available. Built-in systems cannot be deleted, but can be cloned. A designated built-in default system is the fallback. Moving a design system to trash is immediate and reversible. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
+The overlay layout menu provides an in-place design-system list styled like the layout management view, with one row per system and accessible icon actions for selecting, viewing the overview, editing editable systems, cloning, exporting, and moving editable systems to trash. It provides create and import actions, a way back to layout selection, and trash restore and permanent-delete actions when trash contains systems. Opening a system overview or editor opens its selected system in a borderless, transparent Neutralino layout-style window, with a draggable title area, close control, and mouse- and keyboard-accessible resizing. The overview window identifies the design system once by name and shows its generated overview with controls for opening chat, starting voice input, clearing the conversation, and undoing or redoing changes. Idle status is unobtrusive; show updating and errors when present. The sandboxed overview preview fills the remaining height of its resizable window after the title, controls, and status; its internal content scrolls without leaving an unused band below the preview. Its scrollbars follow the selected design-system palette. Undo and redo use accessible icon buttons. Chat opens in a separate window and shares the system’s persistent conversation with voice input. Design-system management remains available independently; design-system data and conversation histories stay independent from layout data and histories. It supports selecting, creating, editing, cloning, importing, exporting, and deleting systems, as well as managing trash. Read-only systems visibly say they are read-only and hide chat, voice, undo, redo, and conversation editing controls; viewing and cloning remain available. Built-in systems cannot be deleted, but can be cloned. A designated built-in default system is the fallback. Moving a design system to trash is immediate and reversible. Permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
 
-Deleting the selected editable system switches to the built-in default, preserves each layout's background, and selects matching palettes as described below. Explain this effect before deletion. Deleted systems move to trash, where they can be restored or permanently deleted. Restoring a system does not silently reselect it.
+Deleting the selected editable system switches to the built-in default, preserves each overlay's background, and selects matching palettes as described below. Explain this effect before deletion. Deleted systems move to trash, where they can be restored or permanently deleted. Restoring a system does not silently reselect it.
 
 Export and import use a versioned representation of the complete system. Import creates a separate copy. Conversations and undo/redo histories remain local and are not transferred. A clone copies the system content but starts with empty conversation and undo/redo histories.
 
@@ -116,10 +116,13 @@ Export and import use a versioned representation of the complete system. Import 
 - Users create and edit design systems only through conversation with an agent, via chat or voice.
 - Each design system has its own persistent conversation and persistent undo and redo history, independent of layout histories. Each coherent completed user-visible result is one undo action; multiple completed results can be separate actions. Users can ask the agent by chat or voice to undo or redo; the agent performs the corresponding history action.
 - Validate coherent changes before applying them. On failure, keep the last working version, report the error, and allow the user to retry. Successful changes update the preview and overlays using the system immediately, without changing unrelated systems or layout histories.
-- Palette and background suitability metadata can support recommendations, such as light or dark suitability. Recommendations never restrict the combinations a user can choose.
-- When the global design system changes, preserve each layout's background and automatically select its best matching palette. Prioritize suitability for that background, then visual similarity to the previously selected palette. Use a consistent default to resolve ties or missing metadata. The user can subsequently change the palette.
-- When a layout background changes, keep its existing palette if it is still available; background changes do not automatically rematch a valid palette.
-- If no palette is suitable, select the best available palette using those matching rules and notify the user. If a selected palette is missing, replace it using the same rules. If the selected system is missing, fall back to the designated built-in default, preserve backgrounds, match palettes, and notify the user.
+- Automatically select each overlay’s palette using the selected design system and the shared background catalog. The catalog’s `dark` flag determines the kind: `true` is dark and `false` is light. Light and Transparent (black) are light; Dark, Ashfall, Matrix, Fireflies, Color Orbs, and Transparent (white) are dark. Transparent backgrounds use this declared classification; do not sample underlying windows or screen pixels. Missing or unrecognized background metadata has an unknown kind.
+- For a known kind, consider only palettes whose `suitableFor` explicitly contains that kind. If the system default is among them, select it; otherwise select the matching palette whose ID sorts first by Unicode code point. Palette list order and previous selections do not affect the result. A missing or empty `suitableFor` is not an explicit match.
+- If the kind is unknown, use the system default. If the kind is known but no palette explicitly matches it, use the system default and notify the user that no matching palette is available. If the selected system is missing, use the built-in default system and notify the user; apply the same matching rules. A valid design system always has a valid default palette; report an invalid system instead of claiming a selection succeeded.
+- Re-evaluate for the affected overlay when its background changes and for all overlays when the selected system or its palette definitions change. Do not expose a manual palette chooser or persist a user-selected palette. Preserve every overlay’s background and independent state.
+- Test every built-in background including transparent modes, unknown backgrounds, default and non-default matches, multiple-match tie breaks independent of list order, missing suitability, no match, invalid defaults, changes and fallback independently across overlays.
+- Discard existing manual per-layout palette choices during the one-time layout reset and automatically determine each overlay’s palette from its background and current design system; preserve palette definitions within design systems and all unrelated settings.
+
 
 ## Live voice conversation
 
@@ -130,8 +133,8 @@ An editable design system supports the same Gemini Live voice interaction as a l
 - The generated overview, shared CSS, component contracts, custom-component fallback, and palette variables behave as described above. Built-in overlays and Neutralino layout-style management and editor surfaces visibly follow the selected system and appropriate palette.
 - The manager supports the specified lifecycle and transfer actions, built-in protections, deletion consequences, and local histories.
 - Editing validates coherent changes before applying them; successful changes update the preview and overlays, while failures retain the last working version and allow retry.
-- A layout can use any available palette and background combination, regardless of recommendations.
-- Switching or recovering a system or palette follows the matching and fallback rules, preserves backgrounds, and provides the specified notices.
+- Overlay palettes update automatically for their background; no manual palette selection is available.
+- Switching or recovering a system or background follows automatic matching and fallback rules, preserves independent backgrounds, and provides the specified notices.
 - Design-system conversations and undo/redo histories persist independently across sessions and layout histories.
 
 ## Related specs

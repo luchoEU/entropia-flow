@@ -9,9 +9,12 @@ import type { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneLayoutAgent, type GenerateLayout } from './standaloneLayoutAgent';
 import { decodeHTML } from '../../chrome-extension/src/common/html';
 import { recordLayoutTiming } from './layoutTiming';
+import type { CountdownState } from './accountRefreshCountdown';
+type StandaloneAccountStatus = CountdownState & { message?: string };
 
 interface StreamPublisher {
     initialize(): Promise<void>;
+    setAccountState?(state: StandaloneAccountStatus): void;
     tick(): Promise<boolean>;
     refreshLayouts(): Promise<void>;
     refreshItems(): Promise<void>;
@@ -25,6 +28,10 @@ interface StreamPublisher {
     toggleFavorite(role: string, layoutId: string): Promise<void>;
     setBackground(layoutId: string, backgroundType: number): Promise<void>;
     changeState(layoutId: string, key: string, value: unknown): Promise<void>;
+    registerOverlay?(id: string, definitionId: string): Promise<void>;
+    unregisterOverlay?(id: string): void;
+    changeOverlayState?(id: string, key: string, value: unknown): Promise<void>;
+    setOverlayBackground?(id: string, background: number): Promise<void>;
     resetSession(): Promise<void>;
     onGameLog(message: string): Promise<void>;
 }
@@ -58,6 +65,8 @@ class StandaloneStreamRuntime {
     private generation = 0;
     private abort?: AbortController;
     private firstPublished = false;
+    private accountState: StandaloneAccountStatus = { status: 'signed-out', monitoring: true };
+    private statusReady = false;
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
     private readonly voiceEdits = new Map<string, { sessionId: string }>();
     private readonly designAgents = new Map<string, StandaloneDesignAgent>();
@@ -81,6 +90,7 @@ class StandaloneStreamRuntime {
     async start(): Promise<void> {
         const generation = ++this.generation;
         this.active = true;
+        this.statusReady = false;
         this.firstPublished = false;
         this.abort = new AbortController();
         this.onStage?.('Loading stream library');
@@ -93,9 +103,11 @@ class StandaloneStreamRuntime {
         }, this.inventoryManager, this.viewSettings, (stage, duration) => {
             if (this.active && generation === this.generation) recordLayoutTiming(stage, duration);
         }, this.onOperation, this.abort.signal);
+        this.publisher.setAccountState?.(this.accountState);
         this.onStage?.('Loading saved layouts, favorites, and game log');
         await this.publisher.initialize();
         if (!this.active || generation !== this.generation) return;
+        this.statusReady = true;
         for (const id of Object.keys((await this.api.loadStream()).layouts)) {
             if (!this.active || generation !== this.generation) return;
             if ((await this.api.loadLayoutAgentStatus(id)).state === 'updating') await this.api.setLayoutAgentStatus(id, { state: 'ready' });
@@ -110,6 +122,12 @@ class StandaloneStreamRuntime {
         await this.tick(true, true, true);
         if (!this.active || generation !== this.generation) return;
         this.timer = setInterval(() => { void this.tick(); }, 200);
+    }
+
+    setAccountState(state: StandaloneAccountStatus): void {
+        this.accountState = { ...state };
+        this.publisher?.setAccountState?.(this.accountState);
+        if (this.active && this.statusReady) void this.tick();
     }
 
     async command(type: string, payload: any): Promise<boolean> {
@@ -156,12 +174,26 @@ class StandaloneStreamRuntime {
             case 'voice-design-cancel': { const key = `design:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.designAgents.get(payload.id)?.cancel(); } return true; }
             case 'clear-layout-conversation': await this.api.saveLayoutConversation(payload.id, []); await clearConversationDebug(payload.id).catch(() => {}); break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
+            case 'unregister-overlay': this.publisher.unregisterOverlay?.(payload.overlayId); break;
+            case 'register-overlay':
+                if (!this.publisher.registerOverlay) throw new Error('Overlay registration is unavailable');
+                await this.publisher.registerOverlay(payload.overlayId, payload.layoutId); break;
             case 'toggle-favorite': await this.publisher.toggleFavorite(payload.role, payload.layoutId); break;
-            case 'set-background': await this.publisher.setBackground(payload.layoutId, payload.backgroundType); await this.refreshDesignStyles(); break;
+            case 'set-background':
+                if (typeof payload.overlayId === 'string') {
+                    if (!this.publisher.registerOverlay || !this.publisher.setOverlayBackground) throw new Error('Overlay background is unavailable');
+                    await this.publisher.registerOverlay(payload.overlayId, payload.layoutId);
+                    await this.publisher.setOverlayBackground(payload.overlayId, payload.backgroundType);
+                } else await this.publisher.setBackground(payload.layoutId, payload.backgroundType);
+                await this.refreshDesignStyles(); break;
             case 'refined-markup': await this.api.saveRefinedMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); break;
             case 'change-state':
                 if (typeof payload?.layoutId !== 'string') throw new Error('Layout is unavailable');
-                await this.publisher.changeState(payload.layoutId, payload.key, payload.value); break;
+                if (typeof payload.overlayId === 'string') {
+                    if (!this.publisher.registerOverlay || !this.publisher.changeOverlayState) throw new Error('Overlay state is unavailable');
+                    await this.publisher.registerOverlay(payload.overlayId, payload.layoutId);
+                    await this.publisher.changeOverlayState(payload.overlayId, payload.key, payload.value);
+                } else await this.publisher.changeState(payload.layoutId, payload.key, payload.value); break;
             case 'dispatch':
                 if (payload !== 'flowSetLast') throw new Error(`Unsupported layout action: ${String(payload)}`);
                 if (this.resettingSession) throw new Error('A session reset is already in progress');
@@ -248,10 +280,6 @@ class StandaloneStreamRuntime {
                 if (!this.designSystems) throw new Error('Design systems are unavailable');
                 await this.designSystems.setNotice((await this.designSystems.select(payload.id, (await this.api.loadStream()).layouts)).join(' '));
                 await this.refreshDesignStyles(); break;
-            case 'set-layout-palette':
-                if (!this.designSystems) throw new Error('Design systems are unavailable');
-                await this.designSystems.setPalette(payload.layoutId, payload.paletteId);
-                await this.refreshDesignStyles(); break;
             case 'refresh-design-systems': await this.refreshDesignStyles(); break;
             case 'refresh-layouts': await this.publisher.refreshLayouts(); await this.refreshDesignStyles(); break;
             default: return false;
@@ -313,6 +341,7 @@ class StandaloneStreamRuntime {
 
     async stop(): Promise<void> {
         this.active = false;
+        this.statusReady = false;
         this.abort?.abort();
         for (const agent of this.layoutAgents.values()) agent.cancel();
         for (const agent of this.designAgents.values()) agent.cancel();

@@ -1,7 +1,53 @@
 import { describe, expect, it } from 'bun:test';
-import { dispatchMacMenuCommand, menuAvailability, selectWindowMessages, validMenuSession, validOverviewRequest } from './macMenu';
+import { dispatchMacMenuCommand, menuAvailability, selectWindowMessages, startMacMenuAfterReady, validMenuSession, validOverviewRequest } from './macMenu';
 
 describe('Mac menu state', () => {
+    it('starts the menu after reset when native readiness arrives first', async () => {
+        // ARRANGE
+        let signalReady = () => {};
+        let finishReset = () => {};
+        const gate = new Promise<void>(resolve => { finishReset = resolve; });
+        let starts = 0;
+        startMacMenuAfterReady(callback => { signalReady = callback; }, gate, () => { starts++; });
+        // ACT
+        signalReady();
+        expect(starts).toBe(0);
+        finishReset();
+        await gate;
+        await Promise.resolve();
+        // ASSERT
+        expect(starts).toBe(1);
+        signalReady();
+        expect(starts).toBe(1);
+    });
+
+    it('starts the menu after native readiness when reset finishes first', async () => {
+        // ARRANGE
+        let signalReady = () => {};
+        let starts = 0;
+        const gate = Promise.resolve();
+        startMacMenuAfterReady(callback => { signalReady = callback; }, gate, () => { starts++; });
+        // ACT
+        await gate;
+        expect(starts).toBe(0);
+        signalReady();
+        // ASSERT
+        expect(starts).toBe(1);
+    });
+
+    it('never starts the menu if reset or recovery fails', async () => {
+        // ARRANGE
+        let signalReady = () => {};
+        let starts = 0;
+        const gate = Promise.reject(new Error('reset failed'));
+        startMacMenuAfterReady(callback => { signalReady = callback; }, gate, () => { starts++; });
+        // ACT
+        signalReady();
+        await gate.catch(() => {});
+        await Promise.resolve();
+        // ASSERT
+        expect(starts).toBe(0);
+    });
     it('enables commands only while the main client heartbeat is current', () => {
         // ============================================================================
         // ARRANGE

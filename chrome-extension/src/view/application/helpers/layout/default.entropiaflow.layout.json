@@ -1,11 +1,9 @@
 {
   "schema": 1,
-  "specification": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Entropia Flow Default</title></head><body><h1>Entropia Flow Default</h1><h2>Goal</h2><p>Show a compact general-purpose inventory session result and status beside the Entropia Flow identity.</p><h2>Data</h2><table><thead><tr><th>Data</th><th>Meaning</th></tr></thead><tbody><tr><td>Logo</td><td>Entropia Flow logo.</td></tr><tr><td>Delta</td><td>Session inventory value change in PED, with Profit or Loss when positive or negative.</td></tr><tr><td>Message</td><td>Current status message.</td></tr></tbody></table><h2>Mockup</h2><figure><pre>[logo]  Entropia Flow        +12.34 PED Profit\n        Chrome Extension     Status message</pre><figcaption>Illustrative values; arrangement follows the built-in overlay.</figcaption></figure><p>The delta is shown in a rounded colored box; its color follows the result. The status message is below it.</p></body></html>",
   "name": "Entropia Flow Default",
   "description": "General-purpose overlay showing live game stats",
   "author": "Lucho MUCHO Ireton",
   "lastModified": 1752954977870,
-  "backgroundType": 2,
   "htmlTemplate": "<div class='root'>\n  <img src='{{logoUrl}}' alt='Logo'></img>\n  <div class='flexColumn column1'>\n    <div class='title'>Entropia Flow</div>\n    <div class='subtitle'>Chrome Extension</div>\n  </div>\n  <div class='flexColumn column2'>\n    <div class='delta'>{{delta}} PED {{deltaWord}}</div>\n    <div class='message'>{{message}}</div>\n  </div>\n</div>",
   "cssTemplate": ".root {\n  display: flex;\n  align-items: start;\n  font-size: 14px;\n  margin: 30px;\n}\n.root > img { width: 50px; }\n.flexColumn { display: flex; flex-direction: column; }\n.column1 { margin: 0px 10px; }\n.column2 { margin-left: 5px; width: 180px; }\n.title { font-size: 20px; font-weight: bold; }\n.subtitle { margin-left: 10px; }\n.delta {\n  background-color: {{deltaBackColor}};\n  color: white;\n  padding: 8px;\n  border-radius: 8px;\n  text-align: center;\n}\n.message {\n  margin-top: 5px;\n  font-size: 12px;\n  text-align: center;\n}"
 }

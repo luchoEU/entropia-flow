@@ -17,6 +17,7 @@ import { STORAGE_VIEW_STREAM, STORAGE_VIEW_ITEMS } from '../common/const'
 import type { StreamSavedLayout } from './data'
 import { commonVariableRows, usesCommonVariables } from './data'
 import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
+import { StandaloneStatusVariablesBuilder, type StandaloneAccountStatus } from './standaloneStatus'
 
 /** Runs the same layout and game-log builders used by the extension. */
 class StandaloneStream {
@@ -26,6 +27,7 @@ class StandaloneStream {
     private overviewLayouts = new Set<string>()
     private pendingOverviews = new Set<string>()
     private readonly parser = new GameLogParser()
+    private readonly status = new StandaloneStatusVariablesBuilder()
     private readonly gameLog: GameLogHistory
 
     constructor(
@@ -59,6 +61,7 @@ class StandaloneStream {
         this.builder.setRoles(ROLES.filter(role => role !== Role.ADVANCED))
         this.builder.addBuilder(new LastDeltaVariablesBuilder(settings, inventory))
         this.builder.addBuilder(new InventoryVariablesBuilder(inventory, settings))
+        this.builder.addBuilder(this.status)
         this.builder.addBuilder(new BackgroundVariablesBuilder(getLogoUrl))
         this.builder.addBuilder(new LayoutVariablesBuilder())
         this.builder.addBuilder(gameLogBuilder)
@@ -74,6 +77,8 @@ class StandaloneStream {
         await this.builder.updateState(undefined!)
         await this.builder.loadFavorites()
     }
+
+    setAccountState(account: StandaloneAccountStatus): void { this.status.setAccount(account) }
 
     async validateLayout(id: string, layout: StreamSavedLayout): Promise<void> {
         await this.builder.validateLayout(id, layout)
@@ -103,7 +108,7 @@ class StandaloneStream {
         const { variables, layoutVariables, sharedFormulaVariables } = this.latestVariables
         const data = this.overviewData(layoutId)
         const common = Object.entries(variables.single).filter(([source]) => source !== 'formula' && source !== 'layout')
-            .flatMap(([source, entries]) => entries.filter(v => !v.isImage && !v.isParameter).map(v => ({ source, ...v, formula: typeof v.value === 'string' && v.value.startsWith('=') ? v.value : undefined, value: Object.prototype.hasOwnProperty.call(data ?? {}, v.name) ? data![v.name] : v.value })))
+            .flatMap(([source, entries]) => entries.filter(v => !v.isImage).map(v => ({ source, ...v, formula: typeof v.value === 'string' && v.value.startsWith('=') ? v.value : undefined, value: Object.prototype.hasOwnProperty.call(data ?? {}, v.name) ? data![v.name] : v.value })))
         const shared = sharedFormulaVariables.map(v => ({ ...v, source: v.moduleId ? `module:${v.moduleId}` : 'local' }))
         const local = (layoutVariables[layoutId] ?? []).map(v => ({ ...v, source: 'local' }))
         const imageEntries = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula')
@@ -149,6 +154,20 @@ class StandaloneStream {
 
     async setBackground(layoutId: string, backgroundType: number): Promise<void> {
         await this.builder.setBackground(layoutId, backgroundType)
+    }
+
+    async registerOverlay(id: string, definitionId: string): Promise<void> {
+        await this.builder.registerOverlay(id, definitionId)
+    }
+
+    unregisterOverlay(id: string): void { this.builder.unregisterOverlay(id) }
+
+    async setOverlayBackground(id: string, backgroundType: number): Promise<void> {
+        await this.builder.setOverlayBackground(id, backgroundType)
+    }
+
+    async changeOverlayState(id: string, key: string | Record<string, any>, value: any): Promise<void> {
+        await this.builder.changeOverlayState(id, key, value)
     }
 
     async changeState(layoutId: string, key: string | Record<string, any>, value: any): Promise<void> {

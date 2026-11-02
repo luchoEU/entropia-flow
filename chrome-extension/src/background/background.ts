@@ -15,6 +15,16 @@ import TabStorage from "./tabStorage"
 import atomStorageBridge from "./client/atomStorageBridge"
 import wiring from "./wiring"
 import { getLogoUrl } from "../stream/backgroundGetLogo"
+import { ensureDefinitionReset } from './definitionReset'
+
+const definitionReset = ensureDefinitionReset()
+// Register immediately so views can wait even while the worker is starting.
+chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+    if (message?.name !== 'await-definition-reset') return false
+    void definitionReset.then(() => respond({ ok: true }), error => respond({ ok: false, error: String(error) }))
+    return true
+})
+void definitionReset.catch(error => console.error('Layout reset failed:', error))
 
 class BackgroundInitializer {
     public static async init() {
@@ -38,7 +48,7 @@ class BackgroundInitializer {
 
         // wiring
         await wiring(messages, notifications, ajaxAlarm, frozenAlarm, sleepAlarm, deadAlarm, tickAlarm, tabs, actions, webSocketClient,
-            portManagerFactory, LOCAL_STORAGE, LOCAL_STORAGE, LOCAL_STORAGE, LOCAL_STORAGE, atomStorageBridge, isUnfreezeTabEnabled, getLogoUrl, true)
+            portManagerFactory, LOCAL_STORAGE, LOCAL_STORAGE, LOCAL_STORAGE, LOCAL_STORAGE, atomStorageBridge, isUnfreezeTabEnabled, getLogoUrl, true, definitionReset)
 
         async function test() {
             traceOff()
@@ -46,4 +56,4 @@ class BackgroundInitializer {
     }
 }
 
-BackgroundInitializer.init()
+void BackgroundInitializer.init().catch(error => console.error('Background initialization failed:', error))

@@ -13,12 +13,6 @@ export interface AgentImageEntry {
     description?: string
 }
 
-export interface AgentParameterEntry {
-    name: string
-    value: string
-    description?: string
-}
-
 export interface AgentResponse {
     /** Raw explanation the model gave (used as the chat "agent" message) */
     explanation: string
@@ -30,8 +24,6 @@ export interface AgentResponse {
     cssTemplate?: string
     /** If present, replaces the layout's images list */
     images?: AgentImageEntry[]
-    /** If present, replaces the layout's parameters list */
-    parameters?: AgentParameterEntry[]
     /** If present, replaces the layout's description */
     description?: string
 }
@@ -98,7 +90,6 @@ export function parseAgentResponse(raw: string): AgentResponse {
         htmlTemplate: parsed.htmlTemplate,
         cssTemplate: parsed.cssTemplate,
         images: parsed.images,
-        parameters: parsed.parameters,
         description: parsed.description,
     }
 }

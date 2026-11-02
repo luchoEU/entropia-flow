@@ -1,6 +1,6 @@
 import { saveRefinedMarkup } from './refinedMarkupBridge';
 import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
-import { styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
+import { paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
 import { render as clientRender, applyDelta } from "clientStream";
 import { StreamRenderSingle } from "../resources/stream/stream/data";
@@ -15,12 +15,12 @@ import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, M
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
-import { nextBackgroundType, reconcilePendingBackgroundTypes, setPendingBackgroundType } from "./windowBackgroundState";
+import { nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
 import { recordLayoutTiming } from './layoutTiming';
 import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow } from './clientPlatform';
-import { OverlayWrites, overlayClosedKey } from './overlayLifecycle';
+import { OverlayWrites, overlayClosedKey, overlayIdentity, validOverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState } from './overviewControl';
 
 /// Menu ///
@@ -550,21 +550,22 @@ function _setupButtons() {
             sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
         }), error => {
             const detail = error instanceof Error ? error.message : String(error);
-            void Neutralino.os.showMessageBox('Layout overview', `Could not open the layout overview: ${detail}`).catch(console.error);
+            void Neutralino.os.showMessageBox('Layout Definition', `Could not open the layout Definition: ${detail}`).catch(console.error);
         }).finally(() => { overviewOpening = false; updateOverviewControl(); });
     });
 
     setupWindowBackgroundControls(backgroundButton, () => {
         const layout = _lastData.layouts[_layoutId];
         if (layout) {
-            layout.backgroundType = nextBackgroundType(layout.backgroundType);
-            setPendingBackgroundType(_layoutId, layout.backgroundType);
-            render({ layoutId: _layoutId, minimized: _minimized });
+            const instance = overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId);
+            const current = _desiredBackgrounds.get(_layoutId) ?? (typeof instance?.__backgroundType === 'number' ? instance.__backgroundType : layout.backgroundType);
+            const next = nextBackgroundType(current);
+            _desiredBackgrounds.set(_layoutId, next);
+            const layoutId = _layoutId;
+            setTimeout(() => { if (_desiredBackgrounds.get(layoutId) === next) _desiredBackgrounds.delete(layoutId); }, 5000);
+            void sendMessageToMain('set-background', { overlayId: _overlayId, layoutId, backgroundType: next }, 'chrome-extension')
+                .catch(error => { _desiredBackgrounds.delete(layoutId); void Neutralino.os.showMessageBox('Layout action failed', String(error)); });
         }
-        sendMessageToMain('set-background', {
-            layoutId: _layoutId,
-            backgroundType: _lastData.layouts[_layoutId]?.backgroundType,
-        }, 'chrome-extension');
     });
 
     closeButton?.addEventListener('click', (e) => {
@@ -584,7 +585,8 @@ function _reRenderMenu() {
 function receive(delta: any) {
     _lastData = applyDelta(_lastData, delta);
     if (!_lastData.layoutData) _lastData.layoutData = {};
-    reconcilePendingBackgroundTypes(_lastData.layouts);
+    const instance = overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId);
+    if (instance?.__backgroundType === _desiredBackgrounds.get(_layoutId)) _desiredBackgrounds.delete(_layoutId);
     _layoutIdList = Object.entries(_lastData.layouts)
         .filter(([k,]) => !k.startsWith(PREFIX_LAYOUT_ID) || k === OCR_LAYOUT_ID)
         .map(([id,]) => id)
@@ -605,17 +607,9 @@ function nextLayout() {
 }
 
 function changeState(keyOrUpdates: string | Record<string, any>, value?: any) {
-    const ld = _lastData.layoutData?.[_layoutId];
-    if (ld) {
-        if (typeof keyOrUpdates === 'object' && keyOrUpdates !== null) {
-            Object.assign(ld, keyOrUpdates);
-        } else {
-            ld[keyOrUpdates] = value;
-        }
-    }
     _lastActionLayoutId = undefined;
-    render({ layoutId: _layoutId });
-    sendMessageToMain('change-state', { layoutId: _layoutId, key: keyOrUpdates, value }, 'chrome-extension');
+    void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value }, 'chrome-extension')
+        .catch(error => { void Neutralino.os.showMessageBox('Layout action failed', String(error)); });
 }
 
 function dispatchOnClick(action: string) {
@@ -661,12 +655,16 @@ async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
     if (_requestedLayout !== s.layoutId) {
         _requestedLayout = s.layoutId;
-        sendMessageToMain('layout-changed', { pid: NL_PID, layoutId: s.layoutId });
+        sendMessageToMain('layout-changed', { pid: NL_PID, overlayId: _overlayId, layoutId: s.layoutId });
     }
 
     const d = _lastData;
     let layout = d.layouts[s.layoutId];
+    const instanceData = overlayDataForLayout(d.layoutData, _overlayId, s.layoutId);
+    if (layout && typeof instanceData?.__backgroundType === 'number') layout = { ...layout, backgroundType: instanceData.__backgroundType };
     if (layout && _clientTheme) {
+        const notice = document.getElementById('entropia-flow-client-palette-notice');
+        if (notice) notice.textContent = paletteNotice(_clientTheme, layout.backgroundType);
         layout = styleClientLayout(s.layoutId, layout, _clientTheme);
     }
     let scale = s.scale ?? 1;
@@ -681,7 +679,7 @@ async function renderNow(s: RenderRequest) {
     if (s.layoutId === MENU_LAYOUT_ID) {
         d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
     }
-    const layoutData = d.layoutData?.[s.layoutId];
+    const layoutData = s.layoutId.startsWith('entropiaflow.client.') ? d.layoutData?.[s.layoutId] : instanceData;
     const single: StreamRenderSingle & { viewId: string } = {
         viewId: s.layoutId,
         data: layoutData ? {
@@ -741,6 +739,8 @@ let _lastActionLayoutId: string | undefined;
 /// Controller ///
 
 //const _sLastWindowId;
+let _overlayId: string = crypto.randomUUID();
+const _desiredBackgrounds = new Map<string, number>();
 let _layoutId = MENU_LAYOUT_ID;
 //let _scale = 1;
 let _minimized = false;
@@ -795,6 +795,7 @@ async function closeOverlay(removeSavedData: boolean): Promise<void> {
     try {
         if (NL_OS !== 'Darwin') {
             await overlayWrites.close(removeSavedData);
+            if (removeSavedData) await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
             await Neutralino.app.exit();
             return;
         }
@@ -804,7 +805,7 @@ async function closeOverlay(removeSavedData: boolean): Promise<void> {
             if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
             await overlayWrites.close(removeSavedData);
             if (removeSavedData) {
-                await sendMessageToMain('layout-closed', { pid: Number(NL_PID) });
+                await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
             }
         }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
     } catch (error) { _closing = false; throw error; }
@@ -813,7 +814,7 @@ async function persistWindowData() {
     const pos = await Neutralino.window.getPosition();
     const size = await Neutralino.window.getSize();
     const winData: WindowData = {
-        layoutId: _layoutId, minimized: _minimized, time: Date.now(),
+        overlayId: _overlayId, layoutId: _layoutId, minimized: _minimized, time: Date.now(),
         x: pos.x, y: pos.y, width: size.width!, height: size.height!,
         userSize: getUserContentSize(),
     };
@@ -841,11 +842,14 @@ window.addEventListener('resize', () => {
 });
 
 async function setInitData(initData: WindowData) {
+    _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
+    _requestedLayout = undefined;
     restoreUserContentSize(initData.userSize);
     _layoutId = initData.layoutId;
     _minimized = initData.minimized;
     await Neutralino.window.move(initData.x, initData.y);
     await Neutralino.window.setSize({ width: initData.width, height: initData.height });
+    if (_storeReady) await storeWindowData();
     if (!_availability.waiting) {
         render({ layoutId: _layoutId, minimized: _minimized });
     }
@@ -928,10 +932,11 @@ document.addEventListener("DOMContentLoaded", async function () {
         initData = { layoutId: MENU_LAYOUT_ID, minimized: false, x: 0, y: 0, width: 0, height: 0, time: Date.now() };
     }
     const { layoutId, minimized, x, y, width, height } = initData;
+    _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
     restoreUserContentSize(initData.userSize);
     _layoutId = layoutId;
     _minimized = minimized;
-    if (x && y && width && height) {
+    if (validOverlayGeometry(x, y, width, height)) {
         await Neutralino.window.move(x, y);
         await Neutralino.window.setSize({ width, height });
     }

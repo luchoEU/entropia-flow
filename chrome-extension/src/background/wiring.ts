@@ -29,6 +29,7 @@ import {
     MSG_NAME_CHANGE_LAYOUT_STATE,
     MSG_NAME_RESTORE_GAME_LOG,
     MSG_NAME_STREAM_ACTION_RESULT,
+    HTML_VIEW,
 } from '../common/const'
 import ContentTabManager from './content/contentTab'
 import InventoryManager from './inventory/inventory'
@@ -74,13 +75,17 @@ async function wiring(
     apiStorage: IApiStorage,
     isUnfreezeTabEnabled: () => Promise<boolean>,
     getLogoUrl: (darkBackground: boolean) => string,
-    loadBlueprintListAtStart: boolean) {
+    loadBlueprintListAtStart: boolean,
+    definitionReset: Promise<void> = Promise.resolve()) {
 
     // MV3 service workers must register event listeners before the first await.
     // Hold an early click until the view manager and its port handlers are ready.
     let resolveViewReady: (manager: ViewTabManager) => void
     const viewReady = new Promise<ViewTabManager>(resolve => { resolveViewReady = resolve })
-    actions.clickListen(() => { void viewReady.then(manager => manager.createOrOpenView()) })
+    actions.clickListen(() => {
+        void Promise.race([viewReady, definitionReset.then(() => new Promise<ViewTabManager>(() => {}), () => undefined)])
+            .then(manager => manager ? manager.createOrOpenView() : tabs.create(HTML_VIEW))
+    })
 
     // storage
     const inventoryStorage = new InventoryStorage(inventoryStorageArea)
@@ -99,6 +104,8 @@ async function wiring(
         [MSG_NAME_REGISTER_CONTENT]: { handle: async (tabId, title) => { await viewReady; await contentPortManager.handle(tabId, title) } },
         [MSG_NAME_REGISTER_VIEW]: { handle: async (tabId, title) => { await viewReady; await viewPortManager.handle(tabId, title) } }
     })
+
+    await definitionReset
 
     // game log
     const gameLogParser = new GameLogParser()
@@ -173,10 +180,23 @@ async function wiring(
                 await viewTabManager.sendDispatch(msg.data)
                 break;
             case "change-state": {
-                const { key, value } = msg.data
-                await streamDataBuilder.changeState(key, value)
+                try {
+                    const { key, value, layoutId, overlayId } = msg.data
+                    if (typeof overlayId === 'string' && typeof layoutId === 'string') {
+                        await streamDataBuilder.registerOverlay(overlayId, layoutId)
+                        await streamDataBuilder.changeOverlayState(overlayId, key, value)
+                    } else await streamDataBuilder.changeState(key, value, layoutId)
+                } catch (error) {
+                    await webSocketClient.send('layout-action-error', { error: error instanceof Error ? error.message : String(error) })
+                }
                 break;
             }
+            case "register-overlay":
+                if (typeof msg.data?.overlayId === 'string' && typeof msg.data?.layoutId === 'string') await streamDataBuilder.registerOverlay(msg.data.overlayId, msg.data.layoutId)
+                break;
+            case "unregister-overlay":
+                if (typeof msg.data?.overlayId === 'string') streamDataBuilder.unregisterOverlay(msg.data.overlayId)
+                break;
             case "used-layouts":
                 streamDataBuilder.setUsedLayouts(msg.data)
                 break;
@@ -192,9 +212,16 @@ async function wiring(
                 break;
             }
             case "set-background": {
-                const { layoutId, backgroundType } = msg.data
-                await streamDataBuilder.setBackground(layoutId, backgroundType, await getBackgroundSettings())
-                await viewStateManager.reload()
+                try {
+                    const { layoutId, overlayId, backgroundType } = msg.data
+                    if (typeof overlayId === 'string') {
+                        await streamDataBuilder.registerOverlay(overlayId, layoutId)
+                        await streamDataBuilder.setOverlayBackground(overlayId, backgroundType, await getBackgroundSettings())
+                    } else await streamDataBuilder.setBackground(layoutId, backgroundType, await getBackgroundSettings())
+                    await viewStateManager.reload()
+                } catch (error) {
+                    await webSocketClient.send('layout-action-error', { error: error instanceof Error ? error.message : String(error) })
+                }
                 break;
             }
         }

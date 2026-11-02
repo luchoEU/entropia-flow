@@ -39,4 +39,16 @@ describe('restored overlay layouts', () => {
         expect(preferred).toBe(1); expect(latest).toBe(2); expect(registry.find('missing')).toBeUndefined();
     });
 
+    it('replays distinct overlay identities after reconnection', () => {
+        // ARRANGE
+        const sent: { overlayId: string; layoutId: string }[][] = [];
+        const registry = new WindowLayoutRegistry(() => {}, items => sent.push(items));
+        // ACT
+        registry.restore(1, { layoutId: 'same', overlayId: 'first' });
+        registry.restore(2, { layoutId: 'same', overlayId: 'second' });
+        registry.publish();
+        // ASSERT
+        expect(sent.at(-1)).toEqual([{ overlayId: 'first', layoutId: 'same' }, { overlayId: 'second', layoutId: 'same' }]);
+    });
+
 });

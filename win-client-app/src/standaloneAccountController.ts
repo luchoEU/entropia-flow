@@ -64,6 +64,7 @@ class StandaloneAccountController {
         if (this.signingIn) return;
         this.signingIn = true;
         const generation = ++this.generation;
+        this.publish({ status: 'signing-in', avatar: undefined, lastUpdated: undefined, message: undefined, nextRefreshAt: undefined });
         let worker: AccountWorker | undefined;
         try {
             await this.backend?.stop();
@@ -72,7 +73,6 @@ class StandaloneAccountController {
             if (generation !== this.generation) return;
             worker = this.options.makeWorker();
             this.worker = worker;
-            this.publish({ status: 'signing-in', avatar: undefined, message: undefined, nextRefreshAt: undefined });
             await worker.start();
             if (generation !== this.generation) { await worker.stop(); return; }
             const account = await worker.signIn();
@@ -104,8 +104,8 @@ class StandaloneAccountController {
             if (generation === this.generation) {
                 this.worker = undefined;
                 this.backend = undefined;
+                this.publish({ status: 'signed-out', avatar: undefined, lastUpdated: undefined, nextRefreshAt: undefined, message: 'Sign-in was cancelled or could not be completed.' });
                 await this.options.setStream().catch(() => {});
-                this.publish({ status: 'signed-out', avatar: undefined, message: 'Sign-in was cancelled or could not be completed.' });
             }
         } finally {
             this.signingIn = false;
@@ -113,13 +113,16 @@ class StandaloneAccountController {
     }
 
     async signOut(): Promise<void> {
-        ++this.generation;
-        await this.backend?.stop();
+        const generation = ++this.generation;
+        const backend = this.backend;
         this.backend = undefined;
-        await this.worker?.stop();
+        const worker = this.worker;
         this.worker = undefined;
-        await this.options.setStream();
         this.publish({ status: 'signed-out', avatar: undefined, lastUpdated: undefined, message: undefined, nextRefreshAt: undefined });
+        await backend?.stop();
+        await worker?.stop();
+        if (generation !== this.generation) return;
+        await this.options.setStream();
     }
 
     async setMonitoring(enabled: boolean): Promise<void> {

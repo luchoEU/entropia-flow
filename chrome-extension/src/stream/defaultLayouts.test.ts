@@ -1,9 +1,26 @@
-import { createInitialStreamState } from './defaultLayouts'
-import { exportToSavedLayout, savedToExportLayout } from './data.convert'
+import { createInitialStreamState, resetLegacyDefinitions } from './defaultLayouts'
+import { exportToSavedLayout, savedToExportLayout, removeLegacyLayoutSpecifications } from './data.convert'
 import { renderHtmlTemplate } from './template'
 import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
+import { Validator } from 'jsonschema'
+import schema from './stream-export-layout.schema.json'
 
 describe('default stream layouts', () => {
+    it('round-trips a minimal definition and its role flags through the import schema', () => {
+        // ARRANGE
+        const layout = { name: 'Minimal', author: 'Author', lastModified: 1, readonly: true, stared: true } as any
+        // ACT
+        const exported = JSON.parse(JSON.stringify(savedToExportLayout(layout, ['hunter'])))
+        const validation = new Validator().validate(exported, schema)
+        const imported = exportToSavedLayout(exported)
+        // ASSERT
+        expect(validation.valid).toBe(true)
+        expect(exported.favoriteRoles).toEqual(['hunter'])
+        expect(exported).not.toHaveProperty('state')
+        expect(exported).not.toHaveProperty('backgroundType')
+        expect(exported).not.toHaveProperty('parameters')
+        expect(imported).toMatchObject({ readonly: true, stared: true, name: 'Minimal' })
+    })
     it('creates the same built-in layouts for a fresh runtime', () => {
         // ============================================================================
         // ARRANGE
@@ -23,7 +40,31 @@ describe('default stream layouts', () => {
         expect(Object.values(state.layouts).every(layout => layout.readonly)).toBe(true)
     })
 
-    it('omits legacy specifications from exports while retaining imported legacy data', () => {
+    it('resets legacy custom layouts once while preserving unrelated data', () => {
+        // ARRANGE
+        const old: any = createInitialStreamState()
+        delete old.definitionVersion
+        old.layouts.custom = { name: 'Custom', state: { count: 2 } }
+        old.trashLayouts.deleted = { name: 'Deleted' }
+        old.layoutEditing = { custom: { undo: [{ name: 'old' }], redo: [], conversation: [{ role: 'user', text: 'old' }] } }
+        old.overlayInstances = { custom: { definitionId: 'custom', state: { count: 2 }, backgroundType: 1 } }
+        old.modules = [{ id: 'personal', name: 'Personal', source: '', dependencies: [] }]
+        old.unrelated = { value: 42 }
+        // ACT
+        const reset = resetLegacyDefinitions(old)
+        reset.layouts.newCustom = { name: 'New' } as any
+        const repeated = resetLegacyDefinitions(reset)
+        // ASSERT
+        expect(reset.layouts.custom).toBeUndefined()
+        expect(reset.trashLayouts).toEqual({})
+        expect(reset.layoutEditing).toEqual({})
+        expect(reset.overlayInstances).toEqual({})
+        expect(reset.modules).toEqual(old.modules)
+        expect((reset as any).unrelated).toEqual({ value: 42 })
+        expect(repeated.layouts.newCustom.name).toBe('New')
+    })
+
+    it('removes legacy specifications from exported and imported layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -37,7 +78,21 @@ describe('default stream layouts', () => {
         // ASSERT
         // ============================================================================
         expect(exported).not.toHaveProperty('specification')
-        expect(imported.specification).toBe(layout.specification)
+        expect(imported).not.toHaveProperty('specification')
+    })
+
+    it('removes legacy text from extension history without changing unrelated fields', () => {
+        // ARRANGE
+        const histories = { custom: { past: [{ name: 'Before', specification: 'old' }], future: [{ name: 'After', specification: 'next' }], conversation: [{ specification: 'unrelated' }] } }
+        // ACT
+        const changed = removeLegacyLayoutSpecifications({ layoutEditing: histories })
+        const repeated = removeLegacyLayoutSpecifications({ layoutEditing: histories })
+        // ASSERT
+        expect(changed).toBe(true)
+        expect(repeated).toBe(false)
+        expect(histories.custom.past[0]).toEqual({ name: 'Before' })
+        expect(histories.custom.future[0]).toEqual({ name: 'After' })
+        expect(histories.custom.conversation[0].specification).toBe('unrelated')
     })
 
     it('shows loot and cycle amounts in the hunting return tooltip', () => {
@@ -88,19 +143,16 @@ describe('default stream layouts', () => {
         expect(empty.find(variable => variable.name === 'inventoryRows')?.value).toEqual([])
     })
 
-    it('does not share mutable layout state between installations', () => {
+    it('does not share mutable definition data between installations', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const first = createInitialStreamState()
         const second = createInitialStreamState()
-        const firstLayout = first.layouts['entropiaflow.globals']
-        const secondLayout = second.layouts['entropiaflow.globals']
 
         // ============================================================================
         // ACT
         // ============================================================================
-        firstLayout.state!.standaloneTest = 'changed'
         const firstWithRoles = Object.values(first.layouts).find(layout => layout.roles?.length)!
         const secondWithRoles = second.layouts[Object.keys(first.layouts).find(id => first.layouts[id] === firstWithRoles)!]
         firstWithRoles.roles!.push('standalone-test')
@@ -108,7 +160,6 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(secondLayout.state?.standaloneTest).toBeUndefined()
         expect(secondWithRoles.roles).not.toContain('standalone-test')
     })
     it('returns the bundled calculated values explicitly and retains conditional Hunting exports', () => {

@@ -11,7 +11,7 @@ import { excludeClosed, selectRestoredWindows, type OverlaySnapshot } from './ov
 
 const overlaySnapshotKey = 'overlay-session';
 
-const usedLayouts = new WindowLayoutRegistry(ids => sendMessageToRelay('used-layouts', ids));
+const usedLayouts = new WindowLayoutRegistry(ids => sendMessageToRelay('used-layouts', ids), overlays => { for (const overlay of overlays) sendMessageToRelay('register-overlay', overlay); });
 let _gcIntervalId: ReturnType<typeof setInterval>;
 
 function sendUsedLayouts() {
@@ -19,6 +19,7 @@ function sendUsedLayouts() {
 }
 
 type WindowData = {
+    overlayId?: string;
     layoutId: string;
     minimized: boolean;
     time: number;
@@ -29,8 +30,8 @@ type WindowData = {
     userSize?: { width: number; height: number };
 }
 
-async function layoutChanged(pid: number, layoutId: string) {
-    usedLayouts.set(pid, layoutId);
+async function layoutChanged(pid: number, layoutId: string, overlayId?: string) {
+    usedLayouts.set(pid, layoutId, overlayId);
 }
 
 function layoutClosed(pid: number) { usedLayouts.remove(pid); }

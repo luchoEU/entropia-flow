@@ -37,7 +37,28 @@ describe('standalone stream storage', () => {
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
     });
 
-    it('persists favorites and layout state without replacing other layouts', async () => {
+    it('removes legacy layout specifications from storage, trash and history without changing other content', async () => {
+        // ARRANGE
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const initial = await storage.loadStream() as any;
+        initial.layouts.custom = { ...initial.layouts['entropiaflow.default'], readonly: false, name: 'Custom', specification: 'old', state: { value: 7 } };
+        initial.trashLayouts.old = { ...initial.layouts.custom, specification: 'trash' };
+        initial.layoutEditing = { custom: { undo: [{ name: 'Before', specification: 'undo' }], redo: [{ name: 'After', specification: 'redo' }] } };
+        await area.set(STORAGE_VIEW_STREAM, initial);
+        // ACT
+        await storage.loadStream();
+        await storage.saveLayout('custom', { ...initial.layouts.custom, specification: 'reintroduced' });
+        const persisted = await area.get(STORAGE_VIEW_STREAM) as any;
+        // ASSERT
+        expect(persisted.layouts.custom).not.toHaveProperty('specification');
+        expect(persisted.trashLayouts.old).not.toHaveProperty('specification');
+        expect(persisted.layoutEditing.custom.undo[0]).not.toHaveProperty('specification');
+        expect(persisted.layoutEditing.custom.redo[0]).not.toHaveProperty('specification');
+        expect(persisted.layouts.custom.state).toBeUndefined();
+    });
+
+    it('persists favorites and overlay state without replacing definitions', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -49,14 +70,15 @@ describe('standalone stream storage', () => {
         // ACT
         // ============================================================================
         await storage.saveFavorites({ hunter: ['entropiaflow.hunt'] });
-        await storage.saveLayoutState('entropiaflow.hunt', { example: true });
+        await storage.saveOverlay('overlay', { definitionId: 'entropiaflow.hunt', state: { example: true }, backgroundType: 1 });
         const reloaded = await storage.loadStream();
 
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(await storage.loadFavorites()).toEqual({ hunter: ['entropiaflow.hunt'] });
-        expect(reloaded.layouts['entropiaflow.hunt'].state).toEqual({ example: true });
+        expect((await storage.loadOverlay('overlay'))?.state).toEqual({ example: true });
+        expect(reloaded.layouts['entropiaflow.hunt'].state).toBeUndefined();
         expect(reloaded.layouts['entropiaflow.default']).toEqual(original.layouts['entropiaflow.default']);
     });
 
@@ -171,9 +193,7 @@ describe('standalone stream storage', () => {
         // ACT
         // ============================================================================
         await storage.applyLayoutResult('editable', { description: 'After', htmlTemplate: 'after' });
-        const updated = await storage.loadStream();
-        updated.layouts.editable.backgroundType = 42;
-        await storage.saveLayout('editable', updated.layouts.editable);
+        await storage.saveOverlay('overlay', { definitionId: 'editable', state: {}, backgroundType: 1 });
         await new StandaloneStreamStorage(area).undoLayout('editable');
         const undone = await storage.loadStream();
         await new StandaloneStreamStorage(area).redoLayout('editable');
@@ -182,8 +202,9 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(undone.layouts.editable).toMatchObject({ description: 'Before', htmlTemplate: 'before', backgroundType: 42 });
-        expect(redone.layouts.editable).toMatchObject({ description: 'After', htmlTemplate: 'after', backgroundType: 42 });
+        expect(undone.layouts.editable).toMatchObject({ description: 'Before', htmlTemplate: 'before' });
+        expect(redone.layouts.editable).toMatchObject({ description: 'After', htmlTemplate: 'after' });
+        expect((await storage.loadOverlay('overlay'))?.backgroundType).toBe(1);
     });
 
 
@@ -280,22 +301,32 @@ describe('standalone stream storage', () => {
         const storage = new StandaloneStreamStorage(makeStorage());
         const builtin = (await storage.loadStream()).layouts['entropiaflow.default'];
         await storage.createLayout('source', { ...builtin, readonly: false, description: '<h1>Goal</h1>' });
+        await storage.saveFavorites({ hunter: ['source'], crafter: ['source'] });
 
         // ============================================================================
         // ACT
         // ============================================================================
         const exported = await storage.exportLayout('source');
         await storage.importLayout('copy', exported);
-        const invalid = await Promise.allSettled([storage.importLayout('invalid', '{"schema":2}')]);
+        const invalid = await Promise.allSettled([
+            storage.importLayout('invalid', '{"schema":2}'),
+            storage.importLayout('legacy', JSON.stringify({ ...JSON.parse(exported), schema: 1, parameters: [] })),
+        ]);
         const stream = await storage.loadStream();
 
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(stream.layouts.copy.description).toBe('<h1>Goal</h1>');
-        expect(stream.layouts.copy.readonly).toBeUndefined();
-        expect(invalid[0].status).toBe('rejected');
+        expect(stream.layouts.copy.readonly).toBe(false);
+        expect(JSON.parse(exported).favoriteRoles.sort()).toEqual(['crafter', 'hunter']);
+        expect(await storage.loadFavorites()).toEqual({ hunter: ['source', 'copy'], crafter: ['source', 'copy'] });
+        expect(JSON.parse(exported)).not.toHaveProperty('state');
+        expect(JSON.parse(exported)).not.toHaveProperty('backgroundType');
+        expect(JSON.parse(exported)).not.toHaveProperty('parameters');
+        expect(invalid.every(result => result.status === 'rejected')).toBe(true);
         expect(stream.layouts.invalid).toBeUndefined();
+        expect(stream.layouts.legacy).toBeUndefined();
     });
 
 
@@ -311,14 +342,15 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        await storage.saveLayoutBackground('editable', 1);
+        await storage.saveOverlay('overlay', { definitionId: 'editable', state: {}, backgroundType: 1 });
         const layout = (await storage.loadStream()).layouts.editable;
 
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(layout.description).toBe('After');
-        expect(layout.backgroundType).toBe(1);
+        expect(layout.backgroundType).toBeUndefined();
+        expect((await storage.loadOverlay('overlay'))?.backgroundType).toBe(1);
     });
 
 
@@ -345,7 +377,7 @@ describe('standalone stream storage', () => {
     });
 
 
-    it('uses current read-only built-in content while preserving local choices', async () => {
+    it('uses current read-only built-in content without retaining definition-local state', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -355,7 +387,6 @@ describe('standalone stream storage', () => {
         saved.layouts['entropiaflow.hunt'].htmlTemplate = 'older bundled template';
         saved.layouts['entropiaflow.hunt'].backgroundType = 1;
         saved.layouts['entropiaflow.hunt'].state = { view: 'local' };
-        saved.layouts['entropiaflow.hunt'].parameters![0].value = '3.5';
         await area.set(STORAGE_VIEW_STREAM, saved);
 
         // ============================================================================
@@ -368,10 +399,9 @@ describe('standalone stream storage', () => {
         // ASSERT
         // ============================================================================
         expect(loaded.layouts['entropiaflow.hunt'].htmlTemplate).toContain('return-hint');
-        expect(loaded.layouts['entropiaflow.hunt'].backgroundType).toBe(1);
-        expect(loaded.layouts['entropiaflow.hunt'].state).toEqual({ view: 'local' });
-        expect(loaded.layouts['entropiaflow.hunt'].parameters?.[0].value).toBe('3.5');
-        expect(stored.layouts['entropiaflow.hunt'].htmlTemplate).toBe('older bundled template');
+        expect(loaded.layouts['entropiaflow.hunt'].backgroundType).toBeUndefined();
+        expect(loaded.layouts['entropiaflow.hunt'].state).toBeUndefined();
+        expect(stored.layouts['entropiaflow.hunt'].backgroundType).toBeUndefined();
     });
 
 

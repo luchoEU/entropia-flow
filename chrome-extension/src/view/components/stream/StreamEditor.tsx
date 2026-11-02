@@ -3,24 +3,24 @@ import { layoutOverview } from '../../../stream/layoutOverview'
 import React, { useMemo, useCallback, useEffect, useState } from "react"
 import { useAtomValue, useSetAtom } from "jotai"
 import { atom } from "jotai"
-import { STREAM_TABULAR_IMAGES, STREAM_TABULAR_PARAMETERS } from "../../application/state/stream"
-import { streamInAtom, streamRenderDataAtom, streamUiAtom, setStreamFormulaJavaScriptAtom, setStreamHtmlTemplateAtom, setStreamCssTemplateAtom, setStreamShowingLayoutIdAtom, setStreamNameAtom, setStreamAdvancedAtom, clearStreamLayoutAliasAtom, addStreamUserImageAtom, addStreamUserParameterAtom, setStreamDescriptionAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, cloneStreamLayoutAtom } from "../../application/atoms/stream"
-import { streamImagesItemsAtom, streamParametersItemsAtom } from "../../application/atoms/streamTables"
-import { createStreamImagesConfig, createStreamParametersConfig } from "../../application/configs/streamTableConfigs"
+import { STREAM_TABULAR_IMAGES } from "../../application/state/stream"
+import { streamInAtom, streamRenderDataAtom, streamUiAtom, setStreamFormulaJavaScriptAtom, setStreamHtmlTemplateAtom, setStreamCssTemplateAtom, setStreamShowingLayoutIdAtom, setStreamNameAtom, setStreamAdvancedAtom, clearStreamLayoutAliasAtom, addStreamUserImageAtom, setStreamDescriptionAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, cloneStreamLayoutAtom } from "../../application/atoms/stream"
+import { streamImagesItemsAtom } from "../../application/atoms/streamTables"
+import { createStreamImagesConfig } from "../../application/configs/streamTableConfigs"
 import { setStreamUserPartialAtom, removeStreamUserAtom } from "../../application/atoms/stream"
 import { JotaiSortableTableSection } from "../common/jotai/JotaiSortableTableSection"
 import ExpandableSection from "../common/ExpandableSection"
 import StreamViewLayout from "./StreamViewLayout"
 import StreamVariablesSection from "./StreamVariablesSection"
 import CodeEditor from "./CodeEditor"
-import StreamBackgroundChooser from "./StreamBackground"
 import StreamAgentChat from "./StreamAgentChat"
 import { useNavigate } from "react-router-dom"
 import { TabId } from "../../application/state/navigation"
 import { Role, ROLES, ROLE_LABELS } from "../../application/state/role"
 import ImgButton from "../common/ImgButton"
 import { StreamSavedLayout } from "../../../stream/data"
-import { savedToExportLayout } from "../../../stream/data.convert"
+import { savedToExportLayout, savedToRenderLayout } from "../../../stream/data.convert"
+import { favoritesAtom } from '../../application/atoms/role'
 
 function StreamLayoutEditor({ layoutId }: { layoutId: string }) {
     const streamIn = useAtomValue(streamInAtom)
@@ -64,6 +64,7 @@ function StreamLayoutEditor({ layoutId }: { layoutId: string }) {
 
 function StreamEditor({ layoutId }: { layoutId: string }) {
     const navigate = useNavigate()
+    const favorites = useAtomValue(favoritesAtom)
     const streamIn = useAtomValue(streamInAtom)
     const streamUi = useAtomValue(streamUiAtom)
     const streamRenderData = useAtomValue(streamRenderDataAtom)
@@ -84,7 +85,6 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
     const clearAlias = useSetAtom(clearStreamLayoutAliasAtom)
     const setStreamNameAtomSetter = useSetAtom(setStreamNameAtom)
     const addStreamUserImageSetter = useSetAtom(addStreamUserImageAtom)
-    const addStreamUserParameterSetter = useSetAtom(addStreamUserParameterAtom)
     const setUserPartial = useSetAtom(setStreamUserPartialAtom)
     const removeUser = useSetAtom(removeStreamUserAtom)
     const cloneLayout = useSetAtom(cloneStreamLayoutAtom)
@@ -122,12 +122,6 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
         getLayoutId: () => layoutId
     }), [setUserPartial, removeUser, layoutId])
 
-    const parametersConfig = useMemo(() => createStreamParametersConfig({
-        setUserPartial: (lid, itemId, partial) => setUserPartial(lid, itemId, partial),
-        removeUser: (lid, itemId) => removeUser(lid, itemId),
-        getLayoutId: () => layoutId
-    }), [setUserPartial, removeUser, layoutId])
-
     const imagesAfterSearch = useMemo(() => {
         if (!layout || layout.readonly) return undefined
         return (
@@ -137,20 +131,11 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
         )
     }, [layout?.readonly, addStreamUserImageSetter, layoutId])
 
-    const parametersAfterSearch = useMemo(() => {
-        if (!layout || layout.readonly) return undefined
-        return (
-            <button className="button-option" onClick={() => addStreamUserParameterSetter(layoutId)}>
-                Add
-            </button>
-        )
-    }, [layout?.readonly, addStreamUserParameterSetter, layoutId])
-
     const previewSingle = useMemo(() => {
         if (!layout) return undefined
         return {
             data: streamRenderData.layoutData[layoutId] ?? streamRenderData.commonData,
-            layout
+            layout: savedToRenderLayout(layout)
         }
     }, [streamRenderData.layoutData, streamRenderData.commonData, layoutId, layout])
 
@@ -200,7 +185,7 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
                         >📋 Clone</button>
                         <button style={{ visibility: advanced ? 'visible' : 'hidden' }}
                             title='Click here to export this layout to a file'
-                            onClick={() => downloadExport(layout)}
+                            onClick={() => downloadExport(layout, Object.entries(favorites).filter(([, ids]) => ids.includes(layoutId)).map(([role]) => role))}
                         >💾 Export</button>
                     </td>
                 </tr>
@@ -256,7 +241,6 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
             </tbody>
         </table>
         <div className='flex'>
-            <StreamBackgroundChooser layoutId={layoutId} />
             { advanced && <>
                 <StreamVariablesSection />
                 <JotaiSortableTableSection
@@ -270,20 +254,9 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
                     useFixedSizeList={true}
                 />
             </>}
-            { (advanced || (layout.parameters?.length ?? 0) > 0) && (
-                <JotaiSortableTableSection
-                    selector={STREAM_TABULAR_PARAMETERS}
-                    title="Parameters"
-                    subtitle="Available parameters of the layout"
-                    itemsAtom={streamParametersItemsAtom}
-                    config={parametersConfig}
-                    afterSearch={parametersAfterSearch}
-                    useFixedSizeList={true}
-                />
-            )}
-            <ExpandableSection selector='StreamEditor-overview' title='Overview' subtitle='Generated from the current layout'>
+            <ExpandableSection selector='StreamEditor-overview' title='Definition' subtitle='Generated from the current layout'>
                 {typeof streamRenderData.layoutData[layoutId]?.__imageNamespaceError === 'string' && <p role='alert'>{streamRenderData.layoutData[layoutId].__imageNamespaceError}</p>}
-                <iframe title='Layout overview' sandbox='' srcDoc={overview} style={{ width: '100%', minHeight: '320px', border: 0 }} />
+                <iframe title='Layout Definition' sandbox='' srcDoc={overview} style={{ width: '100%', minHeight: '320px', border: 0 }} />
             </ExpandableSection>
             <ExpandableSection selector='StreamEditor-preview' title='Preview' subtitle='Preview your layout'>
                 {previewSingle && <StreamViewLayout id={'stream-preview'} layoutId={layoutId} single={previewSingle} />}
@@ -294,8 +267,8 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
     </section>
 }
 
-function downloadExport(layout: StreamSavedLayout) {
-    const exportableData = savedToExportLayout(layout)
+function downloadExport(layout: StreamSavedLayout, favoriteRoles: string[]) {
+    const exportableData = savedToExportLayout(layout, favoriteRoles)
     const data = JSON.stringify(exportableData, null, 2);
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

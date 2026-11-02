@@ -18,10 +18,10 @@ describe('layout specification window', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(doc.title).toBe('Renamed Overview');
-        expect(doc.getElementById('spec-drag-region')?.textContent).toBe('Renamed Overview');
+        expect(doc.title).toBe('Renamed Definition');
+        expect(doc.getElementById('spec-drag-region')?.textContent).toBe('Renamed Definition');
         expect(doc.querySelector('h1')).toBeNull();
-        expect(doc.getElementById('app')?.textContent).toBe('Renamed Overview');
+        expect(doc.getElementById('app')?.textContent).toBe('Renamed Definition');
         dom.window.close();
     });
 
@@ -62,10 +62,10 @@ describe('layout specification window', () => {
             getSize: async () => ({ width: 800, height: 650 }),
             setSize: async size => { sizes.push(size); },
         });
-        const resize = doc.querySelector('[aria-label="Resize overview window"]')!;
+        const resize = doc.querySelector('[aria-label="Resize Definition window"]')!;
         resize.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
         await new Promise(resolve => setTimeout(resolve, 0));
-        (doc.querySelector('[aria-label="Close overview window"]') as HTMLButtonElement).click();
+        (doc.querySelector('[aria-label="Close Definition window"]') as HTMLButtonElement).click();
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -91,7 +91,7 @@ describe('layout specification window', () => {
             getSize: async () => ({ width: 400, height: 350 }),
             setSize: async size => { sizes.push(size); },
         });
-        const resize = doc.querySelector('[aria-label="Resize overview window"]')!;
+        const resize = doc.querySelector('[aria-label="Resize Definition window"]')!;
         const pointer = (type: string, x: number, y: number) => {
             const event = new dom.window.Event(type, { bubbles: true });
             Object.assign(event, { pointerId: 1, button: 0, screenX: x, screenY: y });

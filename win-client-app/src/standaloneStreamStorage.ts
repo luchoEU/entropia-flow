@@ -1,4 +1,4 @@
-import { savedToExportLayout, exportToSavedLayout } from '../../chrome-extension/src/stream/data.convert';
+import { savedToExportLayout, exportToSavedLayout, removeLegacyLayoutSpecifications, definitionOnly } from '../../chrome-extension/src/stream/data.convert';
 import type { StreamExportLayout, StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import type { StreamStateIn } from '../../chrome-extension/src/view/application/state/stream';
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
@@ -54,7 +54,15 @@ class StandaloneStreamStorage {
         const existing = await this.area.get(STORAGE_VIEW_STREAM);
         if (existing) {
             const defaults = createInitialStreamState();
-            let changed = false;
+            let changed = removeLegacyLayoutSpecifications(existing);
+            if (existing.definitionVersion === 2) {
+                for (const collection of [existing.layouts, existing.trashLayouts]) {
+                    for (const [id, layout] of Object.entries(collection ?? {}) as [string, StreamSavedLayout][]) {
+                        const definition = definitionOnly(layout);
+                        if (Object.keys(definition).length !== Object.keys(layout).length) { collection[id] = definition; changed = true; }
+                    }
+                }
+            }
             // Read-only built-ins use bundled behavior while local choices remain intact.
             // This is a read-time view; it does not require rewriting existing storage.
             for (const [id, builtin] of Object.entries(defaults.layouts)) {
@@ -98,28 +106,51 @@ class StandaloneStreamStorage {
     private async createLayoutUnlocked(id: string, layout: StreamSavedLayout): Promise<void> {
         const stream = await this.loadStream();
         if (!id || stream.layouts[id] || stream.trashLayouts?.[id]) throw new Error('Layout ID is empty or already in use');
-        stream.layouts[id] = structuredClone(layout);
+        const copy = definitionOnly(structuredClone(layout));
+        removeLegacyLayoutSpecifications({ layouts: { [id]: copy } });
+        stream.layouts[id] = copy;
+        if (copy.stared) stream.view = [...new Set([...stream.view, id])];
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 
     async exportLayout(id: string): Promise<string> {
         const layout = (await this.loadStream()).layouts[id];
         if (!layout) throw new Error('Layout not found');
-        return JSON.stringify(savedToExportLayout(layout), null, 2);
+        const favorites = await this.loadFavorites();
+        const favoriteRoles = Object.entries(favorites).filter(([, ids]) => ids.includes(id)).map(([role]) => role);
+        return JSON.stringify(savedToExportLayout(layout, favoriteRoles), null, 2);
     }
 
     async importLayout(id: string, content: string): Promise<void> {
         const data = JSON.parse(content) as StreamExportLayout;
-        if (!data || data.schema !== 1 || typeof data.name !== 'string' || typeof data.author !== 'string' || typeof data.lastModified !== 'number' || !Number.isFinite(data.lastModified) || typeof data.backgroundType !== 'number' || !Number.isFinite(data.backgroundType)) throw new Error('Invalid or unsupported layout file');
+        if (!data || data.schema !== 2 || ['parameters', 'state', 'backgroundType'].some(key => Object.prototype.hasOwnProperty.call(data, key)) || typeof data.name !== 'string' || typeof data.author !== 'string' || typeof data.lastModified !== 'number' || !Number.isFinite(data.lastModified)) throw new Error('Invalid or unsupported layout file');
         for (const key of ['description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
-        for (const list of [data.roles, data.dependencies]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
+        for (const list of [data.roles, data.dependencies, data.favoriteRoles]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
+        for (const flag of [data.readonly, data.stared]) if (flag !== undefined && typeof flag !== 'boolean') throw new Error('Invalid layout flag');
         if (data.builtinDataSources !== undefined && (!Array.isArray(data.builtinDataSources) || data.builtinDataSources.some(item => item !== 'commonVariables'))) throw new Error('Invalid built-in data source');
-        for (const list of [data.images, data.parameters]) if (list !== undefined && (!Array.isArray(list) || list.some(item => !item || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error('Invalid layout variables');
-        if (data.state !== undefined && (!data.state || typeof data.state !== 'object' || Array.isArray(data.state))) throw new Error('Invalid layout state');
+        for (const list of [data.images]) if (list !== undefined && (!Array.isArray(list) || list.some(item => !item || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error('Invalid layout variables');
         if (data.htmlTemplate !== undefined) getUsedVariablesInTemplate(data.htmlTemplate);
         if (data.cssTemplate !== undefined) { getUsedVariablesInTemplate(data.cssTemplate); validateCss(data.cssTemplate); }
         if (data.formulaJavaScript !== undefined) validateFormulaJavaScript(data.formulaJavaScript);
-        await this.createLayout(id, exportToSavedLayout(data));
+        await this.mutate(async () => {
+            const favorites = await this.loadFavorites();
+            await this.createLayoutUnlocked(id, exportToSavedLayout(data));
+            if (data.favoriteRoles?.length) {
+                try {
+                    for (const role of data.favoriteRoles) {
+                        const previous = Object.prototype.hasOwnProperty.call(favorites, role) ? favorites[role] : [];
+                        Object.defineProperty(favorites, role, { value: [...new Set([...previous, id])], enumerable: true, writable: true, configurable: true });
+                    }
+                    await this.saveFavorites(favorites);
+                } catch (error) {
+                    const stream = await this.loadStream();
+                    delete stream.layouts[id];
+                    stream.view = stream.view.filter(layoutId => layoutId !== id);
+                    await this.area.set(STORAGE_VIEW_STREAM, stream);
+                    throw error;
+                }
+            }
+        });
     }
 
     async cloneLayout(sourceId: string, id: string, name: string, author: string | undefined, lastModified: number): Promise<void> { return this.mutate(() => this.cloneLayoutUnlocked(sourceId, id, name, author, lastModified)); }
@@ -129,7 +160,7 @@ class StandaloneStreamStorage {
         const source = stream.layouts[sourceId];
         if (!source) throw new Error('Layout not found');
         if (!id || stream.layouts[id] || stream.trashLayouts?.[id]) throw new Error('Layout ID is empty or already in use');
-        stream.layouts[id] = { ...structuredClone(source), ...(sourceId === 'entropiaflow.variables' ? { builtinDataSources: ['commonVariables'] } : {}), name, author: author ?? stream.defaultAuthor, lastModified, readonly: false, stared: false };
+        stream.layouts[id] = { ...definitionOnly(structuredClone(source)), ...(sourceId === 'entropiaflow.variables' ? { builtinDataSources: ['commonVariables'] } : {}), name, author: author ?? stream.defaultAuthor, lastModified, readonly: false, stared: false };
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 
@@ -200,12 +231,12 @@ class StandaloneStreamStorage {
     }
 
     private editableSnapshot(layout: StreamSavedLayout): Partial<StreamSavedLayout> {
-        const { name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, parameters } = layout;
-        return structuredClone({ name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, parameters });
+        const { name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images } = layout;
+        return structuredClone({ name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images });
     }
 
     private restoreSnapshot(layout: StreamSavedLayout, snapshot: Partial<StreamSavedLayout>): void {
-        const keys = ['name', 'description', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'parameters'] as const;
+        const keys = ['name', 'description', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images'] as const;
         for (const key of keys) (layout as any)[key] = structuredClone(snapshot[key]);
     }
 
@@ -223,7 +254,7 @@ class StandaloneStreamStorage {
                 if (value !== undefined && typeof value !== 'string') throw new Error(`Invalid ${key}`);
             } else if (listFields.includes(key)) {
                 if (value !== undefined && (!Array.isArray(value) || value.some(item => typeof item !== 'string'))) throw new Error(`Invalid ${key}`);
-            } else if (key === 'images' || key === 'parameters') {
+            } else if (key === 'images') {
                 if (value !== undefined && (!Array.isArray(value) || value.some(item => !item || typeof item.id !== 'number' || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error(`Invalid ${key}`);
             } else throw new Error(`Cannot change ${key} as part of a layout result`);
         }
@@ -266,22 +297,16 @@ class StandaloneStreamStorage {
     async undoLayout(id: string, current: () => boolean = () => true): Promise<void> { await this.moveLayoutHistory(id, 'undo', current); }
     async redoLayout(id: string, current: () => boolean = () => true): Promise<void> { await this.moveLayoutHistory(id, 'redo', current); }
 
-    async saveLayoutBackground(layoutId: string, backgroundType: number): Promise<void> { return this.mutate(() => this.saveLayoutBackgroundUnlocked(layoutId, backgroundType)); }
-
-    private async saveLayoutBackgroundUnlocked(layoutId: string, backgroundType: number): Promise<void> {
-        const stream = await this.loadStream();
-        if (!stream.layouts[layoutId]) return;
-        stream.layouts[layoutId].backgroundType = backgroundType;
-        await this.area.set(STORAGE_VIEW_STREAM, stream);
+    async saveOverlay(id: string, overlay: import('../../chrome-extension/src/stream/data').OverlayInstance): Promise<void> {
+        return this.mutate(async () => {
+            const stream = await this.loadStream();
+            if (!stream.layouts[overlay.definitionId]) throw new Error('Overlay definition is unavailable');
+            await this.area.set(`overlay-instance:${id}`, overlay);
+        });
     }
 
-    async saveLayoutState(layoutId: string, state: Record<string, unknown>): Promise<void> { return this.mutate(() => this.saveLayoutStateUnlocked(layoutId, state)); }
-
-    private async saveLayoutStateUnlocked(layoutId: string, state: Record<string, unknown>): Promise<void> {
-        const stream = await this.loadStream();
-        if (!stream.layouts[layoutId]) return;
-        stream.layouts[layoutId].state = state;
-        await this.area.set(STORAGE_VIEW_STREAM, stream);
+    async loadOverlay(id: string): Promise<import('../../chrome-extension/src/stream/data').OverlayInstance | undefined> {
+        return await this.area.get(`overlay-instance:${id}`);
     }
 
     async saveLayout(layoutId: string, layout: StreamSavedLayout): Promise<void> { return this.mutate(() => this.saveLayoutUnlocked(layoutId, layout)); }
@@ -289,7 +314,9 @@ class StandaloneStreamStorage {
     private async saveLayoutUnlocked(layoutId: string, layout: StreamSavedLayout): Promise<void> {
         const stream = await this.loadStream();
         if (!stream.layouts[layoutId]) return;
-        stream.layouts[layoutId] = layout;
+        const copy = definitionOnly(structuredClone(layout));
+        removeLegacyLayoutSpecifications({ layouts: { [layoutId]: copy } });
+        stream.layouts[layoutId] = copy;
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 }

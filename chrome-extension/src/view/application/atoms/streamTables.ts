@@ -2,6 +2,7 @@ import { atom } from 'jotai'
 import { streamInAtom, streamVariablesAtom } from './stream'
 import { StreamComputedVariable, StreamRenderLayout } from '../../../stream/data'
 import { computeFormulas } from '../../../stream/formulaCompute'
+import { savedToRenderLayout } from '../../../stream/data.convert'
 
 /**
  * Stream Table Data Types
@@ -36,7 +37,7 @@ export const streamChooserItemsAtom = atom<StreamChooserLine[]>((get) => {
     name: layout.name,
     readonly: !!layout.readonly,
     stared: !!layout.stared,
-    layout
+    layout: savedToRenderLayout(layout)
   }))
 })
 
@@ -49,7 +50,7 @@ export const streamTrashItemsAtom = atom<StreamTrashLine[]>((get) => {
   return Object.entries(stateIn.trashLayouts).map(([id, layout]) => ({
     id,
     name: layout.name,
-    layout
+    layout: savedToRenderLayout(layout)
   }))
 })
 
@@ -65,7 +66,7 @@ export const streamVariablesItemsAtom = atom<StreamComputedVariable[]>((get) => 
     .flat()
 
   // Filter to non-image, non-parameter variables
-  const noImages = allVars.filter(v => !v.isImage && !v.isParameter)
+  const noImages = allVars.filter(v => !v.isImage)
 
   // Compute formulas
   const obj = Object.fromEntries(noImages.map(v => [v.name, v.value]))
@@ -93,16 +94,4 @@ export const streamImagesItemsAtom = atom<StreamComputedVariable[]>((get) => {
     .map(([source, data]) => data.map(v => ({ source, ...v })))
     .flat()
     .filter(v => v.isImage)
-})
-
-/**
- * Stream parameters items
- */
-export const streamParametersItemsAtom = atom<StreamComputedVariable[]>((get) => {
-  const variables = get(streamVariablesAtom)
-
-  return Object.entries(variables.single)
-    .map(([source, data]) => data.map(v => ({ source, ...v })))
-    .flat()
-    .filter(v => v.isParameter)
 })

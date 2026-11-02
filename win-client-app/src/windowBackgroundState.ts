@@ -1,6 +1,11 @@
 const BACKGROUND_CYCLE_ORDER = [0, 1, 2, 3, 4, 6, 7, 5];
 const _pendingBackgroundTypes = new Map<string, number>();
 
+function overlayDataForLayout(data: Record<string, any> | undefined, overlayId: string, layoutId: string): Record<string, any> | undefined {
+    const instance = data?.[`overlay:${overlayId}`];
+    return instance?.__definitionId === layoutId ? instance : undefined;
+}
+
 function nextBackgroundType(currentType?: number): number {
     const index = BACKGROUND_CYCLE_ORDER.indexOf(currentType ?? -1);
     if (index === -1) {
@@ -31,6 +36,7 @@ function reconcilePendingBackgroundTypes(layouts: Record<string, { backgroundTyp
 }
 
 export {
+    overlayDataForLayout,
     nextBackgroundType,
     reconcilePendingBackgroundTypes,
     setPendingBackgroundType,

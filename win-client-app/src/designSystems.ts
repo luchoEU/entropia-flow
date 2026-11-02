@@ -66,8 +66,6 @@ function setup() {
     const list = document.createElement('div'); list.id = 'systems'; list.className = 'system-list'; app.append(list);
     const trashTitle = document.createElement('h2'); trashTitle.textContent = 'Trash'; app.append(trashTitle);
     const trash = document.createElement('div'); trash.id = 'trash'; trash.className = 'system-list'; app.append(trash);
-    const palettesTitle = document.createElement('h2'); palettesTitle.textContent = 'Layout palettes'; app.append(palettesTitle);
-    const palettes = document.createElement('div'); palettes.id = 'palettes'; app.append(palettes);
     const editTitle = document.createElement('h2'); editTitle.id = 'edit-title'; app.append(editTitle);
     }
     if (!chat) {
@@ -106,15 +104,7 @@ function populate(state: DesignState, layouts: Record<string, { name: string }>)
         const row = document.createElement('div'); row.className = 'system-row flow-panel'; const name = document.createElement('strong'); name.textContent = system.name; row.append(name);
         row.append(button('Restore', () => send('restore-design-system', { id: system.id })), button('Delete permanently', () => send('permanently-delete-design-system', { id: system.id }))); trash.append(row);
     }
-    const paletteBox = document.getElementById('palettes')!; paletteBox.replaceChildren();
-    const selected = state.systems[state.selectedId] ?? state.systems[DEFAULT_SYSTEM_ID];
-    for (const [id, layout] of Object.entries(layouts)) {
-        const row = document.createElement('label'); row.className = 'palette-row'; row.textContent = layout.name;
-        const select = document.createElement('select'); select.setAttribute('aria-label', `Palette for ${layout.name}`);
-        for (const palette of selected.palettes) { const option = document.createElement('option'); option.value = palette.id; option.textContent = palette.name; select.append(option); }
-        select.value = state.layoutPalettes[id] ?? selected.defaultPaletteId;
-        select.addEventListener('change', () => { void send('set-layout-palette', { layoutId: id, paletteId: select.value }).catch(error); }); row.append(select); paletteBox.append(row);
-    }
+
 }
 async function refresh() {
     const state = await manager.load(); const streamState = await stream.loadStream();

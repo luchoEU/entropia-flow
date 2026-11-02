@@ -1,3 +1,4 @@
+import { backgroundKind } from '../../chrome-extension/src/stream/backgroundKind';
 import { getUsedVariablesInTemplate } from '../../chrome-extension/src/stream/templateVariables';
 import { validateCss, validateNoAutoplay } from './overlayValidation';
 import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
@@ -13,7 +14,7 @@ type DesignSystem = { id: string; name: string; css: string; exampleMarkup: stri
 type Message = { role: 'user' | 'assistant' | 'system'; text: string };
 type History = { undo: DesignSystem[]; redo: DesignSystem[]; conversation?: Message[] };
 type DesignState = { systems: Record<string, DesignSystem>; trash: Record<string, DesignSystem>; selectedId: string; layoutPalettes: Record<string, string>; paletteDefinitions?: Record<string, Palette>; layoutFallbacks?: Record<string, Record<string, CustomComponent>>; histories: Record<string, History> };
-type LayoutBackgrounds = Record<string, { backgroundType: number; htmlTemplate?: string }>;
+type LayoutBackgrounds = Record<string, { backgroundType?: number; htmlTemplate?: string }>;
 
 const darkColors: Record<string, string> = {
     '--color-background': '#101722', '--color-surface': '#202b3a', '--color-text': '#f3f6fa', '--color-text-muted': '#b7c4d4',
@@ -101,28 +102,20 @@ function parseColor(value: string, allowComputed = true): number[] | undefined {
     return undefined;
 }
 
-function colorDistance(a: Palette | undefined, b: Palette): number | undefined {
-    if (!a) return undefined;
-    const distances: number[] = [];
-    for (const key of REQUIRED_COLORS) {
-        const x = parseColor(a.colors[key] ?? ''); const y = parseColor(b.colors[key] ?? '');
-        if (!x || !y) continue;
-        distances.push(x.reduce((sum, value, index) => sum + (value - y[index]) ** 2, 0));
-    }
-    return distances.length ? distances.reduce((sum, value) => sum + value, 0) / distances.length : undefined;
-}
-
-function matchPalette(system: DesignSystem, backgroundType: number, previous?: Palette): { palette: Palette; unsuitable: boolean } {
-    // BackgroundType values and dark suitability follow the shared background list.
-    const kind = [1, 2, 3, 4, 5, 7].includes(backgroundType) ? 'dark' : [0, 6].includes(backgroundType) ? 'light' : undefined;
-    const suitable = kind ? system.palettes.filter(p => p.suitableFor?.includes(kind)) : [];
-    const candidates = suitable.length ? suitable : system.palettes;
-    const fallback = candidates.find(p => p.id === system.defaultPaletteId) ?? candidates[0];
-    if (!kind || !previous || candidates.some(p => !p.suitableFor?.length)) return { palette: fallback, unsuitable: !!kind && !suitable.length };
-    const ranked = candidates.map(palette => ({ palette, distance: colorDistance(previous, palette) }));
-    if (ranked.some(item => item.distance === undefined)) return { palette: fallback, unsuitable: !suitable.length };
-    ranked.sort((a, b) => a.distance! - b.distance! || (a.palette.id === fallback.id ? -1 : b.palette.id === fallback.id ? 1 : a.palette.id.localeCompare(b.palette.id)));
-    return { palette: ranked[0].palette, unsuitable: !suitable.length };
+function matchPalette(system: DesignSystem, backgroundType: number, _previous?: Palette): { palette: Palette; unsuitable: boolean } {
+    const fallback = system.palettes.find(palette => palette.id === system.defaultPaletteId);
+    if (!fallback) throw new Error('Default palette is missing');
+    const kind = backgroundKind(backgroundType);
+    if (!kind) return { palette: fallback, unsuitable: false };
+    const matches = system.palettes.filter(palette => palette.suitableFor?.includes(kind));
+    if (!matches.length) return { palette: fallback, unsuitable: true };
+    const compareIds = (a: string, b: string) => {
+        const left = Array.from(a, char => char.codePointAt(0)!); const right = Array.from(b, char => char.codePointAt(0)!);
+        for (let i = 0; i < Math.min(left.length, right.length); i++) if (left[i] !== right[i]) return left[i] - right[i];
+        return left.length - right.length;
+    };
+    const selected = matches.find(palette => palette.id === fallback.id) ?? matches.slice().sort((a, b) => compareIds(a.id, b.id))[0];
+    return { palette: selected, unsuitable: false };
 }
 
 class OverlayDesignSystems {
@@ -183,24 +176,12 @@ class OverlayDesignSystems {
         const system = state.systems[state.selectedId];
         state.paletteDefinitions ??= {};
         for (const [id, layout] of Object.entries(layouts)) {
-            if (!system.palettes.some(palette => palette.id === state.layoutPalettes[id])) {
-                const match = matchPalette(system, layout.backgroundType, state.paletteDefinitions[id]);
-                state.layoutPalettes[id] = match.palette.id;
-                state.paletteDefinitions[id] = structuredClone(match.palette);
-                if (match.unsuitable) notices.push(`No suitable palette for ${id}; using ${match.palette.name}.`);
-            } else {
-                state.paletteDefinitions[id] = structuredClone(system.palettes.find(palette => palette.id === state.layoutPalettes[id])!);
-            }
+            const match = matchPalette(system, layout.backgroundType ?? 0);
+            state.layoutPalettes[id] = match.palette.id;
+            state.paletteDefinitions[id] = structuredClone(match.palette);
+            if (match.unsuitable) notices.push(`No suitable palette for ${id}; using ${match.palette.name}.`);
         }
         await this.save(state); return notices;
-    }
-    async setPalette(layoutId: string, paletteId: string): Promise<void> { return this.mutate(() => this.setPaletteUnlocked(layoutId, paletteId)); }
-
-    private async setPaletteUnlocked(layoutId: string, paletteId: string): Promise<void> {
-        const state = await this.load(); const system = state.systems[state.selectedId];
-        if (!system?.palettes.some(palette => palette.id === paletteId)) throw new Error('Palette not found');
-        state.layoutPalettes[layoutId] = paletteId; state.paletteDefinitions ??= {};
-        state.paletteDefinitions[layoutId] = structuredClone(system.palettes.find(palette => palette.id === paletteId)!); await this.save(state);
     }
     async styles(layouts: LayoutBackgrounds): Promise<{ styles: Record<string, string>, notices: string[] }> { return this.mutate(() => this.stylesUnlocked(layouts)); }
 
@@ -229,7 +210,7 @@ class OverlayDesignSystems {
                 else notices.push(`Layout ${layoutId} retains styling for custom component ${name}.`);
             }
             const oldPalette = previous?.palettes.find(p => p.id === state.layoutPalettes[layoutId]) ?? state.paletteDefinitions[layoutId];
-            const match = matchPalette(next, layout.backgroundType, oldPalette); state.layoutPalettes[layoutId] = match.palette.id;
+            const match = matchPalette(next, layout.backgroundType ?? 0, oldPalette); state.layoutPalettes[layoutId] = match.palette.id;
             state.paletteDefinitions[layoutId] = structuredClone(match.palette);
             if (match.unsuitable) notices.push(`No suitable palette for ${layoutId}; using ${match.palette.name}.`);
         }

@@ -49,4 +49,4 @@ async function clearVoiceDebug(id: string, sessionId: string): Promise<void> {
         } catch { /* Missing records have already been removed. */ }
     }));
 }
-export { writeDebug, readDebug, clearDebug, clearConversationDebug, clearVoiceDebug, sanitize };
+export { writeDebug, readDebug, clearDebug, clearConversationDebug, clearVoiceDebug, sanitize, prefix as layoutDebugPrefix };

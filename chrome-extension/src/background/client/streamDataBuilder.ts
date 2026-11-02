@@ -1,5 +1,5 @@
 import { getBackgroundSpec } from "../../stream/background";
-import { StreamRenderData, StreamRenderLayoutSet, StreamRenderObject, StreamSavedLayout, StreamSavedLayoutSet, StreamStateVariable, StreamStateVariablesSet } from "../../stream/data";
+import { StreamRenderData, StreamRenderLayoutSet, StreamRenderObject, OverlayInstance, StreamSavedLayout, StreamSavedLayoutSet, StreamStateVariable, StreamStateVariablesSet } from "../../stream/data";
 import { savedToRenderLayout } from "../../stream/data.convert";
 import { applyDelta, getDelta } from "../../stream/delta"
 import { computeFormulas } from "../../stream/formulaCompute";
@@ -36,9 +36,8 @@ interface IApiStorage {
     loadStream(): Promise<StreamStateIn>
     loadFavorites(): Promise<RoleFavorites>
     saveFavorites(favorites: RoleFavorites): Promise<void>
-    saveLayoutState(layoutId: string, state: Record<string, any>): Promise<void>
-    saveLayout(layoutId: string, layout: StreamSavedLayout): Promise<void>
-    saveLayoutBackground?(layoutId: string, backgroundType: number): Promise<void>
+    loadOverlay?(id: string): Promise<OverlayInstance | undefined>
+    saveOverlay?(id: string, overlay: OverlayInstance): Promise<void>
 }
 
 class StreamDataBuilder {
@@ -52,6 +51,9 @@ class StreamDataBuilder {
     private _layoutStyles: Record<string, string> = {}
     private _lastTemporalRefresh = -1
     private _sharedFormulaCache: SharedFormulaCache = new Map()
+    private _overlayInstances: Record<string, OverlayInstance> = {}
+    private _activeOverlays = new Set<string>()
+    private _overlayWrites: Promise<void> = Promise.resolve()
     private _overviewLayouts = new Set<string>()
     private _previewLayouts: string[] = []
     private _includePreviewLayouts = false
@@ -110,8 +112,6 @@ class StreamDataBuilder {
         const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % backgrounds.length
         layout.backgroundType = backgrounds[nextIndex].type
 
-        if (this.apiStorage.saveLayoutBackground) await this.apiStorage.saveLayoutBackground(layoutId, layout.backgroundType)
-        else await this.apiStorage.saveLayout(layoutId, layout)
         this._isDirty = true
     }
 
@@ -125,14 +125,60 @@ class StreamDataBuilder {
         if (!backgroundList(settings).some(background => background.type === backgroundType)) return
 
         layout.backgroundType = backgroundType
-        if (this.apiStorage.saveLayoutBackground) await this.apiStorage.saveLayoutBackground(layoutId, layout.backgroundType)
-        else await this.apiStorage.saveLayout(layoutId, layout)
         this._isDirty = true
     }
 
     public async loadFavorites() {
         this._favorites = await this.apiStorage.loadFavorites()
         this._isDirty = true
+    }
+
+    private mutateOverlay(operation: () => Promise<void>): Promise<void> {
+        const result = this._overlayWrites.then(operation);
+        this._overlayWrites = result.catch(() => {});
+        return result;
+    }
+
+    public registerOverlay(id: string, definitionId: string): Promise<void> {
+        return this.mutateOverlay(async () => {
+            const layout = this._builderState.layouts?.[definitionId];
+            if (!layout || !id || !this.apiStorage.saveOverlay) throw new Error('Overlay definition is unavailable');
+            const existing = this._overlayInstances[id] ?? await this.apiStorage.loadOverlay?.(id);
+            if (existing?.definitionId === definitionId) { this._overlayInstances[id] = existing; this._activeOverlays.add(id); this._isDirty = true; return; }
+            const overlay: OverlayInstance = existing ? { ...existing, definitionId } : {
+                definitionId, state: {}, backgroundType: 0,
+            };
+            await this.apiStorage.saveOverlay(id, overlay);
+            this._overlayInstances[id] = overlay;
+            this._activeOverlays.add(id);
+            this._isDirty = true;
+        });
+    }
+
+    public unregisterOverlay(id: string): void { this._activeOverlays.delete(id); this._isDirty = true; }
+
+    public setOverlayBackground(id: string, backgroundType: number, settings?: SettingsState): Promise<void> {
+        return this.mutateOverlay(async () => {
+            const current = this._overlayInstances[id];
+            if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable');
+            if (!backgroundList(settings).some(background => background.type === backgroundType)) throw new Error('Background is unavailable');
+            const next = { ...current, backgroundType };
+            await this.apiStorage.saveOverlay(id, next);
+            this._overlayInstances[id] = next;
+            this._isDirty = true;
+        });
+    }
+
+    public changeOverlayState(id: string, key: string | Record<string, any>, value?: any): Promise<void> {
+        return this.mutateOverlay(async () => {
+            const current = this._overlayInstances[id];
+            if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable');
+            const state = { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) };
+            const next = { ...current, state };
+            await this.apiStorage.saveOverlay(id, next);
+            this._overlayInstances[id] = next;
+            this._isDirty = true;
+        });
     }
 
     public async changeState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string) {
@@ -151,7 +197,6 @@ class StreamDataBuilder {
             } else {
                 layout.state[keyOrUpdates as string] = value
             }
-            await this.apiStorage.saveLayoutState(showingId, layout.state)
             this._isDirty = true
             return
         }
@@ -167,12 +212,10 @@ class StreamDataBuilder {
                         }
                     }
                     if (matched) {
-                        await this.apiStorage.saveLayoutState(id, layout.state)
                         this._isDirty = true
                     }
                 } else if (typeof keyOrUpdates === 'string' && keyOrUpdates in layout.state) {
                     layout.state[keyOrUpdates] = value
-                    await this.apiStorage.saveLayoutState(id, layout.state)
                     this._isDirty = true
                 }
             }
@@ -194,6 +237,7 @@ class StreamDataBuilder {
         }
         if (name === STORAGE_VIEW_STREAM || !this._builderState.layouts)
         {
+            await this._overlayWrites;
             const stream = await this.apiStorage.loadStream();
             const layouts = stream?.layouts;
             this._previewLayouts = (stream?.view ?? []).filter(id => layouts?.[id]?.stared)
@@ -321,20 +365,25 @@ class StreamDataBuilder {
         let rows: { name: string; value: string }[] | undefined
         let sliceStarted = performance.now()
         let layoutIndex = 0
-        for (const [id, layout] of Object.entries(layouts)) {
+        const work: [string, StreamSavedLayout, string][] = Object.entries(layouts).map(([id, layout]) => [id, layout, id]);
+        for (const [overlayId, overlay] of Object.entries(this._overlayInstances)) {
+            if (!this._activeOverlays.has(overlayId)) continue;
+            const definition = layouts[overlay.definitionId];
+            if (definition) work.push([`overlay:${overlayId}`, { ...definition, state: overlay.state, backgroundType: overlay.backgroundType }, overlay.definitionId]);
+        }
+        for (const [id, layout, definitionId] of work) {
             const currentIndex = layoutIndex++
-            if (requestedLayouts && !requestedLayouts.has(id) && id !== validatingId) continue
+            if (requestedLayouts && !requestedLayouts.has(definitionId) && id !== validatingId) continue
             this.trace('layout', 'start', currentIndex)
             if (performance.now() - sliceStarted >= 16) {
                 await yieldToEvents()
                 sliceStarted = performance.now()
             }
-            const parameters = Object.fromEntries(layout.parameters?.map(v => [v.name, v.value]) ?? []);
             const state = layout.state ?? {};
             const backDark = getBackgroundSpec(layout.backgroundType)?.dark ?? false;
             const imageAssets = { ...sharedImages, ...Object.fromEntries((layout.images ?? []).map(v => [v.name, v.value])) };
-            const namespaceConflict = sharedImageConflict || Object.prototype.hasOwnProperty.call(parameters, 'image') || Object.prototype.hasOwnProperty.call(state, 'image');
-            const backComputed = computeFormulas({ ...commonData, img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...parameters, ...state }, tObj);
+            const namespaceConflict = sharedImageConflict || Object.prototype.hasOwnProperty.call(state, 'image');
+            const backComputed = computeFormulas({ ...commonData, img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutVariables = failedDependency
@@ -344,13 +393,13 @@ class StreamDataBuilder {
                 ...Object.fromEntries(layoutVariables.map(v => [v.name, v.value])),
                 backDark,
                 ...Object.fromEntries(Object.entries(backComputed).filter(([k]) => Object.keys(backDarkFormulaObj).includes(k))),
-                ...parameters,
                 ...state
             };
+            if (id.startsWith('overlay:')) { layoutObj.__backgroundType = layout.backgroundType; layoutObj.__definitionId = definitionId; }
             const layoutError = layoutVariables.find(variable => variable.name === '!error')?.value;
             if (layoutError) layoutObj.__layoutError = String(layoutError);
-            if (usesCommonVariables(id, layout, layouts['entropiaflow.variables'])
-                && (showingLayoutId === id || this._builderState.usedLayouts?.includes(id) || this._overviewLayouts.has(id))
+            if (usesCommonVariables(definitionId, layout, layouts['entropiaflow.variables'])
+                && (showingLayoutId === id || this._builderState.usedLayouts?.includes(definitionId) || this._overviewLayouts.has(definitionId))
                 && !Object.prototype.hasOwnProperty.call(layoutObj, 'variableRows')) {
                 rows ??= commonVariableRows(commonData);
                 layoutObj.variableRows = rows;
@@ -427,11 +476,14 @@ class StreamDataBuilder {
         const renderData: StreamRenderData = {
             layouts: Object.fromEntries(Object.entries(data.layouts).map(([id, layout]) => [id, this._layoutStyles[id] ? { ...layout, cssTemplate: `${this._layoutStyles[id]}\n${layout.cssTemplate ?? ''}` } : layout])),
             layoutData: Object.fromEntries(Object.entries(data.layoutData)
-                .filter(([id]) => usedLayouts.includes(id))
+                .filter(([id]) => usedLayouts.includes(id) || (id.startsWith('overlay:') && usedLayouts.includes(this._overlayInstances[id.slice(8)]?.definitionId)))
                 .map(([id, data]) => {
-                    const usedLayoutVariables = computed[id]?.usedVariables
-                    if (!usedLayoutVariables?.length) return [id, {}]
-                    return [id, filterObject(data, keyTree)]
+                    const sourceId = id.startsWith('overlay:') ? this._overlayInstances[id.slice(8)]?.definitionId : id;
+                    const usedLayoutVariables = computed[sourceId]?.usedVariables
+                    if (!usedLayoutVariables?.length) return [id, id.startsWith('overlay:') ? { __backgroundType: data.__backgroundType, __definitionId: data.__definitionId } : {}]
+                    const filtered = filterObject(data, keyTree);
+                    if (id.startsWith('overlay:')) { filtered.__backgroundType = data.__backgroundType; filtered.__definitionId = data.__definitionId; }
+                    return [id, filtered]
                 })),
             commonData: filterObject(data.commonData, keyTree),
             roles: this._roles,

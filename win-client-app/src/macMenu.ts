@@ -28,7 +28,18 @@ export function menuAvailability(value: string, now = Date.now()): { available: 
     } catch { return { available: false, signIn: false }; }
 }
 
-export function initMacMenu(main: boolean, signIn: () => boolean = () => false): void {
+export function startMacMenuAfterReady(onReady: (callback: () => void) => void, gate: Promise<void>, start: () => void): void {
+    let ready = false;
+    let safe = false;
+    let started = false;
+    const maybeStart = () => {
+        if (!started && ready && safe) { started = true; start(); }
+    };
+    onReady(() => { ready = true; maybeStart(); });
+    void gate.then(() => { safe = true; maybeStart(); }, () => {});
+}
+
+export function initMacMenu(main: boolean, signIn: () => boolean = () => false, gate: Promise<void> = Promise.resolve()): void {
     if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return;
     const target = window as any;
     target.__flowMenuState = { available: false, signIn: false };
@@ -54,5 +65,7 @@ export function initMacMenu(main: boolean, signIn: () => boolean = () => false):
         } catch { observedSession = undefined; target.__flowMenuState = { available: false, signIn: false }; }
         finally { busy = false; }
     };
-    Neutralino.events.on('ready', () => { void update(); window.setInterval(() => { void update(); }, 1000); });
+    startMacMenuAfterReady(callback => Neutralino.events.on('ready', callback), gate, () => {
+        void update(); window.setInterval(() => { void update(); }, 1000);
+    });
 }

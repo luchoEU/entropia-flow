@@ -24,15 +24,8 @@ class LayoutVariablesBuilder implements StreamVariablesBuilder {
                 isImage: true
             })) ?? []
 
-        const parameters = layout.parameters?.map(v => ({
-                name: v.name,
-                value: v.value,
-                description: v.description,
-                id: v.id,
-                isParameter: true
-            })) ?? []
+        return images
 
-        return [...images, ...parameters]
     }
 }
 

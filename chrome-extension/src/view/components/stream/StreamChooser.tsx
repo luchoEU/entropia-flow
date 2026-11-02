@@ -120,8 +120,8 @@ function handleFileChange(event: Event, navigate: NavigateFunction, importStream
             try {
                 const text = e.target?.result as string;
                 const data = JSON.parse(text) as StreamExportLayout;
-                if (data.schema !== 1) {
-                    console.error('Unsupported schema version:', data.schema);
+                if (!data || data.schema !== 2 || ['parameters', 'state', 'backgroundType'].some(key => Object.prototype.hasOwnProperty.call(data, key))) {
+                    window.alert('This layout file uses an unsupported legacy format. Its source file was not changed.');
                     return;
                 }
 
@@ -131,9 +131,11 @@ function handleFileChange(event: Event, navigate: NavigateFunction, importStream
                     importStreamLayout(data);
                 } else {
                     console.error("Validation errors:", result.errors);
+                    window.alert('This layout file is invalid or unsupported. Its source file was not changed.');
                 }
             } catch (error) {
                 console.error('Error parsing JSON:', error);
+                window.alert('This layout file is invalid or unsupported. Its source file was not changed.');
             }
         };
 

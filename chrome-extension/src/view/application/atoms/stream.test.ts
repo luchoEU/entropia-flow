@@ -1,13 +1,14 @@
 import { describe, expect, test } from '@jest/globals'
 import { createStore } from 'jotai'
-import { mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamVariablesAtom } from './stream'
+import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamVariablesAtom } from './stream'
+import { favoritesAtom } from './role'
 
 describe('stream startup layout merge', () => {
-  test('preserves a stored background selection for builtin layouts', () => {
+  test('preserves the star while using the current builtin definition', () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const builtin = { name: 'Default', backgroundType: 2 } as any
+    const builtin = { name: 'Default' } as any
     const stored = { name: 'Old Default', backgroundType: 5, stared: true } as any
 
     // ============================================================================
@@ -18,7 +19,7 @@ describe('stream startup layout merge', () => {
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(merged.backgroundType).toBe(5)
+    expect(merged.backgroundType).toBeUndefined()
     expect(merged.name).toBe('Default')
     expect(merged.stared).toBe(true)
   })
@@ -46,6 +47,17 @@ describe('stream variables', () => {
 })
 
 describe('favorite stream layouts', () => {
+  test('imports starred and role favorite flags with the definition', () => {
+    // ARRANGE
+    const store = createStore()
+    store.set(favoritesAtom, { hunter: ['existing'] })
+    // ACT
+    store.set(importStreamLayoutFromFileAtom, 'imported', { schema: 2, name: 'Imported', author: 'Author', lastModified: 1, stared: true, readonly: true, favoriteRoles: ['hunter', 'crafter'] })
+    // ASSERT
+    expect(store.get(streamInAtom).layouts.imported.readonly).toBe(true)
+    expect(store.get(streamInAtom).view).toContain('imported')
+    expect(store.get(favoritesAtom)).toEqual({ hunter: ['existing', 'imported'], crafter: ['imported'] })
+  })
   test('removes an unstarred default and duplicate favorites from stored views', () => {
     // ============================================================================
     // ARRANGE

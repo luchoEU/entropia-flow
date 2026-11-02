@@ -145,6 +145,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         (stage, event, index) => { if (generation === streamGeneration) recordStreamOperation(stage, event, index); },
     );
     standaloneStream = stream;
+    if (_settingsData.account) stream.setAccountState(_settingsData.account);
     try { await stream.start(); }
     catch (error) {
         console.error('Standalone stream could not start', error);
@@ -287,6 +288,9 @@ async function connectWebSocket() {
             case "ocr_response":
                 sendDataToWindow(STORE_OCR, ++_ocrVer, message.data);
                 break;
+            case "layout-action-error":
+                void Neutralino.os.showMessageBox('Layout action failed', String(message.data?.error ?? 'The action could not be completed.'));
+                break;
             case "disconnect":
                 _streamVer++;
                 _streamData = {};
@@ -353,13 +357,13 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
     if (!allowRelayDestination(operatingMode, to)) {
         void (async () => {
             const handled = await standaloneStream?.command(type, payload);
-            if ((type === 'dispatch' || type === 'change-state') && !handled) throw new Error('Standalone stream is unavailable');
+            if ((type === 'dispatch' || type === 'change-state' || type === 'set-background') && !handled) throw new Error('Standalone stream is unavailable');
         })().catch(error => {
             console.error('Standalone stream action failed', error);
             const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
             if (type.includes('design')) void new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems')).setNotice(message);
             else if (type.includes('layout')) void new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')).setLayoutManagerNotice(message);
-            else if (type === 'dispatch' || type === 'change-state') void Neutralino.os.showMessageBox('Layout action failed', message, 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon);
+            else if (type === 'dispatch' || type === 'change-state' || type === 'set-background') void Neutralino.os.showMessageBox('Layout action failed', message, 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon);
         });
         return;
     }
@@ -374,6 +378,7 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
         if (DEBUG) console.log(`Sent '${type}' to '${to}':`, payload);
     } else {
         console.error('WebSocket is not open.');
+        if (type === 'change-state' || type === 'set-background') void Neutralino.os.showMessageBox('Layout action failed', 'The extension is disconnected.');
     }
 }
 
@@ -573,10 +578,11 @@ async function pollWindowMessages(): Promise<void> {
                         if (Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) overlayFocused(message.payload.pid);
                         break;
                     case 'layout-changed':
-                        layoutChanged(message.payload.pid, message.payload.layoutId);
+                        layoutChanged(message.payload.pid, message.payload.layoutId, message.payload.overlayId);
                         break;
                     case 'layout-closed':
                         if (Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) layoutClosed(message.payload.pid);
+                        if (typeof message.payload?.overlayId === 'string') sendMessageToRelay('unregister-overlay', { overlayId: message.payload.overlayId });
                         break;
                     case "set-auto-update":
                         if (NL_OS !== 'Windows') break;
@@ -691,6 +697,7 @@ const Socket = {
                     setStream: setStandaloneStream,
                     onState: state => {
                         _settingsData.account = state;
+                        standaloneStream?.setAccountState(state);
                         Tray.setAccountState(state);
                         void sendDataToWindow('settings', ++_settingsVer, _settingsData);
                     },

@@ -1,0 +1,49 @@
+import { StandaloneStatusVariablesBuilder } from './standaloneStatus'
+
+describe('standalone status variables', () => {
+    const values = async (source: StandaloneStatusVariablesBuilder) => Object.fromEntries((await source.getVariables({})).map(entry => [entry.name, entry.value]))
+
+    it('publishes the verified avatar and a live countdown from the real deadline', async () => {
+        // ARRANGE
+        let now = 5000
+        const source = new StandaloneStatusVariablesBuilder(() => now)
+        source.setAccount({ status: 'waiting', monitoring: true, avatar: 'Full Avatar', nextRefreshAt: 125000 })
+        // ACT / ASSERT
+        expect(await values(source)).toMatchObject({ message: 'Next refresh in 2:00', avatar: 'Full Avatar' })
+        now = 64500
+        expect((await values(source)).message).toBe('Next refresh in 1:01')
+        now = 125000
+        expect((await values(source)).message).toBe('Next refresh: due now')
+    })
+
+    it('describes unscheduled states and retains errors with scheduled retries', async () => {
+        // ARRANGE
+        const source = new StandaloneStatusVariablesBuilder(() => 5000)
+        const account = { monitoring: true, avatar: 'Full Avatar' }
+        // ACT / ASSERT
+        for (const [status, expected] of [
+            ['signing-in', 'Signing in'], ['signed-out', 'Sign in'], ['paused', 'paused'],
+            ['refreshing', 'Refreshing'], ['waiting', 'Waiting'], ['connected', 'Connected'],
+            ['sign-in-required', 'Sign in'],
+        ]) {
+            source.setAccount({ ...account, status })
+            expect((await values(source)).message).toContain(expected)
+        }
+        source.setAccount({ ...account, status: 'error', message: 'Refresh failed.', nextRefreshAt: 65000 })
+        expect((await values(source)).message).toBe('Refresh failed. — Next refresh in 1:00')
+        source.setAccount({ ...account, status: 'waiting', monitoring: false, nextRefreshAt: 65000 })
+        expect((await values(source)).message).toContain('paused')
+    })
+
+    it('clears identity on sign-out, sign-in and expired sessions', async () => {
+        // ARRANGE
+        const source = new StandaloneStatusVariablesBuilder(() => 0)
+        // ACT / ASSERT
+        for (const status of ['signed-out', 'signing-in', 'sign-in-required']) {
+            source.setAccount({ status, avatar: 'Old Avatar', monitoring: true, nextRefreshAt: 10000 })
+            const value = await values(source)
+            expect(value.avatar).toBe('')
+            expect(value.message).not.toContain('Next refresh')
+        }
+    })
+})

@@ -1,3 +1,4 @@
+import { backgroundKind } from './backgroundKind';
 import { IBackground, SimpleBackground, SolidBackground } from './effects/baseBackground';
 import { Feature, isFeatureEnabled, SettingsState } from '../view/application/state/settings';
 
@@ -129,45 +130,45 @@ const backgroundList = (settings?: SettingsState): BackgroundSpec[] => [
     {
         type: BackgroundType.Light,
         title: 'Light',
-        dark: false,
+        dark: backgroundKind(BackgroundType.Light) === 'dark',
         extra: 'white'
     },
     {
         type: BackgroundType.Dark,
         title: 'Dark',
-        dark: true,
+        dark: backgroundKind(BackgroundType.Dark) === 'dark',
         extra: 'black'
     },
     {
         type: BackgroundType.Ashfall,
         title: 'Ashfall',
-        dark: true,
+        dark: backgroundKind(BackgroundType.Ashfall) === 'dark',
     },
     {
         type: BackgroundType.Matrix,
         title: 'Matrix',
-        dark: true,
+        dark: backgroundKind(BackgroundType.Matrix) === 'dark',
     },
     {
         type: BackgroundType.Fireflies,
         title: 'Fireflies',
-        dark: true,
+        dark: backgroundKind(BackgroundType.Fireflies) === 'dark',
     },
     {
         type: BackgroundType.Transparent_Black,
         title: 'Transparent (black)',
-        dark: false,
+        dark: backgroundKind(BackgroundType.Transparent_Black) === 'dark',
     },
     {
         type: BackgroundType.Transparent_White,
         title: 'Transparent (white)',
-        dark: true,
+        dark: backgroundKind(BackgroundType.Transparent_White) === 'dark',
     },
     ...(!settings || isFeatureEnabled(settings, Feature.streamBackgroundInDevelopment) ? [
         {
             type: BackgroundType.ColorOrbs,
             title: 'Color Orbs (WIP)',
-            dark: true,
+            dark: backgroundKind(BackgroundType.ColorOrbs) === 'dark',
         }
     ] : [])
 ]

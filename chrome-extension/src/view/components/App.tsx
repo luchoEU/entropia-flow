@@ -6,10 +6,11 @@ import { Content } from './Content';
 import { HashRouter } from 'react-router-dom';
 import { ActivityBridge } from './bridges/ActivityBridge';
 import { HistoryBridge } from './bridges/HistoryBridge';
-import { initializeAppAtom, appInitializedAtom } from '../application/atoms/app';
+import { initializeAppAtom, appInitializedAtom, appInitializationErrorAtom } from '../application/atoms/app';
 
 function _AppWithInitializer() {
     const isLoaded = useAtomValue(appInitializedAtom);
+    const initializationError = useAtomValue(appInitializationErrorAtom);
     const [showSoftLoader, setShowSoftLoader] = useState(true);
     const [appInvisible, setAppInvisible] = useState(true);
     const initializeApp = useSetAtom(initializeAppAtom);
@@ -36,7 +37,7 @@ function _AppWithInitializer() {
         </div> }
         { appInvisible && <div className="loader-screen">
             <img style={showSoftLoader ? { visibility: 'hidden' } : {}} src="img/flow128.png" alt="loading" />
-            <p style={showSoftLoader ? { color: 'lightgray' } : {}} >Loading Entropia Flow...</p>
+            {initializationError ? <p role="alert">Layout startup failed: {initializationError}. Restart the extension to retry recovery.</p> : <p style={showSoftLoader ? { color: 'lightgray' } : {}} >Loading Entropia Flow...</p>}
         </div> }
     </>;
 }

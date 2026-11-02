@@ -130,6 +130,17 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
 | [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
 | [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts and state for both runtimes |
+| [chrome-extension/src/stream/standaloneStatus.ts](chrome-extension/src/stream/standaloneStatus.ts) | Standalone layout status, avatar, and refresh countdown source |
+| [chrome-extension/src/stream/standaloneStatus.test.ts](chrome-extension/src/stream/standaloneStatus.test.ts) | Standalone status, countdown, and session-state coverage |
+| [chrome-extension/src/stream/accountRefreshCountdown.ts](chrome-extension/src/stream/accountRefreshCountdown.ts) | Shared formatting of scheduled account refresh countdowns |
+| [chrome-extension/src/stream/resetTransaction.ts](chrome-extension/src/stream/resetTransaction.ts) | Recoverable storage transaction for a layout reset |
+| [chrome-extension/src/stream/resetTransaction.test.ts](chrome-extension/src/stream/resetTransaction.test.ts) | Reset transaction failure and recovery coverage |
+| [chrome-extension/src/stream/resetExtensionDefinitions.ts](chrome-extension/src/stream/resetExtensionDefinitions.ts) | Extension layout reset across stored stream data and page history |
+| [chrome-extension/src/stream/resetExtensionDefinitions.test.ts](chrome-extension/src/stream/resetExtensionDefinitions.test.ts) | Extension layout reset and rollback coverage |
+| [chrome-extension/src/stream/definitionResetDocument.ts](chrome-extension/src/stream/definitionResetDocument.ts) | Offscreen document entry point for layout storage reset |
+| [chrome-extension/src/background/definitionReset.ts](chrome-extension/src/background/definitionReset.ts) | Service-worker coordination of layout reset |
+| [chrome-extension/src/view/services/awaitDefinitionReset.ts](chrome-extension/src/view/services/awaitDefinitionReset.ts) | View startup gate for layout reset |
+| [chrome-extension/dist/definition-reset.html](chrome-extension/dist/definition-reset.html) | Offscreen layout reset document |
 | [chrome-extension/src/stream/historyLayout.test.ts](chrome-extension/src/stream/historyLayout.test.ts) | Inventory history comparison, presentation and state coverage |
 | [chrome-extension/src/stream/defaultLayouts.test.ts](chrome-extension/src/stream/defaultLayouts.test.ts) | Shared default layout and independent state coverage |
 | [win-client-app/types/vendor.d.ts](win-client-app/types/vendor.d.ts) | Types for shared template and formula validation libraries |
@@ -177,6 +188,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/standaloneLayoutAgent.ts](win-client-app/src/standaloneLayoutAgent.ts) | Standalone layout conversation and result coordination |
 | [win-client-app/src/standaloneLayoutAgent.test.ts](win-client-app/src/standaloneLayoutAgent.test.ts) | Agent result, undo, and interruption coverage |
 | [win-client-app/src/standaloneStreamStorage.ts](win-client-app/src/standaloneStreamStorage.ts) | Standalone storage adapter for shared stream state, layout persistence, lifecycle operations, conversation, and undo/redo history |
+| [win-client-app/src/resetStandaloneDefinitions.ts](win-client-app/src/resetStandaloneDefinitions.ts) | Startup reset of legacy standalone layout data and favorites |
+| [win-client-app/src/resetStandaloneDefinitions.test.ts](win-client-app/src/resetStandaloneDefinitions.test.ts) | Standalone layout reset and rollback coverage |
 | [win-client-app/src/standaloneStreamStorage.test.ts](win-client-app/src/standaloneStreamStorage.test.ts) | Default layouts, persistent stream state, layout lifecycle, conversation, and undo/redo coverage |
 | [win-client-app/src/liveVoiceSession.test.ts](win-client-app/src/liveVoiceSession.test.ts) | Live speech, editing responses, and interruption coverage |
 | [win-client-app/src/liveVoiceSession.ts](win-client-app/src/liveVoiceSession.ts) | Realtime microphone, playback, and live-session lifecycle |
@@ -335,3 +348,4 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/client/ClientConnectionRetry.test.tsx](chrome-extension/src/view/components/client/ClientConnectionRetry.test.tsx) | Retry delivery feedback regression coverage |
 
 | [chrome-extension/src/background/client/webSocketClient.test.ts](chrome-extension/src/background/client/webSocketClient.test.ts) | Regression coverage for pasted client URLs with whitespace |
+| [chrome-extension/src/stream/backgroundKind.ts](chrome-extension/src/stream/backgroundKind.ts) | Shared light/dark background classification for rendering and automatic palettes |

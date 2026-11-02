@@ -6,6 +6,7 @@ module.exports = {
   entry: {
     view: path.join(__dirname, "src/view/index.tsx"),
     background: path.join(__dirname, "src/background/background.ts"),
+    'definition-reset': path.join(__dirname, "src/stream/definitionResetDocument.ts"),
     'content-entropia-flow': path.join(__dirname, "src/content/content-entropia-flow.ts")
   },
   output: {

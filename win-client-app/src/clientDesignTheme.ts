@@ -3,14 +3,21 @@ import { StandaloneStorage } from './standaloneStorage';
 
 export interface ClientTheme { variables: Record<string, string>; css: string }
 
+export function paletteNotice(state: DesignState, backgroundType: number | undefined): string {
+    const missing = !state.systems[state.selectedId];
+    const system = state.systems[state.selectedId] ?? state.systems[DEFAULT_SYSTEM_ID];
+    if (!system) throw new Error('Design system is unavailable');
+    const unmatched = backgroundType !== undefined && matchPalette(system, backgroundType).unsuitable;
+    return [missing ? 'The selected design system is unavailable; using the built-in default.' : '',
+        unmatched ? 'No matching palette is available; using the default palette.' : ''].filter(Boolean).join(' ');
+}
+
 /** Read-only theme resolution: no saved layouts or palette assignments are rewritten. */
 export function buildClientTheme(state: DesignState, layoutId?: string, backgroundType?: number): ClientTheme {
     const system = state.systems[state.selectedId] ?? state.systems[DEFAULT_SYSTEM_ID];
     if (!system) throw new Error('Design system is unavailable');
-    const paletteId = layoutId ? state.layoutPalettes[layoutId] : undefined;
-    const palette = system.palettes.find(item => item.id === paletteId)
-        ?? (layoutId && backgroundType !== undefined ? matchPalette(system, backgroundType).palette : undefined)
-        ?? system.palettes.find(item => item.id === system.defaultPaletteId) ?? system.palettes[0];
+    const palette = backgroundType !== undefined ? matchPalette(system, backgroundType).palette
+        : system.palettes.find(item => item.id === system.defaultPaletteId);
     if (!palette) throw new Error('Design palette is unavailable');
     return { variables: { ...palette.colors }, css: [system.css, ...Object.values(system.customComponents ?? {}).map(component => component.css)].join('\n') };
 }

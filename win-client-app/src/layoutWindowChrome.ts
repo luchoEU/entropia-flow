@@ -1,5 +1,5 @@
 export const specificationWindowOptions = {
-    title: 'Layout overview', icon: '/resources/img/appIcon.png', width: 800, height: 650,
+    title: 'Layout Definition', icon: '/resources/img/appIcon.png', width: 800, height: 650,
     minWidth: 350, minHeight: 300, center: true, alwaysOnTop: true,
     transparent: true, borderless: true, hidden: false, exitProcessOnClose: true,
 };
@@ -35,7 +35,7 @@ export function setEditorReadonly(root: ParentNode, readonly: boolean): void {
 }
 
 export function setOverviewTitle(doc: Document, name: string): void {
-    doc.title = `${name} Overview`;
+    doc.title = `${name} Definition`;
     const dragRegion = doc.getElementById('spec-drag-region');
     if (dragRegion) dragRegion.textContent = doc.title;
 }
@@ -63,7 +63,7 @@ interface ChromeOptions { title: string; label: string; minWidth: number; minHei
 
 /** Add custom chrome to a layout-style window; conversation windows keep their own chrome. */
 export function setupLayoutWindowChrome(doc: Document, app: HTMLElement, api: ChromeApi, options: ChromeOptions = {
-    title: 'Layout overview', label: 'overview', minWidth: 350, minHeight: 300,
+    title: 'Layout Definition', label: 'Definition', minWidth: 350, minHeight: 300,
 }): void {
     doc.documentElement.classList.add('spec-overlay');
     if (options.className) doc.documentElement.classList.add(options.className);

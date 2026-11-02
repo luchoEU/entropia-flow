@@ -10,13 +10,8 @@ interface StreamUserImageVariable extends StreamBaseVariable<string> {
     id: number
 }
 
-interface StreamUserParameterVariable extends StreamBaseVariable<string> {
-    id: number
-}
-
 interface StreamStateVariable extends StreamBaseVariable<StreamRenderValue> {
     isImage?: boolean
-    isParameter?: boolean
     isSelectedModuleVariable?: boolean
     moduleId?: string
 }
@@ -30,7 +25,6 @@ type StreamComputedVariable = (StreamUserImageVariable | StreamStateVariable) & 
     id?: number
     computed?: StreamRenderValue
     isImage?: boolean
-    isParameter?: boolean
     moduleId?: string
 }
 
@@ -44,7 +38,7 @@ interface StreamRenderLayout {
     readonly?: boolean
 }
 
-interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly'> {
+interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly' | 'backgroundType'> {
     author: string,
     lastModified: number,
     dependencies?: string[],
@@ -52,20 +46,36 @@ interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly'> {
     formulaJavaScript?: string
 }
 
+interface OverlayInstance {
+    definitionId: string
+    state: Record<string, any>
+    backgroundType: number
+}
+
 interface StreamSavedLayout extends StreamCommonLayout {
-    /** Legacy data retained locally for recovery, not used or exported. */
-    specification?: string
     images?: StreamUserImageVariable[]
-    parameters?: StreamUserParameterVariable[]
+    /** Transient values used only while calculating a preview or overlay. */
+    backgroundType?: number
     state?: Record<string, any>
     readonly?: boolean
     stared?: boolean
 }
 
-interface StreamExportLayout extends StreamCommonLayout {
-    images?: Omit<StreamUserImageVariable, 'id'>[]
-    parameters?: Omit<StreamUserParameterVariable, 'id'>[]
-    state?: Record<string, any>
+interface StreamExportLayout {
+    name: string
+    author: string
+    lastModified: number
+    dependencies?: string[]
+    builtinDataSources?: ('commonVariables')[]
+    formulaJavaScript?: string
+    htmlTemplate?: string
+    cssTemplate?: string
+    description?: string
+    roles?: string[]
+    images?: { name: string, value: string, description?: string }[]
+    readonly?: boolean
+    stared?: boolean
+    favoriteRoles?: string[]
     schema: number
 }
 
@@ -135,13 +145,13 @@ export {
     StreamBaseVariable,
     StreamStateVariable,
     StreamUserImageVariable,
-    StreamUserParameterVariable,
     StreamTemporalVariable,
     StreamComputedVariable,
     StreamRenderData,
     StreamRenderLayout,
     StreamCommonLayout,
     StreamSavedLayout,
+    OverlayInstance,
     StreamExportLayout,
     StreamRenderValue,
     StreamRenderObject,

@@ -3,10 +3,10 @@ import { SharedFormulaModule, StreamComputedLayoutDataSet, StreamRenderData, Str
 const STREAM_TABULAR_CHOOSER = '[stream] chooser'
 const STREAM_TABULAR_VARIABLES = '[stream] variables'
 const STREAM_TABULAR_IMAGES = '[stream] images'
-const STREAM_TABULAR_PARAMETERS = '[stream] parameters'
 const STREAM_TABULAR_TRASH = '[stream] trash'
 
 interface StreamStateIn {
+    definitionVersion?: number
     modules?: SharedFormulaModule[]
     hunterModuleId?: string
     layoutEditing?: Record<string, { undo: Partial<import('../../../stream/data').StreamSavedLayout>[], redo: Partial<import('../../../stream/data').StreamSavedLayout>[], conversation?: { role: 'user' | 'assistant' | 'system', text: string }[] }>
@@ -14,6 +14,7 @@ interface StreamStateIn {
     defaultAuthor: string
     view: string[]
     layouts: StreamSavedLayoutSet
+    overlayInstances?: Record<string, import('../../../stream/data').OverlayInstance>
     layoutAlias?: { urlLayoutId: string, realLayoutId: string } // so the layout can change Id without changing the url while editing it
     trashLayouts: StreamSavedLayoutSet
 }
@@ -28,6 +29,5 @@ export {
     STREAM_TABULAR_CHOOSER,
     STREAM_TABULAR_VARIABLES,
     STREAM_TABULAR_IMAGES,
-    STREAM_TABULAR_PARAMETERS,
     STREAM_TABULAR_TRASH
 }

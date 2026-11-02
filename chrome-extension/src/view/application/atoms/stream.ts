@@ -2,13 +2,13 @@ import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
 import { StreamStateIn, StreamStateOut } from '../state/stream'
 import messages from '../../services/api/messages'
-import { StreamRenderData, StreamSavedLayoutSet, StreamStateVariablesSet, StreamExportLayout, StreamSavedLayout, StreamUserImageVariable, StreamUserParameterVariable } from '../../../stream/data'
-import { BackgroundType } from '../../../stream/background'
-import { exportToSavedLayout } from '../../../stream/data.convert'
+import { StreamRenderData, StreamSavedLayoutSet, StreamStateVariablesSet, StreamExportLayout, StreamSavedLayout, StreamUserImageVariable } from '../../../stream/data'
+import { definitionOnly, exportToSavedLayout, removeLegacyLayoutSpecifications } from '../../../stream/data.convert'
 import { STORAGE_VIEW_STREAM } from '../../../common/const'
 import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
 import { initialSharedModules } from '../../../stream/defaultFormulaModules'
 import { createInitialStreamState } from '../../../stream/defaultLayouts'
+import { favoritesAtom } from './role'
 import defaultLayout from '../helpers/layout/default.entropiaflow.layout.json'
 
 // Initial state
@@ -46,9 +46,7 @@ const debouncedSaveStreamIn = (value: StreamStateIn) => {
 function mergeBuiltinLayoutWithStoredData(builtin: StreamSavedLayout, stored: StreamSavedLayout): StreamSavedLayout {
   return {
     ...builtin,
-    backgroundType: stored.backgroundType ?? builtin.backgroundType,
     stared: stored.stared,
-    state: stored.state ?? builtin.state,
   }
 }
 
@@ -64,8 +62,11 @@ export const streamInAtom = atomWithStorage<StreamStateIn>(
   {
     getItem: (_key: string): StreamStateIn => cachedStreamData,
     setItem: async (_key: string, value: StreamStateIn): Promise<void> => {
-      cachedStreamData = value
-      debouncedSaveStreamIn(value)
+      cachedStreamData = { ...value,
+        layouts: Object.fromEntries(Object.entries(value.layouts).map(([id, layout]) => [id, definitionOnly(layout)])),
+        trashLayouts: Object.fromEntries(Object.entries(value.trashLayouts).map(([id, layout]) => [id, definitionOnly(layout)])),
+      }
+      debouncedSaveStreamIn(cachedStreamData)
     },
     removeItem: (_key: string): void => {
       // Not used
@@ -95,8 +96,17 @@ export const setStreamLayoutsAtom = atom(
  */
 export async function initializeStreamFromStorage(): Promise<void> {
   try {
+    try {
+      const historyKey = 'jotai-v1-stream-layout-history'
+      const historyText = localStorage.getItem(historyKey)
+      if (historyText) {
+        const histories = JSON.parse(historyText)
+        if (removeLegacyLayoutSpecifications({ layoutEditing: histories })) localStorage.setItem(historyKey, JSON.stringify(histories))
+      }
+    } catch { console.error('Failed to remove legacy layout history content.') }
     const storedState = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (storedState) {
+      if (removeLegacyLayoutSpecifications(storedState)) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, storedState)
       // Re-apply current builtin layout definitions so changes to bundled JSONs
       // (e.g. new description/roles fields) take effect without clearing storage.
       // User data (background, stared flag, and state) is preserved.
@@ -138,7 +148,7 @@ export { mergeBuiltinLayoutWithStoredData }
 
 // Helper functions
 const _nextId = (layout: StreamSavedLayout): number =>
-    Math.max(...(layout.images?.map(v => v.id) ?? []), ...(layout.parameters?.map(v => v.id) ?? []), 0) + 1
+    Math.max(...(layout.images?.map(v => v.id) ?? []), 0) + 1
 
 const _changeLayoutInState = (stateIn: StreamStateIn, layoutId: string, partial: Partial<StreamSavedLayout>): StreamStateIn => ({
     ...stateIn,
@@ -158,7 +168,7 @@ export const setStreamStateAtom = atom(
   (_get, set, newStateIn: StreamStateIn) => {
     const layouts = {
         ...Object.fromEntries(Object.entries(newStateIn.layouts).map(([k, v]) => [k, { ...v, readonly: false }])),
-        ...Object.fromEntries(Object.entries(initialStateIn.layouts).map(([k, v]) => [k, { ...v, backgroundType: newStateIn.layouts[k].backgroundType ?? v.backgroundType, stared: newStateIn.layouts[k].stared ?? v.stared }])),
+        ...Object.fromEntries(Object.entries(initialStateIn.layouts).map(([k, v]) => [k, { ...v, stared: newStateIn.layouts[k].stared ?? v.stared }])),
     }
     set(streamInAtom, { ...newStateIn, layouts, view: normalizeStreamView(newStateIn.view ?? [], layouts) })
     set(streamVariablesAtom, { single: {}, temporal: {} })
@@ -197,14 +207,6 @@ export const setStreamAuthorAtom = atom(
   }
 )
 
-export const setStreamBackgroundSelectedAtom = atom(
-  null,
-  (get, set, layoutId: string, backgroundType: BackgroundType) => {
-    const stateIn = get(streamInAtom)
-    set(streamInAtom, _changeLayoutInState(stateIn, layoutId, { backgroundType }))
-  }
-)
-
 // Write atoms - Variables
 export const setStreamVariablesAtom = atom(
   null,
@@ -226,7 +228,6 @@ export const addStreamLayoutAtom = atom(
                 name,
                 lastModified: Date.now(),
                 author: stateIn.defaultAuthor,
-                backgroundType: defaultLayout.backgroundType,
                 htmlTemplate: defaultLayout.htmlTemplate,
                 cssTemplate: defaultLayout.cssTemplate,
             }
@@ -305,11 +306,20 @@ export const importStreamLayoutFromFileAtom = atom(
     const stateIn = get(streamInAtom)
     set(streamInAtom, {
         ...stateIn,
+        view: layout.stared ? [...new Set([...stateIn.view, layoutId])] : stateIn.view,
         layouts: {
             ...stateIn.layouts,
             [layoutId]: exportToSavedLayout(layout)
         }
     })
+    if (layout.favoriteRoles?.length) {
+        const favorites = { ...get(favoritesAtom) }
+        for (const role of layout.favoriteRoles) {
+            const previous = Object.prototype.hasOwnProperty.call(favorites, role) ? favorites[role] : []
+            Object.defineProperty(favorites, role, { value: [...new Set([...previous, layoutId])], enumerable: true, writable: true, configurable: true })
+        }
+        set(favoritesAtom, favorites)
+    }
   }
 )
 
@@ -464,32 +474,12 @@ export const addStreamUserImageAtom = atom(
   }
 )
 
-export const addStreamUserParameterAtom = atom(
-  null,
-  (get, set, layoutId: string) => {
-    const stateIn = get(streamInAtom)
-    const layout = stateIn.layouts[layoutId]
-    if (!layout) {
-        return
-    }
-    set(streamInAtom, _changeLayoutInState(stateIn, layoutId, {
-        parameters: [ ...layout.parameters ?? [], {
-            id: _nextId(layout),
-            name: '',
-            value: '',
-            description: ''
-        } ]
-    }))
-  }
-)
-
 export const removeStreamUserAtom = atom(
   null,
   (get, set, layoutId: string, id: number) => {
     const stateIn = get(streamInAtom)
     set(streamInAtom, _changeLayoutInState(stateIn, layoutId, {
-        images: stateIn.layouts[layoutId].images?.filter(v => v.id !== id),
-        parameters: stateIn.layouts[layoutId].parameters?.filter(v => v.id !== id)
+        images: stateIn.layouts[layoutId].images?.filter(v => v.id !== id)
     }))
   }
 )
@@ -499,17 +489,8 @@ export const setStreamUserPartialAtom = atom(
   (get, set, layoutId: string, id: number, partial: Partial<StreamUserImageVariable>) => {
     const stateIn = get(streamInAtom)
     set(streamInAtom, _changeLayoutInState(stateIn, layoutId, {
-        images: stateIn.layouts[layoutId].images?.map(v => v.id === id ? { ...v, ...partial } : v),
-        parameters: stateIn.layouts[layoutId].parameters?.map(v => v.id === id ? { ...v, ...partial } : v)
+        images: stateIn.layouts[layoutId].images?.map(v => v.id === id ? { ...v, ...partial } : v)
     }))
-  }
-)
-
-export const setStreamUserParametersAtom = atom(
-  null,
-  (get, set, layoutId: string, parameters: StreamUserParameterVariable[]) => {
-    const stateIn = get(streamInAtom)
-    set(streamInAtom, _changeLayoutInState(stateIn, layoutId, { parameters }))
   }
 )
 
@@ -538,7 +519,6 @@ export interface StreamLayoutSnapshot {
   htmlTemplate?: string
   cssTemplate?: string
   images?: StreamUserImageVariable[]
-  parameters?: StreamUserImageVariable[]
   description?: string
 }
 
@@ -587,7 +567,6 @@ export const undoStreamLayoutAtom = atom(
       htmlTemplate: layout.htmlTemplate,
       cssTemplate: layout.cssTemplate,
       images: layout.images ? [...layout.images] : undefined,
-      parameters: layout.parameters ? [...layout.parameters] : undefined,
       description: layout.description,
     }
 
@@ -599,7 +578,6 @@ export const undoStreamLayoutAtom = atom(
       htmlTemplate: previousSnapshot.htmlTemplate,
       cssTemplate: previousSnapshot.cssTemplate,
       images: previousSnapshot.images ? [...previousSnapshot.images] : undefined,
-      parameters: previousSnapshot.parameters ? [...previousSnapshot.parameters] : undefined,
       description: previousSnapshot.description,
     }))
 
@@ -631,7 +609,6 @@ export const redoStreamLayoutAtom = atom(
       htmlTemplate: layout.htmlTemplate,
       cssTemplate: layout.cssTemplate,
       images: layout.images ? [...layout.images] : undefined,
-      parameters: layout.parameters ? [...layout.parameters] : undefined,
       description: layout.description,
     }
 
@@ -643,7 +620,6 @@ export const redoStreamLayoutAtom = atom(
       htmlTemplate: nextSnapshot.htmlTemplate,
       cssTemplate: nextSnapshot.cssTemplate,
       images: nextSnapshot.images ? [...nextSnapshot.images] : undefined,
-      parameters: nextSnapshot.parameters ? [...nextSnapshot.parameters] : undefined,
       description: nextSnapshot.description,
     }))
 

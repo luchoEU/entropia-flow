@@ -13,6 +13,7 @@ import pako from 'pako'
 import { refinedInitialMap } from '../../view/application/helpers/items'
 import { updateRefinedMarkup } from '../../stream/refinedMarkup'
 import { compress } from '../../view/application/atoms/compressionUtils'
+import { removeLegacyLayoutSpecifications } from '../../stream/data.convert'
 
 /**
  * Atom Storage Bridge
@@ -76,7 +77,9 @@ class AtomStorageBridge implements IApiStorage {
   }
 
   async loadStream(): Promise<StreamStateIn> {
-    return await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
+    const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
+    if (stream && removeLegacyLayoutSpecifications(stream)) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)
+    return stream
   }
 
   private static FAVORITES_KEY = 'jotai-v1-favorites'
@@ -89,20 +92,14 @@ class AtomStorageBridge implements IApiStorage {
     await LOCAL_STORAGE.set(AtomStorageBridge.FAVORITES_KEY, favorites)
   }
 
-  async saveLayoutState(layoutId: string, state: Record<string, any>): Promise<void> {
+  async saveOverlay(id: string, overlay: import('../../stream/data').OverlayInstance): Promise<void> {
     const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
-    if (stream?.layouts?.[layoutId]) {
-      stream.layouts[layoutId].state = state
-      await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)
-    }
+    if (!stream?.layouts?.[overlay.definitionId]) throw new Error('Overlay definition is unavailable')
+    await LOCAL_STORAGE.set(`overlay-instance:${id}`, overlay)
   }
 
-  async saveLayout(layoutId: string, layout: any): Promise<void> {
-    const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
-    if (stream?.layouts?.[layoutId]) {
-      stream.layouts[layoutId] = layout
-      await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)
-    }
+  async loadOverlay(id: string): Promise<import('../../stream/data').OverlayInstance | undefined> {
+    return await LOCAL_STORAGE.get(`overlay-instance:${id}`)
   }
 
   /**

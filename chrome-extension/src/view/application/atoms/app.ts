@@ -17,9 +17,11 @@ import { createNewSessionAtom } from './activity'
 import { initializeRefinedAtom } from './refined'
 import { setRoleAtom } from './role'
 import { Role } from '../state/role'
+import { awaitDefinitionReset } from '../../services/awaitDefinitionReset'
 
 export const appLoadingAtom = atom(false)
 export const appInitializedAtom = atom(false)
+export const appInitializationErrorAtom = atom<string>('')
 
 /**
  * Initialize all application state atoms.
@@ -31,6 +33,7 @@ export const initializeAppAtom = atom(
     set(appLoadingAtom, true)
 
     try {
+      await awaitDefinitionReset()
       // Initialize message client to connect to background worker
       // This establishes the connection and starts receiving ViewState updates
       let resolveInit: () => void
@@ -143,7 +146,7 @@ export const initializeAppAtom = atom(
       set(appInitializedAtom, true)
     } catch (error) {
       console.error('Failed to initialize app atoms:', error)
-      set(appInitializedAtom, true) // Mark as initialized even if there was an error
+      set(appInitializationErrorAtom, error instanceof Error ? error.message : String(error))
     } finally {
       set(appLoadingAtom, false)
     }

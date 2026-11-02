@@ -7,6 +7,8 @@ import { roleAtom } from './role'
 import { Role } from '../state/role'
 import messagesApi from '../../services/api/messages'
 
+jest.mock('../../services/awaitDefinitionReset', () => ({ awaitDefinitionReset: async () => {} }))
+
 // Mock messagesApi.initMessageClient
 const mockInitMessageClient = jest.fn()
 jest.mock('../../services/api/messages', () => ({

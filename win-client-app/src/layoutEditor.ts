@@ -200,7 +200,7 @@ function renderShell() {
         }));
         toolbar.append(overlayButton, cloneButton, exportButton, trashButton);
         app.classList.add('variables-overview');
-        const variablesFrame = document.createElement('iframe'); variablesFrame.id = 'overview-variables'; variablesFrame.title = 'Layout overview sections';
+        const variablesFrame = document.createElement('iframe'); variablesFrame.id = 'overview-variables'; variablesFrame.title = 'Layout Definition sections';
         variablesFrame.setAttribute('sandbox', 'allow-scripts');
         const script = `const update = (${createOverviewTable.toString()})(document.getElementById('variables'), value => { parent.postMessage({type:'overview-copy', value}, '*'); return Promise.resolve(); });
             addEventListener('message', event => { if (event.source !== parent) return; if (event.data?.type === 'overview-rows' && Array.isArray(event.data.rows)) update(event.data.rows, event.data.code, event.data.content); if (event.data?.type === 'overview-theme' && event.data.variables) for (const [key, value] of Object.entries(event.data.variables)) if (/^--[a-z0-9-]+$/i.test(key) && typeof value === 'string') document.documentElement.style.setProperty(key, value); });
@@ -285,8 +285,8 @@ async function refresh() {
         const content: OverviewContent = { information: {
             description: layout.description?.trim() || 'Describe the goal, data to show, and appearance in chat or voice.',
             author: layout.author?.trim() || 'Not specified', lastModified: modified, roles: list(layout.roles),
-            font: 'Cannot be determined', dependencies: list(layout.dependencies),
-        }, images: layout.images ?? [], parameters: layout.parameters ?? [] };
+            dependencies: list(layout.dependencies),
+        }, images: layout.images ?? [] };
         const rowsKey = JSON.stringify([rows, content, layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate]);
         if (rowsKey !== lastRows) { lastRows = rowsKey; updateOverviewTable?.(rows, highlightOverviewCode(layout), content); }
     }

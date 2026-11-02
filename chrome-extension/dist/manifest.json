@@ -27,6 +27,7 @@
     "permissions": [
         "alarms",
         "storage",
+        "offscreen",
         "notifications",
         "tabs"
     ],

@@ -1,19 +1,23 @@
 /** Tracks active layouts across restored and newly opened overlay windows. */
 class WindowLayoutRegistry {
     private readonly layouts: Record<number, string> = {};
+    private readonly overlayIds: Record<number, string> = {};
     private readonly focused: Record<number, number> = {};
     private sequence = 0;
-    constructor(private readonly send: (ids: string[]) => void) {}
-    publish(): void { this.send(Array.from(new Set(Object.values(this.layouts)))); }
-    set(pid: number, layoutId: string): void { this.layouts[pid] = layoutId; this.publish(); }
-    restore(pid: number, data?: { layoutId: string }): void { if (data?.layoutId) this.set(pid, data.layoutId); }
+    constructor(private readonly send: (ids: string[]) => void, private readonly sendOverlays: (items: { overlayId: string; layoutId: string }[]) => void = () => {}) {}
+    publish(): void {
+        this.send(Array.from(new Set(Object.values(this.layouts))));
+        this.sendOverlays(Object.keys(this.layouts).map(Number).filter(pid => this.overlayIds[pid] && !this.layouts[pid].startsWith('entropiaflow.client.')).map(pid => ({ overlayId: this.overlayIds[pid], layoutId: this.layouts[pid] })));
+    }
+    set(pid: number, layoutId: string, overlayId?: string): void { this.layouts[pid] = layoutId; if (overlayId) this.overlayIds[pid] = overlayId; this.publish(); }
+    restore(pid: number, data?: { layoutId: string; overlayId?: string }): void { if (data?.layoutId) this.set(pid, data.layoutId, data.overlayId); }
     markFocused(pid: number): void { this.focused[pid] = ++this.sequence; }
     find(layoutId: string, preferred?: number): number | undefined {
         if (preferred !== undefined && this.layouts[preferred] === layoutId) return preferred;
         return Object.keys(this.layouts).map(Number).filter(pid => this.layouts[pid] === layoutId)
             .sort((a, b) => (this.focused[b] ?? 0) - (this.focused[a] ?? 0))[0];
     }
-    remove(pid: number): void { delete this.layouts[pid]; delete this.focused[pid]; this.publish(); }
+    remove(pid: number): void { delete this.layouts[pid]; delete this.overlayIds[pid]; delete this.focused[pid]; this.publish(); }
 }
 
 export { WindowLayoutRegistry };

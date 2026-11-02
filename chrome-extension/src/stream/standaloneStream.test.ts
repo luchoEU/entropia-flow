@@ -9,8 +9,42 @@ import ViewSettings from '../background/settings/viewSettings'
 import GameLogStorage from '../background/client/gameLogStorage'
 import MockApiStorage from '../chrome/mockApiStorage'
 import type IStorageArea from '../chrome/IStorageArea'
+import { applyDelta } from './delta'
+import { renderHtmlTemplate } from './template'
 
 describe('standalone stream publisher', () => {
+    it('publishes live account status and clears the avatar on sign-out', async () => {
+        // ARRANGE
+        const now = jest.spyOn(Date, 'now').mockReturnValue(5000)
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        const initial = createInitialStreamState()
+        initial.layouts['entropiaflow.default'].htmlTemplate += '<span>{{avatar}}</span>'
+        api.loadStreamMock.mockResolvedValue(initial)
+        let data: any = {}
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { data = applyDelta(data, delta) })
+        await stream.initialize()
+        stream.setUsedLayouts(['entropiaflow.default'])
+        // ACT
+        stream.setAccountState({ status: 'waiting', monitoring: true, avatar: 'Full Avatar', nextRefreshAt: 65000 })
+        await stream.tick(5000)
+        const first = data.commonData
+        const html = renderHtmlTemplate(initial.layouts['entropiaflow.default'].htmlTemplate!, first)
+        now.mockReturnValue(6000)
+        await stream.tick(6000)
+        const next = data.commonData
+        stream.setAccountState({ status: 'signed-out', monitoring: true })
+        await stream.tick(6200)
+        // ASSERT
+        expect(first.avatar).toBe('Full Avatar')
+        expect(html).toContain('Next refresh in 1:00')
+        expect(next.message).toBe('Next refresh in 0:59')
+        expect(data.commonData.avatar).toBe('')
+        expect(data.commonData.message).toContain('Sign in')
+        now.mockRestore()
+    })
     it('records stage durations without including game data or changing persisted results', async () => {
         // ============================================================================
         // ARRANGE
@@ -133,18 +167,21 @@ describe('standalone stream publisher', () => {
         } })
         const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
         await stream.initialize()
-        const saveState = jest.spyOn(api, 'saveLayoutState')
+        const saveState = jest.fn().mockResolvedValue(undefined)
+        ;(api as any).saveOverlay = saveState
+        await stream.registerOverlay('overlay-first', 'first')
+        await stream.registerOverlay('overlay-second', 'second')
 
         // ============================================================================
         // ACT
         // ============================================================================
-        await stream.changeState('first', { sort: 'new' }, undefined)
+        await stream.changeOverlayState('overlay-first', { sort: 'new' }, undefined)
 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(saveState).toHaveBeenCalledTimes(1)
-        expect(saveState).toHaveBeenCalledWith('first', { sort: 'new' })
+        expect(saveState).toHaveBeenCalledTimes(3)
+        expect(saveState).toHaveBeenLastCalledWith('overlay-first', expect.objectContaining({ definitionId: 'first', state: { sort: 'new' } }))
     })
     it('restores the saved game log when the publisher restarts', async () => {
         // ============================================================================

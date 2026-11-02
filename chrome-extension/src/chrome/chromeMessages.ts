@@ -138,18 +138,16 @@ class ChromeMessagesHub {
     }
 
     public listen(handlers: MessageHandlers) {
-        const callback = async (message: any,
+        const callback = (message: any,
             sender: chrome.runtime.MessageSender,
             sendResponse: (response?: any) => void) => {
             const portManager = handlers[message.name]
             if (portManager) {
                 trace(Component.ChromeMessagesHub, `listen connection requested: tab ${sender.tab.id} title '${sender.tab.title}' registerName '${message.name}'`)
-                await portManager.handle(sender.tab.id, sender.tab.title)
-                sendResponse({ result: 'connected' })
-            } else {
-                trace(Component.ChromeMessagesHub, 'listen unknown name in message')
-                sendResponse({ result: 'unknown name', failed: true })
+                void portManager.handle(sender.tab.id, sender.tab.title).then(() => sendResponse({ result: 'connected' }))
+                return true
             }
+            return false
         }
 
         trace(Component.ChromeMessagesHub, 'listening')

@@ -27,7 +27,7 @@ export class OverviewClone {
             try { await this.open(id); }
             catch (error) {
                 const detail = error instanceof Error ? error.message : String(error);
-                this.report(`The copy was created but its overview could not be opened. Open it from layout management. ${detail}`);
+                this.report(`The copy was created but its Definition could not be opened. Open it from layout management. ${detail}`);
                 return;
             }
             try { await this.select(id); await this.closeOriginal(); }

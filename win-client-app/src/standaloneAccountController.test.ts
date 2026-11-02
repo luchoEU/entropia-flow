@@ -13,6 +13,46 @@ function fixture() {
 }
 
 describe('standalone account controller', () => {
+    it('clears the active avatar before replacing the stream on sign-out', async () => {
+        // ARRANGE
+        const f = fixture();
+        const observed: string[] = [];
+        const worker = { start: async () => {}, stop: async () => {}, signIn: async () => ({ status: 'connected' as const, avatar: 'Full Avatar' }), request: fetch };
+        const backend = { loadInventory: async () => [], getInventoryManager: () => ({}), start: async () => {}, stop: async () => {}, setInterval: async () => {}, requestRefresh: async () => {} };
+        const controller = new StandaloneAccountController({ settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend,
+            setStream: async avatar => { observed.push(`stream:${avatar ?? 'none'}`); },
+            onState: state => { observed.push(`state:${state.status}:${state.avatar ?? 'none'}`); },
+        });
+        await controller.initialize();
+        await controller.signIn();
+        observed.length = 0;
+        // ACT
+        await controller.signOut();
+        // ASSERT
+        expect(observed.indexOf('state:signed-out:none')).toBeLessThan(observed.indexOf('stream:none'));
+    });
+
+    it('clears account state while sign-out waits for a slow backend to stop', async () => {
+        // ARRANGE
+        const f = fixture();
+        let release!: () => void;
+        const stopped = new Promise<void>(resolve => { release = resolve; });
+        const worker = { start: async () => {}, stop: async () => {}, signIn: async () => ({ status: 'connected' as const, avatar: 'Full Avatar' }), request: fetch };
+        const backend = { loadInventory: async () => [], getInventoryManager: () => ({}), start: async () => {}, stop: async () => stopped, setInterval: async () => {}, requestRefresh: async () => {} };
+        const controller = new StandaloneAccountController({ settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend,
+            setStream: async () => {}, onState: state => f.states.push(state) });
+        await controller.initialize();
+        await controller.signIn();
+        // ACT
+        const signingOut = controller.signOut();
+        const during = f.states.at(-1);
+        release();
+        await signingOut;
+        // ASSERT
+        expect(during.status).toBe('signed-out');
+        expect(during.avatar).toBeUndefined();
+        expect(during.nextRefreshAt).toBeUndefined();
+    });
     it('starts the backend only after a verified login and selects its inventory manager', async () => {
         // ============================================================================
         // ARRANGE

@@ -158,7 +158,7 @@ describe('overlay design systems', () => {
     });
 
 
-    it('keeps a valid palette when the background changes and rematches when a system is selected', async () => {
+    it('rematches automatically when the background changes', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -180,7 +180,7 @@ describe('overlay design systems', () => {
         // ASSERT
         // ============================================================================
         expect(initially).toBe('light');
-        expect(afterBackground).toBe('light');
+        expect(afterBackground).toBe('dark');
         expect(afterSelection).toBe('dark');
     });
 
@@ -353,7 +353,7 @@ describe('overlay design systems', () => {
     });
 
 
-    it('compares equivalent RGB and hex palette colors', async () => {
+    it('prefers the matching default regardless of previously used colors', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -372,7 +372,25 @@ describe('overlay design systems', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(result.palette.id).toBe('red');
+        expect(result.palette.id).toBe('blue');
+    });
+
+    it('classifies catalog backgrounds and resolves ties and fallback deterministically', async () => {
+        // ARRANGE
+        const system = (await new OverlayDesignSystems(area()).load()).systems[DEFAULT_SYSTEM_ID];
+        const dark = system.palettes.find(p => p.id === 'dark')!;
+        const light = system.palettes.find(p => p.id === 'light')!;
+        const alpha = { ...dark, id: 'a-dark' };
+        const candidate = { ...system, palettes: [dark, light, alpha], defaultPaletteId: 'light' };
+        // ACT
+        const chosen = [0, 1, 2, 3, 4, 5, 6, 7, 999].map(background => matchPalette(candidate, background));
+        const missing = matchPalette({ ...system, palettes: [light], defaultPaletteId: 'light' }, 1);
+        // ASSERT
+        expect(chosen.map(item => item.palette.id)).toEqual(['light', 'a-dark', 'a-dark', 'a-dark', 'a-dark', 'a-dark', 'light', 'a-dark', 'light']);
+        const nonBmp = { ...dark, id: '𐀀' }; const bmp = { ...dark, id: '\uE000' };
+        expect(matchPalette({ ...system, palettes: [nonBmp, light, bmp], defaultPaletteId: 'light' }, 1).palette.id).toBe('\uE000');
+        expect(missing.unsuitable).toBe(true);
+        expect(() => matchPalette({ ...system, defaultPaletteId: 'missing' }, 1)).toThrow();
     });
 
 });

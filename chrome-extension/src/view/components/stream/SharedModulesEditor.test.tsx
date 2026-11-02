@@ -11,7 +11,6 @@ import StreamEditor from './StreamEditor'
 import { createInitialStreamState } from '../../../stream/defaultLayouts'
 import messages from '../../services/api/messages'
 
-jest.mock('./StreamBackground', () => () => null)
 jest.mock('./StreamViewLayout', () => () => null)
 jest.mock('./StreamAgentChat', () => () => null)
 
@@ -152,7 +151,7 @@ describe('shared formula module screens', () => {
         // ACT
         // ============================================================================
         render(<Provider store={store}><MemoryRouter><StreamEditor layoutId='custom' /></MemoryRouter></Provider>)
-        const frame = screen.getByTitle('Layout overview') as HTMLIFrameElement
+        const frame = screen.getByTitle('Layout Definition') as HTMLIFrameElement
         // ============================================================================
         // ASSERT
         // ============================================================================

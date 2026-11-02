@@ -20,6 +20,7 @@ function loadBuiltinLayout(layout: StreamExportLayout): StreamSavedLayout {
 /** Creates independent default stream state for either runtime. */
 function createInitialStreamState(): StreamStateIn {
     return {
+        definitionVersion: 2,
         modules: initialSharedModules(),
         advanced: false,
         defaultAuthor: undefined!,
@@ -39,4 +40,15 @@ function createInitialStreamState(): StreamStateIn {
     }
 }
 
-export { createInitialStreamState }
+/** Replace legacy layout-owned content without touching unrelated stream settings. */
+function resetLegacyDefinitions(existing: StreamStateIn): StreamStateIn {
+    if (existing.definitionVersion === 2) return existing;
+    const defaults = createInitialStreamState();
+    const layouts = Object.fromEntries(Object.entries(defaults.layouts).map(([id, layout]) => [id, {
+        ...layout, stared: existing.layouts?.[id]?.stared ?? layout.stared,
+    }]));
+    return { ...existing, definitionVersion: 2, layouts, trashLayouts: {}, layoutEditing: {}, overlayInstances: {}, layoutAlias: undefined,
+        view: (existing.view ?? []).filter(id => !!layouts[id]) };
+}
+
+export { createInitialStreamState, resetLegacyDefinitions }

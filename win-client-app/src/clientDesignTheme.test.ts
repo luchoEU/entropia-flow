@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'bun:test';
-import { applyDocumentTheme, buildClientTheme, decorateBundledLayout, styleClientLayout, themeCss, themedSpecification, designSystemSpecification, watchClientDesignTheme } from './clientDesignTheme';
+import { applyDocumentTheme, buildClientTheme, decorateBundledLayout, paletteNotice, styleClientLayout, themeCss, themedSpecification, designSystemSpecification, watchClientDesignTheme } from './clientDesignTheme';
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneStorage } from './standaloneStorage';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
 
 describe('client layout design system', () => {
+    it('notifies each overlay when its background has no matching palette', async () => {
+        // ARRANGE
+        const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);
+        const state = await manager.load();
+        const system = state.systems[state.selectedId];
+        system.palettes.forEach(palette => { palette.suitableFor = ['light']; });
+        // ACT / ASSERT
+        expect(paletteNotice(state, 0)).toBe('');
+        expect(paletteNotice(state, 1)).toContain('No matching palette');
+        expect(paletteNotice(state, 999)).toBe('');
+    });
     it('uses shared design-system components for the refined calculator', () => {
         // ============================================================================
         // ARRANGE
@@ -40,7 +51,7 @@ describe('client layout design system', () => {
         state.systems[custom.id] = custom;
         state.selectedId = custom.id;
         state.layoutPalettes['entropiaflow.refined'] = 'light';
-        const layout = createInitialStreamState().layouts['entropiaflow.refined'];
+        const layout = { ...createInitialStreamState().layouts['entropiaflow.refined'], backgroundType: 0 };
         // ============================================================================
         // ACT
         // ============================================================================
@@ -52,7 +63,6 @@ describe('client layout design system', () => {
         expect(themed.cssTemplate).toContain('.flow-button-label{letter-spacing:3px}');
         expect(themed.htmlTemplate).toContain('class="flow-button-label"');
         expect(themed.backgroundType).toBe(layout.backgroundType);
-        expect(themed.specification).toBe(layout.specification);
     });
 
     it('uses the selected system and the relevant palette without changing saved state', async () => {
@@ -68,7 +78,7 @@ describe('client layout design system', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const layoutTheme = buildClientTheme(state, 'entropiaflow.hunt');
+        const layoutTheme = buildClientTheme(state, 'entropiaflow.hunt', 0);
         const menuTheme = buildClientTheme(state);
         const backgroundTheme = buildClientTheme(state, 'unassigned', 0);
         // ============================================================================
@@ -283,7 +293,7 @@ describe('client layout design system', () => {
         system.palettes[0].colors['--color-text'] = '#123456';
         state.systems.custom = system;
         state.layoutFallbacks = { 'entropiaflow.hunt': { legacy: { className: 'legacy', css: '.legacy{border:3px solid red}', exampleMarkup: '<div class="legacy"></div>' } } };
-        const layout = createInitialStreamState().layouts['entropiaflow.hunt'];
+        const layout = { ...createInitialStreamState().layouts['entropiaflow.hunt'], backgroundType: 1 };
         const menu = { htmlTemplate: '<div class="flow-panel">Menu</div>', cssTemplate: '', backgroundType: 7 };
         // ============================================================================
         // ACT

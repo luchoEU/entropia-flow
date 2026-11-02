@@ -12,6 +12,41 @@ import { evaluateSharedModules } from './sharedFormulaModules'
 import { renderHtmlTemplate } from '../../stream/template'
 
 describe('stream data builder temporal refresh', () => {
+    test('calculates and persists independent state for two overlays sharing one definition', async () => {
+        // ARRANGE
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0, state: { count: 1 }, formulaJavaScript: 'return { doubled: (typeof count === \'undefined\' ? 1 : count) * 2 };' } }, modules: [] } as any)
+        const saveOverlay = jest.fn().mockResolvedValue(undefined)
+        ;(api as any).saveOverlay = saveOverlay
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ACT
+        await builder.registerOverlay('first', 'demo')
+        await builder.registerOverlay('second', 'demo')
+        await builder.changeOverlayState('first', 'count', 4)
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ASSERT
+        expect(result.renderData.layoutData['overlay:first'].doubled).toBe(8)
+        expect(result.renderData.layoutData['overlay:second'].doubled).toBe(2)
+        expect(saveOverlay).toHaveBeenLastCalledWith('first', expect.objectContaining({ definitionId: 'demo', state: { count: 4 } }))
+    })
+    test('restores an overlay independently of later definition writes', async () => {
+        // ARRANGE
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0, formulaJavaScript: 'return { doubled: count * 2 };' } } } as any)
+        const stored = { definitionId: 'demo', state: { count: 6 }, backgroundType: 1 }
+        ;(api as any).loadOverlay = jest.fn().mockResolvedValue(stored)
+        ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ACT
+        await builder.registerOverlay('first', 'demo')
+        await builder.updateState('stream')
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        // ASSERT
+        expect(result.renderData.layoutData['overlay:first']).toMatchObject({ doubled: 12, __backgroundType: 1, __definitionId: 'demo' })
+        expect((api as any).saveOverlay).not.toHaveBeenCalled()
+    })
     test('exposes layout and shared images under both namespaces to templates and calculations', async () => {
         // ============================================================================
         // ARRANGE
@@ -389,7 +424,7 @@ describe('stream layout result validation', () => {
 })
 
 describe('stream data builder next background', () => {
-    test('should advance to the next background and persist the full layout', async () => {
+    test('advances the preview background without saving it on the definition', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -420,11 +455,10 @@ describe('stream data builder next background', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(apiStorage.saveLayoutMock).toHaveBeenCalledTimes(1)
-        expect(apiStorage.saveLayoutMock).toHaveBeenCalledWith('hunt', expect.objectContaining({ backgroundType: 1 }))
+        expect(apiStorage.saveLayoutMock).not.toHaveBeenCalled()
     })
 
-    test('should persist the exact background selected by the Windows client', async () => {
+    test('does not save a preview background on the definition', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -455,7 +489,7 @@ describe('stream data builder next background', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(apiStorage.saveLayoutMock).toHaveBeenCalledWith('hunt', expect.objectContaining({ backgroundType: 5 }))
+        expect(apiStorage.saveLayoutMock).not.toHaveBeenCalled()
     })
 })
 

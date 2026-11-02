@@ -1,11 +1,19 @@
 # Stream specification: inventory history and actions
-**Status:** Final contract for inventory history and stream actions. | **Version:** 4.0.7 | **Last modified:** 2026-11-01
+**Status:** Final contract for inventory history and stream actions. | **Version:** 4.0.8 | **Last modified:** 2026-11-02
 
 The Stream view shown across screens contains each starred layout once. Unstarred layouts, including the built-in default, do not appear there.
 
 Shared formula modules and their evaluation are specified in [Stream formula modules](stream-formula-module.md).
 
 The Variables layout and its editable clones receive a `variableRows` list of common stream variable names and display values when needed by their overview or overlay. Cloning preserves that data dependency without relying on the original layout ID. Live values update independently for each layout, and unrelated layouts and explicitly defined user fields retain their behavior. See the [layout specification](stream-layout.md#generated-overview) for overview and clone validation.
+
+## Standalone status variables
+
+In standalone mode, publish the common `message` and `avatar` layout variables from the current account and inventory-refresh state. `avatar` contains the verified full avatar name for the active session and is empty while signed out or signing in. Update both variables when account, monitoring, refresh, or inventory state changes, and clear or replace stale values on sign-out, cancellation, account replacement, and mode changes. Discard late events from an earlier session.
+
+While an authenticated account has monitoring enabled and a real next-refresh deadline, show a live countdown in `message`: `Next refresh in M:SS` or `Next refresh in H:MM:SS`, changing at least once per second and showing `Next refresh: due now` when the deadline has passed. A retryable refresh error retains its useful error message alongside any scheduled retry countdown. Do not invent a countdown when no finite deadline exists. Show useful text for signing in, signed out, paused monitoring, active refresh, connected or waiting without a deadline, and sign-in-required or refresh errors. Preserve actionable error details without exposing credentials or session secrets.
+
+The standalone source remains current through stream startup, stream replacement, sign-in, sign-out, pause and resume, refresh, scheduled retries, and account changes. It does not change the extension's existing status source. Verify the actual variables and rendered built-in layout with scheduled and unscheduled states, countdown progression, delayed startup, failures, and stale or replaced sessions; do not rely only on settings UI assertions.
 
 ## Raw inventory history
 

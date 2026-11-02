@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { excludeClosed, OverlayWrites, selectRestoredWindows } from './overlayLifecycle';
+import { excludeClosed, OverlayWrites, selectRestoredWindows, overlayIdentity, validOverlayGeometry } from './overlayLifecycle';
 
 describe('overlay restoration', () => {
+    it('restores windows at zero coordinates and rejects invalid sizes', () => {
+        // ARRANGE / ACT / ASSERT
+        expect(validOverlayGeometry(0, 0, 400, 300)).toBe(true);
+        expect(validOverlayGeometry(-50, 0, 400, 300)).toBe(true);
+        expect(validOverlayGeometry(0, 0, 0, 300)).toBe(false);
+        expect(validOverlayGeometry(NaN, 0, 400, 300)).toBe(false);
+    });
     it('ignores stale heartbeat records but preserves a clean shutdown across long gaps', () => {
         // ============================================================================
         // ARRANGE
@@ -21,6 +28,19 @@ describe('overlay restoration', () => {
         expect(recovery).toEqual([live]);
         expect(clean).toEqual([old]);
         expect(allClosed).toEqual([]);
+    });
+    it('retains a restored overlay identity and assigns new identities to legacy windows', () => {
+        // ARRANGE
+        const ids = ['first', 'second']; let index = 0;
+        const create = () => ids[index++];
+        // ACT
+        const restored = overlayIdentity('existing', create);
+        const legacy = overlayIdentity(undefined, create);
+        const another = overlayIdentity('', create);
+        // ASSERT
+        expect(restored).toBe('existing');
+        expect(legacy).toBe('first');
+        expect(another).toBe('second');
     });
     it('waits for in-flight writes before removing an explicitly closed window', async () => {
         // ============================================================================

@@ -9,6 +9,45 @@ import { createStandaloneStream } from '../../chrome-extension/src/stream/standa
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
 
 describe('standalone stream runtime', () => {
+    it('retains the newest account state while the stream library is loading', async () => {
+        // ARRANGE
+        let release!: (value: any) => void;
+        const loading = new Promise<any>(resolve => { release = resolve; });
+        const states: any[] = [];
+        const publisher = { initialize: async () => {}, tick: async () => true, setAccountState: (state: any) => states.push(state) };
+        const runtime = new StandaloneStreamRuntime(() => loading, { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {});
+        runtime.setAccountState({ status: 'signing-in', monitoring: true });
+        const starting = runtime.start();
+        // ACT
+        runtime.setAccountState({ status: 'waiting', monitoring: true, avatar: 'Full Avatar', nextRefreshAt: 123 });
+        release({ createStandaloneStream: () => publisher });
+        await starting;
+        await runtime.stop();
+        // ASSERT
+        expect(states.at(-1)).toMatchObject({ status: 'waiting', avatar: 'Full Avatar', nextRefreshAt: 123 });
+    });
+
+    it('publishes account status through a real standalone stream and clears it on sign-out', async () => {
+        // ARRANGE
+        const records = new Map<string, string>();
+        const native = { getKeys: async () => [...records.keys()], getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; }, setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); } };
+        const api = new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
+        let published: any = {};
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api, new StandaloneStorage(native, 'signed-out'), async delta => { published = applyDelta(published, delta); });
+        runtime.setAccountState({ status: 'waiting', monitoring: true, avatar: 'Full Avatar', nextRefreshAt: Date.now() + 60000 });
+        await runtime.start();
+        // ACT
+        await runtime.command('used-layouts', ['entropiaflow.default']);
+        for (let i = 0; i < 40 && !published.commonData?.message?.includes('Next refresh'); i++) await new Promise(resolve => setTimeout(resolve, 25));
+        const countdown = published.commonData?.message;
+        runtime.setAccountState({ status: 'signed-out', monitoring: true });
+        for (let i = 0; i < 40 && !published.commonData?.message?.includes('Sign in'); i++) await new Promise(resolve => setTimeout(resolve, 25));
+        const signedOut = published.commonData?.message;
+        await runtime.stop();
+        // ASSERT
+        expect(countdown).toMatch(/^Next refresh in /);
+        expect(signedOut).toContain('Sign in');
+    });
     it('allows a command calculation to start while startup is preparing', async () => {
         // ============================================================================
         // ARRANGE
@@ -188,6 +227,33 @@ describe('standalone stream runtime', () => {
         // ============================================================================
         expect(sent).toEqual([]);
     });
+    it('publishes independent calculated data for two overlays of one definition', async () => {
+        // ARRANGE
+        const records = new Map<string, string>();
+        const native = { getKeys: async () => [...records.keys()], getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; }, setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); } };
+        const api = new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
+        let published: any = {};
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api, new StandaloneStorage(native, 'signed-out'), async delta => { published = applyDelta(published, delta); });
+        await runtime.start();
+        // ACT
+        try {
+            await runtime.command('used-layouts', ['entropiaflow.globals']);
+            await runtime.command('register-overlay', { overlayId: 'first', layoutId: 'entropiaflow.globals' });
+            await runtime.command('register-overlay', { overlayId: 'second', layoutId: 'entropiaflow.globals' });
+            await runtime.command('change-state', { overlayId: 'first', layoutId: 'entropiaflow.globals', key: { viewMode: 'mine' } });
+            await runtime.command('set-background', { overlayId: 'first', layoutId: 'entropiaflow.globals', backgroundType: 1 });
+            const first = await api.loadOverlay('first');
+            const second = await api.loadOverlay('second');
+            // ASSERT
+            expect(first?.state.viewMode).toBe('mine');
+            expect(second?.state.viewMode).toBeUndefined();
+            expect(first?.backgroundType).toBe(1);
+            expect(second?.backgroundType).toBe(0);
+            expect(published.layoutData['overlay:first'].__backgroundType).toBe(1);
+            expect(published.layoutData['overlay:first'].isMine).toBe(true);
+            expect(published.layoutData['overlay:second'].isAll).toBe(true);
+        } finally { await runtime.stop(); }
+    });
     it('provides live layout-specific overview data without an open overlay', async () => {
         // ============================================================================
         // ARRANGE
@@ -286,25 +352,26 @@ describe('standalone stream runtime', () => {
             new StandaloneStorage(storage, 'signed-out'), async delta => { sent.push(delta); });
         await runtime.start();
         await runtime.command('used-layouts', ['entropiaflow.globals']);
+        await runtime.command('register-overlay', { overlayId: 'rapid', layoutId: 'entropiaflow.globals' });
 
         // ============================================================================
         // ACT
         // ============================================================================
         await Promise.all([
-            runtime.command('change-state', { layoutId: 'entropiaflow.globals', key: { viewMode: 'mine' } }),
-            runtime.command('change-state', { layoutId: 'entropiaflow.globals', key: { viewMode: 'all' } }),
+            runtime.command('change-state', { overlayId: 'rapid', layoutId: 'entropiaflow.globals', key: { viewMode: 'mine' } }),
+            runtime.command('change-state', { overlayId: 'rapid', layoutId: 'entropiaflow.globals', key: { viewMode: 'all' } }),
         ]);
         await new Promise(resolve => setTimeout(resolve, 500));
-        const saved = await api.loadStream();
+        const saved = await api.loadOverlay('rapid');
         await runtime.stop();
 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(saved.layouts['entropiaflow.globals'].state?.viewMode).toBe('all');
+        expect(saved?.state.viewMode).toBe('all');
         const latest = sent.reduce((state, delta) => applyDelta(state, delta), {});
-        expect(latest.layoutData?.['entropiaflow.globals']?.isAll).toBe(true);
-        expect(latest.layoutData?.['entropiaflow.globals']?.isMine).toBe(false);
+        expect(latest.layoutData?.['overlay:rapid']?.isAll).toBe(true);
+        expect(latest.layoutData?.['overlay:rapid']?.isMine).toBe(false);
     });
     it('publishes a newly received global to the active Globals layout', async () => {
         // ============================================================================
