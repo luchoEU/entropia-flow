@@ -4,7 +4,7 @@ const LIVE_VOICE_MODELS = new Set([LIVE_VOICE_MODEL, 'gemini-3.8-live-extended-t
 const TOKEN_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const LIVE_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 
-type VoiceLayoutContext = { name: string; description: string };
+type VoiceLayoutContext = { name: string; description: string; author?: string; roles?: string[]; dependencies?: string[]; resizeMode?: string };
 type VoiceMessage = { role: 'user' | 'assistant' | 'system'; text: string };
 
 async function createLiveToken(apiKey: string, fetcher: typeof fetch = fetch): Promise<string> {
@@ -30,8 +30,8 @@ function liveSetup(kind: 'layout' | 'design system', history: VoiceMessage[], mo
     return { setup: {
         model: `models/${model}`, generationConfig: { responseModalities: ['AUDIO'] },
         inputAudioTranscription: {}, outputAudioTranscription: {},
-        systemInstruction: { parts: [{ text: `You are the spoken assistant for an Entropia Flow ${kind}. Converse naturally. Delegate every edit, undo or redo to the edit_entity tool. Never claim work succeeded until the tool returns success; explain failures. Ask clarifying questions when needed. Layout context: ${JSON.stringify(layout ?? null)}. Recent conversation: ${JSON.stringify(recent)}` }] },
-        tools: [{ functionDeclarations: [{ name: 'edit_entity', behavior: 'NON_BLOCKING', description: `Ask the ${kind} editing agent to make a change, undo, or redo.`, parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING', description: 'Complete user request for the editing agent.' } }, required: ['instruction'] } }] }],
+        systemInstruction: { parts: [{ text: `You are the spoken assistant for an Entropia Flow ${kind}. Converse naturally. Delegate every edit, undo or redo to the edit_entity tool. Never claim work succeeded until the tool returns success; explain failures. Ask clarifying questions when needed. For questions about layout details not in the summary, use ask_layout; it is read-only. Layout context: ${JSON.stringify(layout ?? null)}. Recent conversation: ${JSON.stringify(recent)}` }] },
+        tools: [{ functionDeclarations: [{ name: 'edit_entity', behavior: 'NON_BLOCKING', description: `Ask the ${kind} editing agent to make a change, undo, or redo.`, parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING', description: 'Complete user request for the editing agent.' } }, required: ['instruction'] } }, ...(kind === 'layout' ? [{ name: 'ask_layout', behavior: 'NON_BLOCKING', description: 'Ask a read-only question about the current layout. This cannot make changes.', parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'Question about the layout.' } }, required: ['question'] } }] : [])] }],
     } };
 }
 

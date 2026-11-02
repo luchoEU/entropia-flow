@@ -841,6 +841,53 @@ describe('standalone stream runtime', () => {
         expect(authors).toEqual(['Full Avatar Name', 'Full Avatar Name', '', '']);
     });
 
+    it('assigns the verified avatar as author and rejects signed-out requests', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const changes: any[] = [];
+        const api = { loadStream: async () => ({ layouts: {} }), applyLayoutResult: async (id: string, value: any) => { changes.push({ id, ...value }); } };
+        const publisher = { initialize: async () => {}, tick: async () => true, refreshLayouts: async () => {}, setUsedLayouts: () => {}, setAccountState: () => {} };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api as any, {} as any, async () => {});
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await expect(runtime.command('assign-layout-author', { id: 'layout' })).rejects.toThrow('Sign in');
+        runtime.setAccountState({ status: 'waiting', monitoring: true, avatar: 'Full Avatar Name' });
+        await runtime.command('assign-layout-author', { id: 'layout' });
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(changes).toEqual([{ id: 'layout', author: 'Full Avatar Name' }]);
+    });
+
+    it('answers layout questions without edits and rejects answers if the layout changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let saved: any = { name: 'Original', author: 'Avatar', lastModified: 1 };
+        let changeDuringQuestion = false; let writes = 0; const answers: string[] = [];
+        const api = { loadStream: async () => ({ layouts: { layout: structuredClone(saved) } }), loadLayoutAgentStatus: async () => ({ state: 'ready' }), applyLayoutResult: async () => { writes++; } };
+        const publisher = { initialize: async () => {}, tick: async () => true, setUsedLayouts: () => {} };
+        const question = async (_id: string, layout: any, _text: string) => { if (changeDuringQuestion) saved = { ...saved, name: 'Changed', lastModified: 2 }; return `About ${layout.name}`; };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api as any, {} as any, async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, question);
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('voice-layout-question', { id: 'layout', input: 'Describe it', sessionId: 'session', respond: (answer: string) => answers.push(answer) });
+        changeDuringQuestion = true;
+        await expect(runtime.command('voice-layout-question', { id: 'layout', input: 'Change the name', sessionId: 'session', respond: (answer: string) => answers.push(answer) })).rejects.toThrow('changed');
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(answers).toEqual(['About Original']);
+        expect(writes).toBe(0);
+    });
+
     it('does not start a publisher if stopped while loading', async () => {
         // ============================================================================
         // ARRANGE

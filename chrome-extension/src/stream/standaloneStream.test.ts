@@ -360,7 +360,7 @@ describe('standalone stream publisher', () => {
         expect(first).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'background', name: 'backDark', description: expect.any(String) })]))
     })
 
-    it('labels only referenced layout and shared images in an independently opened overview', async () => {
+    it('shows referenced image namespaces as roots in an independently opened overview', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -384,12 +384,10 @@ describe('standalone stream publisher', () => {
         // ASSERT
         // ============================================================================
         expect(rows).toEqual(expect.arrayContaining([
-            expect.objectContaining({ name: 'image.new', source: 'image', description: 'Reset' }),
-            expect.objectContaining({ name: 'img.new', source: 'image' }),
-            expect.objectContaining({ name: 'image.logoWhite', source: 'image', value: 'white-logo' }),
-            expect.objectContaining({ name: 'image.missing', source: '', value: 'Unavailable' })
+            expect.objectContaining({ name: 'image', source: 'image', value: expect.stringContaining('white-logo') }),
+            expect.objectContaining({ name: 'img', source: 'image', value: expect.stringContaining('white-logo') })
         ]))
-        expect(rows.some(row => row.name === 'img.logoBlack')).toBe(false)
+        expect(rows.some(row => row.name.startsWith('image.') || row.name.startsWith('img.'))).toBe(false)
     })
 
     it('labels module outputs with their originating module in the overview', async () => {

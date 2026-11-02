@@ -55,6 +55,23 @@ describe('Gemini Live voice protocol', () => {
         expect(setup.setup.systemInstruction.parts[0].text).toContain('Tracks mining');
     });
 
+    it('offers a read-only layout question tool with a compact summary', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { name: 'Hunt', description: 'Tracks hunts', author: 'Avatar', roles: ['hunter'], dependencies: ['stats'], resizeMode: 'scale' as const };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const setup = liveSetup('layout', [], undefined, layout);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(setup.setup.tools[0].functionDeclarations.map(item => item.name)).toContain('ask_layout');
+        expect(setup.setup.systemInstruction.parts[0].text).toContain('hunter');
+        expect(liveSetup('design system', []).setup.tools[0].functionDeclarations.map(item => item.name)).not.toContain('ask_layout');
+    });
+
     it('sets up a native audio session with the editing tool and encodes little-endian PCM', () => {
         // ============================================================================
         // ARRANGE

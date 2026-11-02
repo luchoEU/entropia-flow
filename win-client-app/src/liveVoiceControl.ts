@@ -67,7 +67,7 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
                 audio, audioReady, layout: layoutContext,
                 debug: (category, item, value) => debug(category, item, value), sessionId,
                 kind: kind === 'layout' ? 'layout' : 'design system', apiKey: settings.geminiApiKey, model: settings.geminiVoiceModel, history: messages,
-                record: message => localBridge.record(message), edit: instruction => localBridge.edit(instruction), cancelEdit: () => localBridge.cancel(),
+                record: message => localBridge.record(message), edit: instruction => localBridge.edit(instruction), question: question => localBridge.question(question), cancelEdit: () => localBridge.cancel(),
                 status: message => { if (current !== generation) return; debug('voice', sessionId, { ...sessionSnapshot, status: message }); status.textContent = message; if (!message.startsWith('Voice active') && !message.startsWith('Connecting')) stop(); },
             });
             button.textContent = 'Stop voice'; button.setAttribute('aria-pressed', 'true'); starting = false; button.disabled = false;

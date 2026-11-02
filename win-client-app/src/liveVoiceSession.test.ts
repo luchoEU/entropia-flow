@@ -48,6 +48,25 @@ describe('live voice session', () => {
         session.stop();
     });
 
+    it('routes a layout question only to the read-only question handler', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const calls: string[] = []; const sent: any[] = [];
+        const session = new LiveVoiceSession({ kind: 'layout', apiKey: '', history: [], status: () => {}, cancelEdit: () => {}, record: async () => {}, edit: async () => { calls.push('edit'); return 'edited'; }, question: async question => { calls.push(question); return 'Current details'; } });
+        (session as any).socket = { readyState: WebSocket.OPEN, send: (data: string) => sent.push(JSON.parse(data)), close: () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await (session as any).handle(JSON.stringify({ toolCall: { functionCalls: [{ id: 'one', name: 'ask_layout', args: { question: 'Change the layout' } }] } }));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calls).toEqual(['Change the layout']);
+        expect(sent[0].toolResponse.functionResponses[0].response.result).toBe('Current details');
+        session.stop();
+    });
+
     it('stops playback and cancels editing on interruption', async () => {
         // ============================================================================
         // ARRANGE

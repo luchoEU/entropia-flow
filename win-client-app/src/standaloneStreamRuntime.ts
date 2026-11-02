@@ -74,6 +74,7 @@ class StandaloneStreamRuntime {
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
     private readonly voiceEdits = new Map<string, { sessionId: string }>();
     private readonly designAgents = new Map<string, StandaloneDesignAgent>();
+    private readonly voiceQuestions = new Map<string, AbortController>();
     private readonly overviewConsumers = new Map<number, string>();
 
     constructor(
@@ -89,6 +90,7 @@ class StandaloneStreamRuntime {
         private readonly onStage?: (stage: string) => void,
         private readonly onFailure?: (stage: string) => void,
         private readonly onOperation?: (stage: string, event: string, index: number) => void,
+        private readonly answerLayoutQuestion?: (id: string, layout: StreamSavedLayout, question: string, signal: AbortSignal) => Promise<string>,
     ) {}
 
     async start(): Promise<void> {
@@ -177,7 +179,24 @@ class StandaloneStreamRuntime {
                 }
                 return true;
             }
-            case 'voice-layout-cancel': { const key = `layout:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.layoutAgents.get(payload.id)?.cancel(); } return true; }
+            case 'voice-layout-question': {
+                if (!this.answerLayoutQuestion || typeof payload?.id !== 'string' || typeof payload?.input !== 'string' || !payload.input.trim() || typeof payload.sessionId !== 'string') throw new Error('Layout questions are unavailable.');
+                const controller = new AbortController();
+                const key = `${payload.sessionId}:${crypto.randomUUID()}`; this.voiceQuestions.set(key, controller);
+                try {
+                    const layout = (await this.api.loadStream()).layouts[payload.id];
+                    if (!layout) throw new Error('This layout is no longer available.');
+                    if (controller.signal.aborted || !this.active) throw new Error('The question was interrupted.');
+                    const snapshot = JSON.stringify(layout);
+                    const answer = await this.answerLayoutQuestion(payload.id, structuredClone(layout), payload.input, controller.signal);
+                    if (controller.signal.aborted || !this.active) throw new Error('The question was interrupted.');
+                    const current = (await this.api.loadStream()).layouts[payload.id];
+                    if (!current || JSON.stringify(current) !== snapshot) throw new Error('The layout changed while answering. Please retry.');
+                    payload.respond(answer);
+                } finally { this.voiceQuestions.delete(key); }
+                return true;
+            }
+            case 'voice-layout-cancel': { for (const [request, controller] of this.voiceQuestions) if (request.startsWith(`${payload.sessionId}:`)) { controller.abort(); this.voiceQuestions.delete(request); } const key = `layout:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.layoutAgents.get(payload.id)?.cancel(); } return true; }
             case 'voice-design-cancel': { const key = `design:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.designAgents.get(payload.id)?.cancel(); } return true; }
             case 'clear-layout-conversation': await this.api.saveLayoutConversation(payload.id, []); await clearConversationDebug(payload.id).catch(() => {}); break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
@@ -228,6 +247,12 @@ class StandaloneStreamRuntime {
             case 'delete-layout': await this.api.deleteLayout(payload.id); await this.publisher.refreshLayouts(); break;
             case 'restore-layout': await this.api.restoreLayout(payload.id); await this.publisher.refreshLayouts(); break;
             case 'permanently-delete-layout': await this.api.permanentlyDeleteLayout(payload.id); await this.publisher.refreshLayouts(); break;
+            case 'assign-layout-author': {
+                const avatar = this.accountState.avatar?.trim();
+                if (!avatar || ['signed-out', 'signing-in', 'sign-in-required'].includes(this.accountState.status)) throw new Error('Sign in to assign your avatar as author.');
+                await this.api.applyLayoutResult(payload.id, { author: avatar });
+                await this.publisher.refreshLayouts(); break;
+            }
             case 'apply-layout-result': await this.api.applyLayoutResult(payload.id, payload.changes); await this.publisher.refreshLayouts(); break;
             case 'undo-layout':
             case 'redo-layout':
@@ -384,6 +409,8 @@ class StandaloneStreamRuntime {
         this.active = false;
         this.statusReady = false;
         this.abort?.abort();
+        for (const controller of this.voiceQuestions.values()) controller.abort();
+        this.voiceQuestions.clear();
         for (const agent of this.layoutAgents.values()) agent.cancel();
         for (const agent of this.designAgents.values()) agent.cancel();
         this.designAgents.clear();

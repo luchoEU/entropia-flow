@@ -1,4 +1,4 @@
-import { createOverviewTable, highlightOverviewCode, overviewRows } from './overviewVariables'
+import { createOverviewTable, highlightOverviewCode, overviewRows, overviewJavaScriptUsage } from './overviewVariables'
 
 describe('overview variables', () => {
     it('shows available metadata and nested or missing template references', () => {
@@ -16,7 +16,7 @@ describe('overview variables', () => {
         // ============================================================================
         expect(rows).toEqual(expect.arrayContaining([
             expect.objectContaining({ source: 'local', name: 'total', value: '0', description: 'Total' }),
-            expect.objectContaining({ name: 'name', value: '<one>, two' }),
+            expect.objectContaining({ name: 'items', value: '[{\"name\":\"<one>\"},{\"name\":\"two\"}]' }),
             expect.objectContaining({ name: 'missing', value: 'Unavailable' })
         ]))
     })
@@ -34,9 +34,8 @@ describe('overview variables', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'image.new', source: 'image', description: 'Reset' }), expect.objectContaining({ name: 'img.new', source: 'image' }), expect.objectContaining({ name: 'image.missing', source: '', value: 'Unavailable' })]))
-        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'image.offscreen', source: 'image', value: 'hidden-asset' })]))
-        expect(rows.some(row => row.name === 'image.unused')).toBe(false)
+        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'image', source: 'image' }), expect.objectContaining({ name: 'img', source: 'image' })]))
+        expect(rows.some(row => row.name.startsWith('image.'))).toBe(false)
     })
     it('attributes nested values to their actual root and section sources', () => {
         // ============================================================================
@@ -53,8 +52,8 @@ describe('overview variables', () => {
         // ASSERT
         // ============================================================================
         expect(rows).toEqual(expect.arrayContaining([
-            expect.objectContaining({ name: 'killsStats.total', source: 'gameLogStats', value: '5' }),
-            expect.objectContaining({ name: 'name', source: 'inventory', value: 'One' }),
+            expect.objectContaining({ name: 'killsStats', source: 'gameLogStats', value: '{\"total\":5}' }),
+            expect.objectContaining({ name: 'items', source: 'inventory' }),
             expect.objectContaining({ name: 'outside', source: 'background', value: 'root' })
         ]))
     })
@@ -73,8 +72,8 @@ describe('overview variables', () => {
         // ASSERT
         // ============================================================================
         expect(rows).toEqual(expect.arrayContaining([
-            expect.objectContaining({ name: 'item.value', source: '', value: '3' }),
-            expect.objectContaining({ name: 'item.missing', source: '', value: 'Unavailable' })
+            expect.objectContaining({ name: 'item', source: 'first' }),
+            expect.objectContaining({ name: 'item', source: 'second' })
         ]))
     })
     it('keeps repeated section values from different sources separate', () => {
@@ -91,7 +90,8 @@ describe('overview variables', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'name', source: 'inventory', value: 'One' }), expect.objectContaining({ name: 'name', source: 'gameLog', value: 'Two' })]))
+        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'first', source: 'inventory' }), expect.objectContaining({ name: 'second', source: 'gameLog' })]))
+        expect(rows.some(row => row.name === 'name')).toBe(false)
     })
     it('filters, sorts, copies, and safely renders values', () => {
         // ============================================================================
@@ -265,6 +265,178 @@ describe('overview variables', () => {
         expect(container.querySelector('[role="alert"]')!.textContent).toBe('Save failed')
         container.querySelector<HTMLButtonElement>('[aria-label="Cancel layout name"]')!.click()
         expect(container.textContent).toContain('Original')
+    })
+
+    it('shows referenced inputs and local outputs while excluding unused and shadowed variables', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { formulaJavaScript: 'const result = used + moduleA.total; function helper(shadowed) { return shadowed; } // unused\nconst label = "unused";', htmlTemplate: '{{shown}}' } as any
+        const vars = ['used', 'unused', 'shadowed', 'shown', 'moduleA.total', 'moduleB.total'].map(name => ({ source: name.startsWith('module') ? `module:${name.split('.')[0]}` : 'common', name, value: 1 }))
+        vars.push({ source: 'local', name: 'result', value: 2 })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const names = overviewRows(layout, { shown: 1 }, vars).map(row => row.name)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(names).toEqual(expect.arrayContaining(['used', 'moduleA', 'shown', 'result']))
+        expect(names).not.toEqual(expect.arrayContaining(['unused', 'shadowed', 'moduleB.total']))
+    })
+
+    it('lets editable layouts assign their author and preserves existing author when it fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const container = document.createElement('div')
+        const assign = jest.fn().mockRejectedValue(new Error('Sign in required'))
+        const update = createOverviewTable(container, jest.fn(), undefined, assign)
+        update([], undefined, { information: { name: 'Test', editable: true, description: '', author: 'Original', lastModified: '', roles: '', dependencies: '' }, images: [] })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        container.querySelector<HTMLButtonElement>('[aria-label="Set author to my avatar"]')!.click()
+        await Promise.resolve()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(assign).toHaveBeenCalledTimes(1)
+        expect(container.textContent).toContain('Original')
+        expect(container.textContent).toContain('Sign in required')
+    })
+
+    it('warns when dynamic code prevents determining variable usage', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const code = 'return window[choice] + lookup[key];'
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = overviewJavaScriptUsage(code)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.uncertain).toBe(true)
+    })
+
+    it('resolves nested JavaScript inputs and unavailable references', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { formulaJavaScript: 'return { total: inventory.count + absent };' } as any
+        const variables = [{ source: 'inventory', name: 'inventory', value: { count: 7 } }, { source: 'local', name: 'total', value: 7 }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, { inventory: { count: 7 } }, variables)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'inventory', source: 'inventory', value: '{\"count\":7}' }), expect.objectContaining({ name: 'absent', value: 'Unavailable' })]))
+    })
+
+    it('does not offer author assignment for a read-only layout', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const container = document.createElement('div')
+        const assign = jest.fn()
+        const update = createOverviewTable(container, jest.fn(), undefined, assign)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        update([], undefined, { information: { name: 'Test', editable: false, description: '', author: 'Original', lastModified: '', roles: '', dependencies: '' }, images: [] })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(container.querySelector('[aria-label="Set author to my avatar"]')).toBeNull()
+        expect(assign).not.toHaveBeenCalled()
+    })
+
+    it('shows structured roots once for JavaScript and Mustache references', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { formulaJavaScript: 'return { result: stats.total + moduleA.count };', htmlTemplate: '{{#items}}{{name}} {{rootLabel}}{{/items}} {{stats.total}}' } as any
+        const data = { stats: { total: 2 }, moduleA: { count: 3 }, items: [{ name: 'One' }], rootLabel: 'Root' }
+        const variables = [{ source: 'stats', name: 'stats', value: data.stats }, { source: 'module:moduleA', name: 'moduleA', value: data.moduleA }, { source: 'module:moduleA', name: 'moduleA.count', value: 3 }, { source: 'inventory', name: 'items', value: data.items }, { source: 'status', name: 'rootLabel', value: 'Root' }, { source: 'local', name: 'result', value: 5 }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, data, variables)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows.map(row => row.name).sort()).toEqual(['items', 'moduleA', 'result', 'rootLabel', 'stats'])
+    })
+
+    it('does not promote list-item fields when sections are empty', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { htmlTemplate: '{{#items}}{{player}}{{/items}}' } as any
+        const variables = [{ source: 'inventory', name: 'items', value: [] }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, { items: [] }, variables)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows.map(row => row.name)).toEqual(['items'])
+    })
+
+    it('follows section fallback without treating item fields as roots', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { htmlTemplate: '{{#items}}{{name}} {{shared}}{{#details}}{{label}} {{shared}}{{/details}}{{/items}}' } as any
+        const data = { items: [{ name: 'Item', details: { label: 'Detail' } }], name: 'Root name', shared: 'Root shared' }
+        const variables = [{ source: 'inventory', name: 'items', value: data.items }, { source: 'status', name: 'name', value: data.name }, { source: 'status', name: 'shared', value: data.shared }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, data, variables)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows.map(row => row.name).sort()).toEqual(['items', 'shared'])
+    })
+
+    it('keeps an independently referenced root even when a list item shadows it', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { htmlTemplate: '{{name}} {{#items}}{{name}}{{/items}}' } as any
+        const data = { name: 'Root', items: [{ name: 'Item' }] }
+        const variables = [{ source: 'status', name: 'name', value: 'Root' }, { source: 'inventory', name: 'items', value: data.items }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, data, variables)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows.map(row => row.name).sort()).toEqual(['items', 'name'])
+    })
+
+    it('follows dotted-path fallback when an item has a partial shadow', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { htmlTemplate: '{{#items}}{{stats.total}}{{/items}}' } as any
+        const data = { items: [{ stats: {} }], stats: { total: 4 } }
+        const variables = [{ source: 'inventory', name: 'items', value: data.items }, { source: 'status', name: 'stats', value: data.stats }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, data, variables)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows.map(row => row.name).sort()).toEqual(['items', 'stats'])
     })
 
 })

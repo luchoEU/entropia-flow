@@ -12,6 +12,7 @@ type LiveVoiceOptions = {
     history: VoiceMessage[];
     record(message: VoiceMessage): Promise<void>;
     edit(instruction: string): Promise<string>;
+    question?(question: string): Promise<string>;
     cancelEdit(): void;
     status(message: string): void;
 };
@@ -142,11 +143,13 @@ class LiveVoiceSession {
                 const activity = { source: 'voice delegation', sessionId: this.options.sessionId, callId: call.id, time: Date.now(), request: call.args?.instruction, status: 'pending' };
                 this.options.debug?.('activity', activityId, activity);
                 try {
-                    if (call.name !== 'edit_entity' || typeof call.args?.instruction !== 'string' || !call.args.instruction.trim()) throw new Error('Invalid edit request');
-                    const result = await this.options.edit(call.args.instruction);
+                    let result: string;
+                    if (call.name === 'ask_layout' && this.options.kind === 'layout' && this.options.question && typeof call.args?.question === 'string' && call.args.question.trim()) result = await this.options.question(call.args.question);
+                    else if (call.name === 'edit_entity' && typeof call.args?.instruction === 'string' && call.args.instruction.trim()) result = await this.options.edit(call.args.instruction);
+                    else throw new Error('Invalid request');
                     this.options.debug?.('activity', activityId, { ...activity, status: 'completed; delivery pending', result });
                     return { id: call.id, name: call.name, response: { result, scheduling: 'WHEN_IDLE' }, activityId, activity };
-                } catch { const error = 'Editing did not complete. Please try again.'; this.options.debug?.('activity', activityId, { ...activity, status: 'failed; delivery pending', error }); return { id: call.id, name: call.name, response: { error, scheduling: 'WHEN_IDLE' }, activityId, activity }; }
+                } catch { const error = call.name === 'ask_layout' ? 'Could not answer with current layout details. Please retry.' : 'Editing did not complete. Please try again.'; this.options.debug?.('activity', activityId, { ...activity, status: 'failed; delivery pending', error }); return { id: call.id, name: call.name, response: { error, scheduling: 'WHEN_IDLE' }, activityId, activity }; }
             }));
             if (!this.stopped && epoch === this.toolEpoch && this.socket?.readyState === WebSocket.OPEN) {
                 this.socket.send(JSON.stringify({ toolResponse: { functionResponses: responses.map(({ id, name, response }) => ({ id, name, response })) } }));

@@ -14,7 +14,7 @@ import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { createDesignGenerator } from './standaloneDesignGemini';
-import { createLayoutGenerator } from './standaloneLayoutGemini';
+import { createLayoutGenerator, answerLayoutQuestion } from './standaloneLayoutGemini';
 import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
@@ -145,6 +145,13 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         stage => { if (generation === streamGeneration) streamStartup.stage(attempt, stage, stage !== 'Calculating and publishing stream data'); },
         stage => { if (generation === streamGeneration) streamFailed(stage); },
         (stage, event, index) => { if (generation === streamGeneration) recordStreamOperation(stage, event, index); },
+        async (layoutId, layout, question, signal) => {
+            const settings = await readClientSettings();
+            if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
+            const types = await stream.describeVariables(layoutId);
+            const designs = await designSystems.load();
+            return answerLayoutQuestion(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', layout, types, designs.systems[designs.selectedId], question, signal);
+        },
     );
     standaloneStream = stream;
     if (_settingsData.account) stream.setAccountState(_settingsData.account);
@@ -424,8 +431,8 @@ async function pollWindowMessages(): Promise<void> {
                     case 'voice-request': {
                         const { id, kind, action, input, role, requestId, sessionId, sequence } = message.payload ?? {};
                         if (operatingMode !== 'standalone' || !standaloneStream || typeof id !== 'string' ||
-                            !['layout', 'design'].includes(kind) || !['edit', 'record', 'cancel'].includes(action) ||
-                            typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId) ||
+                            !['layout', 'design'].includes(kind) || !['edit', 'record', 'cancel', 'question'].includes(action) ||
+                            (action === 'question' && kind !== 'layout') || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId) ||
                             typeof sessionId !== 'string' || !/^[a-f0-9-]{36}$/.test(sessionId) || !Number.isSafeInteger(sequence) || sequence < 1) break;
                         const runtime = standaloneStream;
                         void (async () => {
@@ -437,7 +444,7 @@ async function pollWindowMessages(): Promise<void> {
                                 if (!handled) throw new Error('Voice agent unavailable');
                                 await Neutralino.storage.setData(`voice-result-${requestId}`, JSON.stringify({ result: answer }));
                             } catch {
-                                await Neutralino.storage.setData(`voice-result-${requestId}`, JSON.stringify({ error: 'The editing request could not be completed.' }));
+                                await Neutralino.storage.setData(`voice-result-${requestId}`, JSON.stringify({ error: action === 'question' ? 'Could not answer with current layout details. Please retry.' : 'The editing request could not be completed.' }));
                             } finally { if (action === 'edit') voiceRequestOrder.finish(sessionId, sequence); }
                         })();
                         break;
@@ -483,6 +490,20 @@ async function pollWindowMessages(): Promise<void> {
                             })();
                         } else if (operatingMode === 'standalone' && typeof message.payload?.id === 'string') await openLayoutEditorWindow(message.payload.id, undefined, message.payload.originPid, message.type === 'open-layout-chat' ? 'chat' : undefined);
                         break;
+                    case 'assign-layout-author': {
+                        const { id, requestId } = message.payload ?? {};
+                        if (typeof id !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            try {
+                                if (operatingMode !== 'standalone' || !standaloneStream) throw new Error('Layout editing is unavailable.');
+                                if (!await standaloneStream.command('assign-layout-author', { id })) throw new Error('Layout editing is unavailable.');
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                            } catch (error) {
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : 'Could not assign author.' }));
+                            }
+                        })();
+                        break;
+                    }
                     case 'rename-layout-from-overview': {
                         const { id, name, requestId } = message.payload ?? {};
                         if (typeof id !== 'string' || typeof name !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;

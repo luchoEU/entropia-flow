@@ -1,5 +1,4 @@
-import { createOverviewTable, highlightOverviewCode, overviewRows, type OverviewCode, type OverviewContent, type OverviewVariable } from '../../chrome-extension/src/stream/overviewVariables';
-import { readDebug } from './layoutDebug';
+import { createOverviewTable, highlightOverviewCode, overviewRows, overviewJavaScriptUsage, type OverviewCode, type OverviewContent, type OverviewVariable } from '../../chrome-extension/src/stream/overviewVariables';
 import { setupLiveVoice } from './liveVoiceControl';
 import { applyDocumentTheme, buildClientTheme, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
 import { appendLayoutEditorHeading, setEditorReadonly, setOverviewTitle, setupLayoutWindowChrome } from './layoutWindowChrome';
@@ -123,21 +122,9 @@ function renderShell() {
         stopVoice = setupLiveVoice(voice, voiceStatus, 'layout', () => id, () => storage.loadLayoutConversation(id), async () => {
             const layout = (await storage.loadStream()).layouts[id];
             if (!layout) throw new Error('This layout is no longer available.');
-            return { name: layout.name, description: layout.description ?? '' };
+            return { name: layout.name, description: layout.description ?? '', author: layout.author ?? '', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], resizeMode: layout.resizeMode ?? 'scale' };
         });
         toolbar.append(editControl(button('Clear conversation', () => send('clear-layout-conversation', { id }))));
-        const context = document.createElement('details'); context.dataset.editorEdit = '';
-        const contextTitle = document.createElement('summary'); contextTitle.textContent = 'Model context'; context.append(contextTitle);
-        for (const [name, label] of [['editing', 'Chat and editing model'], ['voice', 'Live voice model']] as const) {
-            const section = document.createElement('details'); const title = document.createElement('summary'); title.textContent = label;
-            const content = document.createElement('pre'); content.id = `debug-${name}`; content.textContent = 'No context sent yet.'; content.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto';
-            section.append(title, content); context.append(section);
-        }
-        app.append(context);
-        const activity = document.createElement('details'); activity.dataset.editorEdit = '';
-        const activityTitle = document.createElement('summary'); activityTitle.textContent = 'Editing activity';
-        const activityContent = document.createElement('pre'); activityContent.id = 'debug-activity'; activityContent.textContent = 'No editing activity yet.'; activityContent.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto';
-        activity.append(activityTitle, activityContent); app.append(activity);
         const messages = document.createElement('div'); messages.id = 'messages'; app.append(messages);
         const form = editControl(document.createElement('form'));
         const input = document.createElement('textarea'); input.placeholder = 'Describe the layout or ask for a change…'; input.setAttribute('aria-label', 'Message');
@@ -204,7 +191,7 @@ function renderShell() {
         const variablesFrame = document.createElement('iframe'); variablesFrame.id = 'overview-variables'; variablesFrame.title = 'Layout Definition sections';
         variablesFrame.setAttribute('sandbox', 'allow-scripts');
         const script = `let renameSequence = 0; const pendingRenames = new Map();
-            const update = (${createOverviewTable.toString()})(document.getElementById('variables'), value => { parent.postMessage({type:'overview-copy', value}, '*'); return Promise.resolve(); }, name => new Promise((resolve, reject) => { const request = ++renameSequence; pendingRenames.set(request, {resolve, reject}); parent.postMessage({type:'overview-rename', name, request}, '*'); }));
+            const update = (${createOverviewTable.toString()})(document.getElementById('variables'), value => { parent.postMessage({type:'overview-copy', value}, '*'); return Promise.resolve(); }, name => new Promise((resolve, reject) => { const request = ++renameSequence; pendingRenames.set(request, {resolve, reject}); parent.postMessage({type:'overview-rename', name, request}, '*'); }), () => new Promise((resolve, reject) => { const request = ++renameSequence; pendingRenames.set(request, {resolve, reject}); parent.postMessage({type:'overview-author', request}, '*'); }));
             addEventListener('message', event => { if (event.source !== parent) return; if (event.data?.type === 'overview-rename-result') { const pending = pendingRenames.get(event.data.request); if (pending) { pendingRenames.delete(event.data.request); event.data.error ? pending.reject(new Error(event.data.error)) : pending.resolve(); } } if (event.data?.type === 'overview-rows' && Array.isArray(event.data.rows)) update(event.data.rows, event.data.code, event.data.content); if (event.data?.type === 'overview-theme' && event.data.variables) for (const [key, value] of Object.entries(event.data.variables)) if (/^--[a-z0-9-]+$/i.test(key) && typeof value === 'string') document.documentElement.style.setProperty(key, value); });
             parent.postMessage({type:'overview-ready'}, '*');`;
         variablesFrame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px system-ui;color:var(--color-text,#e8edf5);background:var(--color-surface,#202d40)}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}button,summary{cursor:pointer}td button{margin-right:5px}details{margin:10px 0}summary{position:sticky;top:0;z-index:1;padding:6px 0;background:var(--color-surface,#202d40)}summary:focus-visible{outline:2px solid var(--color-accent,#a9cbff);outline-offset:2px}dl{display:grid;grid-template-columns:auto 1fr;gap:.4em 1em}dt{font-weight:bold}dd{margin:0;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}.token.comment{color:#9aabae}.token.keyword,.token.tag,.token.selector{color:#e795d0}.token.string,.token.attr-value{color:#a9d78b}.token.function,.token.property{color:#8fc8ef}.token.number{color:#e5b67f}</style></head><body><section id="variables"></section><script>${script}<\/script></body></html>`;
@@ -222,6 +209,14 @@ function renderShell() {
                 void requestEditorOpen(id, crypto.randomUUID(), { ...requestApi,
                     send: (layoutId, requestId) => sendMessageToMain('rename-layout-from-overview', { id: layoutId, name, requestId }),
                 }, 15000, 'The rename could not be confirmed. Check the layout before retrying.').then(async () => {
+                    await refresh(); variablesFrame.contentWindow?.postMessage({ type: 'overview-rename-result', request }, '*');
+                }).catch(error => variablesFrame.contentWindow?.postMessage({ type: 'overview-rename-result', request, error: error instanceof Error ? error.message : String(error) }, '*'));
+            }
+            if (event.data?.type === 'overview-author' && Number.isSafeInteger(event.data.request)) {
+                const request = event.data.request;
+                void requestEditorOpen(id, crypto.randomUUID(), { ...requestApi,
+                    send: (layoutId, requestId) => sendMessageToMain('assign-layout-author', { id: layoutId, requestId }),
+                }, 15000, 'The author assignment could not be confirmed.').then(async () => {
                     await refresh(); variablesFrame.contentWindow?.postMessage({ type: 'overview-rename-result', request }, '*');
                 }).catch(error => variablesFrame.contentWindow?.postMessage({ type: 'overview-rename-result', request, error: error instanceof Error ? error.message : String(error) }, '*'));
             }
@@ -244,28 +239,13 @@ async function refresh() {
             nativeTitle = title;
         }
     }
-    if (chat) stopVoice?.updateLayout({ name: layout.name, description: layout.description ?? '' });
+    if (chat) stopVoice?.updateLayout({ name: layout.name, description: layout.description ?? '', author: layout.author ?? '', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], resizeMode: layout.resizeMode ?? 'scale' });
     if (layout.readonly && !wasReadonly) stopVoice?.();
     wasReadonly = !!layout.readonly;
     setEditorReadonly(app, wasReadonly);
     const status = await storage.loadLayoutAgentStatus(id);
     document.getElementById('status')!.textContent = localError || (status.state === 'error' ? `Error: ${status.detail ?? 'Please retry.'}` : status.state === 'updating' ? 'Updating…' : 'Ready');
     if (chat) {
-        try {
-            const records = await readDebug(id);
-            for (const category of ['editing', 'voice', 'activity'] as const) {
-                const entries = records.filter(entry => entry.category === category || (category === 'voice' && entry.category === 'update')).sort((a, b) => (b.value.time ?? 0) - (a.value.time ?? 0));
-                const target = document.getElementById(`debug-${category}`);
-                if (target) {
-                    const selected = category === 'editing' ? entries.slice(0, 1) : entries.slice(0, 50);
-                    const text = selected.map(entry => JSON.stringify(entry.value, null, 2)).join('\n\n');
-                    const truncated = text.length > 30000 || entries.length > selected.length && category !== 'editing';
-                    target.textContent = entries.length ? text.slice(0, 30000) + (truncated ? '\n[Display truncated; additional content is hidden.]' : '') : category === 'activity' ? 'No editing activity yet.' : category === 'voice' ? 'Voice is inactive or no session has started.' : 'No context sent yet.';
-                }
-            }
-        } catch {
-            for (const category of ['editing', 'voice', 'activity']) { const target = document.getElementById(`debug-${category}`); if (target) target.textContent = 'Could not refresh context. Reopen this chat to retry.'; }
-        }
         const conversation = await storage.loadLayoutConversation(id);
         const key = JSON.stringify(conversation);
         if (key !== lastMessages) {
@@ -298,7 +278,7 @@ async function refresh() {
             author: layout.author?.trim() || 'Not specified', lastModified: modified, roles: list(layout.roles),
             dependencies: list(layout.dependencies),
             resizeMode: layout.resizeMode === 'reflow' ? 'Reflow' : 'Scale',
-        }, images: layout.images ?? [] };
+        }, usageUncertain: overviewJavaScriptUsage(layout.formulaJavaScript).uncertain, images: layout.images ?? [] };
         const rowsKey = JSON.stringify([rows, content, layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate]);
         if (rowsKey !== lastRows) { lastRows = rowsKey; updateOverviewTable?.(rows, highlightOverviewCode(layout), content); }
     }

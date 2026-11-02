@@ -1,4 +1,5 @@
 import Mustache from 'mustache';
+import * as Babel from '@babel/standalone';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-markup';
 import 'prismjs/components/prism-css';
@@ -15,82 +16,105 @@ function format(value: unknown, bounded = true): string {
     } catch { return '[Unable to display value]'; }
 }
 
-/** Combine source metadata with the template's nested and missing references. */
+const overviewUsageCache = new Map<string, { names: Set<string>; uncertain: boolean }>();
+export function overviewJavaScriptUsage(code?: string): { names: Set<string>; uncertain: boolean } {
+    const names = new Set<string>(); let uncertain = false;
+    if (!code) return { names, uncertain };
+    const cached = overviewUsageCache.get(code); if (cached) return cached;
+    try {
+        Babel.transform(code, { code: false, parserOpts: { allowReturnOutsideFunction: true }, plugins: [() => ({ visitor: {
+            ThisExpression() { uncertain = true; },
+            ReferencedIdentifier(path: any) {
+                const name = path.node.name;
+                if (['globalThis', 'window', 'self', 'eval', 'Function'].includes(name) && !path.scope.hasBinding(name, true)) uncertain = true;
+                if (path.scope.hasBinding(name, true)) return;
+                let current = path; let full = name;
+                while (current.parentPath?.isMemberExpression() && current.parentPath.node.object === current.node) {
+                    const parent = current.parentPath; const prop = parent.node.property;
+                    if (!parent.node.computed && prop.type === 'Identifier') full += `.${prop.name}`;
+                    else if (parent.node.computed && (prop.type === 'StringLiteral' || prop.type === 'NumericLiteral')) full += `.${prop.value}`;
+                    else { uncertain = true; break; }
+                    current = parent;
+                }
+                names.add(full);
+            },
+        } })] });
+    } catch { uncertain = true; }
+    const result = { names, uncertain };
+    if (overviewUsageCache.size >= 32) overviewUsageCache.clear();
+    overviewUsageCache.set(code, result); return result;
+}
+
+/** Show used root variables, not properties of structured values. */
 export function overviewRows(layout: StreamSavedLayout, data?: Record<string, any>, variables: OverviewVariable[] = []): OverviewRow[] {
-    const rows: OverviewRow[] = variables.filter(v => v.source !== 'image').map(v => ({ source: v.source, name: v.name, value: format(v.value), description: v.description ?? '', formula: v.formula, copyValue: format(v.value, false) }));
-    type Frame = { context: any; source: string; parent?: Frame };
-    const values = new Map<string, Map<string, string[]>>();
-    const hasPath = (view: any, name: string): boolean => {
-        if (name === '.') return true;
-        const parts = name.split('.'); let current = view;
+    const usage = overviewJavaScriptUsage(layout.formulaJavaScript);
+    const referenced = new Set<string>();
+    const roots = variables.filter(variable => !variable.name.includes('.') && variable.source !== 'image');
+    const builtins = new Set(['undefined', 'NaN', 'Infinity', 'Math', 'Date', 'JSON', 'Object', 'Array', 'String', 'Number', 'Boolean', 'RegExp', 'Error', 'TypeError', 'Map', 'Set', 'Promise', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'console', 'globalThis', 'window', 'self', 'eval', 'Function']);
+    for (const name of usage.names) {
+        const root = name.split('.')[0];
+        if (root && !builtins.has(root)) referenced.add(root);
+    }
+    type Frame = { context: any; parent?: Frame };
+    const has = (view: any, name: string) => {
+        const parts = name.split('.'); let value = view;
         for (let i = 0; i < parts.length; i++) {
-            if (current == null) return false;
-            if (i === parts.length - 1 && !(parts[i] in Object(current))) return false;
-            current = current[parts[i]];
+            if (value == null || !(parts[i] in Object(value))) return false;
+            value = value[parts[i]];
         }
-        return parts.length > 1 || (view !== null && typeof view === 'object');
+        return true;
     };
-    const sourceFor = (frame: Frame, name: string, value: unknown): string => {
-        if (value === undefined) return '';
-        let owner: Frame | undefined = frame;
-        while (owner && !hasPath(owner.context.view, name)) owner = owner.parent;
-        if (!owner) return '';
-        if (owner.parent || name === '.') return owner.source;
-        const candidates = variables.filter(v => name === v.name || name.startsWith(`${v.name}.`));
-        if (!candidates.length) return '';
-        const longest = Math.max(...candidates.map(v => v.name.length));
-        const sources = new Set(candidates.filter(v => v.name.length === longest).map(v => v.source));
-        return sources.size === 1 ? [...sources][0] : '';
-    };
-    const visit = (tokens: any[], frames: Frame[]) => {
+    const visit = (tokens: any[], frames: Frame[], atRoot: boolean) => {
         for (const [type, name, , , children] of tokens) {
             if (!['name', '&', '{', '#', '^'].includes(type)) continue;
-            const groups = values.get(name) ?? new Map<string, string[]>();
-            const results = frames.map(frame => frame.context.lookup(name));
-            for (let i = 0; i < frames.length; i++) {
-                const source = sourceFor(frames[i], name, results[i]);
-                const found = groups.get(source) ?? []; const text = format(results[i]);
-                if (!found.includes(text) && found.length < 5) found.push(text);
-                groups.set(source, found);
-            }
-            values.set(name, groups);
-            if (Array.isArray(children)) {
-                const nested: Frame[] = [];
-                for (let i = 0; i < frames.length && nested.length < 50; i++) {
-                    const frame = frames[i]; const value = results[i]; const source = sourceFor(frame, name, value);
-                    if (type === '^') { if (!value || (Array.isArray(value) && !value.length)) nested.push(frame); }
-                    else if (Array.isArray(value)) { for (const item of value.slice(0, 50 - nested.length)) nested.push({ context: frame.context.push(item), source, parent: frame }); }
-                    else if (value && typeof value === 'object') nested.push({ context: frame.context.push(value), source, parent: frame });
-                    else if (value) nested.push(frame);
+            const root = name.split('.')[0];
+            if (name !== '.' && root) {
+                if (atRoot) referenced.add(root);
+                for (const frame of frames) {
+                    let owner: Frame | undefined = frame;
+                    while (owner && !has(owner.context.view, name)) owner = owner.parent;
+                    if (owner && !owner.parent) referenced.add(root);
                 }
-                visit(children, nested);
             }
+            if (!Array.isArray(children)) continue;
+            const nested: Frame[] = [];
+            for (const frame of frames) {
+                if (nested.length >= 50) break;
+                const value = frame.context.lookup(name);
+                if (type === '^') { if (!value || (Array.isArray(value) && !value.length)) nested.push(frame); }
+                else if (Array.isArray(value)) for (const item of value.slice(0, 50 - nested.length)) nested.push({ context: frame.context.push(item), parent: frame });
+                else if (value && typeof value === 'object') nested.push({ context: frame.context.push(value), parent: frame });
+                else if (value) nested.push(frame);
+            }
+            visit(children, nested, false);
         }
     };
     for (const template of [layout.htmlTemplate, layout.cssTemplate]) {
         if (!template) continue;
-        try { visit(Mustache.parse(template), data === undefined ? [] : [{ context: new (Mustache as any).Context(data), source: '' }]); } catch { /* Incomplete templates remain editable. */ }
+        try { visit(Mustache.parse(template), data === undefined ? [] : [{ context: new (Mustache as any).Context(data) }], true); } catch { /* Incomplete templates remain editable. */ }
     }
-    for (const [name, groups] of values) {
-        if (!groups.size) groups.set('', []);
-        for (const [resolvedSource, found] of groups) {
-            const image = variables.find(v => v.source === 'image' && v.name === name && (!found.length || found.some(value => value !== 'Unavailable')));
-            const source = resolvedSource || (image ? 'image' : '');
-            if (rows.some(row => row.name === name && row.source === source)) continue;
-            rows.push({ source, name, value: found.length ? found.join(', ') : image ? format(image.value) : 'Unavailable', description: image?.description ?? '' });
-        }
+    const rows: OverviewRow[] = [];
+    for (const v of roots) {
+        if ((v.source !== 'local' && !referenced.has(v.name)) || rows.some(row => row.name === v.name && row.source === v.source)) continue;
+        rows.push({ source: v.source, name: v.name, value: format(v.value), description: v.description ?? '', formula: v.formula, copyValue: format(v.value, false) });
+    }
+    for (const name of referenced) {
+        if (rows.some(row => row.name === name)) continue;
+        const image = (name === 'image' || name === 'img') && variables.some(v => v.source === 'image' && v.name.startsWith(`${name}.`));
+        const value = data?.[name];
+        rows.push({ source: image && value !== undefined ? 'image' : '', name, value: format(value), description: '', copyValue: format(value, false) });
     }
     return rows;
 }
 
-export type OverviewContent = { information?: { name?: string; editable?: boolean; description: string; author: string; lastModified: string; roles: string; dependencies: string; resizeMode?: string }; images: { name: string; value: string; description?: string }[] };
+export type OverviewContent = { information?: { name?: string; editable?: boolean; description: string; author: string; lastModified: string; roles: string; dependencies: string; resizeMode?: string }; usageUncertain?: boolean; images: { name: string; value: string; description?: string }[] };
 export type OverviewCode = { javascript: string; css: string; html: string };
 export function highlightOverviewCode(layout: StreamSavedLayout): OverviewCode {
     const highlight = (source: string | undefined, language: string) => source ? Prism.highlight(source, Prism.languages[language], language) : '';
     return { javascript: highlight(layout.formulaJavaScript, 'javascript'), css: highlight(layout.cssTemplate, 'css'), html: highlight(layout.htmlTemplate, 'markup') };
 }
 
-export function createOverviewTable(container: HTMLElement, copy: (value: string) => Promise<void>, rename?: (name: string) => Promise<void>) {
+export function createOverviewTable(container: HTMLElement, copy: (value: string) => Promise<void>, rename?: (name: string) => Promise<void>, assignAuthor?: () => Promise<void>) {
     const informationSection = document.createElement('details');
     const informationTitle = document.createElement('summary'); informationTitle.textContent = 'Information';
     const informationContent = document.createElement('dl'); informationSection.append(informationTitle, informationContent); container.append(informationSection);
@@ -124,6 +148,7 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
     const title = document.createElement('summary'); title.textContent = 'Variables'; variablesSection.append(title);
     const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Filter variables'; search.setAttribute('aria-label', 'Filter variables');
     const status = document.createElement('p'); status.setAttribute('role', 'status');
+    const usageNotice = document.createElement('p'); usageNotice.setAttribute('role', 'status'); usageNotice.hidden = true; variablesSection.append(usageNotice);
     const table = document.createElement('table'); const head = document.createElement('thead'); const header = document.createElement('tr');
     const body = document.createElement('tbody');
     let rows: OverviewRow[] = []; let sort: keyof OverviewRow = 'name'; let ascending = true; let contentKey = '';
@@ -157,7 +182,7 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
         const pre = document.createElement('pre'); const code = document.createElement('code'); pre.append(code); section.append(summary, pre); container.append(section); codeBlocks[key] = code;
     }
     return (next: OverviewRow[], code?: OverviewCode, content?: OverviewContent) => {
-        rows = next; draw();
+        rows = next; usageNotice.hidden = !content?.usageUncertain; usageNotice.textContent = content?.usageUncertain ? 'Some variable usage could not be determined from the layout code.' : ''; draw();
         if (content && JSON.stringify(content) !== contentKey) {
             contentKey = JSON.stringify(content);
             for (const child of Array.from(informationContent.children)) if (child !== nameTerm && child !== nameDetail) child.remove();
@@ -170,7 +195,14 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
             if (content.information) for (const [label, value] of Object.entries(content.information)) {
                 if (label === 'name' || label === 'editable') continue;
                 const term = document.createElement('dt'); term.textContent = ({ description: 'Description', author: 'Author', lastModified: 'Last modified', roles: 'Roles', dependencies: 'Dependencies', resizeMode: 'Resize mode' } as Record<string, string>)[label] ?? label;
-                const detail = document.createElement('dd'); detail.textContent = String(value); informationContent.append(term, detail);
+                const detail = document.createElement('dd'); detail.textContent = String(value);
+                if (label === 'author' && content.information.editable && assignAuthor) {
+                    const button = document.createElement('button'); button.type = 'button'; button.textContent = '👤'; button.title = 'Set author to my avatar'; button.style.cssText = 'background:transparent;border:0;color:inherit;padding:0'; button.setAttribute('aria-label', 'Set author to my avatar');
+                    const error = document.createElement('span'); error.setAttribute('role', 'alert');
+                    button.addEventListener('click', () => { button.disabled = true; error.textContent = ''; void assignAuthor().catch(failure => { error.textContent = failure instanceof Error ? failure.message : String(failure); }).finally(() => { button.disabled = false; }); });
+                    detail.append(' ', button, error);
+                }
+                informationContent.append(term, detail);
             }
             imageContent.replaceChildren();
             if (!content.images.length) imageContent.textContent = 'No images.';

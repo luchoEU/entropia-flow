@@ -7,7 +7,7 @@ class LiveVoiceBridge {
     private readonly sessionId = crypto.randomUUID();
     private sequence = 0;
     constructor(private readonly kind: 'layout' | 'design', private readonly id: string) {}
-    async request(action: 'edit' | 'record' | 'cancel', input = '', role?: VoiceMessage['role']): Promise<string> {
+    async request(action: 'edit' | 'record' | 'cancel' | 'question', input = '', role?: VoiceMessage['role']): Promise<string> {
         if (this.closed && action !== 'cancel') throw new Error('Voice session stopped.');
         const requestId = crypto.randomUUID(); const sequence = ++this.sequence; const key = `voice-result-${requestId}`;
         await sendMessageToMain('voice-request', { kind: this.kind, id: this.id, action, input, role, requestId, sessionId: this.sessionId, sequence });
@@ -28,6 +28,7 @@ class LiveVoiceBridge {
     }
     record(message: VoiceMessage): Promise<void> { return this.request('record', message.text, message.role).then(() => {}); }
     edit(input: string): Promise<string> { return this.request('edit', input); }
+    question(input: string): Promise<string> { return this.request('question', input); }
     cancel(): void { void this.request('cancel').catch(() => {}); }
     close(): void { this.cancel(); this.closed = true; }
 }
