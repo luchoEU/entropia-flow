@@ -15,7 +15,7 @@ import { STORE_INIT, STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
 import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction } from "./menuLayout";
 import { Mouse } from "./mouse";
-import { setupWindowHoverControls } from "./windowHoverControls";
+import { setupWindowHoverControls, sizeIndicatorText } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
 import { nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
 import { recordLayoutTiming } from './layoutTiming';
@@ -649,6 +649,16 @@ function dispatchOnClick(action: string) {
 
 let _requestedLayout: string | undefined = undefined;
 let _resizeIdentity = '';
+let indicatorMode: 'scale' | 'reflow' = 'scale';
+function updateSizeIndicator(available: boolean) {
+    const indicator = document.getElementById('entropia-flow-client-size-indicator');
+    if (!indicator) return;
+    indicator.hidden = NL_OS !== 'Darwin' || !available;
+    if (!indicator.hidden) {
+        const content = document.querySelector<HTMLElement>('#stream .layout-root');
+        indicator.textContent = sizeIndicatorText(indicatorMode, window.innerWidth, window.innerHeight, content?.style.transform ?? '');
+    }
+}
 let _previousLayoutSize: { width: number; height: number } | undefined;
 const _seenLogTimings = new Set<string>();
 let _liveAccount: StandaloneAccountStatus | undefined;
@@ -760,6 +770,8 @@ async function renderNow(s: RenderRequest) {
 
     const hoverArea = document.getElementById('entropia-flow-client-hover-area');
     if (hoverArea) hoverArea.classList.toggle('entropia-flow-client-minimized', !!s.minimized);
+    indicatorMode = layout?.resizeMode === 'reflow' ? 'reflow' : 'scale';
+    updateSizeIndicator(!s.minimized && !!size && !!d.layouts[s.layoutId] && s.layoutId !== MENU_LAYOUT_ID && !_availability.waiting);
 
     const layoutDiv = document.getElementById('entropia-flow-client-layout');
     if (layoutDiv) layoutDiv.innerText = layout?.name ?? '';
@@ -873,6 +885,8 @@ async function storeWindowData() {
     _storeIntervalId = window.setInterval(() => { void overlayWrites.save(); }, 40000);
 }
 window.addEventListener('resize', () => {
+    const indicator = document.getElementById('entropia-flow-client-size-indicator');
+    if (indicator && !indicator.hidden && indicatorMode === 'reflow') updateSizeIndicator(true);
     if (!_storeReady) return;
     if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
     _resizeSaveTimer = setTimeout(() => {

@@ -1,3 +1,10 @@
+export function sizeIndicatorText(mode: 'scale' | 'reflow', width: number, height: number, transform: string): string {
+    if (mode === 'reflow') return `${Math.round(width)} × ${Math.round(height)} px`;
+    const match = /^scale\(([^)]+)\)$/.exec(transform);
+    const scale = match ? Number(match[1]) : 1;
+    return `${Math.round((Number.isFinite(scale) ? scale : 1) * 100)}%`;
+}
+
 function setupWindowHoverControls(
     hoverArea: HTMLElement | null,
     minimizeButton: HTMLElement | null

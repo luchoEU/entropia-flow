@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { setupWindowHoverControls } from "./windowHoverControls";
+import { setupWindowHoverControls, sizeIndicatorText } from "./windowHoverControls";
 
 function createMockElement() {
     const listeners = new Map<string, ((event?: any) => void)[]>();
@@ -38,6 +38,27 @@ function createMockElement() {
 }
 
 describe('window hover controls', () => {
+    it('formats the current scale and reflow viewport for the indicator', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const viewport = { width: 320.4, height: 180.7 };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const natural = sizeIndicatorText('scale', viewport.width, viewport.height, '');
+        const scaled = sizeIndicatorText('scale', viewport.width, viewport.height, 'scale(1.256)');
+        const reflow = sizeIndicatorText('reflow', viewport.width, viewport.height, '');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(natural).toBe('100%');
+        expect(scaled).toBe('126%');
+        expect(reflow).toBe('320 × 181 px');
+    });
+
     it('should show the close button when hovering the window chrome', () => {
         // ============================================================================
         // ARRANGE

@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 4.1.0 | **Last modified:** 2026-11-02
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 4.2.0 | **Last modified:** 2026-11-02
 
 ## Purpose
 
@@ -93,6 +93,8 @@ Each layout definition has a resize mode. Show its name as read-only layout info
 | --- | --- |
 | **Scale** | Preserve the layout's aspect ratio and zoom the whole layout together as the overlay is resized. |
 | **Reflow** | Allow width and height to change independently and let the content arrange itself in the available space. |
+
+On the Mac client, when an expanded overlay's full controls are shown by hovering its top-left minimize icon, show a read-only indicator at the overlay's bottom right. In Scale mode, show the current layout resize scale as a percentage, with 100% representing the natural layout size. In Reflow mode, show the current overlay content viewport width and height in CSS pixels as `width × height px`. Round displayed values to whole numbers. Update the indicator as the overlay is resized, its layout or resize mode changes, or its size is restored. Hide it when the full controls are hidden, the overlay is minimized, or no layout is available. The indicator does not change the layout or intercept overlay interaction. Verify both modes, live resizing, restoration, layout changes, and hover visibility on macOS.
 
 Persist the mode with the definition and preserve it across cloning, export, import, and restoration. Multiple overlays using one definition share its mode while retaining independent geometry. A mode change updates open overlays without resetting their state or content. Preserve authored templates, interactions, and existing screen-boundary behavior. Verify both modes, changes requested through the editing model, read-only presentation, multiple overlays, and restored and imported layouts on supported desktop platforms.
 
