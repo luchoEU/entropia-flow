@@ -35,6 +35,8 @@ Quick-reference index of all documentation files in the project.
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |
+| [spec/client-icons.md](spec/client-icons.md) | Mac client icon catalog and shared consistency guidelines |
+| [spec/client-icons-document.svg](spec/client-icons-document.svg) | Illustration of the CSS-drawn overview icon |
 | [spec/macos-development-client.md](spec/macos-development-client.md) | Shared-code macOS standalone development client and validation |
 | [win-client-app/relay/config_windows.go](win-client-app/relay/config_windows.go) | Windows Documents path adapter |
 | [win-client-app/relay/config_nonwindows.go](win-client-app/relay/config_nonwindows.go) | Non-Windows Documents path adapter |
@@ -313,6 +315,10 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/windowBackgroundState.ts](win-client-app/src/windowBackgroundState.ts) | Background cycle order helper for Windows stream windows |
 | [win-client-app/src/windowBackgroundState.test.ts](win-client-app/src/windowBackgroundState.test.ts) | Bun coverage for the Windows background cycle order |
 | [chrome-extension/src/view/application/atoms/stream.test.ts](chrome-extension/src/view/application/atoms/stream.test.ts) | Startup merge coverage for preserving stream background selections |
+| [win-client-app/resources/img/appIcon.svg](win-client-app/resources/img/appIcon.svg) | Vector source for the desktop application icon |
+| [win-client-app/resources/img/flow128.svg](win-client-app/resources/img/flow128.svg) | Vector source for the desktop Flow logo and minimize control |
+| [win-client-app/resources/img/up.svg](win-client-app/resources/img/up.svg) | Vector icon for the desktop layout menu control |
+| [win-client-app/resources/img/right.svg](win-client-app/resources/img/right.svg) | Vector icon for the desktop next layout control |
 | [win-client-app/resources/img/background.svg](win-client-app/resources/img/background.svg) | Icon asset for the Windows stream background cycling button |
 | [win-client-app/resources/img/agent.svg](win-client-app/resources/img/agent.svg) | Android-head icon for the overlay overview control |
 

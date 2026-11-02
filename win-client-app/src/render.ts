@@ -745,7 +745,7 @@ async function renderWaiting() {
     _availability.waiting = true;
     updateOverviewControl();
     const waiting = waitingPresentation(_standaloneMenu, _settings.ws?.uri, _settings.streamError);
-    receive({ commonData: { uri: waiting.uri ?? null, waitingMessage: waiting.message, img: { logo: '/img/flow128.png', copy: '/img/copy.png', loading: '/img/loading.gif' } } });
+    receive({ commonData: { uri: waiting.uri ?? null, waitingMessage: waiting.message, img: { logo: '/img/flow128.svg', copy: '/img/copy.png', loading: '/img/loading.gif' } } });
     await render({ layoutId: WAITING_LAYOUT_ID });
 }
 

@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record bounded standalone layout timing summaries to help diagnose delayed updates.
 - Offer opt-in Mac Keychain controls for loading, saving, and clearing sign-in credentials.
 
+### Changed
+- Scale the next background icon to a 128-pixel canvas with consistent line widths.
+- Use a scalable double-chevron icon for the next layout control.
+- Enlarge and center the layout overview icon while matching its head outline to the other UI icons' line width.
+- Use a scalable Flow logo in the waiting view and overlay minimize control.
+- Match the white application icon exactly to the black Flow logo, including its separated bands and heartbeat.
+
 ### Fixed
 - Keep Mac development data outside Documents and make overlay windows individually inspectable.
 - Show current layout variable values and a single title in the generated overview.

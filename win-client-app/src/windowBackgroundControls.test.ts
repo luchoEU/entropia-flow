@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
 
 function createMockElement() {
@@ -19,6 +20,25 @@ function createMockElement() {
 }
 
 describe('window background controls', () => {
+    it('should use a 128-pixel background icon with 13-pixel lines', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const icon = readFileSync(new URL('../resources/img/background.svg', import.meta.url), 'utf8');
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const scale = Number(icon.match(/transform="scale\(([^)]+)\)"/)?.[1]);
+        const strokeWidth = Number(icon.match(/stroke-width="([^"]+)"/)?.[1]);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(icon).toContain('width="128" height="128" viewBox="0 0 128 128"');
+        expect(scale * strokeWidth).toBeCloseTo(13, 5);
+    });
+
     it('should invoke the next background action when clicked', () => {
         // ============================================================================
         // ARRANGE

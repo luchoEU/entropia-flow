@@ -1,7 +1,28 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { focusOverviewFromToolbar, overviewControlState, openCurrentOverview } from './overviewControl';
 
 describe('overlay overview control', () => {
+    it('keeps the overview icon outline and facial details at their specified sizes', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const icon = readFileSync(new URL('../resources/img/agent.svg', import.meta.url), 'utf8');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const headWidth = Number(icon.match(/<path d="M27 64[^"]+" stroke-width="([^"]+)"/)?.[1]);
+        const detailWidth = Number(icon.match(/<svg[^>]* stroke-width="([^"]+)"/)?.[1]);
+        const eyes = [...icon.matchAll(/<circle cx="(?:48|80)" cy="75" r="([^"]+)"/g)];
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(headWidth).toBe(14);
+        expect(detailWidth).toBe(13);
+        expect(eyes.map(eye => Number(eye[1]))).toEqual([4.5, 4.5]);
+        expect(icon).toContain('M46 34L38 18.5M82 34l8-15.5');
+        expect(icon).toContain('M53 92h22');
+    });
     it('shows the control only for an available layout and explains unsupported modes', () => {
         // ============================================================================
         // ARRANGE
