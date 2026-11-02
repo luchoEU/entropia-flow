@@ -106,6 +106,9 @@ async function wiring(
 
     // stream
     const streamDataBuilder = new StreamDataBuilder(apiStorage)
+    // The Hunter dashboard consumes this layout even without an overlay.
+    streamDataBuilder.setAdditionalLayouts(['entropiaflow.hunt'])
+    streamDataBuilder.setIncludePreviewLayouts(true)
 
     // roles & favorites for client menu
     streamDataBuilder.setRoles(ROLES.filter(r => r !== Role.ADVANCED))
@@ -211,6 +214,7 @@ async function wiring(
     streamDataBuilder.addBuilder(layoutBuilder)
     streamDataBuilder.addBuilder(gameLogBuilder)
     streamDataBuilder.addTemporalBuilder(gameLogBuilder)
+    streamDataBuilder.trustedPlainContext = true
     streamDataBuilder.onDataChanged = async (variables, renderData) => {
         await viewStateManager.setStreamVariablesAndData(variables, renderData)
     }

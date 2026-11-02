@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.1.1 | **Last modified:** 2026-11-01
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.2.0 | **Last modified:** 2026-11-02
 
 ## Scope
 
@@ -11,6 +11,15 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Show account state and appropriate sign-in, sign-out, refresh, pause, and retry controls. Confirm authentication and identify the full avatar name before selecting account-specific data. Isolate each avatar's inventory and history; do not select an account using a partial name.
 - Refresh inventory and balance through the verified account session using shared parsing, scheduling, rate-limit, and backoff behavior. Preserve the last valid snapshot on transient failure or unexpected data; report stale, missing, or expired state rather than presenting it as a current empty inventory. Sign-out stops authenticated monitoring and clears the account session while retaining local inventory and settings unless explicitly cleared.
 - Present standalone data through shared layouts and overlays. Use the same shared calculation, storage, and game-log behavior where applicable, with platform adapters for operating-system services. Preserve stored data through supported updates and report failures without claiming success.
+
+## Standalone stream readiness
+
+- During startup and account-driven stream replacement, show an accessible progress indicator and the current actual stage: account settings, stream preparation and saved data, and first stream calculation and publication. Advance only when the corresponding work completes. Use indeterminate progress where the amount of work is unknown; do not invent percentages or imply a time remaining.
+- An overlay becomes ready when it receives usable layout data. A prolonged stage identifies the stage and offers actionable recovery; a failed stage shows an actionable error. Do not leave the overlay indefinitely displaying a generic startup message. Diagnostics identify the failing or stalled stage without exposing account secrets or game-log contents.
+- Calculation diagnostics identify the active variable builder, shared-module evaluation, layout evaluation, or publication step before the work completes. Record bounded, sanitized start and completion information so an interrupted calculation can be distinguished from a slow one without recording inventory, formulas, account data, or game-log contents. Diagnostics remain usable after a retry and cannot themselves prevent stream publication.
+- Stream replacement and recovery must not wait indefinitely on obsolete work or allow an obsolete result to overwrite a newer stream. Preserve saved layouts, settings, inventory, and game-log data. Keep relay and account behavior independent where possible, and make retry safe without clearing user data.
+- Coordinate startup and command-triggered calculations so that a successful first publication by the current stream satisfies startup readiness. Concurrent requests for a calculation share or schedule work without forcing an additional calculation before startup can finish. Associate progress, failure, and publication with the current stream attempt, and ignore callbacks from replaced attempts.
+- Cover stage reporting, successful publication, failures, stalled work, retry, and overlapping stream replacements with automated tests. Reproduce and resolve the observed interruption of stream publication, and validate the resulting overlay and recovery on macOS. Preserve Windows behavior.
 
 ## Overlay close and restoration
 

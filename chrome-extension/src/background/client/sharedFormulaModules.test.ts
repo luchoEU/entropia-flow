@@ -2,9 +2,521 @@ import { evaluateSharedModules, evaluateSharedModulesAsync } from './sharedFormu
 import { SharedFormulaModule } from '../../stream/data'
 import { initialSharedModules } from '../../stream/defaultFormulaModules'
 import { getDifference } from '../../view/application/helpers/diff'
-import { executeFormulaJavaScript } from './formulaJavaScript'
+import { executeFormulaJavaScript, executeFormulaJavaScriptAsync } from './formulaJavaScript'
+import { DEFAULT_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
+import { deserialize, serialize } from 'v8'
+import { Worker as NodeWorker } from 'worker_threads'
+import { GameLogVariablesBuilder } from './gameLogVariablesBuilder'
+import { emptyGameLogData } from './gameLogData'
+
+jest.mock('js-interpreter/lib/js-interpreter.js?worker-source', () =>
+    require('fs').readFileSync(require.resolve('js-interpreter/lib/js-interpreter.js'), 'utf8'), { virtual: true })
+
+function installInventoryWorker(onPost?: (value: any) => void): () => void {
+    const originalWorker = Object.getOwnPropertyDescriptor(globalThis, 'Worker')
+    const originalBlob = Object.getOwnPropertyDescriptor(globalThis, 'Blob')
+    const originalCreate = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
+    const originalRevoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
+    class TestBlob { constructor(public parts: string[]) {} }
+    class TestWorker {
+        private worker: NodeWorker
+        onmessage?: (event: { data: any }) => void
+        onerror?: () => void
+        constructor(source: string) {
+            this.worker = new NodeWorker(`const { parentPort } = require('worker_threads');
+                globalThis.postMessage = value => parentPort.postMessage(value);
+                ${source}
+                parentPort.on('message', data => onmessage({ data }));`, { eval: true })
+            this.worker.on('message', data => this.onmessage?.({ data }))
+            this.worker.on('error', () => this.onerror?.())
+        }
+        postMessage(value: unknown) { onPost?.(value); this.worker.postMessage(value) }
+        terminate() { void this.worker.terminate() }
+    }
+    Object.defineProperty(globalThis, 'Worker', { configurable: true, value: TestWorker })
+    Object.defineProperty(globalThis, 'Blob', { configurable: true, value: TestBlob })
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: (blob: TestBlob) => blob.parts.join('') })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} })
+    return () => {
+        for (const [target, name, descriptor] of [[globalThis, 'Worker', originalWorker], [globalThis, 'Blob', originalBlob],
+            [URL, 'createObjectURL', originalCreate], [URL, 'revokeObjectURL', originalRevoke]] as const) {
+            if (descriptor) Object.defineProperty(target, name, descriptor)
+            else delete (target as any)[name]
+        }
+    }
+}
 
 describe('shared formula modules', () => {
+    const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    beforeAll(() => {
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, writable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    })
+    afterAll(() => { if (!originalClone) delete (globalThis as any).structuredClone })
+    it('uses the worker for a large inventory when game-log globals contain optional fields and shared events', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const event = { time: 1, player: 'Player', name: 'Item', value: 1, type: 'Loot', isHoF: false, isATH: false, location: undefined }
+        const gameLog = { ...emptyGameLogData(), global: [event], raw: [{ time: 1, data: { global: event } }] }
+        const builder = new GameLogVariablesBuilder({ getGameLog: () => gameLog, subscribeOnChanged: () => {} } as any)
+        const gameVariables = Object.fromEntries((await builder.getVariables({} as any)).map(variable => [variable.name, variable.value]))
+        const items = Array.from({ length: 2750 }, (_, index) => ({ n: `Item ${index}`, q: '1', v: '1.00', c: 'CARRIED' }))
+        const inventoryHistory = Array.from({ length: 15 }, (_, index) => ({ meta: { date: index + 1 },
+            itemlist: items.map((item, itemIndex) => itemIndex === 0 ? { ...item, q: String(index + 1), v: `${index + 1}.00` } : { ...item }) }))
+        const context = { ...gameVariables, inventoryHistory, inventorySessionBoundary: 1,
+            inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] }, inventoryMarkups: {},
+            deltaNoMarkup: '0.00', deltaWithMarkup: '0.00' }
+        let firstSnapshotSize = 0
+        const restoreWorker = installInventoryWorker(value => { firstSnapshotSize = value.context.inventoryHistory[0].itemlist.length })
+        const workerCreation = jest.spyOn(URL, 'createObjectURL')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let result, workerStarts
+        try {
+            result = await evaluateSharedModulesAsync(initialSharedModules(), context, new Map(), undefined, { trustedPlainContext: true })
+            workerStarts = workerCreation.mock.calls.length
+        } finally { workerCreation.mockRestore(); restoreWorker() }
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((gameVariables.raw as any)[0].data.global).toBe((gameVariables.global as any)[0])
+        expect((gameVariables.global as any)[0]).toHaveProperty('location', undefined)
+        expect({ error: result.errors.inventoryChanges, workerStarts }).toEqual({ error: undefined, workerStarts: 1 })
+        expect(firstSnapshotSize).toBe(1)
+        expect(result.outputs.inventoryChanges).toMatchObject({ available: true, incomplete: false, huntingDeltaNoMarkup: 14 })
+    }, 30000)
+    it('runs a user-owned formula in the worker with interpreter isolation and equivalent results', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules: SharedFormulaModule[] = [{ id: 'custom', name: 'Custom', dependencies: [],
+            source: "var total = 0; for (var i = 0; i < input; i++) total += i; var hostAccess = typeof fetch;" }]
+        const context = { input: 1000 }
+        const restoreWorker = installInventoryWorker()
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let actual
+        try { actual = await evaluateSharedModulesAsync(modules, context, new Map(), undefined, { trustedPlainContext: true }) }
+        finally { restoreWorker() }
+        const expected = evaluateSharedModules(modules, context)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actual).toEqual(expected)
+        expect(actual.outputs.custom).toMatchObject({ total: 499500, hostAccess: 'undefined' })
+    })
+    it('bounds and cancels a bundled inventory worker', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const context = { inventoryHistory: [{ meta: { date: 1 }, itemlist: [] }], inventorySessionBoundary: 1,
+            inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] }, inventoryMarkups: {} }
+        const restoreWorker = installInventoryWorker()
+        const controller = new AbortController()
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let timed, cancelled
+        try {
+            timed = await evaluateSharedModulesAsync(initialSharedModules(), context, new Map(), undefined, { trustedPlainContext: true, timeoutMs: 1 })
+            const pending = evaluateSharedModulesAsync(initialSharedModules(), context, new Map(), undefined, { trustedPlainContext: true, signal: controller.signal })
+            controller.abort()
+            cancelled = await pending.catch(error => error)
+        } finally { restoreWorker() }
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(timed.errors.inventoryChanges).toContain('Module execution time limit exceeded')
+        expect(cancelled.name).toBe('AbortError')
+    })
+    it('matches the interpreter for inventory sales, exclusions, markup and changed inputs', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const row = (n: string, q: string, v: string, c: string) => ({ n, q, v, c })
+        const context = { inventoryHistory: [
+            { meta: { date: 1 }, itemlist: [row('Stable', '1', '1.00', 'CARRIED'), row('Stack', '1', '1.00', 'CARRIED'), row('Stack', '2', '2.00', 'STORAGE'), row('Ore', '1', '2.00', 'AUCTION'), row('PED Card', '1', '10.00', 'CARRIED')] },
+            { meta: { date: 2 }, itemlist: [row('Stable', '1', '1.00', 'CARRIED'), row('Stack', '1', '1.00', 'CARRIED'), row('Stack', '2', '2.00', 'STORAGE'), row('PED Card', '1', '15.00', 'CARRIED'), row('Loot', '1', '3.00', 'CARRIED')] },
+            { meta: { date: 3 }, itemlist: [row('Stable', '1', '1.00', 'CARRIED'), row('Stack', '1', '1.00', 'CARRIED'), row('Stack', '2', '2.00', 'STORAGE'), row('PED Card', '1', '14.00', 'CARRIED'), row('Loot', '2', '6.00', 'CARRIED')] }
+        ], inventorySessionBoundary: 1, inventorySessionSettings: { blacklist: ['Loot'], permanentBlacklist: [], peds: [{ value: 2 }] },
+        inventoryMarkups: { Loot: { unit: '%', value: '120' } }, deltaNoMarkup: '0.00', deltaWithMarkup: '0.00' }
+        const restoreWorker = installInventoryWorker()
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let actual, changed
+        const cache = new Map()
+        try {
+            actual = await evaluateSharedModulesAsync(initialSharedModules(), context, cache, undefined, { trustedPlainContext: true })
+            changed = await evaluateSharedModulesAsync(initialSharedModules(), { ...context, inventorySessionBoundary: 2 }, cache, undefined, { trustedPlainContext: true })
+        }
+        finally { restoreWorker() }
+        const expected = evaluateSharedModules(initialSharedModules(), context)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actual).toEqual(expected)
+        expect(changed).toEqual(evaluateSharedModules(initialSharedModules(), { ...context, inventorySessionBoundary: 2 }))
+        expect(context.inventoryHistory[0].itemlist).toHaveLength(5)
+    }, 30000)
+    it('evaluates a large hunting inventory on first load and after an update within the module time limit', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        // Mirrors the observed 15 snapshots of approximately 2,750 items, using synthetic data.
+        const items = Array.from({ length: 2750 }, (_, index) => ({
+            id: String(index), n: `Item ${String(index).padStart(4, '0')}`, q: '1', v: '1.00', c: 'CARRIED'
+        }))
+        const inventoryHistory = Array.from({ length: 15 }, (_, index) => ({
+            meta: { date: index + 1 },
+            itemlist: items.map((item, itemIndex) => itemIndex === 0 ? { ...item, q: String(index + 1), v: `${index + 1}.00` } : { ...item })
+        }))
+        const context = { inventoryHistory, inventorySessionBoundary: 1,
+            inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] }, inventoryMarkups: {} }
+        const cache = new Map()
+        const restoreWorker = installInventoryWorker()
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let first, changed
+        try {
+            first = await evaluateSharedModulesAsync(initialSharedModules(), context, cache, undefined, { trustedPlainContext: true })
+            changed = await evaluateSharedModulesAsync(initialSharedModules(), { ...context, inventorySessionBoundary: 2 }, cache, undefined, { trustedPlainContext: true })
+        } finally { restoreWorker() }
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.errors).toEqual({})
+        expect(first.outputs.inventoryChanges).toMatchObject({ available: true, incomplete: false, huntingDeltaNoMarkup: 14 })
+        expect(changed.errors).toEqual({})
+        expect(changed.outputs.inventoryChanges).toMatchObject({ available: true, incomplete: false, huntingDeltaNoMarkup: 13 })
+    }, 45000)
+    it('reuses an inventory module whose parsed program differs only in string escapes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const source = DEFAULT_INVENTORY_FORMULA.replace(/\\u2b62/gi, '\u2b62').replace(/\\u27f9/gi, '\u27f9')
+        const modules: SharedFormulaModule[] = [{ id: 'inventoryChanges', name: 'Inventory', dependencies: [], source }]
+        const cache = new Map()
+        const trace = jest.fn()
+        const items = Array.from({ length: 128 }, (_, index) => ({ n: `Ore ${String(index).padStart(3, '0')}`, q: '1', v: '1.00', c: 'Carried' }))
+        const context = { inventoryHistory: [
+            { meta: { date: 1 }, itemlist: items },
+            { meta: { date: 2 }, itemlist: items.map((item, index) => index === 0 ? { ...item, q: '2', v: '2.00' } : { ...item }) }
+        ], inventorySessionBoundary: 1, inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] }, inventoryMarkups: {} }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateSharedModulesAsync(modules, context, cache, trace, { trustedPlainContext: true })
+        const repeated = await evaluateSharedModulesAsync(modules, context, cache, trace, { trustedPlainContext: true })
+        const changedInput = await evaluateSharedModulesAsync(modules, { ...context, inventorySessionBoundary: 2 }, cache, trace, { trustedPlainContext: true })
+        const changedSource = await evaluateSharedModulesAsync([{ ...modules[0], source: source + '\nvar marker = 7;' }], context, cache, trace, { trustedPlainContext: true })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(source).not.toBe(DEFAULT_INVENTORY_FORMULA)
+        expect(first.errors).toEqual({})
+        expect(first.outputs.inventoryChanges).toMatchObject({ available: true, deltaNoMarkup: 1 })
+        expect(repeated.outputs.inventoryChanges).toEqual(first.outputs.inventoryChanges)
+        expect(changedInput.outputs.inventoryChanges).not.toBe(first.outputs.inventoryChanges)
+        expect(changedSource.outputs.inventoryChanges).not.toBe(first.outputs.inventoryChanges)
+        expect(trace.mock.calls.filter(([event]) => event === 'start')).toHaveLength(3)
+    })
+    it('does not reuse inventory output when the context shadows an exported global', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules = initialSharedModules()
+        const cache = new Map()
+        const trace = jest.fn()
+        const context = { inventoryHistory: [
+            { meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '1.00', c: 'Carried' }] }
+        ], inventorySessionBoundary: 1, inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] }, inventoryMarkups: {} }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateSharedModulesAsync(modules, context, cache, trace, { trustedPlainContext: true })
+        const shadowed = await evaluateSharedModulesAsync(modules, { ...context, available: true }, cache, trace, { trustedPlainContext: true })
+        const expected = evaluateSharedModules(modules, { ...context, available: true })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.outputs.inventoryChanges).toHaveProperty('available', true)
+        expect(shadowed.outputs).toEqual(expected.outputs)
+        expect(trace.mock.calls.filter(([event]) => event === 'start')).toHaveLength(2)
+    })
+    it('does not inspect untrusted proxy contexts for inventory reuse', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let inspections = 0
+        const extra = new Proxy({ value: 1 }, { ownKeys(target) { inspections++; return Reflect.ownKeys(target) } })
+        const context = { inventoryHistory: [], inventorySessionBoundary: 1,
+            inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] }, inventoryMarkups: {}, extra }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await evaluateSharedModulesAsync(initialSharedModules(), context)
+        const withoutCache = inspections
+        inspections = 0
+        await evaluateSharedModulesAsync(initialSharedModules(), context, new Map())
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(inspections).toBe(withoutCache)
+    })
+    it('does not skip context getters when loading a dynamically scoped inventory module', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let reads = 0
+        const context = { inventoryHistory: [{ meta: { date: 1 }, itemlist: [] }], inventorySessionBoundary: 1,
+            inventorySessionSettings: { blacklist: [], permanentBlacklist: [], peds: [] }, inventoryMarkups: {},
+            extra: { get value() { reads++; return 1 } } }
+        const trace = jest.fn()
+        const cache = new Map()
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await evaluateSharedModulesAsync(initialSharedModules(), context, cache, trace)
+        const afterFirst = reads
+        await evaluateSharedModulesAsync(initialSharedModules(), context, cache, trace)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(afterFirst).toBeGreaterThan(0)
+        expect(reads).toBeGreaterThan(afterFirst)
+        expect(trace.mock.calls.filter(([event]) => event === 'start')).toHaveLength(2)
+    })
+    it('reuses deterministic custom calculations only while the complete context and source remain unchanged', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const source = 'var total = 0; for (var i = 0; i < values.length; i++) total += values[i];'
+        const modules: SharedFormulaModule[] = [{ id: 'custom', name: 'Custom', dependencies: [], source }]
+        const cache = new Map()
+        const trace = jest.fn()
+        const context = { values: [1, 2, 3], clock: 1 }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateSharedModulesAsync(modules, context, cache, trace)
+        ;(first.outputs.custom as any).total = 999
+        const repeated = await evaluateSharedModulesAsync(modules, context, cache, trace)
+        const changed = await evaluateSharedModulesAsync(modules, { ...context, values: [1, 2, 4] }, cache, trace)
+        const changedSource = await evaluateSharedModulesAsync([{ ...modules[0], source: source + ' total++;' }], context, cache, trace)
+        const unrelatedChanged = await evaluateSharedModulesAsync(modules, { ...context, clock: 2 }, cache, trace)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(repeated.outputs.custom).toMatchObject({ total: 6 })
+        expect(changed.outputs.custom).toMatchObject({ total: 7 })
+        expect(changedSource.outputs.custom).toMatchObject({ total: 7 })
+        expect(unrelatedChanged.outputs.custom).toMatchObject({ total: 6 })
+        expect(trace.mock.calls.filter(([event]) => event === 'start')).toHaveLength(4)
+    })
+
+    it('does not cache time, random, dynamic globals, or non-data context values', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const examples = [
+            { source: 'var result = Date.now();', context: {} },
+            { source: 'var result = Math.random();', context: {} },
+            { source: 'var result = this.value;', context: { value: 1 } },
+            { source: 'var result = value;', context: { value: new Date(0) } },
+            { source: 'var result = value.x;', context: { value: new Proxy({ x: 1 }, {}) } },
+            { source: 'var result = value.x;', context: { value: { get x() { return 1 } } } },
+        ]
+        const counts: number[] = []
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const { source, context } of examples) {
+            const cache = new Map()
+            const trace = jest.fn()
+            const modules: SharedFormulaModule[] = [{ id: 'custom', name: 'Custom', dependencies: [], source }]
+            await evaluateSharedModulesAsync(modules, context as any, cache, trace)
+            await evaluateSharedModulesAsync(modules, context as any, cache, trace)
+            counts.push(trace.mock.calls.filter(([event]) => event === 'start').length)
+        }
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(counts).toEqual([2, 2, 2, 2, 2, 2])
+    })
+    it('records bounded module phase timings even when a diagnostic callback fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const samples: Array<{ stage: string, duration: number }> = []
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await executeFormulaJavaScriptAsync('var total = 0; for (var i = 0; i < 2000; i++) total += i;', {}, 1000000, {
+            timing: (stage, duration) => { samples.push({ stage, duration }); if (stage === 'module.setup') throw new Error('diagnostic failure') }
+        })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'total', value: 1999000 })]))
+        expect(samples.map(sample => sample.stage)).toEqual(['module.setup', 'module.execute', 'module.yield', 'module.export'])
+        expect(samples.every(sample => Number.isFinite(sample.duration) && sample.duration >= 0)).toBe(true)
+    })
+    it('uses message tasks to yield a custom module without a timer delay for each batch', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'MessageChannel')
+        const schedule = globalThis.setTimeout.bind(globalThis)
+        let messages = 0
+        class TestChannel {
+            port1 = { onmessage: null as null | (() => void), close() {} }
+            port2 = { postMessage: () => { messages++; schedule(() => this.port1.onmessage?.(), 0) }, close() {} }
+        }
+        Object.defineProperty(globalThis, 'MessageChannel', { configurable: true, writable: true, value: TestChannel })
+        const modules: SharedFormulaModule[] = [{ id: 'custom', name: 'Custom', dependencies: [], source: 'var total = 0; for (var i = 0; i < 2000; i++) total += i;' }]
+        const timer = jest.spyOn(globalThis, 'setTimeout')
+
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await evaluateSharedModulesAsync(modules, {})
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.errors).toEqual({})
+            expect(result.outputs.custom).toMatchObject({ total: 1999000 })
+            expect(messages).toBeGreaterThan(0)
+            expect(timer).not.toHaveBeenCalled()
+        } finally {
+            timer.mockRestore()
+            if (original) Object.defineProperty(globalThis, 'MessageChannel', original)
+            else delete (globalThis as any).MessageChannel
+        }
+    })
+    it('observes cancellation after a message task yields', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'MessageChannel')
+        const schedule = globalThis.setTimeout.bind(globalThis)
+        const controller = new AbortController()
+        class TestChannel {
+            port1 = { onmessage: null as null | (() => void), close() {} }
+            port2 = { postMessage: () => schedule(() => { controller.abort(); this.port1.onmessage?.() }, 0), close() {} }
+        }
+        Object.defineProperty(globalThis, 'MessageChannel', { configurable: true, writable: true, value: TestChannel })
+        const modules: SharedFormulaModule[] = [{ id: 'slow', name: 'Slow', dependencies: [], source: 'var n = 0; while (true) n++;' }]
+
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = evaluateSharedModulesAsync(modules, {}, undefined, undefined, { signal: controller.signal })
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+        } finally {
+            if (original) Object.defineProperty(globalThis, 'MessageChannel', original)
+            else delete (globalThis as any).MessageChannel
+        }
+    })
+    it('uses a timer fallback when message channels are unavailable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'MessageChannel')
+        Object.defineProperty(globalThis, 'MessageChannel', { configurable: true, writable: true, value: undefined })
+        const timer = jest.spyOn(globalThis, 'setTimeout')
+        const modules: SharedFormulaModule[] = [{ id: 'custom', name: 'Custom', dependencies: [], source: 'var n = 0; for (var i = 0; i < 2000; i++) n++;' }]
+
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await evaluateSharedModulesAsync(modules, {})
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.errors).toEqual({})
+            expect(result.outputs.custom).toMatchObject({ n: 2000 })
+            expect(timer).toHaveBeenCalled()
+        } finally {
+            timer.mockRestore()
+            if (original) Object.defineProperty(globalThis, 'MessageChannel', original)
+            else delete (globalThis as any).MessageChannel
+        }
+    })
+    it('bounds a slow module while allowing unrelated modules to finish', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules: SharedFormulaModule[] = [
+            { id: 'slow', name: 'Slow', dependencies: [], source: 'var n = 0; while (true) n++;' },
+            { id: 'fast', name: 'Fast', dependencies: [], source: 'var result = 42;' },
+        ]
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await evaluateSharedModulesAsync(modules, {}, undefined, undefined, { timeoutMs: 200 })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.errors.slow).toMatch(/time limit/i)
+        expect(result.outputs.fast).toEqual({ result: 42 })
+    })
+    it('cancels an in-progress module evaluation without treating it as a module error', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const controller = new AbortController()
+        const modules: SharedFormulaModule[] = [{ id: 'slow', name: 'Slow', dependencies: [], source: 'var n = 0; while (true) n++;' }]
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = evaluateSharedModulesAsync(modules, {}, undefined, undefined, { signal: controller.signal })
+        setTimeout(() => controller.abort(), 0)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    })
     it('avoids loading unused stream values while preserving dynamic global access', () => {
         // ============================================================================
         // ARRANGE
@@ -61,19 +573,19 @@ describe('shared formula modules', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const first = await evaluateSharedModulesAsync(modules, common, cache)
-        const unchanged = await evaluateSharedModulesAsync(modules, { ...common, clock: 2 }, cache)
-        const changed = await evaluateSharedModulesAsync(modules, { ...common, inventorySessionBoundary: 2 }, cache)
+        const first = await evaluateSharedModulesAsync(modules, common, cache, undefined, { trustedPlainContext: true })
+        const unchanged = await evaluateSharedModulesAsync(modules, { ...common, clock: 2 }, cache, undefined, { trustedPlainContext: true })
+        const changed = await evaluateSharedModulesAsync(modules, { ...common, inventorySessionBoundary: 2 }, cache, undefined, { trustedPlainContext: true })
         const excluded = await evaluateSharedModulesAsync(modules, { ...common,
-            inventorySessionSettings: { ...common.inventorySessionSettings, blacklist: ['Ore'] } }, cache)
+            inventorySessionSettings: { ...common.inventorySessionSettings, blacklist: ['Ore'] } }, cache, undefined, { trustedPlainContext: true })
         const markedUp = await evaluateSharedModulesAsync(modules, { ...common,
-            inventoryMarkups: { Ore: { value: '200', unit: '%' } } }, cache)
+            inventoryMarkups: { Ore: { value: '200', unit: '%' } } }, cache, undefined, { trustedPlainContext: true })
         const changedHistory = await evaluateSharedModulesAsync(modules, { ...common, inventoryHistory: [history[0],
-            { ...history[1], itemlist: [{ ...history[1].itemlist[0], q: '3', v: '3.00' }] }] }, cache)
+            { ...history[1], itemlist: [{ ...history[1].itemlist[0], q: '3', v: '3.00' }] }] }, cache, undefined, { trustedPlainContext: true })
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(unchanged.outputs.inventoryChanges).toBe(first.outputs.inventoryChanges)
+        expect(unchanged.outputs.inventoryChanges).toEqual(first.outputs.inventoryChanges)
         expect(changed.outputs.inventoryChanges).not.toBe(first.outputs.inventoryChanges)
         expect(changed.outputs.inventoryChanges).toMatchObject({ deltaNoMarkup: 0 })
         expect(excluded.outputs.inventoryChanges).toMatchObject({ deltaNoMarkup: 0 })

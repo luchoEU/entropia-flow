@@ -9,6 +9,185 @@ import { createStandaloneStream } from '../../chrome-extension/src/stream/standa
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
 
 describe('standalone stream runtime', () => {
+    it('allows a command calculation to start while startup is preparing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let releaseStartup!: () => void;
+        const startupGate = new Promise<void>(resolve => { releaseStartup = resolve; });
+        let releaseTick!: () => void;
+        const tickGate = new Promise<void>(resolve => { releaseTick = resolve; });
+        let ticks = 0;
+        let ready!: () => void;
+        const initialized = new Promise<void>(resolve => { ready = resolve; });
+        const api = { loadStream: async () => { ready(); await startupGate; return { layouts: {} }; } } as any;
+        const publisher = { initialize: async () => {}, onGameLog: async () => {}, tick: async () => { ticks++; await tickGate; return true; } };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {});
+        const starting = runtime.start();
+        await initialized;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const command = runtime.command('log', '');
+        await Promise.resolve();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ticks).toBe(1);
+        await runtime.stop();
+        releaseTick(); releaseStartup();
+        await Promise.all([starting, command]);
+    });
+
+    it('accepts a concurrent first publication without waiting for another calculation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let releaseStartup!: () => void;
+        const startupGate = new Promise<void>(resolve => { releaseStartup = resolve; });
+        let releaseTick!: () => void;
+        const tickGate = new Promise<void>(resolve => { releaseTick = resolve; });
+        let initialized!: () => void;
+        const ready = new Promise<void>(resolve => { initialized = resolve; });
+        let ticks = 0;
+        const sent: unknown[] = [];
+        const api = { loadStream: async () => { initialized(); await startupGate; return { layouts: {} }; } } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: (_api: unknown, _inventory: unknown, publish: (data: unknown) => Promise<void>) => ({
+            initialize: async () => {}, onGameLog: async () => {}, tick: async () => { ticks++; await tickGate; await publish({ ready: true }); return true; },
+        }) } as any), api, {} as any, async data => { sent.push(data); });
+        const starting = runtime.start();
+        await ready;
+        const command = runtime.command('log', '');
+        await Promise.resolve();
+        releaseStartup();
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        releaseTick();
+        await Promise.all([starting, command]);
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent).toEqual([{ ready: true }]);
+        expect(ticks).toBe(1);
+    });
+    it('cancels the publisher when the stream stops', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let signal: AbortSignal | undefined;
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: (...args: any[]) => { signal = args[7]; return { initialize: async () => {}, tick: async () => true }; } } as any), api, {} as any, async () => {});
+        await runtime.start();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(signal?.aborted).toBe(true);
+    });
+    it('records sanitized calculation operations through publication', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = { getKeys: async () => [...records.keys()], getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; }, setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); } };
+        const trace: string[] = [];
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream')), new StandaloneStorage(storage, 'signed-out'), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (stage, event, index) => trace.push(`${stage}:${event}:${index}`));
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.start();
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(trace).toContain('builder:start:0');
+        expect(trace).toContain('builder:complete:0');
+        expect(trace).toContain('publish:start:0');
+        expect(trace).toContain('publish:complete:0');
+    });
+    it('reports completed initialization stages and propagates an initial calculation failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const stages: string[] = [];
+        const publisher = { initialize: async () => {}, tick: async () => { throw new Error('calculation failed'); } };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {}, undefined, undefined, undefined, undefined, undefined, stage => stages.push(stage));
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = runtime.start();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('calculation failed');
+        expect(stages).toEqual(['Loading stream library', 'Loading saved layouts, favorites, and game log', 'Preparing layout styles', 'Calculating and publishing stream data']);
+        await runtime.stop();
+    });
+    it('stops promptly when an obsolete calculation never completes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let ticks = 0;
+        const publisher = { initialize: async () => {}, tick: async () => { if (++ticks > 1) await new Promise(() => {}); return true; } };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {});
+        await runtime.start();
+        void (runtime as any).tick();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const stopped = await Promise.race([runtime.stop().then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 100))]);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stopped).toBe(true);
+    });
+    it('discards a late publication from a stopped runtime', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        let ticks = 0;
+        const sent: unknown[] = [];
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: (_api: unknown, _inventory: unknown, publish: (data: unknown) => Promise<void>) => ({
+            initialize: async () => {}, tick: async () => { if (++ticks > 1) { await gate; await publish({ late: true }); } return true; },
+        }) } as any), api, {} as any, async data => { sent.push(data); });
+        await runtime.start();
+        const pending = (runtime as any).tick();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.stop();
+        release();
+        await pending;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent).toEqual([]);
+    });
     it('provides live layout-specific overview data without an open overlay', async () => {
         // ============================================================================
         // ARRANGE
@@ -25,17 +204,45 @@ describe('standalone stream runtime', () => {
         // ============================================================================
         // ACT
         // ============================================================================
+        const beforeRequest = (runtime as any).overviewData('entropiaflow.globals', 123);
         await runtime.command('change-state', { layoutId: 'entropiaflow.globals', key: { viewMode: 'mine' } });
-        const first = runtime.overviewData('entropiaflow.globals');
+        const first = (runtime as any).overviewData('entropiaflow.globals', 123);
         await runtime.command('change-state', { layoutId: 'entropiaflow.globals', key: { viewMode: 'all' } });
-        const second = runtime.overviewData('entropiaflow.globals');
+        const second = (runtime as any).overviewData('entropiaflow.globals', 123);
         await runtime.stop();
         // ============================================================================
         // ASSERT
         // ============================================================================
+        expect(beforeRequest).toBeUndefined();
         expect(first?.isMine).toBe(true);
         expect(second?.isAll).toBe(true);
         expect(second?.isMine).toBe(false);
+    });
+    it('keeps a layout requested until its last overview closes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const requests: string[][] = [];
+        const publisher = { initialize: async () => {}, tick: async () => true, overviewData: () => ({}), setOverviewLayouts: (ids: string[]) => requests.push(ids) };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {});
+        await runtime.start();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        runtime.overviewData('one', 101);
+        runtime.overviewData('one', 102);
+        runtime.overviewData('two', 103);
+        runtime.closeOverview(101);
+        runtime.closeOverview(102);
+        runtime.closeOverview(103);
+        await runtime.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(requests).toEqual([['one'], ['one'], ['one', 'two'], ['one', 'two'], ['two'], []]);
     });
     it('recalculates a changed layout after an already running update finishes', async () => {
         // ============================================================================

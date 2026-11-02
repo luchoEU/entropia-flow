@@ -1,5 +1,25 @@
 import type { SettingsData } from './data';
 
+/** Tracks real work stages and prevents timed-out attempts from reporting progress. */
+class StreamStartup {
+    private generation = 0;
+    private timer?: ReturnType<typeof setTimeout>;
+    constructor(private readonly report: (stage: string, failed: boolean) => void, private readonly timeout = 30000) {}
+    begin(stage: string): number { const id = ++this.generation; this.stage(id, stage); return id; }
+    stage(id: number, stage: string): void {
+        if (id !== this.generation) return;
+        if (this.timer) clearTimeout(this.timer);
+        this.report(stage, false);
+        this.timer = setTimeout(() => {
+            if (id !== this.generation) return;
+            ++this.generation;
+            this.report(stage, true);
+        }, this.timeout);
+    }
+    finish(id: number): void { if (id === this.generation) this.dispose(); }
+    dispose(): void { ++this.generation; if (this.timer) clearTimeout(this.timer); this.timer = undefined; }
+}
+
 /** Track whether actual stream data is ready, independently of unrelated settings updates. */
 class StreamAvailability {
     waiting = true;
@@ -63,4 +83,4 @@ class LatestRenderQueue<T> {
         }
     }
 }
-export { StreamAvailability, LatestRenderQueue, waitingPresentation };
+export { StreamAvailability, StreamStartup, LatestRenderQueue, waitingPresentation };

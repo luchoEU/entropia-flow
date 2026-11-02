@@ -13,6 +13,78 @@ function nativeMenuBuffer() {
 }
 
 describe('tray menu updates', () => {
+    it('finishes client cleanup and exits on Mac without invoking the crashing native window close', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalOS = (globalThis as any).NL_OS;
+        const originalPID = (globalThis as any).NL_PID;
+        const originalPath = (globalThis as any).NL_PATH;
+        const originalNeutralino = (globalThis as any).Neutralino;
+        const events: string[] = [];
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).NL_PID = 12345;
+        (globalThis as any).NL_PATH = '/tmp/test-client';
+        (globalThis as any).Neutralino = {
+            app: { exit: async () => { events.push('native-exit'); } },
+            os: { execCommand: async (command: string) => { events.push(command); return {}; } },
+        };
+        const { Socket } = await import('./socket');
+        const { Tray } = await import('./tray');
+        const originalExit = Socket.exit;
+        Socket.exit = async () => { events.push('cleanup'); };
+
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await Tray.command('QUIT');
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(events).toEqual(['cleanup', '/bin/kill -TERM -- 12345']);
+        } finally {
+            Socket.exit = originalExit;
+            (globalThis as any).NL_OS = originalOS;
+            (globalThis as any).NL_PID = originalPID;
+            (globalThis as any).NL_PATH = originalPath;
+            (globalThis as any).Neutralino = originalNeutralino;
+        }
+    });
+
+    it('keeps the native exit path after client cleanup on Windows', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalOS = (globalThis as any).NL_OS;
+        const originalPID = (globalThis as any).NL_PID;
+        const originalNeutralino = (globalThis as any).Neutralino;
+        const events: string[] = [];
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).NL_PID = 12345;
+        (globalThis as any).Neutralino = { app: { exit: async () => { events.push('native-exit'); } }, os: { execCommand: async () => { events.push('terminate'); } } };
+        const { Socket } = await import('./socket');
+        const { Tray } = await import('./tray');
+        const originalExit = Socket.exit;
+        Socket.exit = async () => { events.push('cleanup'); };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await Tray.command('QUIT');
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(events).toEqual(['cleanup', 'native-exit']);
+        } finally {
+            Socket.exit = originalExit;
+            (globalThis as any).NL_OS = originalOS;
+            (globalThis as any).NL_PID = originalPID;
+            (globalThis as any).Neutralino = originalNeutralino;
+        }
+    });
     it('reproduces a duplicate Exit when the old menu shrinks', () => {
         // ============================================================================
         // ARRANGE

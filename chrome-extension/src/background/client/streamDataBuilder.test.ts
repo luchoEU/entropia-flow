@@ -12,6 +12,107 @@ import { evaluateSharedModules } from './sharedFormulaModules'
 import { renderHtmlTemplate } from '../../stream/template'
 
 describe('stream data builder temporal refresh', () => {
+    test('keeps selected editors, dashboard consumers, and extension previews current', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            preview: { name: 'Preview', stared: true, formulaJavaScript: 'var result = 1;' },
+            hidden: { name: 'Hidden', stared: false, formulaJavaScript: 'var result = 2;' },
+            dashboard: { name: 'Dashboard', formulaJavaScript: 'var result = 3;' },
+            editor: { name: 'Editor', formulaJavaScript: 'var result = 4;' }
+        }, view: ['preview', 'hidden'], modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        await builder.updateState('stream')
+        builder.setIncludePreviewLayouts(true)
+        builder.setAdditionalLayouts(['dashboard'])
+        await builder.updateShowingLayoutId('editor')
+        let data: any
+        builder.onDataChanged = async (_variables, renderData) => { data = renderData.layoutData }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(Object.keys(data).sort()).toEqual(['dashboard', 'editor', 'preview'])
+        expect(data.dashboard.result).toBe(3)
+        expect(data.editor.result).toBe(4)
+    })
+    test('refreshes overview consumers and explicit requests independently of overlays', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            overview: { name: 'Overview', formulaJavaScript: 'var result = input * 2;', htmlTemplate: '{{result}}' }
+        }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        let input = 1
+        builder.addBuilder({ getName: () => 'example', getVariables: async () => [{ name: 'input', value: input }] })
+        await builder.updateState('stream')
+        const snapshots: any[] = []
+        builder.onDataChanged = async (_variables, data) => { snapshots.push(data.layoutData.overview?.result) }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        builder.setAdditionalLayouts(['overview'])
+        await builder.tick()
+        input = 3
+        builder.requestRefresh()
+        await builder.tick()
+        builder.setAdditionalLayouts([])
+        await builder.tick()
+        const requested = await builder.getVariablesAndData(undefined, undefined, new Set(['overview']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(snapshots).toEqual([2, 6, undefined])
+        expect(requested.renderData.layoutData.overview.result).toBe(6)
+    })
+    test('calculates active layouts without evaluating unused layouts during an update', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({})
+        api.loadItemsMock.mockResolvedValue({})
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            active: { name: 'Active', formulaJavaScript: 'var value = 1;', htmlTemplate: '{{value}}' },
+            unused: { name: 'Unused', formulaJavaScript: 'var value = 2;', htmlTemplate: '{{value}}' }
+        }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        const operations: string[] = []
+        builder.operation = (stage, event, index) => operations.push(`${stage}:${event}:${index}`)
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['active'])
+        let data: any
+        builder.onDataChanged = async (_variables, renderData) => { data = renderData }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(data.layoutData.active.value).toBe(1)
+        expect(data.layoutData.unused).toBeUndefined()
+        expect(operations).toContain('layout:start:0')
+        expect(operations).not.toContain('layout:start:1')
+        expect(data.layouts.unused).toBeDefined()
+    })
     test('calculates small layout sets without waiting for one timer per layout', async () => {
         // ============================================================================
         // ARRANGE

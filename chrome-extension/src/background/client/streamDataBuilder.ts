@@ -52,8 +52,19 @@ class StreamDataBuilder {
     private _layoutStyles: Record<string, string> = {}
     private _lastTemporalRefresh = -1
     private _sharedFormulaCache: SharedFormulaCache = new Map()
+    private _overviewLayouts = new Set<string>()
+    private _previewLayouts: string[] = []
+    private _includePreviewLayouts = false
     public sendClientData?: (data: any) => Promise<void>
     public timing?: (stage: string, duration: number) => void
+    public operation?: (stage: string, event: string, index: number) => void
+    public signal?: AbortSignal
+    /** Set only when all variable builders supply first-party plain data. */
+    public trustedPlainContext = false
+
+    private trace(stage: string, event: string, index: number): void {
+        try { this.operation?.(stage, event, index) } catch { /* Diagnostics are optional. */ }
+    }
 
     constructor(private apiStorage: IApiStorage) {
         this.updateState(undefined!)
@@ -185,6 +196,7 @@ class StreamDataBuilder {
         {
             const stream = await this.apiStorage.loadStream();
             const layouts = stream?.layouts;
+            this._previewLayouts = (stream?.view ?? []).filter(id => layouts?.[id]?.stared)
             this._builderState.modules = initialSharedModules(stream?.modules);
             this._builderState.hunterModuleId = stream?.hunterModuleId ?? 'inventoryChanges';
             this._builderState.layouts = layouts;
@@ -216,6 +228,19 @@ class StreamDataBuilder {
         this._isDirty = true
     }
 
+    public setAdditionalLayouts(ids: string[]) {
+        const next = new Set(ids)
+        if (next.size === this._overviewLayouts.size && [...next].every(id => this._overviewLayouts.has(id))) return
+        this._overviewLayouts = next
+        this._isDirty = true
+    }
+
+    public setIncludePreviewLayouts(enabled: boolean) {
+        if (this._includePreviewLayouts === enabled) return
+        this._includePreviewLayouts = enabled
+        this._isDirty = true
+    }
+
     public requestRefresh() {
         this._isDirty = true
     }
@@ -225,30 +250,37 @@ class StreamDataBuilder {
     }
 
     public addBuilder(builder: StreamVariablesBuilder) {
+        this.trustedPlainContext = false
         this._variablesBuilders.push(builder)
         this._isDirty = true
         builder.onChanged = async () => { this._isDirty = true }
     }
 
     public addTemporalBuilder(builder: StreamTemporalVariablesBuilder) {
+        this.trustedPlainContext = false
         this._temporalVariablesBuilders.push(builder)
         this._isDirty = true
         builder.onTemporalChanged = async () => { this._isDirty = true }
     }
 
-    public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData }>
+    public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData }>
     {
         const set: StreamStateVariablesSet = { single: {}, temporal: {} };
-        for (const builder of this._variablesBuilders) {
-            set.single[builder.getName()] = await builder.getVariables(this._builderState)
+        for (const [index, builder] of this._variablesBuilders.entries()) {
+            this.trace('builder', 'start', index)
+            try { set.single[builder.getName()] = await builder.getVariables(this._builderState) }
+            finally { this.trace('builder', 'complete', index) }
         }
-        for (const builder of this._temporalVariablesBuilders) {
+        for (const [index, builder] of this._temporalVariablesBuilders.entries()) {
             const source = builder.getTemporalName()
-            const vars = await builder.getTemporalVariables(this._builderState)
+            this.trace('temporal', 'start', index)
+            let vars
+            try { vars = await builder.getTemporalVariables(this._builderState) }
+            finally { this.trace('temporal', 'complete', index) }
             set.single[source] = vars as any
             set.temporal[source] = vars
         }
-        const { renderData, formulaVariables, sharedFormulaVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId);
+        const { renderData, formulaVariables, sharedFormulaVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts);
         const allFormulaVariables = [...sharedFormulaVariables, ...(formulaVariables ?? [])]
         if (allFormulaVariables.length) {
             set.single.formula = allFormulaVariables;
@@ -256,7 +288,7 @@ class StreamDataBuilder {
         return { variables: set, renderData };
     }
 
-    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[] }> {
+    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[] }> {
         const vars = Object.values(variables.single).flat();
         const data = Object.fromEntries(vars.filter(v => !v.isImage).map(v => [v.name, v.value]));
         data.img = Object.fromEntries(vars.filter(v => v.isImage).map(v => [v.name, v.value]));
@@ -270,9 +302,11 @@ class StreamDataBuilder {
         const backDarkFormulaObj: object = Object.fromEntries(Object.entries(vObj)
             .filter(([, value]) => typeof value === 'string' && value.startsWith('=') && parseFormula(value.slice(1)).usedVariables.has('backDark')));
         const vObjNoBackDark = Object.fromEntries(Object.entries(vObj).filter(([k]) => !Object.keys(backDarkFormulaObj).includes(k)));
+        this.trace('common', 'start', 0)
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
+        this.trace('common', 'complete', 0)
         commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache);
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal: this.signal, timing: this.timing, trustedPlainContext: this.trustedPlainContext });
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
         const sharedFormulaVariables: StreamStateVariable[] = Object.entries(moduleResults.outputs).flatMap(([id, value]) => [
             { name: id, value },
@@ -282,7 +316,11 @@ class StreamDataBuilder {
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
         let rows: { name: string; value: string }[] | undefined
         let sliceStarted = performance.now()
+        let layoutIndex = 0
         for (const [id, layout] of Object.entries(layouts)) {
+            const currentIndex = layoutIndex++
+            if (requestedLayouts && !requestedLayouts.has(id) && id !== validatingId) continue
+            this.trace('layout', 'start', currentIndex)
             if (performance.now() - sliceStarted >= 16) {
                 await yieldToEvents()
                 sliceStarted = performance.now()
@@ -306,7 +344,7 @@ class StreamDataBuilder {
             const layoutError = layoutVariables.find(variable => variable.name === '!error')?.value;
             if (layoutError) layoutObj.__layoutError = String(layoutError);
             if (usesCommonVariables(id, layout, layouts['entropiaflow.variables'])
-                && (showingLayoutId === id || this._builderState.usedLayouts?.includes(id))
+                && (showingLayoutId === id || this._builderState.usedLayouts?.includes(id) || this._overviewLayouts.has(id))
                 && !Object.prototype.hasOwnProperty.call(layoutObj, 'variableRows')) {
                 rows ??= commonVariableRows(commonData);
                 layoutObj.variableRows = rows;
@@ -314,6 +352,7 @@ class StreamDataBuilder {
             if (layout.images)
                 layoutObj.img = Object.fromEntries(layout.images.map(v => [v.name, v.value]))
             layoutTuple.push([id, layoutVariables, layoutObj]);
+            this.trace('layout', 'complete', currentIndex)
         }
         const layoutData: Record<string, StreamRenderObject> = Object.fromEntries(layoutTuple.map(([id,, obj]) => [id, obj]));
         const renderData: StreamRenderData = { commonData, layoutData, layouts: layoutsToRender };
@@ -334,7 +373,7 @@ class StreamDataBuilder {
     }
 
     public async validateLayout(id: string, candidate: StreamSavedLayout): Promise<void> {
-        const { renderData } = await this.getVariablesAndData({ [id]: candidate }, id)
+        const { renderData } = await this.getVariablesAndData({ [id]: candidate }, id, new Set([id]))
         const error = renderData.layoutData[id]?.['!error']
         if (error) throw new Error(String(error))
     }
@@ -431,13 +470,17 @@ class StreamDataBuilder {
         }
 
         const started = performance.now();
-        const { variables, renderData } = await this.getVariablesAndData();
+        const requested = new Set([...(this._builderState.usedLayouts ?? []), ...this._overviewLayouts]);
+        if (this._includePreviewLayouts) for (const id of this._previewLayouts) requested.add(id);
+        if (this._builderState.showingLayoutId) requested.add(this._builderState.showingLayoutId);
+        const { variables, renderData } = await this.getVariablesAndData(undefined, undefined, requested);
         try { this.timing?.('stream.calculate', performance.now() - started) } catch { /* Diagnostics are optional. */ }
         if (this.onDataChanged)
             await this.onDataChanged(variables, renderData);
         const sending = performance.now();
+        this.trace('publish', 'start', 0)
         try { await this.sendDataToClient(renderData); }
-        finally { try { this.timing?.('stream.delta', performance.now() - sending) } catch { /* Diagnostics are optional. */ } }
+        finally { this.trace('publish', 'complete', 0); try { this.timing?.('stream.delta', performance.now() - sending) } catch { /* Diagnostics are optional. */ } }
         return true;
     }
 }

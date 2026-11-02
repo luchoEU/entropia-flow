@@ -2,13 +2,36 @@ import { describe, expect, it } from 'bun:test';
 import { LayoutTiming } from './layoutTiming';
 
 describe('standalone layout timing', () => {
+    it('keeps a bounded trace of sanitized operation starts and completions', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const messages: string[] = [];
+        const timing = new LayoutTiming(async message => { messages.push(message); }, 'main');
+        for (let i = 0; i < 40; i++) timing.operation('builder', 'start', i);
+        timing.operation('module', 'complete', 2);
+        timing.operation('private content', 'start', 0);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await timing.flushOperations();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toContain('module:complete:2');
+        expect(messages[0]).not.toContain('private content');
+        expect(messages[0]).not.toContain('builder:start:0');
+    });
     it('aggregates allowed durations without recording arbitrary data', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const messages: string[] = [];
         const timing = new LayoutTiming(async message => { messages.push(message); }, 'main');
-        timing.record('log.parse', 2); timing.record('log.parse', 8);
+        timing.record('log.parse', 2); timing.record('log.parse', 8); timing.record('module.execute', 12);
         timing.record('private game content', 123); timing.record('log.parse', NaN);
         // ============================================================================
         // ACT
@@ -19,6 +42,7 @@ describe('standalone layout timing', () => {
         // ============================================================================
         expect(messages).toHaveLength(1);
         expect(messages[0]).toContain('"log.parse":{"count":2,"meanMs":5,"maxMs":8}');
+        expect(messages[0]).toContain('"module.execute":{"count":1,"meanMs":12,"maxMs":12}');
         expect(messages[0]).not.toContain('private game content');
     });
     it('does not queue writes while the logger is blocked', async () => {

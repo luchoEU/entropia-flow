@@ -1,5 +1,5 @@
 # Stream Formula Module Specification
-**Status:** Final contract for shared formula modules and the default inventory-change module. | **Version:** 1.0.1 | **Last modified:** 2026-11-01
+**Status:** Shared formula modules and default inventory-change contract. | **Version:** 1.1.0 | **Last modified:** 2026-11-02
 
 ## User-defined formula modules
 
@@ -32,7 +32,21 @@ Show current common variables, declared dependency outputs, and the selected mod
 
 Send the initial view state without waiting for stream formulas. Request a fresh calculation on connection or reload, deliver its results separately, and yield during long module calculations so the view remains responsive.
 
-Reuse parsed JavaScript programs across evaluations, with a fresh interpreter for each execution. Load only referenced stream values when global access is statically apparent; retain the full context for dynamic global access. Reuse the unchanged default inventory module's results while its inventory history, session boundary, session settings, and markups are unchanged. Recalculate after any of those inputs change; custom module source is evaluated normally.
+Reuse parsed JavaScript programs across evaluations, with a fresh interpreter for each execution. Load only referenced stream values when global access is statically apparent; retain the full context for dynamic global access. In first-party plain-data stream contexts, reuse an inventory module's results when its parsed program matches the bundled implementation and its inventory history, session boundary, session settings, markups, relevant globals, and locale are unchanged. Recalculate after any of those inputs change; callers without that trusted context evaluate it normally. A custom module is eligible for reuse only when its syntax and complete context can be verified as deterministic, ordinary data; otherwise evaluate it normally.
+
+Bound each asynchronous module evaluation by elapsed time as well as interpreter steps. A module that exceeds the limit reports a clear module error and releases the calculation so unrelated modules and layouts can continue. Stopping or replacing a stream cancels its in-progress evaluation promptly; retries do not leave obsolete interpreters running or publish obsolete results. Preserve user-owned source and data. Do not reuse a custom module's result unless its complete inputs and dependencies are known to be unchanged.
+
+For first-party plain-data contexts, execute shared module JavaScript in the bounded interpreter inside a disposable worker when supported. Terminate the worker on cancellation or timeout, and use the existing yielding interpreter if worker creation is unavailable. User source has access only to the interpreter's supplied context.
+
+Worker eligibility supports ordinary acyclic contexts containing shared object references and explicit undefined values, including game-log variables. Preserve these values when transferring the context. Cache eligibility remains conservative and independent of worker eligibility.
+
+For the unchanged bundled inventory source with unshadowed globals used by its comparison and ordinary inventory rows, omit item-name groups whose ordered rows are identical across every valid inventory snapshot before evaluating comparisons. The common `deltaNoMarkup` and `deltaWithMarkup` values do not prevent this optimization; preserve normal module-export semantics for them. Run its bundled comparison algorithm as trusted worker code, while the remainder stays in the bounded interpreter. Retain changed groups and all other source inputs. These optimizations do not alter inventory differences, session totals, auction activity, or saved inventory; edited module source receives the original data and runs wholly in the interpreter.
+
+Yield interpreter work through an event scheduling mechanism that remains responsive in hidden desktop windows and does not impose a clamped timer delay on every batch; provide a compatible fallback where necessary. Preserve the elapsed-time and step limits and check cancellation across yields. Verify that large custom modules can finish within the limit when their interpreter work fits the budget, that browser events can run, and that slow or cancelled modules remain bounded. Validate with the user's saved module and inventory without changing either.
+
+Avoid repeating expensive custom-module work when the source and every observable input are known to be unchanged. Determine cache eligibility and dependencies conservatively; dynamic global access, time, randomness, side effects, or other untracked observations must not produce a stale cached result. Recompute whenever an observable input changes, preserve the existing JavaScript and dependency semantics, and keep cancellation and failure isolation. Measure first evaluation and repeated updates separately using representative large inventories and user-owned modules; a timeout alone does not constitute usable performance.
+
+Provide an optimized execution path for computationally intensive user-owned modules, including large inventory comparisons, on their first evaluation and after inputs change. Preserve their source, results, dependency and error behavior, cancellation, and execution limits; do not grant network, storage, or host access beyond the existing interpreter. Use the bounded interpreter when equivalent behavior and isolation cannot be established. Validate output equivalence and measure first, unchanged-input, and changed-input evaluations in the desktop runtime using representative saved modules and inventory data.
 
 ## Default inventory-change module and migration
 
@@ -45,6 +59,8 @@ The built-in common `deltaItems` variable is unavailable; the shared module outp
 - Two layouts consume the same module output; editing the module updates both regardless of the selected layout.
 - Dependencies run in order; missing, cyclic, and failing modules are reported without breaking unrelated modules. Module edits survive restart and upgrade.
 - Existing layout-local formulas continue to run, and migration guidance covers removed `deltaItems` references.
+- Cover elapsed-time limits, cancellation during yielded evaluation, isolated module errors, retry without accumulating obsolete work, and preservation of edited module source. Verify the observed standalone stall recovers with the affected saved module on macOS.
+- Exercise the affected inventory module with representative session data in a deterministic regression test. Its first and changed-input evaluations must produce valid inventory results within the execution limit, without reporting a module time-limit error.
 
 ## Related specs
 

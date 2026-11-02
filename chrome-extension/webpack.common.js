@@ -14,6 +14,7 @@ module.exports = {
   },
   module: {
     rules: [
+      { resourceQuery: /worker-source/, type: 'asset/source' },
       {
         exclude: /node_modules/,
         test: /\.tsx?$/,

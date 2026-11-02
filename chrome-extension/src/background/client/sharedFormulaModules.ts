@@ -1,8 +1,164 @@
 import { SharedFormulaModule, StreamRenderObject } from '../../stream/data'
-import { executeFormulaJavaScript, executeFormulaJavaScriptAsync } from './formulaJavaScript'
-import { DEFAULT_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
+import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, hasCacheableFormulaSyntax, hasSameProgram, transpileFormulaJavaScript } from './formulaJavaScript'
+import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
 
 export type SharedFormulaCache = Map<string, { key: string, value: any }>
+
+/** Run user source only inside the same bounded interpreter, isolated in a disposable worker. */
+async function executeModuleWorker(code: string, context: StreamRenderObject, options: { signal?: AbortSignal; timeoutMs?: number }, optimizeInventory = false): Promise<Record<string, unknown>> {
+    const started = performance.now()
+    const start = code.indexOf('function getDifference(inventory, previous) {')
+    const end = code.indexOf('function legacyDifference(inventory, previous) {', start)
+    const optimized = optimizeInventory && start >= 0 && end > start
+        ? code.slice(0, start) + 'function getDifference(inventory, previous) { return __nativeInventoryDifference(inventory, previous); }\n' + code.slice(end) : code
+    const transformed = transpileFormulaJavaScript(optimized)
+    const remaining = (options.timeoutMs ?? 10000) - (performance.now() - started)
+    if (remaining <= 0) throw new Error('Module execution time limit exceeded')
+    const library: string = require('js-interpreter/lib/js-interpreter.js?worker-source')
+    const nativeInventory = optimizeInventory ? LEGACY_INVENTORY_FORMULA.replace('var output = sessionChanges(inventoryHistory, inventorySessionBoundary, inventorySessionSettings, inventoryMarkups);', '') : ''
+    const source = `${library}
+    ${nativeInventory}
+    onmessage = function(event) {
+        try {
+            var Interpreter = typeof JSInterpreter !== 'undefined' ? JSInterpreter : module.exports;
+            var context = event.data.context;
+            var inputs = event.data.inputs;
+            var interpreter = new Interpreter(event.data.code, function(i, global) {
+                if (event.data.optimizeInventory) i.setProperty(global, '__nativeInventoryDifference', i.createNativeFunction(function(a, b) {
+                    return i.nativeToPseudo(getDifference(i.pseudoToNative(a), i.pseudoToNative(b)));
+                }));
+                Object.keys(inputs).forEach(function(key) { i.setProperty(global, key, i.nativeToPseudo(inputs[key])); });
+            });
+            var steps = 0;
+            while (interpreter.step()) if (++steps > 50000000) throw new Error('Execution limit exceeded');
+            function equal(a, b) {
+                if (a === b) return true;
+                if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+                var keys = Object.keys(a);
+                return keys.length === Object.keys(b).length && keys.every(function(key) { return equal(a[key], b[key]); });
+            }
+            var values = {};
+            Object.entries(interpreter.globalScope.object.properties).forEach(function(entry) {
+                var name = entry[0], value = entry[1];
+                if (name.startsWith('__') || name === 'self' || name === 'window' || value === undefined || value && value.class === 'Function') return;
+                value = interpreter.pseudoToNative(value);
+                if (!equal(context[name], value)) values[name] = value;
+            });
+            postMessage({ value: values });
+        } catch (error) { postMessage({ error: String(error && error.message || error) }); }
+    };`
+    let url: string
+    let worker: Worker
+    try {
+        url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+        try { worker = new Worker(url) } finally { URL.revokeObjectURL(url) }
+    } catch { throw new Error('Formula worker unavailable') }
+    return new Promise((resolve, reject) => {
+        let settled = false
+        const finish = (error?: Error, value?: Record<string, unknown>) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            options.signal?.removeEventListener('abort', abort)
+            worker.terminate()
+            if (error) reject(error)
+            else resolve(value!)
+        }
+        const abort = () => finish(new DOMException('Stream calculation cancelled', 'AbortError'))
+        const timer = setTimeout(() => finish(new Error('Module execution time limit exceeded')), remaining)
+        options.signal?.addEventListener('abort', abort, { once: true })
+        worker.onmessage = event => {
+            if (performance.now() - started >= (options.timeoutMs ?? 10000)) finish(new Error('Module execution time limit exceeded'))
+            else if (event.data.error) finish(new Error(event.data.error))
+            else finish(undefined, Object.fromEntries(Object.entries(event.data.value).filter(([, value]) => value !== undefined)))
+        }
+        worker.onerror = () => finish(new Error('Formula worker unavailable'))
+        if (options.signal?.aborted) abort()
+        else {
+            const dynamicGlobals = /\b(?:this|window|self|globalThis|eval|Function|constructor)\b|\\u(?:[\da-fA-F]{4}|\{)/.test(code)
+            const inputs = dynamicGlobals ? context : Object.fromEntries(Object.keys(context).filter(name => name && code.includes(name)).map(name => [name, context[name]]))
+            try { worker.postMessage({ code: transformed, context, inputs, optimizeInventory: optimized !== code }) }
+            catch (error) { finish(error instanceof Error ? error : new Error(String(error))) }
+        }
+    })
+}
+
+const inventoryGlobals = [
+    'available', 'error', 'sessionDiff', 'deltaItems', 'deltaNoMarkup', 'deltaWithMarkup', 'huntingDiff',
+    'huntingDeltaNoMarkup', 'huntingDeltaWithMarkup', 'updates', 'auctionChanges', 'incomplete',
+    '__assign', '__spreadArray', '__inventoryResult', '__nativeInventoryDifference', 'Object', 'Array', 'String', 'Number', 'Math', 'JSON',
+    'isNaN', 'isFinite', 'parseInt', 'parseFloat', 'undefined', 'NaN', 'Infinity', 'this', 'window', 'self',
+    'globalThis', 'Function', 'eval', 'constructor', '__proto__', 'prototype'
+]
+
+// These common values are overwritten by the bundled module's exports; they
+// are not read by its comparison logic, but must still participate in caching.
+const inventoryOptimizationGlobals = inventoryGlobals.filter(name => name !== 'deltaNoMarkup' && name !== 'deltaWithMarkup')
+
+/** Remove only name groups with identical ordered rows in every snapshot. */
+function compactBundledInventory(context: StreamRenderObject): StreamRenderObject | undefined {
+    const history = context.inventoryHistory
+    if (!Array.isArray(history)) return undefined
+    const snapshots = history.filter((entry: any) => entry && entry.log === undefined && Array.isArray(entry.itemlist)) as any[]
+    if (!snapshots.length) return undefined
+    let stable = new Map<string, any[]>()
+    for (let index = 0; index < snapshots.length; index++) {
+        const rows = snapshots[index].itemlist
+        const current = new Map<string, any[]>()
+        for (const row of rows) {
+            if (!row || typeof row.n !== 'string' || typeof row.q !== 'string' || typeof row.v !== 'string' || typeof row.c !== 'string') return undefined
+            const group = current.get(row.n) ?? []
+            group.push(row)
+            current.set(row.n, group)
+        }
+        if (index === 0) stable = current
+        else for (const [name, old] of stable) {
+            const group = current.get(name)
+            if (!group || group.length !== old.length || old.some((row, i) =>
+                row.q !== group[i].q || row.v !== group[i].v || row.c !== group[i].c)) stable.delete(name)
+        }
+    }
+    if (!stable.size) return context
+    return { ...context, inventoryHistory: history.map((entry: any) =>
+        entry && entry.log === undefined && Array.isArray(entry.itemlist)
+            ? { ...entry, itemlist: entry.itemlist.filter((row: any) => !stable.has(row.n)) } : entry) }
+}
+
+/** Encode only ordinary acyclic data without getters, hidden properties, or lossy numbers. */
+function dataSnapshot(value: unknown, forWorker = false): string | undefined {
+    try {
+        if (typeof structuredClone !== 'function') return undefined
+        const pending = [value]
+        const seen = new Set<object>()
+        while (pending.length) {
+            const item = pending.pop()
+            if (forWorker && item === undefined) continue
+            if (item === null || typeof item === 'string' || typeof item === 'boolean') continue
+            if (typeof item === 'number') { if (!Number.isFinite(item) || Object.is(item, -0)) return undefined; continue }
+            if (typeof item !== 'object') return undefined
+            if (seen.has(item)) { if (forWorker) continue; return undefined }
+            seen.add(item)
+            const proto = Object.getPrototypeOf(item)
+            const array = Array.isArray(item)
+            if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return undefined
+            if (Object.getOwnPropertySymbols(item).length) return undefined
+            for (const name in item) if (!Object.prototype.hasOwnProperty.call(item, name)) return undefined
+            const descriptors = Object.getOwnPropertyDescriptors(item)
+            const names = Object.keys(descriptors)
+            if (array && (names.length !== item.length + 1 || !names.includes('length'))) return undefined
+            for (const name of names) {
+                if (array && name === 'length') continue
+                if (array && (!/^(0|[1-9]\d*)$/.test(name) || Number(name) >= item.length)) return undefined
+                const descriptor = descriptors[name]
+                if (!descriptor.enumerable || !('value' in descriptor)) return undefined
+                pending.push(descriptor.value)
+            }
+        }
+        // Structured cloning rejects proxies; JSON alone can silently snapshot
+        // an object whose values vary between reads.
+        return JSON.stringify(structuredClone(value))
+    } catch { return undefined }
+}
 
 /** Evaluate each module once, isolating failures from unrelated modules. */
 export function evaluateSharedModules(modules: SharedFormulaModule[], common: StreamRenderObject): { outputs: StreamRenderObject, errors: Record<string, string> } {
@@ -56,13 +212,14 @@ export function evaluateSharedModules(modules: SharedFormulaModule[], common: St
 }
 
 /** Evaluate modules without monopolizing the background event loop. */
-export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
+export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
     const outputs: StreamRenderObject = {}
     const errors: Record<string, string> = {}
     const byId = new Map(modules.map(module => [module.id, module]))
     const visiting: string[] = []
     const done = new Set<string>()
     const evaluate = async (id: string): Promise<void> => {
+        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
         if (done.has(id)) return
         const module = byId.get(id)
         if (!module) return
@@ -88,25 +245,59 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         if (!errors[id]) {
             try {
                 const context = { ...common, ...Object.fromEntries(module.dependencies.map(dep => [dep, outputs[dep]])) }
-                // Only the unmodified bundled formula has a known, fixed input set.
-                // User-authored JavaScript may access globals dynamically and is not cached.
-                const key = cache && module.source === DEFAULT_INVENTORY_FORMULA && module.dependencies.length === 0
-                    ? JSON.stringify([context.inventoryHistory, context.inventorySessionBoundary, context.inventorySessionSettings, context.inventoryMarkups])
-                    : undefined
+                const defaultFormula = !!cache && options.trustedPlainContext === true && module.dependencies.length === 0 && hasSameProgram(module.source, DEFAULT_INVENTORY_FORMULA)
+                const customSnapshot = cache && !defaultFormula && hasCacheableFormulaSyntax(module.source) ? dataSnapshot(context) : undefined
+                let inventorySnapshot: string | undefined
+                if (cache && defaultFormula) {
+                    const globals = Object.fromEntries(inventoryGlobals.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
+                    try {
+                        const locale = JSON.stringify(Intl.Collator().resolvedOptions())
+                        // Dynamic-global loading converts the entire context. Only skip
+                        // that work when conversion cannot invoke getters or host code.
+                        if (dataSnapshot(context) !== undefined) inventorySnapshot = dataSnapshot([context.inventoryHistory, context.inventorySessionBoundary, context.inventorySessionSettings, context.inventoryMarkups, globals, locale])
+                    } catch { /* Skip caching if locale is unavailable. */ }
+                }
+                const key = cache && defaultFormula && inventorySnapshot !== undefined
+                    ? JSON.stringify(['default', inventorySnapshot])
+                    : customSnapshot === undefined ? undefined : JSON.stringify(['custom', module.source, module.dependencies, customSnapshot])
                 const cached = key === undefined ? undefined : cache?.get(id)
                 if (cached && cached.key === key) {
-                    outputs[id] = cached.value
+                    outputs[id] = JSON.parse(cached.value)
                     visiting.pop()
                     done.add(id)
                     return
                 }
-                const variables = await executeFormulaJavaScriptAsync(module.source, context, 50000000)
-                const values = Object.fromEntries(variables.map(variable => [variable.name, variable.value]))
+                const index = modules.indexOf(module)
+                try { trace?.('start', index) } catch { /* Optional diagnostics. */ }
+                let values: Record<string, any>
+                const workerEligible = options.trustedPlainContext === true && typeof Worker !== 'undefined' &&
+                    typeof URL.createObjectURL === 'function' && dataSnapshot(context, true) !== undefined
+                try {
+                    if (workerEligible) {
+                        const compacted = module.source === DEFAULT_INVENTORY_FORMULA &&
+                            !inventoryOptimizationGlobals.some(name => Object.prototype.hasOwnProperty.call(context, name))
+                            ? compactBundledInventory(context) : undefined
+                        const optimizeInventory = compacted !== undefined
+                        const workerContext = compacted ?? context
+                        try { values = await executeModuleWorker(module.source, workerContext, options, optimizeInventory) }
+                        catch (error) {
+                            if (!(error instanceof Error) || error.message !== 'Formula worker unavailable') throw error
+                            const variables = await executeFormulaJavaScriptAsync(module.source, context, 50000000, options)
+                            values = Object.fromEntries(variables.map(variable => [variable.name, variable.value]))
+                        }
+                    } else {
+                        const variables = await executeFormulaJavaScriptAsync(module.source, context, 50000000, options)
+                        values = Object.fromEntries(variables.map(variable => [variable.name, variable.value]))
+                    }
+                }
+                finally { try { trace?.('complete', index) } catch { /* Optional diagnostics. */ } }
                 const legacy = values.output
                 outputs[id] = legacy && typeof legacy === 'object' && !Array.isArray(legacy) ? legacy : values
-                if (cache && key !== undefined) cache.set(id, { key, value: outputs[id] })
+                const saved = cache && key !== undefined ? dataSnapshot(outputs[id]) : undefined
+                if (cache && key !== undefined && saved !== undefined) cache.set(id, { key, value: saved })
                 else cache?.delete(id)
             } catch (error) {
+                if (options.signal?.aborted) throw error
                 errors[id] = `Module ${module.name} (${id}) failed: ${error instanceof Error ? error.message : String(error)}`
             }
         }

@@ -235,6 +235,12 @@ let _lastData: StreamWindowRenderData = {
                         <div style="font-size: 14px; margin-left: 10px;">
                             {{waitingMessage}}
                         </div>
+                        {{#startupProgress}}
+                            <progress aria-label="Standalone stream startup" style="width: 180px;"></progress>
+                        {{/startupProgress}}
+                        {{#startupRetry}}
+                            <button id="retryStream" type="button">Retry stream</button>
+                        {{/startupRetry}}
                     </div>
                     {{#uri}}
                         <span id="copyButton" class="clickable">
@@ -273,11 +279,16 @@ let _lastData: StreamWindowRenderData = {
             action: () => {
                 const stream = document.getElementById("stream");
                 stream?.addEventListener("pointerdown", (e) => {
-                    if ((e.target as HTMLElement).closest('#copyButton')) {
+                    if ((e.target as HTMLElement).closest('#copyButton, #retryStream')) {
                         e.stopPropagation();
                     }
                 });
                 stream?.addEventListener("click", async (e) => {
+                    if ((e.target as HTMLElement).closest('#retryStream')) {
+                        e.stopPropagation();
+                        await sendMessageToMain('retry-standalone-stream', {}, 'entropia-flow-client');
+                        return;
+                    }
                     if ((e.target as HTMLElement).closest('#copyButton')) {
                         e.stopPropagation();
                         copyTextToClipboard(_lastData.commonData!.uri as string, 'copyPopup');
@@ -745,7 +756,7 @@ async function renderWaiting() {
     _availability.waiting = true;
     updateOverviewControl();
     const waiting = waitingPresentation(_standaloneMenu, _settings.ws?.uri, _settings.streamError);
-    receive({ commonData: { uri: waiting.uri ?? null, waitingMessage: waiting.message, img: { logo: '/img/flow128.svg', copy: '/img/copy.png', loading: '/img/loading.gif' } } });
+    receive({ commonData: { uri: waiting.uri ?? null, waitingMessage: _standaloneMenu && !_settings.streamError ? (_settings.streamStage ?? waiting.message) : waiting.message, startupProgress: _standaloneMenu && !_settings.streamError, startupRetry: _standaloneMenu && !!_settings.streamError, img: { logo: '/img/flow128.svg', copy: '/img/copy.png', loading: '/img/loading.gif' } } });
     await render({ layoutId: WAITING_LAYOUT_ID });
 }
 

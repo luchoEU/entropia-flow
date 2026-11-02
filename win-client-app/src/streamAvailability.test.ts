@@ -1,10 +1,36 @@
 import { describe, expect, it } from 'bun:test';
-import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
+import { LatestRenderQueue, StreamAvailability, StreamStartup, waitingPresentation } from './streamAvailability';
 
 const ready = { layouts: { hunt: { name: 'Hunt' } } };
 const standaloneSettings = { ws: { port: 1, uri: 'ws://example', clientStatus: 'Connected', extensionStatus: 'Not used in standalone mode' } };
 
 describe('stream window availability', () => {
+    it('reports the stalled stage and ignores timers from older attempts', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const states: string[] = [];
+        const startup = new StreamStartup((stage, failed) => states.push(`${stage}:${failed}`), 15);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const old = startup.begin('account settings');
+        startup.stage(old, 'saved data');
+        const current = startup.begin('stream library');
+        startup.stage(old, 'obsolete');
+        await new Promise(resolve => setTimeout(resolve, 30));
+        startup.stage(current, 'late');
+        const retry = startup.begin('retrying');
+        startup.finish(retry);
+        await new Promise(resolve => setTimeout(resolve, 30));
+        startup.dispose();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(states).toEqual(['account settings:false', 'saved data:false', 'stream library:false', 'stream library:true', 'retrying:false']);
+    });
     it('reproduces the old standalone settings check that returned to loading after the menu appeared', () => {
         // ============================================================================
         // ARRANGE

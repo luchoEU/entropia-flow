@@ -18,9 +18,10 @@ import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRu
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
 import { dispatchMacMenuCommand } from './macMenu';
-import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
+import { recordLayoutTiming, recordStreamOperation, flushStreamOperations, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { platform } from './clientPlatform';
 import { editorOpenResultKey } from './editorOpen';
+import { StreamStartup } from './streamAvailability';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
@@ -72,9 +73,40 @@ let _settingsVer = 0;
 let _settingsData: SettingsData = {};
 let _streamVer = 0;
 let _streamData: StreamData = {};
+let streamArguments: [string?, unknown?, unknown?] = [];
+let accountInitialized = false;
+const streamStartup = new StreamStartup((stage, failed) => {
+    void Neutralino.debug.log(`Standalone stream ${failed ? 'stalled' : 'stage'}: ${stage}`).catch(() => {});
+    _settingsData.streamStage = stage;
+    _settingsData.streamError = failed ? `${stage} is taking too long. Retry the stream or restart the client.` : undefined;
+    void sendDataToWindow('settings', ++_settingsVer, _settingsData);
+    if (failed) {
+        flushStreamOperations();
+        console.error(`Standalone stream stalled: ${stage}`);
+        ++streamGeneration;
+        void standaloneStream?.stop();
+        _streamData = {};
+        void sendDataToWindow('stream', ++_streamVer, _streamData);
+    }
+});
+
+function streamFailed(stage: string): void {
+    flushStreamOperations();
+    streamStartup.dispose();
+    ++streamGeneration;
+    void standaloneStream?.stop();
+    _settingsData.streamStage = stage;
+    _settingsData.streamError = `${stage}. Retry the stream or restart the client.`;
+    console.error(`Standalone stream failure: ${stage}`);
+    void sendDataToWindow('settings', ++_settingsVer, _settingsData);
+    _streamData = {};
+    void sendDataToWindow('stream', ++_streamVer, _streamData);
+}
 
 async function setStandaloneStream(avatar?: string, manager?: unknown, viewSettings?: unknown): Promise<void> {
+    streamArguments = [avatar, manager, viewSettings];
     const generation = ++streamGeneration;
+    const attempt = streamStartup.begin('Stopping previous stream');
     await standaloneStream?.stop();
     if (exiting || generation !== streamGeneration) return;
     _streamData = {};
@@ -107,11 +139,36 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             return createDesignGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash')(system, messages, input, signal);
         },
         viewSettings,
+        stage => { if (generation === streamGeneration) streamStartup.stage(attempt, stage); },
+        stage => { if (generation === streamGeneration) streamFailed(stage); },
+        (stage, event, index) => { if (generation === streamGeneration) recordStreamOperation(stage, event, index); },
     );
     standaloneStream = stream;
-    await stream.start();
+    try { await stream.start(); }
+    catch (error) {
+        console.error('Standalone stream could not start', error);
+        if (generation === streamGeneration) streamFailed(`${_settingsData.streamStage ?? 'Stream initialization'} failed`);
+        return;
+    }
     if (exiting || generation !== streamGeneration) { await stream.stop(); return; }
+    streamStartup.finish(attempt);
+    _settingsData.streamStage = undefined;
+    _settingsData.streamError = undefined;
+    void sendDataToWindow('settings', ++_settingsVer, _settingsData);
     sendUsedLayouts();
+}
+
+async function retryStandaloneStream(): Promise<void> {
+    if (!accountInitialized) {
+        const generation = ++streamGeneration;
+        const attempt = streamStartup.begin('Loading account settings');
+        try { await standaloneAccount?.initialize(); }
+        catch (error) { console.error('Account settings could not load', error); if (generation === streamGeneration) streamFailed('Loading account settings failed'); return; }
+        if (generation !== streamGeneration || exiting) return;
+        accountInitialized = true;
+        streamStartup.finish(attempt);
+    }
+    await setStandaloneStream(...streamArguments);
 }
 
 // Function to establish and manage the WebSocket connection
@@ -448,9 +505,12 @@ async function pollWindowMessages(): Promise<void> {
                         break;
                     case 'overview-data':
                         if (operatingMode === 'standalone' && standaloneStream && typeof message.payload?.id === 'string' && Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) {
-                            const data = standaloneStream.overviewData(message.payload.id);
+                            const data = standaloneStream.overviewData(message.payload.id, message.payload.pid);
                             await Neutralino.storage.setData(`overview-${message.payload.pid}`, JSON.stringify({ id: message.payload.id, data }));
                         }
+                        break;
+                    case 'overview-closed':
+                        if (operatingMode === 'standalone' && Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) standaloneStream?.closeOverview(message.payload.pid);
                         break;
                     case "menu":
                         if (waitingForIdentify) {
@@ -488,6 +548,9 @@ async function pollWindowMessages(): Promise<void> {
                         break;
                     case 'account-sign-in':
                         if (operatingMode === 'standalone') void standaloneAccount?.signIn();
+                        break;
+                    case 'retry-standalone-stream':
+                        if (operatingMode === 'standalone') void retryStandaloneStream();
                         break;
                     case 'account-sign-out':
                         if (operatingMode === 'standalone') void standaloneAccount?.signOut().catch(() => standaloneAccount?.reportError());
@@ -584,8 +647,7 @@ const Socket = {
                         void sendDataToWindow('settings', ++_settingsVer, _settingsData);
                     },
                 });
-                await standaloneAccount.initialize();
-                await setStandaloneStream();
+                void retryStandaloneStream();
             } catch (error) {
                 console.error('Standalone stream could not start', error);
                 _settingsData.streamError = 'Standalone stream could not start. Please restart the client or check its logs.';
@@ -601,6 +663,7 @@ const Socket = {
         await snapshotOverlayWindows();
         stopLayoutTiming();
         exiting = true;
+        streamStartup.dispose();
         ++streamGeneration;
         await standaloneAccount?.stop();
         await standaloneStream?.stop();

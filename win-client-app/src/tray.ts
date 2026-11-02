@@ -4,6 +4,7 @@ import { Updater } from "./updater";
 import { openGameWindow, openSettingsWindow } from "./windows";
 import { accountNeedsSignIn } from './accountControls';
 import { trayMenuItems } from './trayMenu';
+import { closeEditorWindow } from './clientPlatform';
 
 let showSignIn = false;
 let trayUpdates = Promise.resolve();
@@ -61,8 +62,10 @@ async function onTrayMenuItemClicked(event: any) {
             break;
         }
         case "QUIT":
-            await Socket.exit();
-            Neutralino.app.exit();
+            await closeEditorWindow(NL_OS, Number(NL_PID), () => Socket.exit(), async command => {
+                const result = await Neutralino.os.execCommand(command);
+                if (typeof result.exitCode === 'number' && result.exitCode !== 0) throw new Error('Could not terminate the client process');
+            }, () => Neutralino.app.exit());
             break;
     }
 }

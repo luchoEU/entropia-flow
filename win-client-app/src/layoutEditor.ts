@@ -38,6 +38,7 @@ let poll: ReturnType<typeof setInterval> | undefined;
 let overviewData: Record<string, any> | undefined;
 let overviewRequestPending = false;
 let closingEditor = false;
+let overviewCloseNotice: Promise<void> | undefined;
 
 async function closeThisEditor(): Promise<void> {
     if (closingEditor) return;
@@ -47,6 +48,7 @@ async function closeThisEditor(): Promise<void> {
             const voice = stopVoice;
             cleanupEditor();
             await voice?.settled();
+            await overviewCloseNotice;
             await flushWindowMessages();
         }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
     } catch (error) { closingEditor = false; throw error; }
@@ -59,11 +61,15 @@ if (NL_OS === 'Darwin') {
 }
 
 function cleanupEditor(): void {
+    closingEditor = true;
     if (poll) clearInterval(poll);
     poll = undefined;
     stopThemeWatch?.(); stopThemeWatch = undefined;
     stopVoice?.(); stopVoice = undefined;
-    if (!chat) void Neutralino.storage.setData(`overview-${NL_PID}`, null as any).catch(() => {});
+    if (!chat) {
+        overviewCloseNotice ??= sendMessageToMain('overview-closed', { pid: Number(NL_PID) }).catch(() => {});
+        void Neutralino.storage.setData(`overview-${NL_PID}`, null as any).catch(() => {});
+    }
 }
 
 function send(type: string, payload: unknown) { return sendMessageToMain(type, payload, 'chrome-extension'); }
@@ -209,7 +215,7 @@ async function refresh() {
             const response = JSON.parse(await Neutralino.storage.getData(`overview-${NL_PID}`));
             if (response.id === id) overviewData = response.data;
         } catch { /* Data is unavailable until the main process responds. */ }
-        if (!overviewRequestPending) {
+        if (!closingEditor && !overviewRequestPending) {
             overviewRequestPending = true;
             void sendMessageToMain('overview-data', { id, pid: Number(NL_PID) }).finally(() => { overviewRequestPending = false; }).catch(() => {});
         }

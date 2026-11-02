@@ -22,6 +22,8 @@ import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
 class StandaloneStream {
     private readonly builder: StreamDataBuilder
     private latestRenderData?: Awaited<ReturnType<StreamDataBuilder['getVariablesAndData']>>['renderData']
+    private overviewLayouts = new Set<string>()
+    private pendingOverviews = new Set<string>()
     private readonly parser = new GameLogParser()
     private readonly gameLog: GameLogHistory
 
@@ -32,7 +34,9 @@ class StandaloneStream {
         getLogoUrl: (dark: boolean) => string,
         send: (delta: any) => Promise<void>,
         private readonly gameLogStorage?: GameLogStorage,
-        private readonly timing?: (stage: string, duration: number) => void
+        private readonly timing?: (stage: string, duration: number) => void,
+        operation?: (stage: string, event: string, index: number) => void,
+        signal?: AbortSignal
     ) {
         this.gameLog = new GameLogHistory(timing)
         const gameLog = this.gameLog
@@ -43,8 +47,13 @@ class StandaloneStream {
         })
         const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
         this.builder = new StreamDataBuilder(api)
-        this.builder.onDataChanged = async (_variables, data) => { this.latestRenderData = data }
+        this.builder.onDataChanged = async (_variables, data) => {
+            this.latestRenderData = data
+            for (const id of this.pendingOverviews) if (Object.prototype.hasOwnProperty.call(data.layoutData, id)) this.pendingOverviews.delete(id)
+        }
         this.builder.timing = timing
+        this.builder.operation = operation
+        this.builder.signal = signal
         this.builder.setRoles(ROLES.filter(role => role !== Role.ADVANCED))
         this.builder.addBuilder(new LastDeltaVariablesBuilder(settings, inventory))
         this.builder.addBuilder(new InventoryVariablesBuilder(inventory, settings))
@@ -52,6 +61,7 @@ class StandaloneStream {
         this.builder.addBuilder(new LayoutVariablesBuilder())
         this.builder.addBuilder(gameLogBuilder)
         this.builder.addTemporalBuilder(gameLogBuilder)
+        this.builder.trustedPlainContext = true
         this.builder.sendClientData = send
         this.parser.onLines = lines => { void gameLog.onLines(lines) }
     }
@@ -68,12 +78,13 @@ class StandaloneStream {
     }
 
     async describeVariables(layoutId: string): Promise<string> {
-        const { variables, renderData } = await this.builder.getVariablesAndData()
+        const { variables, renderData } = await this.builder.getVariablesAndData(undefined, undefined, new Set([layoutId]))
         const descriptions = Object.fromEntries(Object.values(variables.single).flat().filter(variable => variable.description).map(variable => [variable.name, variable.description!]))
         return describeStandaloneVariableTypes(renderData.commonData, renderData.layoutData[layoutId] ?? {}, descriptions)
     }
 
     overviewData(layoutId: string): Record<string, any> | undefined {
+        if (this.pendingOverviews.has(layoutId)) return undefined
         const data = this.latestRenderData
         if (!data) return undefined
         let local = data.layoutData[layoutId]
@@ -99,6 +110,14 @@ class StandaloneStream {
 
     setUsedLayouts(ids: string[]): void {
         this.builder.setUsedLayouts(ids)
+    }
+
+    setOverviewLayouts(ids: string[]): void {
+        const next = new Set(ids)
+        for (const id of next) if (!this.overviewLayouts.has(id)) this.pendingOverviews.add(id)
+        for (const id of this.pendingOverviews) if (!next.has(id)) this.pendingOverviews.delete(id)
+        this.overviewLayouts = next
+        this.builder.setAdditionalLayouts(ids)
     }
 
     async toggleFavorite(role: string, layoutId: string): Promise<void> {
@@ -150,10 +169,12 @@ function createStandaloneStream(
     send: (delta: any) => Promise<void>,
     inventoryManager?: InventoryManager,
     viewSettings?: ViewSettings,
-    timing?: (stage: string, duration: number) => void
+    timing?: (stage: string, duration: number) => void,
+    operation?: (stage: string, event: string, index: number) => void,
+    signal?: AbortSignal
 ): StandaloneStream {
     return new StandaloneStream(api, inventoryManager ?? new InventoryManager(new InventoryStorage(inventoryArea)),
-        viewSettings ?? new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea), timing)
+        viewSettings ?? new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea), timing, operation, signal)
 }
 
 export { StandaloneStream, createStandaloneStream }

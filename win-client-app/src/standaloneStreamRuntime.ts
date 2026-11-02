@@ -19,6 +19,7 @@ interface StreamPublisher {
     overviewData(layoutId: string): Record<string, any> | undefined;
     validateLayout(id: string, layout: StreamSavedLayout): Promise<void>;
     setUsedLayouts(ids: string[]): void;
+    setOverviewLayouts?(ids: string[]): void;
     toggleFavorite(role: string, layoutId: string): Promise<void>;
     setBackground(layoutId: string, backgroundType: number): Promise<void>;
     changeState(layoutId: string, key: string, value: unknown): Promise<void>;
@@ -27,7 +28,7 @@ interface StreamPublisher {
 }
 
 interface StreamLibrary {
-    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown, viewSettings?: unknown, timing?: (stage: string, duration: number) => void): StreamPublisher;
+    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown, viewSettings?: unknown, timing?: (stage: string, duration: number) => void, operation?: (stage: string, event: string, index: number) => void, signal?: AbortSignal): StreamPublisher;
 }
 
 function loadStreamLibrary(): Promise<StreamLibrary> {
@@ -53,9 +54,12 @@ class StandaloneStreamRuntime {
     private resettingSession = false;
     private active = false;
     private generation = 0;
+    private abort?: AbortController;
+    private firstPublished = false;
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
     private readonly voiceEdits = new Map<string, { sessionId: string }>();
     private readonly designAgents = new Map<string, StandaloneDesignAgent>();
+    private readonly overviewConsumers = new Map<number, string>();
 
     constructor(
         private readonly load: () => Promise<StreamLibrary>,
@@ -67,24 +71,41 @@ class StandaloneStreamRuntime {
         private readonly designSystems?: OverlayDesignSystems,
         private readonly generateDesign?: GenerateDesign,
         private readonly viewSettings?: unknown,
+        private readonly onStage?: (stage: string) => void,
+        private readonly onFailure?: (stage: string) => void,
+        private readonly onOperation?: (stage: string, event: string, index: number) => void,
     ) {}
 
     async start(): Promise<void> {
         const generation = ++this.generation;
         this.active = true;
+        this.firstPublished = false;
+        this.abort = new AbortController();
+        this.onStage?.('Loading stream library');
         const library = await this.load();
         if (!this.active || generation !== this.generation) return;
         this.publisher = library.createStandaloneStream(this.api, this.inventory, async delta => {
-            if (this.active) await this.publish(delta);
-        }, this.inventoryManager, this.viewSettings, recordLayoutTiming);
+            if (!this.active || generation !== this.generation) return;
+            await this.publish(delta);
+            if (this.active && generation === this.generation) this.firstPublished = true;
+        }, this.inventoryManager, this.viewSettings, (stage, duration) => {
+            if (this.active && generation === this.generation) recordLayoutTiming(stage, duration);
+        }, this.onOperation, this.abort.signal);
+        this.onStage?.('Loading saved layouts, favorites, and game log');
         await this.publisher.initialize();
+        if (!this.active || generation !== this.generation) return;
         for (const id of Object.keys((await this.api.loadStream()).layouts)) {
+            if (!this.active || generation !== this.generation) return;
             if ((await this.api.loadLayoutAgentStatus(id)).state === 'updating') await this.api.setLayoutAgentStatus(id, { state: 'ready' });
         }
+        if (!this.active || generation !== this.generation) return;
         if (this.designSystems && await this.designSystems.notice() === 'Updating…') await this.designSystems.setNotice('');
+        if (!this.active || generation !== this.generation) return;
+        this.onStage?.('Preparing layout styles');
         await this.refreshDesignStyles();
         if (!this.active || generation !== this.generation) return;
-        await this.tick();
+        this.onStage?.('Calculating and publishing stream data');
+        await this.tick(true, true, true);
         if (!this.active || generation !== this.generation) return;
         this.timer = setInterval(() => { void this.tick(); }, 200);
     }
@@ -243,8 +264,18 @@ class StandaloneStreamRuntime {
         return this.publisher.describeVariables(layoutId);
     }
 
-    overviewData(layoutId: string): Record<string, any> | undefined {
-        return this.active ? this.publisher?.overviewData(layoutId) : undefined;
+    overviewData(layoutId: string, consumerId = 0): Record<string, any> | undefined {
+        if (!this.active || !this.publisher) return undefined;
+        if (this.overviewConsumers.get(consumerId) !== layoutId) {
+            this.overviewConsumers.set(consumerId, layoutId);
+            this.publisher.setOverviewLayouts?.([...new Set(this.overviewConsumers.values())]);
+        }
+        return this.publisher.overviewData(layoutId);
+    }
+
+    closeOverview(consumerId: number): void {
+        if (!this.overviewConsumers.delete(consumerId)) return;
+        this.publisher?.setOverviewLayouts?.([...new Set(this.overviewConsumers.values())]);
     }
 
     private async refreshDesignStyles(): Promise<void> {
@@ -255,29 +286,38 @@ class StandaloneStreamRuntime {
         if (notices.length) await this.designSystems.setNotice(notices.join(' '));
     }
 
-    private async tick(waitForPending = false): Promise<void> {
+    private async tick(waitForPending = false, propagateFailure = false, acceptFirstPublication = false): Promise<void> {
         if (waitForPending) {
-            while (this.tickPending) await this.tickPending.catch(() => {});
+            while (this.tickPending) {
+                try { await this.tickPending; }
+                catch (error) { if (propagateFailure) throw error; }
+                if (acceptFirstPublication && this.firstPublished) return;
+            }
         }
+        if (acceptFirstPublication && this.firstPublished) return;
         if (!this.active || !this.publisher || this.tickPending || this.resettingSession) return;
         const publisher = this.publisher;
+        const watchdog = setTimeout(() => { if (this.active) this.onFailure?.('Stream calculation has stopped responding'); }, 30000);
         const pending = (async () => { await publisher.tick(); })();
         this.tickPending = pending;
         try { await pending; }
-        catch (error) { console.error('Standalone stream update failed', error); }
-        finally { if (this.tickPending === pending) this.tickPending = undefined; }
+        catch (error) { if (!this.active) return; console.error('Standalone stream update failed', error); if (propagateFailure) throw error; this.onFailure?.('Stream calculation failed'); }
+        finally { clearTimeout(watchdog); if (this.tickPending === pending) this.tickPending = undefined; }
     }
 
     async stop(): Promise<void> {
         this.active = false;
+        this.abort?.abort();
         for (const agent of this.layoutAgents.values()) agent.cancel();
         for (const agent of this.designAgents.values()) agent.cancel();
         this.designAgents.clear();
+        this.overviewConsumers.clear();
         this.layoutAgents.clear();
         ++this.generation;
         if (this.timer !== undefined) clearInterval(this.timer);
         this.timer = undefined;
-        await this.tickPending;
+        // A calculation may never settle. Its publication callback checks active,
+        // so it cannot publish after this runtime has been stopped.
         this.publisher = undefined;
     }
 }

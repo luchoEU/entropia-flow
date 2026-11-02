@@ -2,6 +2,7 @@ interface ScreenData { }
 
 interface SettingsData {
     streamError?: string;
+    streamStage?: string;
     ws?: { port: number, uri: string, clientStatus: string, extensionStatus: string },
     log?: { path: string, status: string }
     account?: {
