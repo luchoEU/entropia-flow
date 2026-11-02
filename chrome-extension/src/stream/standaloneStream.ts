@@ -22,6 +22,7 @@ import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
 class StandaloneStream {
     private readonly builder: StreamDataBuilder
     private latestRenderData?: Awaited<ReturnType<StreamDataBuilder['getVariablesAndData']>>['renderData']
+    private latestVariables?: Awaited<ReturnType<StreamDataBuilder['getVariablesAndData']>>
     private overviewLayouts = new Set<string>()
     private pendingOverviews = new Set<string>()
     private readonly parser = new GameLogParser()
@@ -47,7 +48,8 @@ class StandaloneStream {
         })
         const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
         this.builder = new StreamDataBuilder(api)
-        this.builder.onDataChanged = async (_variables, data) => {
+        this.builder.onDataChanged = async (variables, data, layoutVariables, sharedFormulaVariables) => {
+            this.latestVariables = { variables, renderData: data, layoutVariables, sharedFormulaVariables }
             this.latestRenderData = data
             for (const id of this.pendingOverviews) if (Object.prototype.hasOwnProperty.call(data.layoutData, id)) this.pendingOverviews.delete(id)
         }
@@ -94,6 +96,17 @@ class StandaloneStream {
             local = { ...local, variableRows: commonVariableRows(data.commonData) }
         }
         return local ? { ...data.commonData, ...local, img: { ...data.commonData.img as object, ...local.img as object } } : data.commonData
+    }
+
+    overviewVariables(layoutId: string): { source: string, name: string, value: unknown, description?: string }[] | undefined {
+        if (this.pendingOverviews.has(layoutId) || !this.latestVariables) return undefined
+        const { variables, layoutVariables, sharedFormulaVariables } = this.latestVariables
+        const data = this.overviewData(layoutId)
+        const common = Object.entries(variables.single).filter(([source]) => source !== 'formula' && source !== 'layout')
+            .flatMap(([source, entries]) => entries.filter(v => !v.isImage && !v.isParameter).map(v => ({ source, ...v, formula: typeof v.value === 'string' && v.value.startsWith('=') ? v.value : undefined, value: Object.prototype.hasOwnProperty.call(data ?? {}, v.name) ? data![v.name] : v.value })))
+        const shared = sharedFormulaVariables.map(v => ({ ...v, source: 'local' }))
+        const local = (layoutVariables[layoutId] ?? []).map(v => ({ ...v, source: 'local' }))
+        return [...common, ...shared, ...local]
     }
 
     setLayoutStyles(styles: Record<string, string>): void {

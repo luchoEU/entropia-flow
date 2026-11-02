@@ -129,11 +129,11 @@ export const streamVariablesConfig: JotaiTableConfig<StreamComputedVariable> = {
     {
       id: 'source',
       header: 'Source',
-      sortAccessor: (item) => item.source,
-      filterAccessor: (item) => item.source,
+      sortAccessor: (item) => item.source === 'formula' ? 'local' : item.source,
+      filterAccessor: (item) => item.source === 'formula' ? 'local' : item.source,
       renderRow: (item): CellElement => ({
         type: 'text',
-        value: item.source
+        value: item.source === 'formula' ? 'local' : item.source
       })
     },
     {

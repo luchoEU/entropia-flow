@@ -263,7 +263,7 @@ class StreamDataBuilder {
         builder.onTemporalChanged = async () => { this._isDirty = true }
     }
 
-    public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData }>
+    public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData, layoutVariables: Record<string, StreamStateVariable[]>, sharedFormulaVariables: StreamStateVariable[] }>
     {
         const set: StreamStateVariablesSet = { single: {}, temporal: {} };
         for (const [index, builder] of this._variablesBuilders.entries()) {
@@ -280,15 +280,15 @@ class StreamDataBuilder {
             set.single[source] = vars as any
             set.temporal[source] = vars
         }
-        const { renderData, formulaVariables, sharedFormulaVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts);
+        const { renderData, formulaVariables, sharedFormulaVariables, layoutVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts);
         const allFormulaVariables = [...sharedFormulaVariables, ...(formulaVariables ?? [])]
         if (allFormulaVariables.length) {
             set.single.formula = allFormulaVariables;
         }
-        return { variables: set, renderData };
+        return { variables: set, renderData, layoutVariables, sharedFormulaVariables };
     }
 
-    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[] }> {
+    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[], layoutVariables: Record<string, StreamStateVariable[]> }> {
         const vars = Object.values(variables.single).flat();
         const data = Object.fromEntries(vars.filter(v => !v.isImage).map(v => [v.name, v.value]));
         data.img = Object.fromEntries(vars.filter(v => v.isImage).map(v => [v.name, v.value]));
@@ -369,7 +369,7 @@ class StreamDataBuilder {
             formulaVariables = layoutTuple.find(([id]) => id === showingLayoutId)?.[1];
         }
 
-        return { renderData, formulaVariables, sharedFormulaVariables };
+        return { renderData, formulaVariables, sharedFormulaVariables, layoutVariables: Object.fromEntries(layoutTuple.map(([id, vars]) => [id, vars])) };
     }
 
     public async validateLayout(id: string, candidate: StreamSavedLayout): Promise<void> {
@@ -444,7 +444,7 @@ class StreamDataBuilder {
         }
     }
 
-    public onDataChanged?: (variables: StreamStateVariablesSet, renderData: StreamRenderData) => Promise<void>
+    public onDataChanged?: (variables: StreamStateVariablesSet, renderData: StreamRenderData, layoutVariables: Record<string, StreamStateVariable[]>, sharedFormulaVariables: StreamStateVariable[]) => Promise<void>
 
     public async loop() {
         while (true)
@@ -473,10 +473,10 @@ class StreamDataBuilder {
         const requested = new Set([...(this._builderState.usedLayouts ?? []), ...this._overviewLayouts]);
         if (this._includePreviewLayouts) for (const id of this._previewLayouts) requested.add(id);
         if (this._builderState.showingLayoutId) requested.add(this._builderState.showingLayoutId);
-        const { variables, renderData } = await this.getVariablesAndData(undefined, undefined, requested);
+        const { variables, renderData, layoutVariables, sharedFormulaVariables } = await this.getVariablesAndData(undefined, undefined, requested);
         try { this.timing?.('stream.calculate', performance.now() - started) } catch { /* Diagnostics are optional. */ }
         if (this.onDataChanged)
-            await this.onDataChanged(variables, renderData);
+            await this.onDataChanged(variables, renderData, layoutVariables, sharedFormulaVariables);
         const sending = performance.now();
         this.trace('publish', 'start', 0)
         try { await this.sendDataToClient(renderData); }

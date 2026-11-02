@@ -119,6 +119,9 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |
 | [chrome-extension/src/stream/standaloneVariableTypes.test.ts](chrome-extension/src/stream/standaloneVariableTypes.test.ts) | Variable description privacy coverage |
 | [chrome-extension/src/stream/layoutOverview.ts](chrome-extension/src/stream/layoutOverview.ts) | Generated, sandboxed layout overview |
+| [chrome-extension/src/stream/overviewVariables.ts](chrome-extension/src/stream/overviewVariables.ts) | Sandboxed overview variable rows and interactive table |
+| [chrome-extension/src/stream/overviewVariables.test.ts](chrome-extension/src/stream/overviewVariables.test.ts) | Overview metadata, nested values, filtering, sorting, copy, and safe rendering coverage |
+| [win-client-app/types/prism.d.ts](win-client-app/types/prism.d.ts) | Client type declarations for syntax highlighting |
 | [chrome-extension/src/stream/templateVariables.ts](chrome-extension/src/stream/templateVariables.ts) | Mustache variable parsing independent of HTML sanitization |
 | [chrome-extension/src/stream/refinedCalculator.test.ts](chrome-extension/src/stream/refinedCalculator.test.ts) | Refined calculator defaults, validation, and persistence coverage |
 | [chrome-extension/src/stream/refinedMarkup.test.ts](chrome-extension/src/stream/refinedMarkup.test.ts) | Refined backend markup validation coverage |

@@ -1,3 +1,4 @@
+import { createOverviewTable, highlightOverviewCode, overviewRows, type OverviewCode, type OverviewContent, type OverviewVariable } from '../../chrome-extension/src/stream/overviewVariables';
 import { readDebug } from './layoutDebug';
 import { setupLiveVoice } from './liveVoiceControl';
 import { applyDocumentTheme, buildClientTheme, themedSpecification, watchClientDesignTheme, type ClientTheme } from './clientDesignTheme';
@@ -37,6 +38,10 @@ let wasReadonly = false;
 let poll: ReturnType<typeof setInterval> | undefined;
 let overviewData: Record<string, any> | undefined;
 let overviewRequestPending = false;
+let overviewVariables: OverviewVariable[] | undefined;
+let updateOverviewTable: ((rows: ReturnType<typeof overviewRows>, code?: OverviewCode, content?: OverviewContent) => void) | undefined;
+let lastRows = '';
+let updateOverviewTheme: ((theme: ClientTheme | undefined) => void) | undefined;
 let closingEditor = false;
 let overviewCloseNotice: Promise<void> | undefined;
 
@@ -137,8 +142,6 @@ function renderShell() {
             if (!layout) throw new Error('This layout is no longer available.');
             return { name: layout.name, description: layout.description ?? '' };
         });
-        const undo = button('Undo', () => send('undo-layout', { id })); undo.id = 'undo';
-        const redo = button('Redo', () => send('redo-layout', { id })); redo.id = 'redo';
         const cloneButton = button('Clone', () => clone.run());
         cloneButton.dataset.editorClone = '';
         cloneButton.hidden = true;
@@ -164,8 +167,26 @@ function renderShell() {
             ...requestApi,
             send: (copy, requestId) => sendMessageToMain('edit-layout', { id: copy, requestId }),
         }), showError, busy => { cloneButton.disabled = busy; });
-        toolbar.append(editControl(undo), editControl(redo), button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })), cloneButton);
+        toolbar.append(button('Open overlay', () => sendMessageToMain('open-layout-overlay', { id })), cloneButton);
         const frame = document.createElement('iframe'); frame.id = 'spec'; frame.title = 'Layout overview'; frame.setAttribute('sandbox', ''); app.append(frame);
+        app.classList.add('variables-overview');
+        const variablesFrame = document.createElement('iframe'); variablesFrame.id = 'overview-variables'; variablesFrame.title = 'Variables';
+        variablesFrame.setAttribute('sandbox', 'allow-scripts');
+        const script = `const update = (${createOverviewTable.toString()})(document.getElementById('variables'), value => { parent.postMessage({type:'overview-copy', value}, '*'); return Promise.resolve(); });
+            addEventListener('message', event => { if (event.source !== parent) return; if (event.data?.type === 'overview-rows' && Array.isArray(event.data.rows)) update(event.data.rows, event.data.code, event.data.content); if (event.data?.type === 'overview-theme' && event.data.variables) for (const [key, value] of Object.entries(event.data.variables)) if (/^--[a-z0-9-]+$/i.test(key) && typeof value === 'string') document.documentElement.style.setProperty(key, value); });
+            parent.postMessage({type:'overview-ready'}, '*');`;
+        variablesFrame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px system-ui;color:var(--color-text,#e8edf5);background:var(--color-surface,#202d40)}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}button,summary{cursor:pointer}td button{margin-right:5px}details{margin:10px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}.token.comment{color:#9aabae}.token.keyword,.token.tag,.token.selector{color:#e795d0}.token.string,.token.attr-value{color:#a9d78b}.token.function,.token.property{color:#8fc8ef}.token.number{color:#e5b67f}</style></head><body><section id="variables"></section><script>${script}<\/script></body></html>`;
+        app.append(variablesFrame);
+        let currentRows: ReturnType<typeof overviewRows> = [];
+        let currentCode: OverviewCode | undefined;
+        let currentContent: OverviewContent | undefined;
+        updateOverviewTable = (rows, code, content) => { currentRows = rows; currentCode = code; currentContent = content; variablesFrame.contentWindow?.postMessage({ type: 'overview-rows', rows, code, content }, '*'); };
+        updateOverviewTheme = theme => variablesFrame.contentWindow?.postMessage({ type: 'overview-theme', variables: theme?.variables ?? {} }, '*');
+        window.addEventListener('message', event => {
+            if (event.source !== variablesFrame.contentWindow) return;
+            if (event.data?.type === 'overview-ready') { updateOverviewTable?.(currentRows, currentCode, currentContent); updateOverviewTheme?.(currentTheme); }
+            if (event.data?.type === 'overview-copy' && typeof event.data.value === 'string') void Neutralino.clipboard.writeText(event.data.value).catch(showError);
+        });
     }
 }
 async function refresh() {
@@ -213,13 +234,17 @@ async function refresh() {
     } else {
         try {
             const response = JSON.parse(await Neutralino.storage.getData(`overview-${NL_PID}`));
-            if (response.id === id) overviewData = response.data;
+            if (response.id === id) { overviewData = response.data; overviewVariables = response.variables; }
         } catch { /* Data is unavailable until the main process responds. */ }
         if (!closingEditor && !overviewRequestPending) {
             overviewRequestPending = true;
             void sendMessageToMain('overview-data', { id, pid: Number(NL_PID) }).finally(() => { overviewRequestPending = false; }).catch(() => {});
         }
-        const spec = layoutOverview(layout, overviewData);
+        const spec = layoutOverview(layout, overviewData, false, true);
+        const rows = overviewRows(layout, overviewData, overviewVariables);
+        const content: OverviewContent = { images: layout.images ?? [], parameters: layout.parameters ?? [] };
+        const rowsKey = JSON.stringify([rows, content, layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate]);
+        if (rowsKey !== lastRows) { lastRows = rowsKey; updateOverviewTable?.(rows, highlightOverviewCode(layout), content); }
         if (spec !== lastSpec) { lastSpec = spec; (document.getElementById('spec') as HTMLIFrameElement).srcdoc = currentTheme ? themedSpecification(spec, currentTheme) : spec; }
     }
     if (!openConfirmed && openRequest && /^[a-f0-9-]{36}$/.test(openRequest)) {
@@ -232,6 +257,7 @@ Neutralino.events.on('ready', () => {
     stopThemeWatch = watchClientDesignTheme(state => {
         currentTheme = buildClientTheme(state, id);
         applyDocumentTheme(document, currentTheme);
+        updateOverviewTheme?.(currentTheme);
         lastSpec = undefined;
         void refresh().catch(showError);
     }, showError);

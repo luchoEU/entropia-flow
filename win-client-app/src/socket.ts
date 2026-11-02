@@ -506,7 +506,7 @@ async function pollWindowMessages(): Promise<void> {
                     case 'overview-data':
                         if (operatingMode === 'standalone' && standaloneStream && typeof message.payload?.id === 'string' && Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) {
                             const data = standaloneStream.overviewData(message.payload.id, message.payload.pid);
-                            await Neutralino.storage.setData(`overview-${message.payload.pid}`, JSON.stringify({ id: message.payload.id, data }));
+                            await Neutralino.storage.setData(`overview-${message.payload.pid}`, JSON.stringify({ id: message.payload.id, data, variables: standaloneStream.overviewVariables(message.payload.id) }));
                         }
                         break;
                     case 'overview-closed':

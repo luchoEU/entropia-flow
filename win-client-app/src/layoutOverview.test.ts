@@ -45,4 +45,23 @@ describe('generated layout overview', () => {
         expect(first).toContain('<td>Unavailable</td>');
         expect(unavailable).toContain('<td>Unavailable</td>');
     });
+    it('renders client details safely and identifies missing fields', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { description: 'Description', author: '<Author>', lastModified: 0, roles: ['hunter'], dependencies: [] } as any;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const html = layoutOverview(layout, undefined, false, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(html).toContain('&lt;Author&gt;');
+        expect(html).toContain('hunter');
+        expect(html).toContain('Dependencies');
+        expect(html).toContain('Not specified');
+        expect(html).not.toContain('<Author>');
+    });
+
 });

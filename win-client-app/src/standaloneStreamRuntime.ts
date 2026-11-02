@@ -1,3 +1,4 @@
+import type { OverviewVariable } from '../../chrome-extension/src/stream/overviewVariables';
 import { readClientSettings } from './clientSettings';
 import { writeDebug, clearConversationDebug } from './layoutDebug';
 import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
@@ -17,6 +18,7 @@ interface StreamPublisher {
     setLayoutStyles(styles: Record<string, string>): void;
     describeVariables(layoutId: string): Promise<string>;
     overviewData(layoutId: string): Record<string, any> | undefined;
+    overviewVariables?(layoutId: string): OverviewVariable[] | undefined;
     validateLayout(id: string, layout: StreamSavedLayout): Promise<void>;
     setUsedLayouts(ids: string[]): void;
     setOverviewLayouts?(ids: string[]): void;
@@ -271,6 +273,10 @@ class StandaloneStreamRuntime {
             this.publisher.setOverviewLayouts?.([...new Set(this.overviewConsumers.values())]);
         }
         return this.publisher.overviewData(layoutId);
+    }
+
+    overviewVariables(layoutId: string): OverviewVariable[] | undefined {
+        return this.active ? this.publisher?.overviewVariables?.(layoutId) : undefined;
     }
 
     closeOverview(consumerId: number): void {

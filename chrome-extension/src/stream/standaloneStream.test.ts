@@ -272,4 +272,35 @@ describe('standalone stream publisher', () => {
         expect(clone?.variableRows.length).toBeGreaterThan(0)
     })
 
+    it('keeps each overview local variables separate and supplies common metadata', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        const state = createInitialStreamState()
+        state.layouts.first = { name: 'First', backgroundType: 0, author: '', lastModified: 0, formulaJavaScript: 'var alpha = 7;' }
+        state.layouts.second = { name: 'Second', backgroundType: 0, author: '', lastModified: 0, formulaJavaScript: 'var beta = 9;' }
+        api.loadStreamMock.mockResolvedValue(state)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '/logo.svg', async () => {})
+        await stream.initialize()
+        stream.setOverviewLayouts(['first', 'second'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        const first = stream.overviewVariables('first')!
+        const second = stream.overviewVariables('second')!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'local', name: 'alpha', value: 7 })]))
+        expect(first.some(v => v.name === 'beta')).toBe(false)
+        expect(second).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'local', name: 'beta', value: 9 })]))
+        expect(second.some(v => v.name === 'alpha')).toBe(false)
+        expect(first).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'background', name: 'backDark', description: expect.any(String) })]))
+    })
+
 })

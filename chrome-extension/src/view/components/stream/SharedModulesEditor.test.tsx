@@ -261,7 +261,7 @@ describe('shared formula module screens', () => {
         expect(screen.getByText('uniqueInventoryValue')).toBeTruthy()
         expect(screen.getByText('dep')).toBeTruthy()
         expect(screen.getByText('dep.total')).toBeTruthy()
-        expect(screen.getAllByText('formula').length).toBeGreaterThan(0)
+        expect(screen.getAllByText('local').length).toBeGreaterThan(0)
         expect(screen.getByText('{"total":3}')).toBeTruthy()
     })
 
@@ -283,7 +283,7 @@ describe('shared formula module screens', () => {
         // ============================================================================
         expect(screen.getByText('loot')).toBeTruthy()
         expect(screen.getAllByText('42').length).toBeGreaterThan(0)
-        expect(screen.getAllByText('formula').length).toBeGreaterThan(0)
+        expect(screen.getAllByText('local').length).toBeGreaterThan(0)
     })
 
     it('shows an exported variable from the background stream calculation', async () => {
@@ -315,7 +315,7 @@ describe('shared formula module screens', () => {
         expect(send).toHaveBeenCalledWith('testModule')
         expect(rows.getByText('loot')).toBeTruthy()
         expect(rows.getAllByText('42').length).toBeGreaterThan(0)
-        expect(rows.getAllByText('formula').length).toBeGreaterThan(0)
+        expect(rows.getAllByText('local').length).toBeGreaterThan(0)
         expect(renderData.commonData.testModule).toEqual({ loot: 42 })
     })
 
