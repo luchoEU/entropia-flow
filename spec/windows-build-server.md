@@ -1,5 +1,5 @@
 # Windows Build Server Specification
-**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.0.0 | **Last modified:** 2026-11-01
+**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.0.1 | **Last modified:** 2026-11-02
 
 ## Contract
 
@@ -8,6 +8,7 @@
 - Cancellation of a queued build prevents it from starting. Cancellation of a finished or unknown build reports its actual state without cancelling a later build. Repeated requests are safe.
 - Results distinguish success, failure, cancellation, and cancellation failure or unknown status. The trigger and cancel command must not report a successful cancellation merely because a request was sent or a wait timed out. Match requests and results by build identity so stale files cannot determine a new build's outcome.
 - A cancelled or failed build must not publish a partial package or manifest, or replace the last successful update artifacts. Only a completed successful build may publish its verified outputs. The update server must not expose files while they are being replaced.
+- A new update uses one client version across the package metadata, lockfile, Neutralino configuration, client version constant, and generated update manifest. The manifest's binary URL identifies the package for that same version. Start serving a new update only after the Windows build reports success and those values match; the executable/relay binary version is independent.
 - The isolated build snapshot must provide the Chrome extension dependencies to the Windows client compilation when it imports extension source files, as well as to the separate stream build. Dependency installation must remain isolated from the shared checkout.
 - Cancellation must not stop the Windows VM, the game, the installed client, unrelated processes, or delete source files, account data, or prior successful packages.
 
