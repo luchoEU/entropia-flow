@@ -286,6 +286,7 @@ async function refresh() {
             description: layout.description?.trim() || 'Describe the goal, data to show, and appearance in chat or voice.',
             author: layout.author?.trim() || 'Not specified', lastModified: modified, roles: list(layout.roles),
             dependencies: list(layout.dependencies),
+            resizeMode: layout.resizeMode === 'reflow' ? 'Reflow' : 'Scale',
         }, images: layout.images ?? [] };
         const rowsKey = JSON.stringify([rows, content, layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate]);
         if (rowsKey !== lastRows) { lastRows = rowsKey; updateOverviewTable?.(rows, highlightOverviewCode(layout), content); }

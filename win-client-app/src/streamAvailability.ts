@@ -6,10 +6,12 @@ class StreamStartup {
     private timer?: ReturnType<typeof setTimeout>;
     constructor(private readonly report: (stage: string, failed: boolean) => void, private readonly timeout = 30000) {}
     begin(stage: string): number { const id = ++this.generation; this.stage(id, stage); return id; }
-    stage(id: number, stage: string): void {
+    stage(id: number, stage: string, timeout = true): void {
         if (id !== this.generation) return;
         if (this.timer) clearTimeout(this.timer);
+        this.timer = undefined;
         this.report(stage, false);
+        if (!timeout) return;
         this.timer = setTimeout(() => {
             if (id !== this.generation) return;
             ++this.generation;

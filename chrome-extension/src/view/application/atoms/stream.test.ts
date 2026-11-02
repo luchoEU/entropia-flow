@@ -1,7 +1,31 @@
 import { describe, expect, test } from '@jest/globals'
 import { createStore } from 'jotai'
-import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamVariablesAtom } from './stream'
+import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamVariablesAtom, pushStreamHistoryAtom, undoStreamLayoutAtom, redoStreamLayoutAtom, setStreamLayoutAuthorAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, setStreamResizeModeAtom } from './stream'
 import { favoritesAtom } from './role'
+
+describe('layout information history', () => {
+  test('restores model changes to author, roles, dependencies and resize mode', () => {
+    // ARRANGE
+    const store = createStore()
+    const state = store.get(streamInAtom)
+    const layout = { name: 'Editable', author: 'Before', lastModified: 0, roles: ['hunter'], dependencies: ['one'], resizeMode: 'scale' as const }
+    store.set(streamInAtom, { ...state, layouts: { ...state.layouts, editable: layout } })
+    store.set(pushStreamHistoryAtom, 'editable', { ...layout })
+    // ACT
+    store.set(setStreamLayoutAuthorAtom, 'editable', 'After')
+    store.set(setStreamRolesAtom, 'editable', ['miner'])
+    store.set(setStreamLayoutDependenciesAtom, 'editable', ['two'])
+    store.set(setStreamResizeModeAtom, 'editable', 'reflow')
+    store.set(undoStreamLayoutAtom, 'editable')
+    const undone = store.get(streamInAtom).layouts.editable
+    store.set(redoStreamLayoutAtom, 'editable')
+    const redone = store.get(streamInAtom).layouts.editable
+    // ASSERT
+    expect(undone).toMatchObject({ author: 'Before', roles: ['hunter'], dependencies: ['one'], resizeMode: 'scale' })
+    expect(redone).toMatchObject({ author: 'After', roles: ['miner'], dependencies: ['two'], resizeMode: 'reflow' })
+    expect(store.get(streamInAtom).defaultAuthor).toBe(state.defaultAuthor)
+  })
+})
 
 describe('stream startup layout merge', () => {
   test('preserves the star while using the current builtin definition', () => {

@@ -3,14 +3,15 @@ import type { DesignSystem } from './overlayDesignSystems';
 
 /** Construct the standalone layout editing prompt without legacy authored specifications. */
 export function buildStandaloneLayoutPrompt(layout: StreamSavedLayout, variableTypes: string, design?: DesignSystem): string {
-    const { specification: _legacy, ...currentLayout } = layout as typeof layout & { specification?: unknown };
+    const { specification: _legacy, ...savedLayout } = layout as typeof layout & { specification?: unknown };
+    const currentLayout = { ...savedLayout, resizeMode: savedLayout.resizeMode ?? 'scale' };
     return `You help create Entropia Flow overlay layouts. Develop the overlay and its description. Ask about important unknowns.
 Use the available variable names and types below, and never assume values that are not provided:
 ${variableTypes || '(No variable descriptions available.)'}
 Selected design system reusable markup: ${JSON.stringify(design ? { exampleMarkup: design.exampleMarkup, css: design.css, palettes: design.palettes } : null)}
 Use the shared component markup and CSS, adapting examples as needed. Keep custom component styles in the layout CSS when needed.
 Current layout: ${JSON.stringify(currentLayout)}
-Return only JSON with an explanation string and optionally changes containing name, description, formulaJavaScript, htmlTemplate or cssTemplate strings, roles or dependencies string arrays, or images arrays of {id, name, value, description?}. Give new entries unique numeric IDs. Omit unchanged fields.
+Return only JSON with an explanation string and optionally changes containing name, description, author, formulaJavaScript, htmlTemplate or cssTemplate strings, roles or dependencies string arrays, resizeMode ("scale" or "reflow"), or images arrays of {id, name, value, description?}. Scale preserves aspect ratio and zooms the whole layout; Reflow permits independent width and height and arranges content in the available space. Missing resizeMode means scale. Give new entries unique numeric IDs. Omit unchanged fields.
 If the user asks to undo or redo, return {"explanation":"...", "action":"undo"} or {"explanation":"...", "action":"redo"}, without changes.
 Audio and video must start only on user activation; do not use autoplay. HTML and CSS are Mustache templates. Do not change the selected background. For new layout JavaScript, use a top-level return object, such as \`const helper = 2; return { total: helper };\`: only its properties are exposed as calculated template variables and helpers remain private. Common variables and image.name remain available separately. Refer to saved images in templates as {{image.name}}; legacy {{img.name}} remains compatible. Existing code without a top-level return uses legacy automatic exports: preserve all values used by its templates unless you update code and references coherently.`;
 }

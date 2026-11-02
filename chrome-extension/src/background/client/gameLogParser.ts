@@ -120,9 +120,9 @@ const enhancerBroken = /Your enhancer (.+) on your (.*) broke. You have (\d+) en
 
 class GameLogParser {
     private _serial: number = 1
-    public onLines: ((lines: GameLogLine[]) => void) | undefined
+    public onLines: ((lines: GameLogLine[]) => void | Promise<void>) | undefined
 
-    public async onMessage(msg: string): Promise<void> {
+    public async onMessage(msg: string): Promise<boolean> {
         const lines = msg.split('\n')
         const parsedLines: GameLogLine[] = []
         for (const line of lines) {
@@ -130,7 +130,8 @@ class GameLogParser {
             if (parsedLine)
                 parsedLines.push(parsedLine)
         }
-        this.onLines?.(parsedLines)
+        await this.onLines?.(parsedLines)
+        return parsedLines.length > 0
     }
 
     private parseLine(msg: string): GameLogLine | undefined {

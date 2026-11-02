@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'bun:test';
 import { StandaloneLayoutAgent } from './standaloneLayoutAgent';
+import { buildStandaloneLayoutPrompt } from './standaloneLayoutPrompt';
 
 describe('standalone layout agent', () => {
+    it('provides the editable information and default resize mode to the model', () => {
+        // ARRANGE
+        const layout = { name: 'Example', author: 'Author', lastModified: 1, description: 'Goal', roles: ['hunter'], dependencies: ['inventoryChanges'] };
+        // ACT
+        const prompt = buildStandaloneLayoutPrompt(layout, '');
+        // ASSERT
+        for (const field of ['description', 'author', 'roles', 'dependencies', 'resizeMode']) expect(prompt).toContain(field);
+        expect(prompt).toContain('"resizeMode":"scale"');
+        expect(prompt).toContain('"reflow"');
+    });
     it('applies one completed result and routes conversational undo to history', async () => {
         // ============================================================================
         // ARRANGE

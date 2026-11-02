@@ -73,7 +73,7 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
         if (!layout) return ''
         const common = streamRenderData.commonData
         const local = streamRenderData.layoutData[layoutId]
-        return layoutOverview(layout, local ? { ...common, ...local, img: { ...common?.img as object, ...local.img as object } } : common)
+        return layoutOverview(layout, local ? { ...common, ...local, img: { ...common?.img as object, ...local.img as object } } : common, true, true)
     }, [layout, layoutId, streamRenderData])
     const advanced = streamIn.advanced
     const showingLayoutId = streamUi.showingLayoutId

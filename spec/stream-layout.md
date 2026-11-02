@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 3.6.0 | **Last modified:** 2026-11-01
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 4.0.0 | **Last modified:** 2026-11-02
 
 ## Purpose
 
@@ -15,6 +15,7 @@ A definition has an internal identifier that is not presented to users. Its save
 | `author` | string | Layout author. |
 | `lastModified` | number | Last-modified timestamp. |
 | `description` | string, optional | Short description of the layout. |
+| Resize mode | mode | Definition-level choice of Scale or Reflow. |
 | `roles` | string array, optional | Roles associated with the layout. |
 | `dependencies` | string array, optional | IDs of shared formula modules used by the layout. |
 | `builtinDataSources` | string array, optional | Built-in data dependencies retained by cloned and exported layouts; `commonVariables` provides the Variables layout's live rows. |
@@ -69,6 +70,19 @@ Each overlay window's top controls include an **Open layout Definition** button 
 ![Black android-head agent icon](../win-client-app/resources/img/agent.svg)
 
 A user-resized overlay keeps its chosen size during redraws and restores it after minimization and window restoration. The layout menu expands or contracts its content to the available size when manually resized, including its trash view. Automatic content sizing remains in effect until the user resizes the window. Existing position and screen-boundary behavior remains in effect.
+
+Each layout definition has a resize mode. Show its name as read-only layout information inside the Definition's collapsible **Information** section. Do not display it elsewhere or present a resize-mode selector or another direct user control. A user can request changes through the layout editing model for an editable definition; a read-only definition cannot be changed.
+
+| Mode | Overlay resizing behavior |
+| --- | --- |
+| **Scale** | Preserve the layout's aspect ratio and zoom the whole layout together as the overlay is resized. |
+| **Reflow** | Allow width and height to change independently and let the content arrange itself in the available space. |
+
+Persist the mode with the definition and preserve it across cloning, export, import, and restoration. Multiple overlays using one definition share its mode while retaining independent geometry. A mode change updates open overlays without resetting their state or content. Preserve authored templates, interactions, and existing screen-boundary behavior. Verify both modes, changes requested through the editing model, read-only presentation, multiple overlays, and restored and imported layouts on supported desktop platforms.
+
+Existing definitions and imports without a saved mode use **Scale**. New definitions also default to **Scale** until changed.
+
+The layout editing model receives the current definition and can understand and update its description, author, roles, dependencies, and resize mode as well as the existing editable layout content. Validate returned changes, retain unchanged fields, and apply the existing read-only, history, error, and live-overlay update behavior. The model understands the Scale and Reflow behaviors and the default for a missing mode. These requirements apply to the standalone and extension editing flows.
 
 Layout-local search fields retain their query, focus, and caret when the same overlay redraws, without transferring that state to another layout or window.
 

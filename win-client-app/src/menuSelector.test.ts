@@ -2,6 +2,39 @@ import { describe, expect, it } from 'bun:test';
 import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction } from './menuLayout';
 
 describe('layout menu rendering', () => {
+    it('renders Scale and Reflow using the requested overlay dimensions', async () => {
+        // ARRANGE
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 400 });
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 200 });
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Example', htmlTemplate: '<div>Content</div>', cssTemplate: '', backgroundType: 0 };
+            // ACT
+            const scaled = await render({ viewId: 'scale-test', data: {}, layout } as any, () => {}, 1, undefined, undefined, { width: 800, height: 200 }, { width: 400, height: 200 });
+            const transform = document.querySelector<HTMLElement>('.layout-root')!.style.transform;
+            const reflow = await render({ viewId: 'reflow-test', data: {}, layout: { ...layout, resizeMode: 'reflow' } } as any, () => {}, 1, undefined, undefined, { width: 250, height: 350 });
+            const root = document.querySelector<HTMLElement>('.layout-root')!;
+            // ASSERT
+            expect(scaled).toEqual({ width: 800, height: 400 });
+            expect(transform).toBe('scale(2)');
+            expect(reflow).toEqual({ width: 250, height: 350 });
+            expect(root.style.width).toBe('250px');
+            expect(root.style.height).toBe('350px');
+            expect(root.style.overflow).toBe('auto');
+            expect(root.style.transform).toBe('');
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
     it('renders standalone layout choices without management actions', () => {
         // ============================================================================
         // ARRANGE

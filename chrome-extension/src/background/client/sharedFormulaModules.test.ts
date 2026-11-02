@@ -52,6 +52,18 @@ describe('shared formula modules', () => {
         if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, writable: true, value: (value: unknown) => deserialize(serialize(value)) })
     })
     afterAll(() => { if (!originalClone) delete (globalThis as any).structuredClone })
+    it('lets a standalone calculation finish without an elapsed-time deadline', async () => {
+        // ARRANGE
+        const restoreWorker = installInventoryWorker()
+        const modules: SharedFormulaModule[] = [{ id: 'result', name: 'Result', dependencies: [], source: 'var value = 42;' }]
+        // ACT
+        let result
+        try { result = await evaluateSharedModulesAsync(modules, {}, new Map(), undefined, { trustedPlainContext: true, timeoutMs: Infinity }) }
+        finally { restoreWorker() }
+        // ASSERT
+        expect(result.errors).toEqual({})
+        expect(result.outputs.result).toMatchObject({ value: 42 })
+    })
     it('uses the worker for a large inventory when game-log globals contain optional fields and shared events', async () => {
         // ============================================================================
         // ARRANGE
@@ -591,6 +603,42 @@ describe('shared formula modules', () => {
         expect(excluded.outputs.inventoryChanges).toMatchObject({ deltaNoMarkup: 0 })
         expect(markedUp.outputs.inventoryChanges).toMatchObject({ deltaWithMarkup: 2 })
         expect(changedHistory.outputs.inventoryChanges).toMatchObject({ deltaNoMarkup: 2 })
+    })
+
+    it('reuses the default result for safe aliased images and unavailable inventory inputs', async () => {
+        // ARRANGE
+        const cache = new Map()
+        const images = { logo: 'logo' }
+        const common = { inventoryHistory: [], inventorySessionBoundary: undefined, inventorySessionSettings: undefined, inventoryMarkups: undefined, img: images, image: images, clock: 1 }
+        const calls: string[] = []
+        const trace = (event: string) => calls.push(event)
+        // ACT
+        const first = await evaluateSharedModulesAsync(initialSharedModules(), common, cache, trace, { trustedPlainContext: true })
+        const second = await evaluateSharedModulesAsync(initialSharedModules(), { ...common, clock: 2 }, cache, trace, { trustedPlainContext: true })
+        const nullInput = await evaluateSharedModulesAsync(initialSharedModules(), { ...common, inventorySessionBoundary: null }, cache, trace, { trustedPlainContext: true })
+        // ASSERT
+        expect(second).toEqual(first)
+        expect(calls.filter(event => event === 'start')).toHaveLength(2)
+        expect(nullInput).toEqual(await evaluateSharedModulesAsync(initialSharedModules(), { ...common, inventorySessionBoundary: null }))
+    })
+
+    it('ignores log-only entry contents in the inventory cache while preserving their positions', async () => {
+        // ARRANGE
+        const cache = new Map()
+        const entry = (date: number) => ({ meta: { date }, log: { class: 'info', message: 'No data' } })
+        const snapshot = (date: number, quantity: string) => ({ meta: { date }, itemlist: [{ id: '1', n: 'Ore', q: quantity, v: quantity, c: 'CARRIED' }] })
+        const history = [snapshot(1, '1'), entry(2), snapshot(3, '2')]
+        const common = { inventoryHistory: history, inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const calls: string[] = []
+        const trace = (event: string) => calls.push(event)
+        // ACT
+        const first = await evaluateSharedModulesAsync(initialSharedModules(), common, cache, trace, { trustedPlainContext: true })
+        const changedLog = await evaluateSharedModulesAsync(initialSharedModules(), { ...common, inventoryHistory: [history[0], entry(99), history[2]] }, cache, trace, { trustedPlainContext: true })
+        const removedLog = await evaluateSharedModulesAsync(initialSharedModules(), { ...common, inventoryHistory: [history[0], history[2]] }, cache, trace, { trustedPlainContext: true })
+        // ASSERT
+        expect(changedLog).toEqual(first)
+        expect(calls.filter(event => event === 'start')).toHaveLength(2)
+        expect(removedLog).toEqual(await evaluateSharedModulesAsync(initialSharedModules(), { ...common, inventoryHistory: [history[0], history[2]] }))
     })
 
     it('keeps evaluations of the same source isolated across inputs', async () => {

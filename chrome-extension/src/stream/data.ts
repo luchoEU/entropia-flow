@@ -28,6 +28,8 @@ type StreamComputedVariable = (StreamUserImageVariable | StreamStateVariable) & 
     moduleId?: string
 }
 
+type LayoutResizeMode = 'scale' | 'reflow'
+
 interface StreamRenderLayout {
     name: string,
     backgroundType: number // BackgroundType
@@ -36,6 +38,7 @@ interface StreamRenderLayout {
     description?: string
     roles?: string[]
     readonly?: boolean
+    resizeMode?: LayoutResizeMode
 }
 
 interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly' | 'backgroundType'> {
@@ -71,6 +74,7 @@ interface StreamExportLayout {
     htmlTemplate?: string
     cssTemplate?: string
     description?: string
+    resizeMode?: LayoutResizeMode
     roles?: string[]
     images?: { name: string, value: string, description?: string }[]
     readonly?: boolean

@@ -71,6 +71,7 @@ let _screensVer = 0;
 let _screensData: ScreenData = {};
 let _ocrVer = 0;
 let _settingsVer = 0;
+let _accountVer = 0;
 let _settingsData: SettingsData = {};
 let _streamVer = 0;
 let _streamData: StreamData = {};
@@ -118,9 +119,10 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         loadStreamLibrary,
         new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')),
         new StandaloneStorage(nativeStorage, avatar ?? 'signed-out'),
-        async delta => {
+        async (delta, events) => {
             if (exiting || generation !== streamGeneration) return;
             _streamData = applyDelta(_streamData, delta);
+            if (events?.length) (_streamData as any).__logTiming = { generation, events };
             const started = performance.now();
             try { await sendDataToWindow('stream', ++_streamVer, _streamData); }
             finally { recordLayoutTiming('stream.publish', performance.now() - started); }
@@ -140,7 +142,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             return createDesignGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash')(system, messages, input, signal);
         },
         viewSettings,
-        stage => { if (generation === streamGeneration) streamStartup.stage(attempt, stage); },
+        stage => { if (generation === streamGeneration) streamStartup.stage(attempt, stage, stage !== 'Calculating and publishing stream data'); },
         stage => { if (generation === streamGeneration) streamFailed(stage); },
         (stage, event, index) => { if (generation === streamGeneration) recordStreamOperation(stage, event, index); },
     );
@@ -269,7 +271,7 @@ async function connectWebSocket() {
             case 'log':
                 if (operatingMode === 'standalone' && typeof message.data === 'string') {
                     recordLayoutTiming('log.received', 0);
-                    void standaloneStream?.command('log', message.data)
+                    void standaloneStream?.command('log', message.data, Date.now())
                         .catch(error => console.error('Standalone game log processing failed', error));
                 }
                 break;
@@ -699,6 +701,8 @@ const Socket = {
                         _settingsData.account = state;
                         standaloneStream?.setAccountState(state);
                         Tray.setAccountState(state);
+                        const { status, monitoring, avatar, nextRefreshAt, message } = state;
+                        void sendDataToWindow('standalone-account', ++_accountVer, { status, monitoring, avatar, nextRefreshAt, message });
                         void sendDataToWindow('settings', ++_settingsVer, _settingsData);
                     },
                 });

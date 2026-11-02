@@ -125,6 +125,7 @@ class StandaloneStreamStorage {
         const data = JSON.parse(content) as StreamExportLayout;
         if (!data || data.schema !== 2 || ['parameters', 'state', 'backgroundType'].some(key => Object.prototype.hasOwnProperty.call(data, key)) || typeof data.name !== 'string' || typeof data.author !== 'string' || typeof data.lastModified !== 'number' || !Number.isFinite(data.lastModified)) throw new Error('Invalid or unsupported layout file');
         for (const key of ['description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
+        if (data.resizeMode !== undefined && data.resizeMode !== 'scale' && data.resizeMode !== 'reflow') throw new Error('Invalid resize mode');
         for (const list of [data.roles, data.dependencies, data.favoriteRoles]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
         for (const flag of [data.readonly, data.stared]) if (flag !== undefined && typeof flag !== 'boolean') throw new Error('Invalid layout flag');
         if (data.builtinDataSources !== undefined && (!Array.isArray(data.builtinDataSources) || data.builtinDataSources.some(item => item !== 'commonVariables'))) throw new Error('Invalid built-in data source');
@@ -231,13 +232,16 @@ class StandaloneStreamStorage {
     }
 
     private editableSnapshot(layout: StreamSavedLayout): Partial<StreamSavedLayout> {
-        const { name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images } = layout;
-        return structuredClone({ name, description, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images });
+        const { name, description, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, resizeMode } = layout;
+        return structuredClone({ name, description, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, resizeMode: resizeMode ?? 'scale' });
     }
 
     private restoreSnapshot(layout: StreamSavedLayout, snapshot: Partial<StreamSavedLayout>): void {
-        const keys = ['name', 'description', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images'] as const;
-        for (const key of keys) (layout as any)[key] = structuredClone(snapshot[key]);
+        const keys = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode'] as const;
+        for (const key of keys) {
+            if ((key === 'author' || key === 'resizeMode') && !Object.prototype.hasOwnProperty.call(snapshot, key)) continue;
+            (layout as any)[key] = structuredClone(snapshot[key]);
+        }
     }
 
     async applyLayoutResult(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean = () => true): Promise<void> { return this.mutate(() => this.applyLayoutResultUnlocked(id, changes, current)); }
@@ -247,13 +251,15 @@ class StandaloneStreamStorage {
         const layout = stream.layouts[id];
         if (!layout || layout.readonly) throw new Error('Layout is missing or read-only');
         if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('Invalid layout result');
-        const textFields = ['name', 'description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'];
+        const textFields = ['name', 'description', 'author', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'];
         const listFields = ['roles', 'dependencies'];
         for (const [key, value] of Object.entries(changes)) {
             if (textFields.includes(key)) {
-                if (value !== undefined && typeof value !== 'string') throw new Error(`Invalid ${key}`);
+                if ((key === 'author' && typeof value !== 'string') || (value !== undefined && typeof value !== 'string')) throw new Error(`Invalid ${key}`);
             } else if (listFields.includes(key)) {
                 if (value !== undefined && (!Array.isArray(value) || value.some(item => typeof item !== 'string'))) throw new Error(`Invalid ${key}`);
+            } else if (key === 'resizeMode') {
+                if (value !== 'scale' && value !== 'reflow') throw new Error('Invalid resize mode');
             } else if (key === 'images') {
                 if (value !== undefined && (!Array.isArray(value) || value.some(item => !item || typeof item.id !== 'number' || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error(`Invalid ${key}`);
             } else throw new Error(`Cannot change ${key} as part of a layout result`);

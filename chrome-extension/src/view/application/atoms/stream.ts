@@ -375,6 +375,22 @@ export const setStreamDescriptionAtom = atom(
   }
 )
 
+export const setStreamResizeModeAtom = atom(
+  null,
+  (get, set, layoutId: string, resizeMode: 'scale' | 'reflow') => {
+    const stateIn = get(streamInAtom)
+    set(streamInAtom, _changeLayoutInState(stateIn, layoutId, { resizeMode }))
+  }
+)
+
+export const setStreamLayoutAuthorAtom = atom(
+  null,
+  (get, set, layoutId: string, author: string) => {
+    const stateIn = get(streamInAtom)
+    set(streamInAtom, _changeLayoutInState(stateIn, layoutId, { author }))
+  }
+)
+
 export const setStreamRolesAtom = atom(
   null,
   (get, set, layoutId: string, roles: string[]) => {
@@ -520,6 +536,10 @@ export interface StreamLayoutSnapshot {
   cssTemplate?: string
   images?: StreamUserImageVariable[]
   description?: string
+  author?: string
+  roles?: string[]
+  dependencies?: string[]
+  resizeMode?: 'scale' | 'reflow'
 }
 
 interface StreamLayoutHistoryState {
@@ -568,6 +588,10 @@ export const undoStreamLayoutAtom = atom(
       cssTemplate: layout.cssTemplate,
       images: layout.images ? [...layout.images] : undefined,
       description: layout.description,
+      author: layout.author,
+      roles: layout.roles,
+      dependencies: layout.dependencies,
+      resizeMode: layout.resizeMode,
     }
 
     const previousSnapshot = entry.past[entry.past.length - 1]
@@ -579,6 +603,10 @@ export const undoStreamLayoutAtom = atom(
       cssTemplate: previousSnapshot.cssTemplate,
       images: previousSnapshot.images ? [...previousSnapshot.images] : undefined,
       description: previousSnapshot.description,
+      ...(Object.prototype.hasOwnProperty.call(previousSnapshot, 'author') ? { author: previousSnapshot.author } : {}),
+      ...(Object.prototype.hasOwnProperty.call(previousSnapshot, 'roles') ? { roles: previousSnapshot.roles } : {}),
+      ...(Object.prototype.hasOwnProperty.call(previousSnapshot, 'dependencies') ? { dependencies: previousSnapshot.dependencies } : {}),
+      ...(Object.prototype.hasOwnProperty.call(previousSnapshot, 'resizeMode') ? { resizeMode: previousSnapshot.resizeMode } : {}),
     }))
 
     // Update history stacks
@@ -610,6 +638,10 @@ export const redoStreamLayoutAtom = atom(
       cssTemplate: layout.cssTemplate,
       images: layout.images ? [...layout.images] : undefined,
       description: layout.description,
+      author: layout.author,
+      roles: layout.roles,
+      dependencies: layout.dependencies,
+      resizeMode: layout.resizeMode,
     }
 
     const nextSnapshot = entry.future[0]
@@ -621,6 +653,10 @@ export const redoStreamLayoutAtom = atom(
       cssTemplate: nextSnapshot.cssTemplate,
       images: nextSnapshot.images ? [...nextSnapshot.images] : undefined,
       description: nextSnapshot.description,
+      ...(Object.prototype.hasOwnProperty.call(nextSnapshot, 'author') ? { author: nextSnapshot.author } : {}),
+      ...(Object.prototype.hasOwnProperty.call(nextSnapshot, 'roles') ? { roles: nextSnapshot.roles } : {}),
+      ...(Object.prototype.hasOwnProperty.call(nextSnapshot, 'dependencies') ? { dependencies: nextSnapshot.dependencies } : {}),
+      ...(Object.prototype.hasOwnProperty.call(nextSnapshot, 'resizeMode') ? { resizeMode: nextSnapshot.resizeMode } : {}),
     }))
 
     // Update history stacks

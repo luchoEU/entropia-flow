@@ -5,6 +5,18 @@ const ready = { layouts: { hunt: { name: 'Hunt' } } };
 const standaloneSettings = { ws: { port: 1, uri: 'ws://example', clientStatus: 'Connected', extensionStatus: 'Not used in standalone mode' } };
 
 describe('stream window availability', () => {
+    it('does not time out an in-progress startup calculation', async () => {
+        // ARRANGE
+        const reports: string[] = [];
+        const startup = new StreamStartup((stage, failed) => reports.push(`${stage}:${failed}`), 10);
+        const attempt = startup.begin('Preparing');
+        // ACT
+        startup.stage(attempt, 'Calculating', false);
+        await new Promise(resolve => setTimeout(resolve, 30));
+        startup.finish(attempt);
+        // ASSERT
+        expect(reports).toEqual(['Preparing:false', 'Calculating:false']);
+    });
     it('reports the stalled stage and ignores timers from older attempts', async () => {
         // ============================================================================
         // ARRANGE

@@ -6,6 +6,17 @@ import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
 
 describe('default stream layouts', () => {
+    it('defaults legacy definitions to Scale and preserves Reflow through export and import', () => {
+        // ARRANGE
+        const legacy = { name: 'Old', author: '', lastModified: 0 }
+        const reflow = { ...legacy, resizeMode: 'reflow' as const }
+        // ACT
+        const oldExport = savedToExportLayout(legacy)
+        const roundTrip = exportToSavedLayout(savedToExportLayout(reflow))
+        // ASSERT
+        expect(oldExport.resizeMode).toBe('scale')
+        expect(roundTrip.resizeMode).toBe('reflow')
+    })
     it('round-trips a minimal definition and its role flags through the import schema', () => {
         // ARRANGE
         const layout = { name: 'Minimal', author: 'Author', lastModified: 1, readonly: true, stared: true } as any

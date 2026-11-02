@@ -48,6 +48,7 @@ const savedToRenderLayout = (layout: StreamSavedLayout): StreamRenderLayout => (
     cssTemplate: layout.cssTemplate,
     description: layout.description,
     roles: layout.roles,
+    resizeMode: layout.resizeMode ?? 'scale',
 })
 
 const copyDefinition = (layout: Omit<StreamCommonLayout, 'backgroundType'>): Omit<StreamCommonLayout, 'backgroundType'> => ({
@@ -55,6 +56,7 @@ const copyDefinition = (layout: Omit<StreamCommonLayout, 'backgroundType'>): Omi
     formulaJavaScript: layout.formulaJavaScript, dependencies: layout.dependencies,
     builtinDataSources: layout.builtinDataSources, htmlTemplate: layout.htmlTemplate,
     cssTemplate: layout.cssTemplate, description: layout.description, roles: layout.roles,
+    resizeMode: layout.resizeMode ?? 'scale',
 })
 
 export {

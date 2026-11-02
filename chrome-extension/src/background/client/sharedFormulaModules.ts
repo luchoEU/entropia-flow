@@ -58,14 +58,14 @@ async function executeModuleWorker(code: string, context: StreamRenderObject, op
         const finish = (error?: Error, value?: Record<string, unknown>) => {
             if (settled) return
             settled = true
-            clearTimeout(timer)
+            if (timer !== undefined) clearTimeout(timer)
             options.signal?.removeEventListener('abort', abort)
             worker.terminate()
             if (error) reject(error)
             else resolve(value!)
         }
         const abort = () => finish(new DOMException('Stream calculation cancelled', 'AbortError'))
-        const timer = setTimeout(() => finish(new Error('Module execution time limit exceeded')), remaining)
+        const timer = Number.isFinite(remaining) ? setTimeout(() => finish(new Error('Module execution time limit exceeded')), remaining) : undefined
         options.signal?.addEventListener('abort', abort, { once: true })
         worker.onmessage = event => {
             if (performance.now() - started >= (options.timeoutMs ?? 10000)) finish(new Error('Module execution time limit exceeded'))
@@ -254,13 +254,28 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                         const locale = JSON.stringify(Intl.Collator().resolvedOptions())
                         // Dynamic-global loading converts the entire context. Only skip
                         // that work when conversion cannot invoke getters or host code.
-                        if (dataSnapshot(context) !== undefined) inventorySnapshot = dataSnapshot([context.inventoryHistory, context.inventorySessionBoundary, context.inventorySessionSettings, context.inventoryMarkups, globals, locale])
+                        const input = (value: unknown) => value === undefined ? [false] : [true, value]
+                        if (dataSnapshot(context, true) !== undefined) {
+                            // The bundled comparison skips log entries but uses their indexes.
+                            // Keep each position while excluding fields it never reads.
+                            const history = Array.isArray(context.inventoryHistory)
+                                ? context.inventoryHistory.map((entry: any) => entry && entry.log !== undefined ? [false] : [true, entry])
+                                : context.inventoryHistory
+                            inventorySnapshot = dataSnapshot([
+                                input(history), input(context.inventorySessionBoundary),
+                                input(context.inventorySessionSettings), input(context.inventoryMarkups), globals, locale
+                            ])
+                            if (inventorySnapshot === undefined) try { options.timing?.('module.cache.inputs', 0) } catch { /* Optional diagnostics. */ }
+                        } else try { options.timing?.('module.cache.context', 0) } catch { /* Optional diagnostics. */ }
                     } catch { /* Skip caching if locale is unavailable. */ }
                 }
                 const key = cache && defaultFormula && inventorySnapshot !== undefined
                     ? JSON.stringify(['default', inventorySnapshot])
                     : customSnapshot === undefined ? undefined : JSON.stringify(['custom', module.source, module.dependencies, customSnapshot])
                 const cached = key === undefined ? undefined : cache?.get(id)
+                if (defaultFormula) {
+                    try { options.timing?.(key === undefined ? 'module.cache.unavailable' : cached?.key === key ? 'module.cache.hit' : 'module.cache.miss', 0) } catch { /* Optional diagnostics. */ }
+                }
                 if (cached && cached.key === key) {
                     outputs[id] = JSON.parse(cached.value)
                     visiting.pop()
@@ -294,10 +309,14 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 const legacy = values.output
                 outputs[id] = legacy && typeof legacy === 'object' && !Array.isArray(legacy) ? legacy : values
                 const saved = cache && key !== undefined ? dataSnapshot(outputs[id]) : undefined
+                if (defaultFormula && key !== undefined && saved === undefined) {
+                    try { options.timing?.('module.cache.output-unavailable', 0) } catch { /* Optional diagnostics. */ }
+                }
                 if (cache && key !== undefined && saved !== undefined) cache.set(id, { key, value: saved })
                 else cache?.delete(id)
             } catch (error) {
                 if (options.signal?.aborted) throw error
+                try { options.timing?.('module.error', 0) } catch { /* Optional diagnostics. */ }
                 errors[id] = `Module ${module.name} (${id}) failed: ${error instanceof Error ? error.message : String(error)}`
             }
         }

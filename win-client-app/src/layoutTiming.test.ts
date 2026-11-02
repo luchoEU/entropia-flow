@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'bun:test';
-import { LayoutTiming } from './layoutTiming';
+import { LayoutTiming, LogEventTiming } from './layoutTiming';
 
 describe('standalone layout timing', () => {
+    it('correlates only events processed before a calculation and does not repeat them', () => {
+        // ARRANGE
+        const timing = new LogEventTiming();
+        const first = timing.received(1000);
+        const later = timing.received(1100);
+        timing.processed(first);
+        // ACT
+        const calculation = timing.beginCalculation();
+        timing.processed(later);
+        const published = timing.published(calculation);
+        const next = timing.published(timing.beginCalculation());
+        // ASSERT
+        expect(published).toEqual([{ id: first, receivedAt: 1000 }]);
+        expect(next).toEqual([{ id: later, receivedAt: 1100 }]);
+        expect(timing.published(timing.beginCalculation())).toEqual([]);
+    });
     it('keeps a bounded trace of sanitized operation starts and completions', async () => {
         // ============================================================================
         // ARRANGE

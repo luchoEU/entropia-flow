@@ -60,6 +60,8 @@ describe('generated layout overview', () => {
         expect(html).toContain('&lt;Author&gt;');
         expect(html).toContain('hunter');
         expect(html).toContain('Dependencies');
+        expect(html).toContain('<dt>Resize mode</dt><dd>Scale</dd>');
+        expect(layoutOverview({ ...layout, resizeMode: 'reflow' }, undefined, false, true)).toContain('<dt>Resize mode</dt><dd>Reflow</dd>');
         expect(html).toContain('Not specified');
         expect(html).not.toContain('<Author>');
     });

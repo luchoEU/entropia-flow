@@ -13,6 +13,25 @@ import { applyDelta } from './delta'
 import { renderHtmlTemplate } from './template'
 
 describe('standalone stream publisher', () => {
+    it('recalculates processed log data without waiting for the history notification debounce', async () => {
+        // ARRANGE
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue({ layouts: { loot: { name: 'Loot', author: '', lastModified: 0, backgroundType: 0, htmlTemplate: '{{loot}}' } } })
+        let published: any = {}
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { published = applyDelta(published, delta) })
+        await stream.initialize()
+        stream.setUsedLayouts(['loot'])
+        await stream.tick(0)
+        // ACT
+        await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Shrapnel x (10) Value: 2.33 PED')
+        const calculated = await stream.tick(1)
+        // ASSERT
+        expect(calculated).toBe(true)
+        expect(published.commonData.loot).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Shrapnel', quantity: 10 })]))
+    })
     it('publishes live account status and clears the avatar on sign-out', async () => {
         // ARRANGE
         const now = jest.spyOn(Date, 'now').mockReturnValue(5000)

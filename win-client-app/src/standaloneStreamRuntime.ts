@@ -8,7 +8,7 @@ import { StandaloneDesignAgent, type GenerateDesign } from './standaloneDesignAg
 import type { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneLayoutAgent, type GenerateLayout } from './standaloneLayoutAgent';
 import { decodeHTML } from '../../chrome-extension/src/common/html';
-import { recordLayoutTiming } from './layoutTiming';
+import { recordLayoutTiming, LogEventTiming, type LogTimingEvent } from './layoutTiming';
 import type { CountdownState } from './accountRefreshCountdown';
 type StandaloneAccountStatus = CountdownState & { message?: string };
 
@@ -33,7 +33,7 @@ interface StreamPublisher {
     changeOverlayState?(id: string, key: string, value: unknown): Promise<void>;
     setOverlayBackground?(id: string, background: number): Promise<void>;
     resetSession(): Promise<void>;
-    onGameLog(message: string): Promise<void>;
+    onGameLog(message: string): Promise<boolean | void>;
 }
 
 interface StreamLibrary {
@@ -60,6 +60,10 @@ class StandaloneStreamRuntime {
     private publisher?: StreamPublisher;
     private timer?: ReturnType<typeof setInterval>;
     private tickPending?: Promise<void>;
+    private logCalculation?: Promise<void>;
+    private logRevision = 0;
+    private readonly logTiming = new LogEventTiming();
+    private calculationEvents: LogTimingEvent[] = [];
     private resettingSession = false;
     private active = false;
     private generation = 0;
@@ -76,7 +80,7 @@ class StandaloneStreamRuntime {
         private readonly load: () => Promise<StreamLibrary>,
         private readonly api: StandaloneStreamStorage,
         private readonly inventory: StandaloneStorage,
-        private readonly publish: (delta: any) => Promise<void>,
+        private readonly publish: (delta: any, events?: LogTimingEvent[]) => Promise<void>,
         private readonly inventoryManager?: unknown,
         private readonly generateLayout?: GenerateLayout,
         private readonly designSystems?: OverlayDesignSystems,
@@ -98,7 +102,10 @@ class StandaloneStreamRuntime {
         if (!this.active || generation !== this.generation) return;
         this.publisher = library.createStandaloneStream(this.api, this.inventory, async delta => {
             if (!this.active || generation !== this.generation) return;
-            await this.publish(delta);
+            const events = this.calculationEvents;
+            await this.publish(delta, events);
+            this.logTiming.published(events);
+            this.calculationEvents = [];
             if (this.active && generation === this.generation) this.firstPublished = true;
         }, this.inventoryManager, this.viewSettings, (stage, duration) => {
             if (this.active && generation === this.generation) recordLayoutTiming(stage, duration);
@@ -130,7 +137,7 @@ class StandaloneStreamRuntime {
         if (this.active && this.statusReady) void this.tick();
     }
 
-    async command(type: string, payload: any): Promise<boolean> {
+    async command(type: string, payload: any, receivedAt = Date.now()): Promise<boolean> {
         if (!this.active || !this.publisher) return false;
         switch (type) {
             case 'layout-agent-message':
@@ -201,7 +208,17 @@ class StandaloneStreamRuntime {
                 try { await this.tickPending; await this.publisher.resetSession(); }
                 finally { this.resettingSession = false; }
                 break;
-            case 'log': await this.publisher.onGameLog(decodeHTML(payload)); break;
+            case 'log': {
+                const id = this.logTiming.received(receivedAt);
+                try {
+                    if (await this.publisher.onGameLog(decodeHTML(payload)) !== false) {
+                        this.logTiming.processed(id);
+                        await this.calculateLogEvents();
+                    }
+                    else this.logTiming.discard(id);
+                } catch (error) { this.logTiming.discard(id); throw error; }
+                return true;
+            }
             case 'create-layout': {
                 const stream = await this.api.loadStream();
                 await this.api.createLayout(payload.id, { ...payload.layout, author: payload.layout.author || stream.defaultAuthor || '' });
@@ -320,6 +337,28 @@ class StandaloneStreamRuntime {
         if (notices.length) await this.designSystems.setNotice(notices.join(' '));
     }
 
+    private async calculateLogEvents(): Promise<void> {
+        this.logRevision++;
+        if (!this.logCalculation) {
+            const run = async () => {
+                let calculated = 0;
+                while (this.active && calculated < this.logRevision) {
+                    while (this.active && this.tickPending) {
+                        try { await this.tickPending; } catch { /* The normal tick path reports calculation failures. */ }
+                    }
+                    if (!this.active) break;
+                    const revision = this.logRevision;
+                    await this.tick(true);
+                    calculated = revision;
+                }
+            };
+            const pending = run();
+            this.logCalculation = pending;
+            void pending.finally(() => { if (this.logCalculation === pending) this.logCalculation = undefined; }).catch(() => {});
+        }
+        await this.logCalculation;
+    }
+
     private async tick(waitForPending = false, propagateFailure = false, acceptFirstPublication = false): Promise<void> {
         if (waitForPending) {
             while (this.tickPending) {
@@ -331,12 +370,15 @@ class StandaloneStreamRuntime {
         if (acceptFirstPublication && this.firstPublished) return;
         if (!this.active || !this.publisher || this.tickPending || this.resettingSession) return;
         const publisher = this.publisher;
-        const watchdog = setTimeout(() => { if (this.active) this.onFailure?.('Stream calculation has stopped responding'); }, 30000);
-        const pending = (async () => { await publisher.tick(); })();
+        this.calculationEvents = this.logTiming.beginCalculation();
+        const pending = (async () => {
+            const calculated = await publisher.tick();
+            if (calculated) { this.logTiming.published(this.calculationEvents); this.calculationEvents = []; }
+        })();
         this.tickPending = pending;
         try { await pending; }
         catch (error) { if (!this.active) return; console.error('Standalone stream update failed', error); if (propagateFailure) throw error; this.onFailure?.('Stream calculation failed'); }
-        finally { clearTimeout(watchdog); if (this.tickPending === pending) this.tickPending = undefined; }
+        finally { if (this.tickPending === pending) this.tickPending = undefined; }
     }
 
     async stop(): Promise<void> {

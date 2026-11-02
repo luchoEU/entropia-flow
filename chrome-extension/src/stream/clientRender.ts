@@ -8,6 +8,7 @@ import { fitRefinedCalculatorViewport, setupRefinedCalculator } from './refinedC
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
 import { bindLayoutClick } from './layoutClick'
+import { layoutResize } from './layoutResize'
 
 const clientScrolls: SavedScrollPosition[] = [];
 if (typeof window !== 'undefined') {
@@ -46,7 +47,7 @@ const STREAM_ID = 'stream'
 let isRendering = false;
 let previousView: string | object | undefined;
 let previousRoot: HTMLElement | undefined;
-export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize): Promise<StreamRenderSize | null> {
+export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
     }
@@ -109,12 +110,21 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         let size: StreamRenderSize | null = null;
         const contentElement: HTMLElement | null = streamElement.querySelector('.layout-root');
         if (contentElement) {
-            fitRefinedCalculatorViewport(contentElement, userSize, scale);
+            fitRefinedCalculatorViewport(contentElement, single.layout.resizeMode === 'reflow' ? userSize : undefined, scale);
+            if (single.layout.resizeMode === 'reflow' && userSize) {
+                contentElement.style.width = `${userSize.width}px`;
+                contentElement.style.height = `${userSize.height}px`;
+                contentElement.style.overflow = 'auto';
+            }
             const calc = (v: number, min?: number): number => Math.max(min ?? 0, scale ? v * scale : v);
-            size = {
+            const natural = {
                 width: calc(contentElement.offsetWidth, minSize?.width),
                 height: calc(contentElement.offsetHeight, minSize?.height)
             }
+            const resized = layoutResize(single.layout.resizeMode, natural, userSize, previousSize)
+            size = { width: resized.width, height: resized.height }
+            contentElement.style.transformOrigin = 'top left'
+            contentElement.style.transform = resized.scale === 1 ? '' : `scale(${resized.scale})`
             streamElement.style.width = `${size.width}px`;
             streamElement.style.height = `${size.height}px`;
         }

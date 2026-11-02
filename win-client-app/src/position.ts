@@ -74,7 +74,7 @@ let _deltaH = 0;
 const _sizePreference = new WindowSizePreference();
 let _programmaticResize = false;
 let _minimizedSize = false;
-let _pendingResize: { content: ViewportSize; minimized: boolean } | undefined;
+let _pendingResize: { content: ViewportSize; minimized: boolean; constrained: boolean } | undefined;
 function viewport(): ViewportSize { return { width: window.innerWidth, height: window.innerHeight }; }
 function captureUserResize(): void {
     if (!_programmaticResize && !_minimizedSize) _sizePreference.observe(viewport());
@@ -83,11 +83,12 @@ if (typeof window !== 'undefined') window.addEventListener('resize', captureUser
 function getUserContentSize(): ViewportSize | undefined { captureUserResize(); return _sizePreference.saved(); }
 function restoreUserContentSize(size?: ViewportSize): void { _sizePreference.restore(size); }
 
-async function setContentSize(content: ViewportSize, minimized = false): Promise<ViewportSize> {
+async function setContentSize(content: ViewportSize, minimized = false, constrained = false): Promise<ViewportSize> {
     if (!minimized && !_minimizedSize) captureUserResize();
     _minimizedSize = minimized;
-    const size = _sizePreference.target(content, minimized);
-    if (_programmaticResize) { _pendingResize = { content, minimized }; return size; }
+    const size = constrained && !minimized ? content : _sizePreference.target(content, minimized);
+    if (constrained && !minimized) _sizePreference.constrain(size);
+    if (_programmaticResize) { _pendingResize = { content, minimized, constrained }; return size; }
     const deltaX = window.innerWidth - size.width;
     const deltaY = window.innerHeight - size.height;
     if (deltaX === 0 && deltaY === 0) { _sizePreference.recordProgrammatic(viewport()); return size; }
@@ -118,7 +119,7 @@ async function setContentSize(content: ViewportSize, minimized = false): Promise
                 _programmaticResize = false;
                 const pending = _pendingResize;
                 _pendingResize = undefined;
-                if (pending) void setContentSize(pending.content, pending.minimized).catch(error => console.warn('Could not resize overlay', error));
+                if (pending) void setContentSize(pending.content, pending.minimized, pending.constrained).catch(error => console.warn('Could not resize overlay', error));
             }
         }, 100);
     } catch (error) { _programmaticResize = false; throw error; }

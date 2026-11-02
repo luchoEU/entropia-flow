@@ -1,14 +1,105 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, mock } from 'bun:test';
 import { StandaloneStreamRuntime } from './standaloneStreamRuntime';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { StandaloneStorage } from './standaloneStorage';
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneBackend } from './standaloneBackend';
 import { URL_MY_ITEMS_DATA } from '../../chrome-extension/src/common/const';
-import { createStandaloneStream } from '../../chrome-extension/src/stream/standaloneStream';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
 
+mock.module('../../chrome-extension/src/stream/backgroundGetLogo', () => ({ getLogoUrl: () => '/logo.svg' }));
+const { createStandaloneStream } = await import('../../chrome-extension/src/stream/standaloneStream');
+
 describe('standalone stream runtime', () => {
+    it('finishes an in-flight calculation and combines events into one subsequent calculation', async () => {
+        // ARRANGE
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        let calculations = 0;
+        let total = 0;
+        const snapshots: number[] = [];
+        const publisher = {
+            initialize: async () => {},
+            onGameLog: async (value: string) => { total += Number(value); return true; },
+            tick: async () => { calculations++; const value = total; if (calculations === 2) await gate; snapshots.push(value); return true; },
+        };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {});
+        await runtime.start();
+        const running = (runtime as any).tick();
+        // ACT
+        const events = [1, 2, 3].map(value => runtime.command('log', String(value)));
+        await Promise.resolve(); await Promise.resolve();
+        release();
+        await Promise.all([running, ...events]);
+        await runtime.stop();
+        // ASSERT
+        expect(snapshots).toEqual([0, 0, 6]);
+        expect(calculations).toBe(3);
+    });
+    it('runs another calculation when an event arrives during the combined follow-up', async () => {
+        // ARRANGE
+        let release!: () => void;
+        let entered!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const calculating = new Promise<void>(resolve => { entered = resolve; });
+        let total = 0;
+        const snapshots: number[] = [];
+        const publisher = {
+            initialize: async () => {},
+            onGameLog: async (value: string) => { total += Number(value); return true; },
+            tick: async () => { const value = total; if (value === 1) { entered(); await gate; } snapshots.push(value); return true; },
+        };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {});
+        await runtime.start();
+        const first = runtime.command('log', '1');
+        await calculating;
+        // ACT
+        const second = runtime.command('log', '2');
+        await Promise.resolve(); await Promise.resolve();
+        release();
+        await Promise.all([first, second]);
+        await runtime.stop();
+        // ASSERT
+        expect(snapshots).toEqual([0, 1, 3]);
+    });
+    it('finishes a calculation that exceeds the responsiveness target', async () => {
+        // ARRANGE
+        let completed = false;
+        const failures: string[] = [];
+        let ticks = 0;
+        const publisher = { initialize: async () => {}, tick: async () => { if (++ticks > 1) { await new Promise(resolve => setTimeout(resolve, 220)); completed = true; } return true; } };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, error => failures.push(error));
+        await runtime.start();
+        // ACT
+        await (runtime as any).tick();
+        await runtime.stop();
+        // ASSERT
+        expect(completed).toBe(true);
+        expect(failures).toEqual([]);
+    });
+    it('attaches processed event timing to a later calculation publication', async () => {
+        // ARRANGE
+        const sent: any[] = [];
+        let publish!: (data: unknown) => Promise<void>;
+        const publisher = {
+            initialize: async () => {},
+            onGameLog: async () => true,
+            tick: async () => { await publish({ commonData: { total: 7 } }); return true; },
+        };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: (_a: unknown, _b: unknown, callback: typeof publish) => { publish = callback; return publisher; } } as any), api, {} as any, async (delta, events) => { sent.push({ delta, events }); });
+        await runtime.start();
+        // ACT
+        await runtime.command('log', 'synthetic event', 1234);
+        await runtime.stop();
+        // ASSERT
+        expect(sent.at(-1).events).toEqual([{ id: 1, receivedAt: 1234 }]);
+        expect(sent.at(-1).delta.commonData.total).toBe(7);
+        expect(JSON.stringify(sent.at(-1).events)).not.toContain('synthetic');
+    });
     it('retains the newest account state while the stream library is loading', async () => {
         // ARRANGE
         let release!: (value: any) => void;

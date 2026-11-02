@@ -13,6 +13,43 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('persists a layout resize mode across cloning and export', async () => {
+        // ARRANGE
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.loadStream();
+        await storage.cloneLayout('entropiaflow.hunt', 'editable-mode', 'Editable', '', 1);
+        // ACT
+        await storage.applyLayoutResult('editable-mode', { resizeMode: 'reflow' });
+        await storage.cloneLayout('editable-mode', 'mode-copy', 'Copy', '', 2);
+        const copy = (await storage.loadStream()).layouts['mode-copy'];
+        const exported = JSON.parse(await storage.exportLayout('mode-copy'));
+        await storage.importLayout('mode-import', JSON.stringify(exported));
+        const imported = (await storage.loadStream()).layouts['mode-import'];
+        // ASSERT
+        expect(copy.resizeMode).toBe('reflow');
+        expect(exported.resizeMode).toBe('reflow');
+        expect(imported.resizeMode).toBe('reflow');
+        await expect(storage.applyLayoutResult('editable-mode', { resizeMode: 'bad' } as any)).rejects.toThrow();
+    });
+    it('applies and undoes editing-model changes to all layout information', async () => {
+        // ARRANGE
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.loadStream();
+        await storage.cloneLayout('entropiaflow.hunt', 'model-info', 'Editable', 'Before', 1);
+        const before = (await storage.loadStream()).layouts['model-info'];
+        const changes = { description: 'After', author: 'New author', roles: ['miner'], dependencies: ['other'], resizeMode: 'reflow' as const };
+        // ACT
+        await storage.applyLayoutResult('model-info', changes);
+        const updated = (await storage.loadStream()).layouts['model-info'];
+        await storage.undoLayout('model-info');
+        const undone = (await storage.loadStream()).layouts['model-info'];
+        // ASSERT
+        expect(updated).toMatchObject(changes);
+        expect(undone.author).toBe(before.author);
+        expect(undone.roles).toEqual(before.roles);
+        expect(undone.dependencies).toEqual(before.dependencies);
+        expect(undone.resizeMode).toBe(before.resizeMode ?? 'scale');
+    });
     it('creates and persists the shared default layouts on first load', async () => {
         // ============================================================================
         // ARRANGE

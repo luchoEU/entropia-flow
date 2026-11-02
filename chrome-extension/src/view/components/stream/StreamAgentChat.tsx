@@ -13,8 +13,12 @@ import {
     setStreamCssTemplateAtom,
     setStreamUserImagesAtom,
     setStreamDescriptionAtom,
+    setStreamLayoutAuthorAtom,
+    setStreamRolesAtom,
+    setStreamLayoutDependenciesAtom,
+    setStreamResizeModeAtom,
 } from '../../application/atoms/stream'
-import { sendAgentMessage, AgentResponse, extractVarsFromRenderData } from '../../services/streamAgentService'
+import { sendAgentMessage, AgentResponse, extractVarsFromRenderData, parseAgentResponse } from '../../services/streamAgentService'
 import { GeminiApiError } from '../../services/geminiService'
 import { GeminiMessage } from '../../services/geminiService'
 import ExpandableSection from '../common/ExpandableSection'
@@ -87,6 +91,7 @@ function AgentMessageBubble({
                msg.response.cssTemplate !== undefined && 'CSS',
                msg.response.images !== undefined && 'Images',
                msg.response.description !== undefined && 'Description',
+               (msg.response.author !== undefined || msg.response.roles !== undefined || msg.response.dependencies !== undefined || msg.response.resizeMode !== undefined) && 'Layout information',
            ].filter(Boolean)
          : []
 
@@ -144,6 +149,10 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
     const setCss = useSetAtom(setStreamCssTemplateAtom)
     const setImages = useSetAtom(setStreamUserImagesAtom)
     const setStreamDescription = useSetAtom(setStreamDescriptionAtom)
+    const setAuthor = useSetAtom(setStreamLayoutAuthorAtom)
+    const setRoles = useSetAtom(setStreamRolesAtom)
+    const setDependencies = useSetAtom(setStreamLayoutDependenciesAtom)
+    const setResizeMode = useSetAtom(setStreamResizeModeAtom)
 
     // ── Local state ───────────────────────────────────────────────────────────
     const [apiKey, setApiKeyState] = useState<string>(loadApiKey)
@@ -294,7 +303,10 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
     }, [handleSend])
 
     const handleApply = useCallback((msg: ChatMessage) => {
-        if (!msg.response || !layout) return
+        if (!msg.response || !layout || layout.readonly) return
+        let response: AgentResponse
+        try { response = parseAgentResponse(JSON.stringify(msg.response)) }
+        catch (error) { setMessages(prev => [...prev, { id: generateId(), role: 'error', text: error instanceof Error ? error.message : 'Invalid layout changes' }]); return }
 
         // Snapshot current state before applying
         pushHistory(layoutId, {
@@ -303,9 +315,11 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
             cssTemplate: layout.cssTemplate,
             images: layout.images ? [...layout.images] : undefined,
             description: layout.description,
+            author: layout.author,
+            roles: layout.roles,
+            dependencies: layout.dependencies,
+            resizeMode: layout.resizeMode,
         })
-
-        const { response } = msg
 
         // Apply JavaScript
         if (response.formulaJavaScript !== undefined) {
@@ -337,12 +351,16 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
         if (response.description !== undefined) {
             setStreamDescription(layoutId, response.description)
         }
+        if (response.author !== undefined) setAuthor(layoutId, response.author)
+        if (response.roles !== undefined) setRoles(layoutId, response.roles)
+        if (response.dependencies !== undefined) setDependencies(layoutId, response.dependencies)
+        if (response.resizeMode !== undefined) setResizeMode(layoutId, response.resizeMode)
 
         // Mark the message as applied
         setMessages(prev =>
             prev.map(m => m.id === msg.id ? { ...m, applied: true } : m)
         )
-    }, [layout, layoutId, pushHistory, setFormula, setHtml, setCss, setImages, setStreamDescription])
+    }, [layout, layoutId, pushHistory, setFormula, setHtml, setCss, setImages, setStreamDescription, setAuthor, setRoles, setDependencies, setResizeMode])
 
     const handleUndo = useCallback(() => { undoLayout(layoutId) }, [undoLayout, layoutId])
     const handleRedo = useCallback(() => { redoLayout(layoutId) }, [redoLayout, layoutId])

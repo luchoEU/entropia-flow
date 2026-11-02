@@ -56,6 +56,7 @@ class StandaloneStream {
             for (const id of this.pendingOverviews) if (Object.prototype.hasOwnProperty.call(data.layoutData, id)) this.pendingOverviews.delete(id)
         }
         this.builder.timing = timing
+        this.builder.moduleTimeoutMs = Infinity
         this.builder.operation = operation
         this.builder.signal = signal
         this.builder.setRoles(ROLES.filter(role => role !== Role.ADVANCED))
@@ -68,7 +69,7 @@ class StandaloneStream {
         this.builder.addTemporalBuilder(gameLogBuilder)
         this.builder.trustedPlainContext = true
         this.builder.sendClientData = send
-        this.parser.onLines = lines => { void gameLog.onLines(lines) }
+        this.parser.onLines = lines => gameLog.onLines(lines)
     }
 
     async initialize(): Promise<void> {
@@ -194,9 +195,13 @@ class StandaloneStream {
         }
     }
 
-    async onGameLog(message: string): Promise<void> {
+    async onGameLog(message: string): Promise<boolean> {
         const started = performance.now()
-        try { await this.parser.onMessage(message) }
+        try {
+            const processed = await this.parser.onMessage(message)
+            if (processed) this.builder.requestRefresh()
+            return processed
+        }
         finally { try { this.timing?.('log.parse', performance.now() - started) } catch { /* Diagnostics are optional. */ } }
     }
 

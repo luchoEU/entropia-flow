@@ -26,6 +26,10 @@ export interface AgentResponse {
     images?: AgentImageEntry[]
     /** If present, replaces the layout's description */
     description?: string
+    author?: string
+    roles?: string[]
+    dependencies?: string[]
+    resizeMode?: 'scale' | 'reflow'
 }
 
 // ── Variables Describer ──────────────────────────────────────────────────────
@@ -84,6 +88,9 @@ export function parseAgentResponse(raw: string): AgentResponse {
         throw new Error('Model did not return a JSON object')
     }
     const parsed = JSON.parse(jsonMatch[0]) as Partial<AgentResponse>
+    for (const key of ['description', 'author'] as const) if (parsed[key] !== undefined && typeof parsed[key] !== 'string') throw new Error(`Invalid ${key}`)
+    for (const key of ['roles', 'dependencies'] as const) if (parsed[key] !== undefined && (!Array.isArray(parsed[key]) || parsed[key]!.some(item => typeof item !== 'string'))) throw new Error(`Invalid ${key}`)
+    if (parsed.resizeMode !== undefined && parsed.resizeMode !== 'scale' && parsed.resizeMode !== 'reflow') throw new Error('Invalid resize mode')
     return {
         explanation: String(parsed.explanation ?? 'Done.'),
         formulaJavaScript: parsed.formulaJavaScript,
@@ -91,6 +98,10 @@ export function parseAgentResponse(raw: string): AgentResponse {
         cssTemplate: parsed.cssTemplate,
         images: parsed.images,
         description: parsed.description,
+        author: parsed.author,
+        roles: parsed.roles,
+        dependencies: parsed.dependencies,
+        resizeMode: parsed.resizeMode,
     }
 }
 

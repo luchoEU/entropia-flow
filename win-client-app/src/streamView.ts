@@ -2,7 +2,7 @@ import { STORE_INIT, STORE_OCR, STORE_SCREENS, STORE_SETTINGS, STORE_STREAM } fr
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, closeOverlay } from "./render";
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, closeOverlay, standaloneAccountChanged, updateLiveStatus } from "./render";
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { interpolate } from "./utils";
 import { readClientSettings } from "./clientSettings";
@@ -19,13 +19,15 @@ Neutralino.events.on('ready', () => {
         setStandaloneMenu(standalone);
         if (standalone) startLayoutTiming('overlay');
     });
-    _intervalIds.push(receiveUpdates(STORE_STREAM, 100, streamChanged, (read, gap) => {
+    _intervalIds.push(receiveUpdates(STORE_STREAM, 50, streamChanged, (read, gap) => {
         recordLayoutTiming('overlay.poll', read);
         recordLayoutTiming('overlay.poll-gap', gap);
     }));
     _intervalIds.push(receiveUpdates(STORE_SCREENS, 5000, screensChanged));
     _intervalIds.push(receiveUpdates(STORE_SETTINGS, 5000, settingsChanged));
     _intervalIds.push(receiveUpdates(STORE_OCR, 200, ocrResult));
+    _intervalIds.push(receiveUpdates('standalone-account', 100, standaloneAccountChanged));
+    _intervalIds.push(setInterval(updateLiveStatus, 200));
 });
 Mouse.init();
 

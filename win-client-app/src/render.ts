@@ -3,6 +3,8 @@ import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './st
 import { paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
 import { render as clientRender, applyDelta } from "clientStream";
+import { liveStatusData } from './accountRefreshCountdown';
+import type { StandaloneAccountStatus } from '../../chrome-extension/src/stream/accountRefreshCountdown';
 import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
@@ -213,6 +215,7 @@ interface StreamWindowLayout {
     backgroundType?: number;
     roles?: string[];
     readonly?: boolean;
+    resizeMode?: 'scale' | 'reflow';
 }
 
 interface StreamWindowRenderData {
@@ -221,6 +224,7 @@ interface StreamWindowRenderData {
     layoutData?: Record<string, StreamRenderObject>;
     roles?: string[];
     favorites?: Record<string, string[]>;
+    __logTiming?: { generation: number; events: { id: number; receivedAt: number }[] };
 }
 
 let _layoutIdList: string[] = [];
@@ -643,6 +647,22 @@ function dispatchOnClick(action: string) {
 }
 
 let _requestedLayout: string | undefined = undefined;
+let _resizeIdentity = '';
+let _previousLayoutSize: { width: number; height: number } | undefined;
+const _seenLogTimings = new Set<string>();
+let _liveAccount: StandaloneAccountStatus | undefined;
+let _lastLiveMessage: unknown;
+function standaloneAccountChanged(account: StandaloneAccountStatus) {
+    _liveAccount = account;
+    updateLiveStatus();
+}
+function updateLiveStatus() {
+    if (!_standaloneMenu || _availability.waiting || !_lastData.commonData || !_liveAccount) return;
+    const message = liveStatusData(_lastData.commonData, _liveAccount, Date.now()).message;
+    if (message === _lastLiveMessage) return;
+    _lastLiveMessage = message;
+    if (message !== undefined) void render({ layoutId: _layoutId, minimized: _minimized });
+}
 let _disableRender = false
 type RenderRequest = { layoutId: string, scale?: number, minimized?: boolean };
 const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
@@ -677,25 +697,47 @@ async function renderNow(s: RenderRequest) {
     }
 
     if (s.layoutId === MENU_LAYOUT_ID) {
+        layout = { ...layout, resizeMode: 'reflow' };
         d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
     }
     const layoutData = s.layoutId.startsWith('entropiaflow.client.') ? d.layoutData?.[s.layoutId] : instanceData;
+    const commonData = _standaloneMenu && d.commonData ? liveStatusData(d.commonData, _liveAccount, Date.now()) : d.commonData;
     const single: StreamRenderSingle & { viewId: string } = {
         viewId: s.layoutId,
         data: layoutData ? {
-            ...d.commonData,
+            ...commonData,
             ...layoutData,
             img: {
-                ...d.commonData?.img as object,
+                ...commonData?.img as object,
                 ...layoutData.img as object
             }
-        } : d.commonData!,
+        } : commonData!,
         layout: layout as any
     };
-    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, s.minimized ? undefined : getUserContentSize());
+    const resizeIdentity = `${s.layoutId}:${layout?.resizeMode ?? 'scale'}`;
+    if (_resizeIdentity !== resizeIdentity) { _resizeIdentity = resizeIdentity; _previousLayoutSize = undefined; }
+    const userSize = s.minimized ? undefined : getUserContentSize();
+    const timingSnapshot = d.__logTiming;
+    const timingElement = document.getElementById('stream');
+    const previousText = timingElement?.textContent;
+    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize);
+    if (_standaloneMenu && !s.minimized && timingSnapshot) {
+        for (const event of timingSnapshot.events) {
+            const key = `${timingSnapshot.generation}:${event.id}:${event.receivedAt}`;
+            if (_seenLogTimings.has(key) || !Number.isFinite(event.receivedAt)) continue;
+            _seenLogTimings.add(key);
+            if (_seenLogTimings.size > 1024) _seenLogTimings.delete(_seenLogTimings.values().next().value!);
+            if (timingElement?.textContent === previousText) continue;
+            requestAnimationFrame(() => {
+                const elapsed = Date.now() - event.receivedAt;
+                if (elapsed >= 0 && elapsed < 3600000) recordLayoutTiming('log.to-rendered-snapshot', elapsed);
+            });
+        }
+    }
     Mouse.resetDrag();
     if (size) {
-        size = await setContentSize(size, !!s.minimized);
+        size = await setContentSize(size, !!s.minimized, !!userSize && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale');
+        if (!s.minimized) _previousLayoutSize = { ...size };
         const stream = document.getElementById('stream');
         if (stream) { stream.style.width = `${size.width}px`; stream.style.height = `${size.height}px`; }
         size = { width: Math.floor(size.width), height: Math.floor(size.height) };
@@ -834,7 +876,7 @@ window.addEventListener('resize', () => {
     if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
     _resizeSaveTimer = setTimeout(() => {
         if (_layoutId === MENU_LAYOUT_ID && !_minimized && getUserContentSize()) _reRenderMenu();
-        else if (!_minimized && document.querySelector('[data-refined-calculator]') && getUserContentSize()) {
+        else if (!_minimized && getUserContentSize()) {
             void render({ layoutId: _layoutId, minimized: false });
         }
         void overlayWrites.save().catch(error => console.warn('Could not save window size', error));
@@ -948,6 +990,8 @@ document.addEventListener("DOMContentLoaded", async function () {
 
 export {
     closeOverlay,
+    standaloneAccountChanged,
+    updateLiveStatus,
     setStandaloneMenu,
     streamChanged,
     settingsChanged,

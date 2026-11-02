@@ -1,4 +1,25 @@
-const stages = new Set<string>(['log.received', 'log.parse', 'log.process', 'log.debounce', 'log.debounce-reset', 'log.notify', 'log.storage', 'stream.calculate', 'stream.delta', 'stream.publish', 'module.setup', 'module.execute', 'module.yield', 'module.export', 'overlay.poll', 'overlay.poll-gap', 'overlay.receive', 'overlay.render']);
+const stages = new Set<string>(['log.received', 'log.parse', 'log.process', 'log.debounce', 'log.debounce-reset', 'log.notify', 'log.storage', 'log.to-rendered-snapshot', 'stream.calculate', 'stream.common', 'stream.modules', 'stream.delta', 'stream.publish', 'layout.calculate', 'module.cache.unavailable', 'module.cache.context', 'module.cache.inputs', 'module.cache.hit', 'module.cache.miss', 'module.cache.output-unavailable', 'module.error', 'module.setup', 'module.execute', 'module.yield', 'module.export', 'overlay.poll', 'overlay.poll-gap', 'overlay.receive', 'overlay.render']);
+
+type LogTimingEvent = { id: number; receivedAt: number };
+class LogEventTiming {
+    private sequence = 0;
+    private waiting = new Map<number, number>();
+    private ready: LogTimingEvent[] = [];
+    received(receivedAt: number): number { const id = ++this.sequence; this.waiting.set(id, receivedAt); return id; }
+    processed(id: number): void {
+        const receivedAt = this.waiting.get(id);
+        this.waiting.delete(id);
+        if (receivedAt !== undefined) this.ready.push({ id, receivedAt });
+        if (this.ready.length > 256) this.ready.splice(0, this.ready.length - 256);
+    }
+    discard(id: number): void { this.waiting.delete(id); }
+    beginCalculation(): LogTimingEvent[] { return this.ready.slice(); }
+    published(events: LogTimingEvent[]): LogTimingEvent[] {
+        const ids = new Set(events.map(event => event.id));
+        this.ready = this.ready.filter(event => !ids.has(event.id));
+        return events;
+    }
+}
 
 class LayoutTiming {
     private samples = new Map<string, { count: number; total: number; max: number }>();
@@ -50,4 +71,5 @@ function recordStreamOperation(stage: string, event: string, index: number): voi
 function flushStreamOperations(): void { void timing?.flushOperations(); }
 function stopLayoutTiming(): void { if (interval) clearInterval(interval); interval = undefined; timing = undefined; }
 
-export { LayoutTiming, startLayoutTiming, recordLayoutTiming, recordStreamOperation, flushStreamOperations, stopLayoutTiming };
+export { LayoutTiming, LogEventTiming, startLayoutTiming, recordLayoutTiming, recordStreamOperation, flushStreamOperations, stopLayoutTiming };
+export type { LogTimingEvent };

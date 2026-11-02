@@ -18,6 +18,8 @@ describe('streamAgentService', () => {
         expect(prompt).toContain('preserve its exposed values')
         expect(prompt).toContain('{{image.name}}')
         expect(prompt).toContain('- input (number)')
+        expect(prompt).toContain('"resizeMode": "scale"')
+        for (const field of ['author', 'roles', 'dependencies', 'description', 'resizeMode']) expect(prompt).toContain(`"${field}"`)
     })
     describe('extractVarsFromRenderData', () => {
         it('should correctly flatten nested data fields into dot-notated variables', () => {
@@ -94,6 +96,16 @@ describe('streamAgentService', () => {
     })
 
     describe('parseAgentResponse', () => {
+        it('accepts all editable layout information and rejects invalid resize modes', () => {
+            // ARRANGE
+            const metadata = { explanation: 'Updated', description: 'Goal', author: 'Author', roles: ['hunter'], dependencies: ['inventoryChanges'], resizeMode: 'reflow' }
+            // ACT
+            const parsed = parseAgentResponse(JSON.stringify(metadata))
+            // ASSERT
+            expect(parsed).toMatchObject(metadata)
+            expect(() => parseAgentResponse(JSON.stringify({ resizeMode: 'stretch' }))).toThrow()
+            expect(() => parseAgentResponse(JSON.stringify({ roles: [3] }))).toThrow()
+        })
         it('should correctly parse the agent response including the layout description', () => {
             // ============================================================================
             // ARRANGE

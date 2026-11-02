@@ -7,6 +7,7 @@ export function buildLayoutEditingPrompt(layout: StreamSavedLayout, variablesDes
 ## Layout Structure
 A layout consists of:
 - **description**: A short text description of the layout's purpose/role (can be changed if requested).
+- **author**, **roles**, **dependencies**, and **resizeMode** are editable definition information. Scale ("scale") preserves aspect ratio and zooms the whole layout; Reflow ("reflow") allows independent dimensions and natural content arrangement. A missing mode means Scale.
 - **formulaJavaScript**: JavaScript that computes layout variables using available stream data. For new layouts, return an object of the calculated properties templates need, for example \`const helper = 2; return { total: helper };\`; helper variables stay private. Common stream variables and \`image.name\` remain directly available. Existing layouts without a top-level return use legacy top-level exports; when editing one, preserve its exposed values unless you update code and template references coherently.
 - **htmlTemplate**: Mustache template rendered as the overlay HTML. Uses \`{{variableName}}\` syntax.
 - **cssTemplate**: Mustache template for the overlay CSS. Can reference \`{{variableName}}\` too.
@@ -21,6 +22,10 @@ ${variablesDesc || '- (no data loaded yet)'}
 ${JSON.stringify({
     name: layout.name,
     description: layout.description ?? '',
+    author: layout.author,
+    roles: layout.roles ?? [],
+    dependencies: layout.dependencies ?? [],
+    resizeMode: layout.resizeMode ?? 'scale',
     formulaJavaScript: layout.formulaJavaScript ?? '',
     htmlTemplate: layout.htmlTemplate ?? '',
     cssTemplate: layout.cssTemplate ?? '',
@@ -33,6 +38,10 @@ You MUST respond with ONLY a valid JSON object (no markdown fences, no extra tex
 {
   "explanation": "Human-readable explanation of what you generated and why",
   "description": "...layout description or omit if unchanged...",
+  "author": "...author or omit if unchanged...",
+  "roles": ["...role names..."],
+  "dependencies": ["...module IDs..."],
+  "resizeMode": "scale",
   "formulaJavaScript": "...JS code or omit this key if unchanged...",
   "htmlTemplate": "...HTML mustache template or omit if unchanged...",
   "cssTemplate": "...CSS mustache template or omit if unchanged...",

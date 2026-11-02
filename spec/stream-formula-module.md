@@ -1,5 +1,5 @@
 # Stream Formula Module Specification
-**Status:** Shared formula modules and default inventory-change contract. | **Version:** 1.1.0 | **Last modified:** 2026-11-02
+**Status:** Shared formula modules and default inventory-change contract. | **Version:** 2.0.0 | **Last modified:** 2026-11-02
 
 ## User-defined formula modules
 
@@ -34,9 +34,11 @@ Send the initial view state without waiting for stream formulas. Request a fresh
 
 Reuse parsed JavaScript programs across evaluations, with a fresh interpreter for each execution. Load only referenced stream values when global access is statically apparent; retain the full context for dynamic global access. In first-party plain-data stream contexts, reuse an inventory module's results when its parsed program matches the bundled implementation and its inventory history, session boundary, session settings, markups, relevant globals, and locale are unchanged. Recalculate after any of those inputs change; callers without that trusted context evaluate it normally. A custom module is eligible for reuse only when its syntax and complete context can be verified as deterministic, ordinary data; otherwise evaluate it normally.
 
-Bound each asynchronous module evaluation by elapsed time as well as interpreter steps. A module that exceeds the limit reports a clear module error and releases the calculation so unrelated modules and layouts can continue. Stopping or replacing a stream cancels its in-progress evaluation promptly; retries do not leave obsolete interpreters running or publish obsolete results. Preserve user-owned source and data. Do not reuse a custom module's result unless its complete inputs and dependencies are known to be unchanged.
+For this bundled implementation, log-only history entries retain their positions in the cache key but their unread contents do not affect the result. Recompute when a change affects the position or contents of an inventory entry, or changes an entry between log-only and inventory data. Ordinary shared references and absent optional inputs do not prevent safe reuse; unsafe or unverified contexts remain ineligible.
 
-For first-party plain-data contexts, execute shared module JavaScript in the bounded interpreter inside a disposable worker when supported. Terminate the worker on cancellation or timeout, and use the existing yielding interpreter if worker creation is unavailable. User source has access only to the interpreter's supplied context.
+Bound asynchronous module evaluation by interpreter steps. Outside standalone mode, also bound it by elapsed time. Standalone calculations have no elapsed-time deadline and finish even when they exceed the responsiveness target; an interpreter step limit remains an execution error rather than a lateness deadline. A module that exceeds an applicable limit reports a clear module error and releases the calculation so unrelated modules and layouts can continue. Stopping or replacing a stream cancels its in-progress evaluation promptly; retries do not leave obsolete interpreters running or publish obsolete results. Preserve user-owned source and data. Do not reuse a custom module's result unless its complete inputs and dependencies are known to be unchanged.
+
+For first-party plain-data contexts, execute shared module JavaScript in the bounded interpreter inside a disposable worker when supported. Terminate the worker on cancellation or an applicable timeout, and use the existing yielding interpreter if worker creation is unavailable. User source has access only to the interpreter's supplied context.
 
 Worker eligibility supports ordinary acyclic contexts containing shared object references and explicit undefined values, including game-log variables. Preserve these values when transferring the context. Cache eligibility remains conservative and independent of worker eligibility.
 

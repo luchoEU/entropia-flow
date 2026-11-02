@@ -1,5 +1,5 @@
 # Stream specification: inventory history and actions
-**Status:** Final contract for inventory history and stream actions. | **Version:** 4.0.8 | **Last modified:** 2026-11-02
+**Status:** Final contract for inventory history and stream actions. | **Version:** 4.1.0 | **Last modified:** 2026-11-02
 
 The Stream view shown across screens contains each starred layout once. Unstarred layouts, including the built-in default, do not appear there.
 
@@ -13,7 +13,11 @@ In standalone mode, publish the common `message` and `avatar` layout variables f
 
 While an authenticated account has monitoring enabled and a real next-refresh deadline, show a live countdown in `message`: `Next refresh in M:SS` or `Next refresh in H:MM:SS`, changing at least once per second and showing `Next refresh: due now` when the deadline has passed. A retryable refresh error retains its useful error message alongside any scheduled retry countdown. Do not invent a countdown when no finite deadline exists. Show useful text for signing in, signed out, paused monitoring, active refresh, connected or waiting without a deadline, and sign-in-required or refresh errors. Preserve actionable error details without exposing credentials or session secrets.
 
+Standalone layouts, including the hunting layout, display consecutive countdown seconds during normal operation even when a full stream calculation takes longer than one second. Derive the displayed value from the actual scheduled deadline and current time; delayed or suspended presentation catches up to the deadline rather than extending it. Account-state and deadline changes promptly replace or remove the countdown. Countdown updates must not change refresh scheduling, suppress other stream updates, or discard common, layout-local, or overlay data.
+
 The standalone source remains current through stream startup, stream replacement, sign-in, sign-out, pause and resume, refresh, scheduled retries, and account changes. It does not change the extension's existing status source. Verify the actual variables and rendered built-in layout with scheduled and unscheduled states, countdown progression, delayed startup, failures, and stale or replaced sessions; do not rely only on settings UI assertions.
+
+Verify the rendered countdown with a deliberately slow full stream calculation, including consecutive seconds, deadline replacement, due-now and unscheduled states, and recovery after a delayed presentation. Verify concurrent changes to other common and layout-local data still reach the correct overlays, and that the scheduled refresh deadline is unchanged. Exercise the hunting layout on macOS.
 
 ## Raw inventory history
 
@@ -47,6 +51,8 @@ Actions must report success or failure and cause affected stream variables and f
 
 - History comparisons match legacy behavior, including unchanged snapshots, duplicate timestamps, invalid entries, reset, and undo. Exclusion and markup changes refresh derived results.
 - Stream actions report errors and refresh affected values on success; presentation-only state does not alter domain data.
+- Game-log events target an update of their derived layout values on screen within 200 milliseconds of entering the standalone client. This is a measured responsiveness objective, not a guarantee when calculations take longer or a cancellation deadline. Finish each calculation already in progress; accumulate events received during it and calculate their combined effects together in a subsequent update rather than queueing a calculation for each event. Aim to batch events at roughly 200 ms intervals without losing effects or indefinitely postponing the latest state. Preserve the complete common, layout-local, and overlay data and existing formula semantics.
+- Measure elapsed time from an event entering the standalone client to the affected calculated value appearing in an overlay, using correlated events and an isolated representative hunting layout and game log. Correlate receipt, calculation, publication, and completion of the render that displays the corresponding value across processes; do not record game-log contents, account secrets, or personal data. Report calculation duration and end-to-end latency separately, including under a sustained event stream; verify the displayed values against the input events.
 
 The bundled hunting layout requires a finite inventory snapshot timestamp before calculating inventory-based hunting totals. When the timestamp is missing or invalid, it displays an unavailable message and leaves those totals blank; independently computed damage per second remains available.
 

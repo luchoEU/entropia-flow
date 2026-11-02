@@ -72,8 +72,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/macStartup.test.ts](win-client-app/src/macStartup.test.ts) | Mac startup failure reporting coverage |
 | [win-client-app/src/layoutDebug.test.ts](win-client-app/src/layoutDebug.test.ts) | Layout diagnostic privacy and lifecycle tests |
 | [win-client-app/src/layoutDebug.ts](win-client-app/src/layoutDebug.ts) | Sanitized per-layout model context and activity records |
-| [win-client-app/src/layoutTiming.ts](win-client-app/src/layoutTiming.ts) | Bounded standalone layout timing summaries |
-| [win-client-app/src/layoutTiming.test.ts](win-client-app/src/layoutTiming.test.ts) | Timing aggregation and bounded logging coverage |
+| [win-client-app/src/layoutTiming.ts](win-client-app/src/layoutTiming.ts) | Bounded standalone timing summaries and game-event snapshot correlation |
+| [win-client-app/src/layoutTiming.test.ts](win-client-app/src/layoutTiming.test.ts) | Timing aggregation, event correlation, and bounded logging coverage |
 | [win-client-app/src/trayMenu.test.ts](win-client-app/src/trayMenu.test.ts) | Tray menu transition and duplicate-entry regression tests |
 | [win-client-app/src/trayMenu.ts](win-client-app/src/trayMenu.ts) | Tray menu entries and account-action presentation |
 | [spec/windows-build-server.md](spec/windows-build-server.md) | Remote Windows build cancellation and artifact publication contract |
@@ -133,6 +133,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/standaloneStatus.ts](chrome-extension/src/stream/standaloneStatus.ts) | Standalone layout status, avatar, and refresh countdown source |
 | [chrome-extension/src/stream/standaloneStatus.test.ts](chrome-extension/src/stream/standaloneStatus.test.ts) | Standalone status, countdown, and session-state coverage |
 | [chrome-extension/src/stream/accountRefreshCountdown.ts](chrome-extension/src/stream/accountRefreshCountdown.ts) | Shared formatting of scheduled account refresh countdowns |
+| [chrome-extension/src/stream/layoutResize.ts](chrome-extension/src/stream/layoutResize.ts) | Scale and Reflow overlay geometry |
+| [chrome-extension/src/stream/layoutResize.test.ts](chrome-extension/src/stream/layoutResize.test.ts) | Scale and Reflow geometry coverage |
 | [chrome-extension/src/stream/resetTransaction.ts](chrome-extension/src/stream/resetTransaction.ts) | Recoverable storage transaction for a layout reset |
 | [chrome-extension/src/stream/resetTransaction.test.ts](chrome-extension/src/stream/resetTransaction.test.ts) | Reset transaction failure and recovery coverage |
 | [chrome-extension/src/stream/resetExtensionDefinitions.ts](chrome-extension/src/stream/resetExtensionDefinitions.ts) | Extension layout reset across stored stream data and page history |
@@ -175,7 +177,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/updateProgressView.test.ts](win-client-app/src/updateProgressView.test.ts) | Update progress control and accessible status coverage |
 | [win-client-app/src/windowSizePreference.ts](win-client-app/src/windowSizePreference.ts) | Overlay user-resize preference tracking |
 | [win-client-app/src/windowSizePreference.test.ts](win-client-app/src/windowSizePreference.test.ts) | Overlay resize, minimization, and restoration coverage |
-| [win-client-app/src/accountRefreshCountdown.ts](win-client-app/src/accountRefreshCountdown.ts) | Scheduled account refresh countdown formatting |
+| [win-client-app/src/accountRefreshCountdown.ts](win-client-app/src/accountRefreshCountdown.ts) | Deadline-based standalone status presentation for layouts and settings |
 | [win-client-app/src/accountRefreshCountdown.test.ts](win-client-app/src/accountRefreshCountdown.test.ts) | Countdown timing and unavailable-state coverage |
 | [win-client-app/src/accountControls.ts](win-client-app/src/accountControls.ts) | Account action visibility and sign-in cancellation presentation |
 | [win-client-app/src/accountControls.test.ts](win-client-app/src/accountControls.test.ts) | Account action visibility across session states |
@@ -334,6 +336,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/windowBackgroundState.test.ts](win-client-app/src/windowBackgroundState.test.ts) | Bun coverage for the Windows background cycle order |
 | [chrome-extension/src/view/application/atoms/stream.test.ts](chrome-extension/src/view/application/atoms/stream.test.ts) | Startup merge coverage for preserving stream background selections |
 | [win-client-app/resources/img/appIcon.svg](win-client-app/resources/img/appIcon.svg) | Vector source for the desktop application icon |
+| [win-client-app/resources/img/appIcon.png](win-client-app/resources/img/appIcon.png) | Raster application icon used by desktop windows |
 | [win-client-app/resources/img/flow128.svg](win-client-app/resources/img/flow128.svg) | Vector source for the desktop Flow logo and minimize control |
 | [win-client-app/resources/img/up.svg](win-client-app/resources/img/up.svg) | Vector icon for the desktop layout menu control |
 | [win-client-app/resources/img/right.svg](win-client-app/resources/img/right.svg) | Vector icon for the desktop next layout control |

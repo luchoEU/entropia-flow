@@ -83,7 +83,7 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
     return rows;
 }
 
-export type OverviewContent = { information?: { description: string; author: string; lastModified: string; roles: string; dependencies: string }; images: { name: string; value: string; description?: string }[] };
+export type OverviewContent = { information?: { description: string; author: string; lastModified: string; roles: string; dependencies: string; resizeMode?: string }; images: { name: string; value: string; description?: string }[] };
 export type OverviewCode = { javascript: string; css: string; html: string };
 export function highlightOverviewCode(layout: StreamSavedLayout): OverviewCode {
     const highlight = (source: string | undefined, language: string) => source ? Prism.highlight(source, Prism.languages[language], language) : '';
@@ -136,7 +136,7 @@ export function createOverviewTable(container: HTMLElement, copy: (value: string
             contentKey = JSON.stringify(content);
             informationContent.replaceChildren();
             if (content.information) for (const [label, value] of Object.entries(content.information)) {
-                const term = document.createElement('dt'); term.textContent = ({ description: 'Description', author: 'Author', lastModified: 'Last modified', roles: 'Roles', dependencies: 'Dependencies' } as Record<string, string>)[label] ?? label;
+                const term = document.createElement('dt'); term.textContent = ({ description: 'Description', author: 'Author', lastModified: 'Last modified', roles: 'Roles', dependencies: 'Dependencies', resizeMode: 'Resize mode' } as Record<string, string>)[label] ?? label;
                 const detail = document.createElement('dd'); detail.textContent = value; informationContent.append(term, detail);
             }
             imageContent.replaceChildren();
