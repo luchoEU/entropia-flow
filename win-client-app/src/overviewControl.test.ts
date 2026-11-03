@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { focusOverviewFromToolbar, overviewControlState, openCurrentOverview } from './overviewControl';
+import { focusOverviewFromToolbar, overviewControlState, openCurrentOverview, overviewOpenMessage } from './overviewControl';
 
 describe('overlay overview control', () => {
     it('keeps the overview icon outline and facial details at their specified sizes', () => {
@@ -63,6 +63,24 @@ describe('overlay overview control', () => {
         // ============================================================================
         expect(calls).toEqual(['window-one', 'window-two', 'bad']);
         expect(errors).toEqual(['failed']);
+    });
+    it('opens the Definition for a read-only layout and chat for an editable layout', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layouts = ['alpha'];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const readonlyState = overviewControlState('alpha', layouts, true, false, true);
+        const editableState = overviewControlState('alpha', layouts, true, false, false);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(readonlyState.title).toBe('Open layout Definition');
+        expect(editableState.title).toBe('Open layout chat');
+        expect(overviewOpenMessage(true)).toBe('edit-layout');
+        expect(overviewOpenMessage(false)).toBe('open-layout-chat');
     });
     it('moves keyboard focus from the toolbar to an available overview button', () => {
         // ============================================================================

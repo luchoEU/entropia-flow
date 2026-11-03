@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 6.1.0 | **Last modified:** 2026-11-03
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 7.0.0 | **Last modified:** 2026-11-03
 
 ## Purpose
 
@@ -85,7 +85,7 @@ The Definition provides **Clone** and **Export** for both editable and built-in 
 
 The Definition’s **Overlay** button focuses an already-open overlay displaying that layout, or opens an overlay for it if none exists. If several overlays display it, prefer the Definition’s associated overlay; otherwise focus the most recently active matching overlay. Report failures without claiming that an overlay opened or received focus.
 
-Each overlay window's top controls include an **Open layout chat** button immediately before **Use next layout**. Its icon is the simple black android head below, sized and styled consistently with neighboring controls. It opens the chat for the layout displayed in that overlay, without changing the selection or affecting other overlays. Chat offers an action to open the same layout's Definition. For read-only layouts, chat exposes the Definition action but not editing or voice controls. Report opening errors without claiming success. While the chooser, a loading state, or another view without an available layout is displayed, disable or hide the button with an accessible explanation where applicable. The control is available in both operating modes when their chat flow is supported; an unavailable flow is disabled or reports a clear reason. The button has a descriptive accessible name, tooltip, keyboard activation, visible focus, and the same hover behavior as neighboring controls.
+Each overlay has an agent button immediately before **Use next layout**, using the android-head icon below. It opens chat for an editable layout and the Definition for a read-only layout. Its accessible name and tooltip describe its current action. Opening it does not change the selection or affect other overlays. Chat links to the same layout's Definition; read-only chat has no editing or voice controls. Report opening errors. Hide or disable the button when no layout is available, and disable it or explain when its action is unsupported. Provide keyboard activation, visible focus, and the same styling and hover behavior as neighboring controls.
 
 ![Black android-head agent icon](../win-client-app/resources/img/agent.svg)
 
@@ -206,7 +206,7 @@ On macOS, voice in layout and design-system windows must obtain microphone audio
 - The standalone menu manages layouts and the agent-led windows, immediate updates, failure recovery, and persistent histories behave as specified above.
 - Layouts have no agent-authored specification field; their generated Definition reflects current layout data.
 - Built-in definitions and newly created or supported imported layouts remain usable and editable; the one-time reset and legacy authored specification removal behave as described above.
-- Verify the chat control's placement, accessible label, tooltip, focus and keyboard behavior, current-layout targeting in multiple overlay windows, the chat-to-Definition action, and voice controls in chat. Cover read-only and editable layouts, layout changes, chooser and loading states, unsupported modes, and opening failures.
+- Verify the agent control's placement, accessible label, tooltip, focus and keyboard behavior, current-layout targeting in multiple overlay windows, the chat-to-Definition action, and voice controls in chat. On Mac and Windows, verify direct Definition opening for read-only layouts and chat opening for editable layouts. Cover layout changes, chooser and loading states, unsupported modes, and opening failures.
 
 ## Related specs
 

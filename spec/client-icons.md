@@ -1,5 +1,5 @@
 # Desktop Client Icons Specification
-**Status:** Shared icon catalog and SVG representation contract for the macOS client. | **Version:** 7.1.0 | **Last modified:** 2026-11-02
+**Status:** Shared icon catalog and SVG representation contract for the macOS client. | **Version:** 7.2.0 | **Last modified:** 2026-11-03
 
 ## Scope and objectives
 
@@ -18,7 +18,7 @@ The catalog below records the current assets and usages as conversion references
 | Application icon | ![Application icon](../win-client-app/resources/img/appIcon.svg) | `appIcon.svg` (native: `appIcon.png`) | Client window and application. |
 | Entropia Flow logo / minimize | ![Entropia Flow logo](../win-client-app/resources/img/flow128.svg) | `flow128.svg` | Waiting view; overlay controls. |
 | Open layout menu | ![Up arrow](../win-client-app/resources/img/up.svg) | `up.svg` | Overlay controls. |
-| Open layout chat | ![Android head](../win-client-app/resources/img/agent.svg) | `agent.svg` | Overlay controls. |
+| Open layout chat or Definition | ![Android head](../win-client-app/resources/img/agent.svg) | `agent.svg` | Overlay controls; opens the Definition for a read-only layout. |
 | Next layout | ![Double right chevron](../win-client-app/resources/img/right.svg) | `right.svg` | Overlay controls. |
 | Next background | ![Background image](../win-client-app/resources/img/background.svg) | `background.svg` | Overlay controls. |
 | Resize window | ![Resize](../win-client-app/resources/img/resize.png) ◢ | `resize.png` | Overlay and layout-style windows; editor chrome. |

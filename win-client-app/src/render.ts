@@ -24,7 +24,7 @@ import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from '
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey, overlayIdentity, validOverlayGeometry } from './overlayLifecycle';
-import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState } from './overviewControl';
+import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage } from './overviewControl';
 
 /// Menu ///
 
@@ -520,10 +520,11 @@ let overviewOpening = false;
 
 function updateOverviewControl() {
     if (!overviewButton) return;
-    const state = overviewControlState(displayedLayoutId, _layoutIdList, _standaloneMenu, _availability.waiting);
+    const state = overviewControlState(displayedLayoutId, _layoutIdList, _standaloneMenu, _availability.waiting, !!_lastData.layouts[displayedLayoutId]?.readonly);
     overviewButton.hidden = !state.visible;
     overviewButton.disabled = !state.enabled || overviewOpening;
     overviewButton.title = state.title;
+    overviewButton.setAttribute('aria-label', state.title);
 }
 
 function _setupButtons() {
@@ -552,19 +553,21 @@ function _setupButtons() {
 
     overviewButton?.addEventListener('click', e => {
         e.stopPropagation();
-        const state = overviewControlState(displayedLayoutId, _layoutIdList, _standaloneMenu, _availability.waiting);
+        const readonly = !!_lastData.layouts[displayedLayoutId]?.readonly;
+        const state = overviewControlState(displayedLayoutId, _layoutIdList, _standaloneMenu, _availability.waiting, readonly);
         if (!state.enabled || overviewOpening) return;
         const id = displayedLayoutId;
         overviewOpening = true;
         updateOverviewControl();
         void openCurrentOverview(id, layoutId => requestEditorOpen(layoutId, crypto.randomUUID(), {
-            send: (layout, requestId) => sendMessageToMain('open-layout-chat', { id: layout, requestId, originPid: Number(NL_PID) }, 'entropia-flow-client'),
+            send: (layout, requestId) => sendMessageToMain(overviewOpenMessage(readonly), { id: layout, requestId, originPid: Number(NL_PID) }, 'entropia-flow-client'),
             read: key => Neutralino.storage.getData(key),
             remove: key => Neutralino.storage.setData(key, null!),
             sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
         }), error => {
             const detail = error instanceof Error ? error.message : String(error);
-            void Neutralino.os.showMessageBox('Layout chat', `Could not open the layout chat: ${detail}`).catch(console.error);
+            const view = readonly ? 'Definition' : 'chat';
+            void Neutralino.os.showMessageBox(`Layout ${view}`, `Could not open the layout ${view}: ${detail}`).catch(console.error);
         }).finally(() => { overviewOpening = false; updateOverviewControl(); });
     });
 
