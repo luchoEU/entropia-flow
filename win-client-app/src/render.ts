@@ -654,6 +654,7 @@ function dispatchOnClick(action: string) {
 let _requestedLayout: string | undefined = undefined;
 let _nextLayoutSizing: { layoutId: string; viewport: { width: number; height: number }; scale: number; macSelection?: boolean } | undefined;
 let _lastLayoutZoom = 1;
+let _restoredLayoutZoom: { layoutId: string; zoom: number; size: { width: number; height: number } } | undefined;
 let _lastSelectedLayoutId: string | undefined;
 let _resizeIdentity = '';
 let indicatorMode: 'scale' | 'reflow' = 'scale';
@@ -751,14 +752,24 @@ async function renderNow(s: RenderRequest) {
         layout: layout as any
     };
     const resizeIdentity = `${s.layoutId}:${layout?.resizeMode ?? 'scale'}`;
-    if (_resizeIdentity !== resizeIdentity) { _resizeIdentity = resizeIdentity; _previousLayoutSize = undefined; _previousResizeRequest = undefined; }
-    const userSize = s.minimized ? undefined : getUserContentSize();
+    if (_resizeIdentity !== resizeIdentity) {
+        _resizeIdentity = resizeIdentity; _previousLayoutSize = undefined; _previousResizeRequest = undefined;
+    }
+    if (!s.minimized && (layout.resizeMode ?? 'scale') === 'scale' && _restoredLayoutZoom?.layoutId === s.layoutId) {
+        _previousLayoutSize = { ..._restoredLayoutZoom.size };
+        _lastLayoutZoom = _restoredLayoutZoom.zoom;
+        _lastSelectedLayoutId = s.layoutId;
+        _restoredLayoutZoom = undefined;
+    }
+    const savedUserSize = s.minimized ? undefined : getUserContentSize();
+    const userSize = savedUserSize ?? (NL_OS === 'Darwin' && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale' && _lastSelectedLayoutId === s.layoutId ? _previousLayoutSize : undefined);
     const timingSnapshot = d.__logTiming;
     const timingElement = document.getElementById('stream');
     const previousText = timingElement?.textContent;
     const nextSizing = !s.minimized && _nextLayoutSizing?.layoutId === s.layoutId ? _nextLayoutSizing : undefined;
-    const selectionBounds = nextSizing?.macSelection ? (await selectionScreenSize()) ?? null : undefined;
-    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, sendHunterItemAction);
+    const macBounds = NL_OS === 'Darwin' && !s.minimized && (nextSizing?.macSelection || ((layout.resizeMode ?? 'scale') === 'scale' && userSize)) ? await selectionScreenSize() : undefined;
+    const selectionBounds = nextSizing?.macSelection ? macBounds ?? null : undefined;
+    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, sendHunterItemAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
     if (NL_OS === 'Darwin' && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
         if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });
@@ -768,7 +779,7 @@ async function renderNow(s: RenderRequest) {
     }
     if (NL_OS === 'Darwin' && !s.minimized) {
         const currentSize = getUserContentSize();
-        if (currentSize?.width !== userSize?.width || currentSize?.height !== userSize?.height) {
+        if (currentSize?.width !== savedUserSize?.width || currentSize?.height !== savedUserSize?.height) {
             void render({ layoutId: _layoutId, minimized: _minimized });
             return;
         }
@@ -793,7 +804,14 @@ async function renderNow(s: RenderRequest) {
             acceptNativeSizeChoice(actual);
             void overlayWrites.save().catch(error => console.warn('Could not save layout size', error));
         } : undefined);
-        if (!s.minimized) { _previousLayoutSize = { ...size }; _previousResizeRequest = userSize && { ...userSize }; }
+        if (!s.minimized) {
+            _previousLayoutSize = { ...size };
+            if (NL_OS === 'Darwin' && userSize && !isNativeUserResize() && (layout.resizeMode ?? 'scale') === 'scale') {
+                if (!savedUserSize || size.width !== savedUserSize.width || size.height !== savedUserSize.height) acceptNativeSizeChoice(size);
+                _previousResizeRequest = { ...size };
+                if (_storeReady && (size.width !== userSize.width || size.height !== userSize.height)) void overlayWrites.save().catch(error => console.warn('Could not save layout size', error));
+            } else _previousResizeRequest = userSize && { ...userSize };
+        }
         if (NL_OS === 'Darwin' && nextSizing?.macSelection && _nextLayoutSizing === nextSizing) {
             _nextLayoutSizing = undefined;
             acceptNativeSizeChoice(size);
@@ -929,6 +947,7 @@ async function persistWindowData() {
         overlayId: _overlayId, layoutId: _layoutId, minimized: _minimized, time: Date.now(),
         x: pos.x, y: pos.y, width: size.width!, height: size.height!,
         userSize: getUserContentSize(),
+        layoutZoom: NL_OS === 'Darwin' && _lastSelectedLayoutId === _layoutId ? _lastLayoutZoom : undefined,
     };
     await Neutralino.storage.setData(interpolate(STORE_WINDOW, NL_PID), JSON.stringify(winData));
 }
@@ -982,6 +1001,9 @@ async function setInitData(initData: WindowData) {
     _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
     _requestedLayout = undefined;
     restoreUserContentSize(initData.userSize);
+    const restoredSize = initData.userSize ?? { width: initData.width, height: initData.height };
+    _restoredLayoutZoom = NL_OS === 'Darwin' && Number.isFinite(initData.layoutZoom) && initData.layoutZoom! > 0 && restoredSize.width > 0 && restoredSize.height > 0
+        ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
     _layoutId = initData.layoutId;
     _minimized = initData.minimized;
     await Neutralino.window.move(initData.x, initData.y);
@@ -1074,6 +1096,9 @@ document.addEventListener("DOMContentLoaded", async function () {
     const { layoutId, minimized, x, y, width, height } = initData;
     _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
     restoreUserContentSize(initData.userSize);
+    const restoredSize = initData.userSize ?? { width: initData.width, height: initData.height };
+    _restoredLayoutZoom = NL_OS === 'Darwin' && Number.isFinite(initData.layoutZoom) && initData.layoutZoom! > 0 && restoredSize.width > 0 && restoredSize.height > 0
+        ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
     _layoutId = layoutId;
     _minimized = minimized;
     if (validOverlayGeometry(x, y, width, height)) {

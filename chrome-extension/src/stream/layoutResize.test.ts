@@ -100,6 +100,26 @@ describe('layout resizing', () => {
         expect(resized.height).toBe(300)
         expect(resized.scale).toBeCloseTo(1.2)
     })
+    it('keeps fixed zoom as natural content changes and applies absolute viewport limits', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = { width: 400, height: 200 }
+        const minimum = { width: 100, height: 50 }
+        const maximum = { width: 600, height: 400 }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const grown = macStableResize(previous, previous, 2, { width: 350, height: 120 }, maximum, minimum)
+        const shrunk = macStableResize(previous, previous, 2, { width: 30, height: 10 }, maximum, minimum)
+        const normal = macStableResize(previous, previous, 2, { width: 150, height: 120 }, maximum, minimum)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(grown).toEqual({ width: 600, height: 240, scale: 2 })
+        expect(shrunk).toEqual({ width: 100, height: 50, scale: 2 })
+        expect(normal).toEqual({ width: 300, height: 240, scale: 2 })
+    })
     it('keeps an aspect-corrected size stable when the same requested size is redrawn', () => {
         // ============================================================================
         // ARRANGE

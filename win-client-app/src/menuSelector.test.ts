@@ -118,12 +118,12 @@ describe('layout menu rendering', () => {
             // ============================================================================
             const redraw = await (render as any)({ viewId: 'stable-mac-zoom', data: {}, layout }, () => {}, 1, undefined, undefined, viewport, viewport, undefined, viewport, true, undefined, 0.8);
             const redrawTransform = document.querySelector<HTMLElement>('.layout-root')!.style.transform;
-            const resized = await (render as any)({ viewId: 'stable-mac-zoom', data: {}, layout }, () => {}, 1, undefined, undefined, { width: 600, height: 300 }, viewport, undefined, viewport, true, undefined, 0.8);
+            const resized = await (render as any)({ viewId: 'stable-mac-zoom', data: {}, layout }, () => {}, 1, undefined, undefined, { width: 600, height: 300 }, viewport, undefined, viewport, true, undefined, 0.8, undefined, true);
             const resizedTransform = document.querySelector<HTMLElement>('.layout-root')!.style.transform;
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(redraw).toEqual(viewport);
+            expect(redraw).toEqual({ width: 320, height: 800 });
             expect(redrawTransform).toBe('scale(0.8)');
             expect(resized).toEqual({ width: 600, height: 300 });
             expect(Number(/^scale\((.+)\)$/.exec(resizedTransform)![1])).toBeCloseTo(1.2);

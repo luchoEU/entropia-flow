@@ -49,7 +49,7 @@ const STREAM_ID = 'stream'
 let isRendering = false;
 let previousView: string | object | undefined;
 let previousRoot: HTMLElement | undefined;
-export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string }) => Promise<void>): Promise<StreamRenderSize | null> {
+export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string }) => Promise<void>, liveMacResize = false, macContentBounds?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
     }
@@ -125,14 +125,16 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             }
             const calc = (v: number, min?: number): number => Math.max(min ?? 0, scale ? v * scale : v);
             const isMacSelection = !!nextLayout && macSelectionBounds !== undefined && single.layout.resizeMode !== 'reflow';
+            const stableMacScale = fitViewport && userSize && previousSize && stableMacZoom !== undefined && single.layout.resizeMode !== 'reflow';
             const natural = {
-                width: calc(contentElement.offsetWidth, isMacSelection ? undefined : minSize?.width),
-                height: calc(contentElement.offsetHeight, isMacSelection ? undefined : minSize?.height)
+                width: calc(contentElement.offsetWidth, (isMacSelection || stableMacScale) ? undefined : minSize?.width),
+                height: calc(contentElement.offsetHeight, (isMacSelection || stableMacScale) ? undefined : minSize?.height)
             }
-            const resized = nextLayout && macSelectionBounds !== undefined ? macLayoutSelectionResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale, macSelectionBounds ?? undefined, minSize) : nextLayout ? nextLayoutResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale) : fitViewport && userSize && previousSize && stableMacZoom !== undefined && single.layout.resizeMode !== 'reflow' ? macStableResize(userSize, previousSize, stableMacZoom) : fitViewport && userSize ? nextLayoutResize(single.layout.resizeMode, natural, userSize, Number.POSITIVE_INFINITY) : layoutResize(single.layout.resizeMode, natural, userSize, previousSize, previousRequest)
+            const resized = nextLayout && macSelectionBounds !== undefined ? macLayoutSelectionResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale, macSelectionBounds ?? undefined, minSize) : nextLayout ? nextLayoutResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale) : fitViewport && userSize && previousSize && stableMacZoom !== undefined && single.layout.resizeMode !== 'reflow' ? macStableResize(userSize, previousSize, stableMacZoom, natural, macContentBounds, minSize, liveMacResize) : fitViewport && userSize ? nextLayoutResize(single.layout.resizeMode, natural, userSize, Number.POSITIVE_INFINITY) : layoutResize(single.layout.resizeMode, natural, userSize, previousSize, previousRequest)
             size = { width: resized.width, height: resized.height }
             contentElement.style.transformOrigin = 'top left'
             contentElement.style.transform = resized.scale === 1 ? '' : `scale(${resized.scale})`
+            if (stableMacScale) streamElement.style.overflow = 'auto';
             streamElement.style.width = `${size.width}px`;
             streamElement.style.height = `${size.height}px`;
         }

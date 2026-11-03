@@ -32,7 +32,9 @@ export function macLayoutSelectionResize(mode: 'scale' | 'reflow' | undefined, n
 }
 
 /** Preserve zoom across content changes, scaling only when the viewport changes. */
-export function macStableResize(viewport: Size, previous: Size, previousScale: number): Size & { scale: number } {
+export function macStableResize(viewport: Size, previous: Size, previousScale: number, natural?: Size, bounds?: Size, minimum?: Size, liveResize = false): Size & { scale: number } {
     const scale = previousScale * (previous.width > 0 ? viewport.width / previous.width : 1)
-    return { ...viewport, scale }
+    if (!natural || liveResize || natural.width <= 0 || natural.height <= 0) return { ...viewport, scale }
+    const dimension = (value: number, min?: number, max?: number) => Math.round(Math.min(max && max > 0 ? max : Infinity, Math.max(min ?? 0, value)))
+    return { width: dimension(natural.width * scale, minimum?.width, bounds?.width), height: dimension(natural.height * scale, minimum?.height, bounds?.height), scale }
 }
