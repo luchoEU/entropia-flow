@@ -9,13 +9,13 @@ import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
 import { sendMessageToMain } from "./messages";
-import { setContentSize, getUserContentSize, restoreUserContentSize } from "./position";
+import { setContentSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice } from "./position";
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_INIT, STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction } from "./menuLayout";
+import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport } from "./menuLayout";
 import { Mouse } from "./mouse";
-import { setupWindowHoverControls, sizeIndicatorText } from "./windowHoverControls";
+import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
 import { nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
 import { recordLayoutTiming } from './layoutTiming';
@@ -607,6 +607,9 @@ function nextLayout() {
     if (index === -1) return;
     const nextIndex = (index + 1) % _layoutIdList.length;
     const nextLayoutId = _layoutIdList[nextIndex];
+    const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
+    const match = /^scale\(([\d.]+)\)$/.exec(transform);
+    _nextLayoutSizing = { layoutId: nextLayoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: match ? Number(match[1]) : 1 };
     _layoutId = nextLayoutId;
     render({ layoutId: nextLayoutId });
 }
@@ -648,6 +651,7 @@ function dispatchOnClick(action: string) {
 }
 
 let _requestedLayout: string | undefined = undefined;
+let _nextLayoutSizing: { layoutId: string; viewport: { width: number; height: number }; scale: number } | undefined;
 let _resizeIdentity = '';
 let indicatorMode: 'scale' | 'reflow' = 'scale';
 function updateSizeIndicator(available: boolean) {
@@ -660,6 +664,7 @@ function updateSizeIndicator(available: boolean) {
     }
 }
 let _previousLayoutSize: { width: number; height: number } | undefined;
+let _previousResizeRequest: { width: number; height: number } | undefined;
 const _seenLogTimings = new Set<string>();
 let _liveAccount: StandaloneAccountStatus | undefined;
 let _lastLiveMessage: unknown;
@@ -675,6 +680,22 @@ function updateLiveStatus() {
     if (message !== undefined) void render({ layoutId: _layoutId, minimized: _minimized });
 }
 let _disableRender = false
+let _openingSizeCaptured = false;
+let _openingSizeCapturePending = false;
+function captureMacOpeningSize(): void {
+    if (NL_OS !== 'Darwin' || _openingSizeCaptured || _openingSizeCapturePending) return;
+    _openingSizeCapturePending = true;
+    setTimeout(() => {
+        _openingSizeCapturePending = false;
+        if (isProgrammaticResize() || isNativeUserResize() || _availability.waiting) { captureMacOpeningSize(); return; }
+        void Neutralino.window.getSize().then(opening => {
+            if (isProgrammaticResize() || isNativeUserResize()) { captureMacOpeningSize(); return; }
+            if (!opening.width || !opening.height) return;
+            setMacOriginalSize(window, 'opening', { width: opening.width, height: opening.height });
+            _openingSizeCaptured = true;
+        }).catch(error => console.warn('Could not capture opening window size', error));
+    }, 350);
+}
 type RenderRequest = { layoutId: string, scale?: number, minimized?: boolean };
 const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
     const started = performance.now();
@@ -711,6 +732,7 @@ async function renderNow(s: RenderRequest) {
         layout = { ...layout, resizeMode: 'reflow' };
         d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
     }
+    if (NL_OS === 'Darwin') setMacResizeMode(window, !s.minimized && !!layout && (layout.resizeMode ?? 'scale') === 'scale');
     const layoutData = s.layoutId.startsWith('entropiaflow.client.') ? d.layoutData?.[s.layoutId] : instanceData;
     const commonData = _standaloneMenu && d.commonData ? liveStatusData(d.commonData, _liveAccount, Date.now()) : d.commonData;
     const single: StreamRenderSingle & { viewId: string } = {
@@ -726,12 +748,27 @@ async function renderNow(s: RenderRequest) {
         layout: layout as any
     };
     const resizeIdentity = `${s.layoutId}:${layout?.resizeMode ?? 'scale'}`;
-    if (_resizeIdentity !== resizeIdentity) { _resizeIdentity = resizeIdentity; _previousLayoutSize = undefined; }
+    if (_resizeIdentity !== resizeIdentity) { _resizeIdentity = resizeIdentity; _previousLayoutSize = undefined; _previousResizeRequest = undefined; }
     const userSize = s.minimized ? undefined : getUserContentSize();
     const timingSnapshot = d.__logTiming;
     const timingElement = document.getElementById('stream');
     const previousText = timingElement?.textContent;
-    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize);
+    const nextSizing = !s.minimized && _nextLayoutSizing?.layoutId === s.layoutId ? _nextLayoutSizing : undefined;
+    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin');
+    if (NL_OS === 'Darwin' && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
+        const root = document.querySelector<HTMLElement>('#stream .layout-root');
+        if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });
+    }
+    if (NL_OS === 'Darwin' && s.layoutId === MENU_LAYOUT_ID && !s.minimized && isNativeUserResize()) {
+        resizeMenuViewport(document, { width: window.innerWidth, height: window.innerHeight });
+    }
+    if (NL_OS === 'Darwin' && !s.minimized) {
+        const currentSize = getUserContentSize();
+        if (currentSize?.width !== userSize?.width || currentSize?.height !== userSize?.height) {
+            void render({ layoutId: _layoutId, minimized: _minimized });
+            return;
+        }
+    }
     if (_standaloneMenu && !s.minimized && timingSnapshot) {
         for (const event of timingSnapshot.events) {
             const key = `${timingSnapshot.generation}:${event.id}:${event.receivedAt}`;
@@ -747,8 +784,8 @@ async function renderNow(s: RenderRequest) {
     }
     Mouse.resetDrag();
     if (size) {
-        size = await setContentSize(size, !!s.minimized, !!userSize && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale');
-        if (!s.minimized) _previousLayoutSize = { ...size };
+        size = await setContentSize(size, !!s.minimized, !!nextSizing || (!!userSize && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale'));
+        if (!s.minimized) { _previousLayoutSize = { ...size }; _previousResizeRequest = userSize && { ...userSize }; }
         const stream = document.getElementById('stream');
         if (stream) { stream.style.width = `${size.width}px`; stream.style.height = `${size.height}px`; }
         size = { width: Math.floor(size.width), height: Math.floor(size.height) };
@@ -772,6 +809,7 @@ async function renderNow(s: RenderRequest) {
     if (hoverArea) hoverArea.classList.toggle('entropia-flow-client-minimized', !!s.minimized);
     indicatorMode = layout?.resizeMode === 'reflow' ? 'reflow' : 'scale';
     updateSizeIndicator(!s.minimized && !!size && !!d.layouts[s.layoutId] && s.layoutId !== MENU_LAYOUT_ID && !_availability.waiting);
+    if (!s.minimized) captureMacOpeningSize();
 
     const layoutDiv = document.getElementById('entropia-flow-client-layout');
     if (layoutDiv) layoutDiv.innerText = layout?.name ?? '';
@@ -884,9 +922,32 @@ async function storeWindowData() {
     _storeReady = true;
     _storeIntervalId = window.setInterval(() => { void overlayWrites.save(); }, 40000);
 }
+window.addEventListener('flow-native-resize', event => {
+    if ((event as CustomEvent<boolean>).detail) _nextLayoutSizing = undefined;
+});
+window.addEventListener('flow-native-resize-settled', () => {
+    if (_storeReady && !_minimized) void render({ layoutId: _layoutId, minimized: false });
+});
+window.addEventListener('flow-native-size-choice', event => {
+    const size = (event as CustomEvent<{ width: number; height: number }>).detail;
+    if (!size || !Number.isFinite(size.width) || !Number.isFinite(size.height) || size.width <= 0 || size.height <= 0) return;
+    acceptNativeSizeChoice(size);
+    const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
+    const match = /^scale\(([\d.]+)\)$/.exec(transform);
+    _nextLayoutSizing = { layoutId: _layoutId, viewport: { width: size.width, height: size.height }, scale: (size as { original?: boolean }).original ? 1 : match ? Number(match[1]) : 1 };
+    if (!_minimized) void render({ layoutId: _layoutId, minimized: false });
+});
 window.addEventListener('resize', () => {
+    if (NL_OS === 'Darwin' && isProgrammaticResize()) return;
+    if (NL_OS === 'Darwin' && _layoutId === MENU_LAYOUT_ID && !_minimized && isNativeUserResize()) {
+        resizeMenuViewport(document, { width: window.innerWidth, height: window.innerHeight });
+    }
+    if (_nextLayoutSizing && !isNativeUserResize() && (window.innerWidth !== _nextLayoutSizing.viewport.width || window.innerHeight !== _nextLayoutSizing.viewport.height)) _nextLayoutSizing = undefined;
     const indicator = document.getElementById('entropia-flow-client-size-indicator');
     if (indicator && !indicator.hidden && indicatorMode === 'reflow') updateSizeIndicator(true);
+    if (indicator && !indicator.hidden && indicatorMode === 'scale' && document.getElementById('entropia-flow-client-hover-area')?.classList.contains('entropia-flow-client-resizing')) {
+        void render({ layoutId: _layoutId, minimized: false });
+    }
     if (!_storeReady) return;
     if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
     _resizeSaveTimer = setTimeout(() => {
@@ -913,6 +974,7 @@ async function setInitData(initData: WindowData) {
 }
 
 function selectLayout(layoutId: string) {
+    _nextLayoutSizing = undefined;
     _layoutId = layoutId;
     storeWindowData();
     render({ layoutId: _layoutId, minimized: _minimized });

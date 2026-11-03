@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { setupWindowHoverControls, sizeIndicatorText } from "./windowHoverControls";
+import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
 
 function createMockElement() {
     const listeners = new Map<string, ((event?: any) => void)[]>();
@@ -38,6 +38,61 @@ function createMockElement() {
 }
 
 describe('window hover controls', () => {
+    it('reports natural Scale size and the opening frame to the native window', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const messages: unknown[] = [];
+        const host = { webkit: { messageHandlers: { flowOriginalSize: { postMessage: (value: unknown) => messages.push(value) } } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        setMacOriginalSize(host, 'natural', { width: 400, height: 250 });
+        setMacOriginalSize(host, 'opening', { width: 500, height: 350 });
+        setMacOriginalSize(host, 'natural', { width: 0, height: 350 });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(messages).toEqual([{ kind: 'natural', width: 400, height: 250 }, { kind: 'opening', width: 500, height: 350 }]);
+    });
+    it('sends the displayed overlay mode to the Mac resize handler', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const messages: string[] = [];
+        const host = { webkit: { messageHandlers: { flowResizeMode: { postMessage: (mode: string) => messages.push(mode) } } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        setMacResizeMode(host, true);
+        setMacResizeMode(host, false);
+        setMacResizeMode({}, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(messages).toEqual(['scale', 'reflow']);
+    });
+    it('keeps the resize indicator active after the pointer leaves until native resizing ends', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const hoverArea = createMockElement();
+        const minimizeButton = createMockElement();
+        const events = createMockElement();
+        setupWindowHoverControls(hoverArea as any, minimizeButton as any, events as any);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        events.dispatchEvent({ type: 'flow-native-resize', detail: true } as any);
+        hoverArea.dispatchEvent({ type: 'mouseleave' });
+        const during = hoverArea.classList.contains('entropia-flow-client-resizing');
+        events.dispatchEvent({ type: 'flow-native-resize', detail: false } as any);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(during).toBe(true);
+        expect(hoverArea.classList.contains('entropia-flow-client-resizing')).toBe(false);
+    });
     it('formats the current scale and reflow viewport for the indicator', () => {
         // ============================================================================
         // ARRANGE

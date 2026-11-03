@@ -18,6 +18,20 @@ export function resolveAvailableLayout(id: string, layouts: Record<string, unkno
     return layouts[id] ? id : MENU_LAYOUT_ID;
 }
 
+export function resizeMenuViewport(doc: Document, size: { width: number; height: number }): void {
+    if (!Number.isFinite(size.width) || !Number.isFinite(size.height) || size.width <= 0 || size.height <= 0) return;
+    const stream = doc.getElementById('stream');
+    const root = stream?.querySelector<HTMLElement>('.layout-root');
+    const menu = root?.querySelector<HTMLElement>('.menu-container');
+    if (!stream || !root || !menu) return;
+    for (const element of [stream, root, menu]) {
+        element.style.width = `${size.width}px`;
+        element.style.height = `${size.height}px`;
+    }
+    menu.style.minHeight = '0';
+    menu.style.maxHeight = 'none';
+}
+
 export const MENU_HTML_TEMPLATE = `
 <div class="menu-container flow-panel flow-text" {{#hasMenuSize}}style="width: {{menuWidth}}px; height: {{menuHeight}}px; min-height: 0; max-height: none;"{{/hasMenuSize}}>
   <div class="menu-header">

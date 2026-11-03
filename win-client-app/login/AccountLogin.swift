@@ -30,6 +30,10 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
     private var checking = false
     private var verified = false
     private var parentTimer: Timer?
+    private var correctingFrame = false
+    private var togglingFrame = false
+    private var originalFrame: NSRect?
+    private var resizeMonitor: Any?
 
     init(parent: pid_t) { self.parent = parent }
 
@@ -55,7 +59,7 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
         controls.spacing = 6
         controls.translatesAutoresizingMaskIntoConstraints = false
         web.translatesAutoresizingMaskIntoConstraints = false
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        window = LoginWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Entropia Universe Sign In"
         window.delegate = self
         let content = window.contentView!
@@ -66,7 +70,23 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
             controls.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), controls.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             controls.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
         ])
-        window.center(); window.makeKeyAndOrderFront(nil)
+        window.center(); fitWindow(); originalFrame = window.frame; window.makeKeyAndOrderFront(nil)
+        resizeMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self = self, let window = self.window, event.window === window, event.clickCount == 2 else { return event }
+            let p = event.locationInWindow, size = window.frame.size, margin: CGFloat = 6
+            guard p.x <= margin || p.x >= size.width - margin || p.y <= margin || p.y >= size.height - margin else { return event }
+            guard let screen = window.screen ?? NSScreen.screens.first, let original = self.originalFrame else { return event }
+            let originalSize = fitLoginWindow(original, screens: NSScreen.screens.map(\.frame)).size
+            let maximize = loginShouldMaximize(current: window.frame.size, original: originalSize)
+            var target = maximize ? screen.frame : window.frame
+            if !maximize { target.size = originalSize; target.origin.y = window.frame.maxY - originalSize.height }
+            self.togglingFrame = true
+            (window as? LoginWindow)?.allowFullDisplayFrame = maximize
+            window.setFrame(fitLoginWindow(target, screens: NSScreen.screens.map(\.frame)), display: true)
+            (window as? LoginWindow)?.allowFullDisplayFrame = false
+            self.togglingFrame = false
+            return nil
+        }
         NSApp.activate(ignoringOtherApps: true)
         parentTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
@@ -81,6 +101,23 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
     }
 
     private func clearFields() { username?.stringValue = ""; password?.stringValue = "" }
+    private func fitWindow() {
+        guard let window = window, !correctingFrame else { return }
+        let frame = fitLoginWindow(window.frame, screens: NSScreen.screens.map(\.frame))
+        if frame != window.frame {
+            correctingFrame = true
+            window.setFrame(frame, display: true)
+            correctingFrame = false
+        }
+    }
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        let frame = NSRect(origin: sender.frame.origin, size: frameSize)
+        return fitLoginWindow(frame, screens: NSScreen.screens.map(\.frame)).size
+    }
+    func windowDidMove(_ notification: Notification) { fitWindow() }
+    func windowDidResize(_ notification: Notification) { fitWindow() }
+    func windowDidChangeScreen(_ notification: Notification) { fitWindow() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) { fitWindow() }
     private func requestClose() { if clearInProgress { closeAfterClear = true } else { window.close() } }
     func windowShouldClose(_ sender: NSWindow) -> Bool { if clearInProgress { closeAfterClear = true; return false }; return true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -88,7 +125,7 @@ final class AccountLogin: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
         return .terminateNow
     }
     func windowWillClose(_ notification: Notification) { closing = true; credentialTransaction.cancel(); clearFields(); finishTimer?.invalidate(); NSApp.terminate(nil) }
-    func applicationWillTerminate(_ notification: Notification) { closing = true; credentialTransaction.cancel(); clearFields(); finishTimer?.invalidate(); parentTimer?.invalidate(); web?.stopLoading() }
+    func applicationWillTerminate(_ notification: Notification) { closing = true; credentialTransaction.cancel(); clearFields(); finishTimer?.invalidate(); parentTimer?.invalidate(); web?.stopLoading(); if let monitor = resizeMonitor { NSEvent.removeMonitor(monitor) } }
 
     @objc private func saveCredential() {
         guard !username.stringValue.isEmpty, !password.stringValue.isEmpty else { status.stringValue = "Enter a username and password first."; return }

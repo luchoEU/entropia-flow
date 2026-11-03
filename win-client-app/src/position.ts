@@ -8,6 +8,7 @@ interface OneScreen {
 }
 
 let _screens: OneScreen[] = [];
+let _screenConstraint: { original: ViewportSize; applied: ViewportSize } | undefined;
 function screensChanged(screens: OneScreen[]) {
     _screens = screens;
     // Screen dimensions can change without moving the pointer. Re-apply the
@@ -25,29 +26,48 @@ async function keepWindowOnScreen(updateSnap = true) {
         return;
     }
 
+    const epoch = _resizeEpoch;
     const windowSize = await Neutralino.window.getSize();
     const windowPos = await Neutralino.window.getPosition();
+    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && (_nativeUserResize || epoch !== _resizeEpoch)) return;
 
     let x = windowPos.x;
     let y = windowPos.y;
 
-    // Clamp the window to the nearest screen where it's partially or mostly visible
-    let targetScreen = _screens.find(screen => {
-        return (
-            x + windowSize.width! > screen.x &&
-            x < screen.x + screen.width &&
-            y + windowSize.height! > screen.y &&
-            y < screen.y + screen.height
-        );
-    });
+    const isMac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+    const overlap = (screen: OneScreen) => Math.max(0, Math.min(x + windowSize.width!, screen.x + screen.width) - Math.max(x, screen.x)) *
+        Math.max(0, Math.min(y + windowSize.height!, screen.y + screen.height) - Math.max(y, screen.y));
+    let targetScreen = isMac
+        ? _screens.reduce((best, screen) => overlap(screen) > overlap(best) ? screen : best, _screens[0])
+        : _screens.find(screen => overlap(screen) > 0);
 
     // If not found, fallback to primary screen
     if (!targetScreen) {
         targetScreen = _screens[0];
     }
 
-    const maxX = targetScreen.x + targetScreen.width - windowSize.width!;
-    const maxY = targetScreen.y + targetScreen.height - windowSize.height!;
+    if (_screenConstraint && (windowSize.width !== _screenConstraint.applied.width || windowSize.height !== _screenConstraint.applied.height)) _screenConstraint = undefined;
+    const desired = isMac && _screenConstraint ? _screenConstraint.original : { width: windowSize.width!, height: windowSize.height! };
+    const width = isMac ? Math.min(desired.width, targetScreen.width) : desired.width;
+    const height = isMac ? Math.min(desired.height, targetScreen.height) : desired.height;
+    if (width !== windowSize.width || height !== windowSize.height) {
+        _screenConstraint = width !== desired.width || height !== desired.height ? { original: desired, applied: { width, height } } : undefined;
+        const observesViewport = typeof window !== 'undefined';
+        if (observesViewport) _screenResizeGeneration++;
+        const generation = _screenResizeGeneration;
+        if (observesViewport) _screenResizing = true;
+        try { await Neutralino.window.setSize({ width, height }); }
+        finally {
+            if (observesViewport) setTimeout(() => {
+                if (generation !== _screenResizeGeneration) return;
+                _sizePreference.recordProgrammatic(viewport());
+                _screenResizing = false;
+            }, 200);
+        }
+    }
+    if (epoch !== _resizeEpoch) return;
+    const maxX = targetScreen.x + targetScreen.width - width;
+    const maxY = targetScreen.y + targetScreen.height - height;
 
     if (x < targetScreen.x) x = targetScreen.x;
     if (y < targetScreen.y) y = targetScreen.y;
@@ -73,40 +93,89 @@ let _deltaW = 0;
 let _deltaH = 0;
 const _sizePreference = new WindowSizePreference();
 let _programmaticResize = false;
+let _nativeUserResize = false;
+let _nativeResizeEndTimer: ReturnType<typeof setTimeout> | undefined;
+let _screenResizing = false;
+let _screenResizeGeneration = 0;
 let _minimizedSize = false;
 let _pendingResize: { content: ViewportSize; minimized: boolean; constrained: boolean } | undefined;
+let _lastSettled: { requested: ViewportSize; actual: ViewportSize; minimized: boolean } | undefined;
+let _resizeEpoch = 0;
 function viewport(): ViewportSize { return { width: window.innerWidth, height: window.innerHeight }; }
 function captureUserResize(): void {
-    if (!_programmaticResize && !_minimizedSize) _sizePreference.observe(viewport());
+    if (!_programmaticResize && !_screenResizing && !_minimizedSize &&
+        (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin' || _nativeUserResize)) _sizePreference.observe(viewport());
 }
-if (typeof window !== 'undefined') window.addEventListener('resize', captureUserResize);
+function nativeResizeChanged(active: boolean): void {
+    if (_nativeResizeEndTimer) clearTimeout(_nativeResizeEndTimer);
+    if (active) {
+        _nativeUserResize = true; _resizeEpoch++; _screenResizeGeneration++; _screenResizing = false; _pendingResize = undefined; _programmaticResize = false;
+    }
+    else if (_nativeUserResize) _nativeResizeEndTimer = setTimeout(() => {
+        captureUserResize(); _nativeUserResize = false; _nativeResizeEndTimer = undefined;
+        if (typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('flow-native-resize-settled'));
+    }, 150);
+}
+if (typeof window !== 'undefined') {
+    window.addEventListener('resize', captureUserResize);
+    window.addEventListener('flow-native-resize', (event) => nativeResizeChanged((event as CustomEvent<boolean>).detail === true));
+}
 function getUserContentSize(): ViewportSize | undefined { captureUserResize(); return _sizePreference.saved(); }
-function restoreUserContentSize(size?: ViewportSize): void { _sizePreference.restore(size); }
+function acceptNativeSizeChoice(size: ViewportSize): void {
+    if (!Number.isFinite(size.width) || !Number.isFinite(size.height) || size.width <= 0 || size.height <= 0) return;
+    _sizePreference.restore(size); _lastSettled = undefined; _screenConstraint = undefined;
+}
+function restoreUserContentSize(size?: ViewportSize): void { if (_nativeResizeEndTimer) clearTimeout(_nativeResizeEndTimer); _nativeResizeEndTimer = undefined; _nativeUserResize = false; _screenConstraint = undefined; _lastSettled = undefined; _deltaW = 0; _deltaH = 0; _sizePreference.restore(size); }
+function isProgrammaticResize(): boolean { return _programmaticResize || _screenResizing; }
+function isNativeUserResize(): boolean { return _nativeUserResize; }
 
 async function setContentSize(content: ViewportSize, minimized = false, constrained = false): Promise<ViewportSize> {
     if (!minimized && !_minimizedSize) captureUserResize();
     _minimizedSize = minimized;
+    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && _nativeUserResize) return viewport();
     const size = constrained && !minimized ? content : _sizePreference.target(content, minimized);
-    if (constrained && !minimized) _sizePreference.constrain(size);
+    if (constrained && !minimized && (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin')) _sizePreference.constrain(size);
     if (_programmaticResize) { _pendingResize = { content, minimized, constrained }; return size; }
+    const last = _lastSettled;
+    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && last && last.minimized === minimized &&
+        last.requested.width === size.width && last.requested.height === size.height &&
+        last.actual.width === window.innerWidth && last.actual.height === window.innerHeight) return size;
     const deltaX = window.innerWidth - size.width;
     const deltaY = window.innerHeight - size.height;
     if (deltaX === 0 && deltaY === 0) { _sizePreference.recordProgrammatic(viewport()); return size; }
 
     const guessSize = { width: size.width + _deltaW, height: size.height + _deltaH };
+    let screenLimited = false;
+    const epoch = _resizeEpoch;
     _programmaticResize = true;
     try {
+        if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && _screens.length) {
+            const pos = await Neutralino.window.getPosition();
+            if (epoch !== _resizeEpoch) return viewport();
+            const overlap = (screen: OneScreen) => Math.max(0, Math.min(pos.x + guessSize.width, screen.x + screen.width) - Math.max(pos.x, screen.x)) *
+                Math.max(0, Math.min(pos.y + guessSize.height, screen.y + screen.height) - Math.max(pos.y, screen.y));
+            const screen = _screens.reduce((best, candidate) => overlap(candidate) > overlap(best) ? candidate : best, _screens[0]);
+            if (guessSize.width > screen.width || guessSize.height > screen.height) {
+                screenLimited = true;
+                _screenConstraint = { original: { ...guessSize }, applied: { width: Math.min(guessSize.width, screen.width), height: Math.min(guessSize.height, screen.height) } };
+            }
+        }
         await Neutralino.window.setSize(guessSize);
+        if (epoch !== _resizeEpoch) return viewport();
         if (_snap.right && deltaX !== 0 || _snap.bottom && deltaY !== 0) {
             const pos = await Neutralino.window.getPosition();
+            if (epoch !== _resizeEpoch) return viewport();
             await Neutralino.window.move(pos.x + (_snap.right ? deltaX : 0), pos.y + (_snap.bottom ? deltaY : 0));
         }
         void keepWindowOnScreen(false);
         // Keep the guard until the native resize settles; this is not a user resize.
         setTimeout(async () => {
+            if (epoch !== _resizeEpoch) return;
             try {
                 const current = viewport();
-                if (current.width !== size.width || current.height !== size.height) {
+                if (screenLimited) {
+                    _deltaW = 0; _deltaH = 0;
+                } else if (current.width !== size.width || current.height !== size.height) {
                     _deltaW = guessSize.width - current.width;
                     _deltaH = guessSize.height - current.height;
                     await Neutralino.window.setSize({ width: size.width + _deltaW, height: size.height + _deltaH });
@@ -115,6 +184,8 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
             } catch (error) {
                 console.warn('Could not adjust overlay size', error);
             } finally {
+                if (epoch !== _resizeEpoch) return;
+                _lastSettled = { requested: { ...size }, actual: viewport(), minimized };
                 _sizePreference.recordProgrammatic(viewport());
                 _programmaticResize = false;
                 const pending = _pendingResize;
@@ -122,7 +193,7 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
                 if (pending) void setContentSize(pending.content, pending.minimized, pending.constrained).catch(error => console.warn('Could not resize overlay', error));
             }
         }, 100);
-    } catch (error) { _programmaticResize = false; throw error; }
+    } catch (error) { if (epoch === _resizeEpoch) _programmaticResize = false; throw error; }
     return size;
 }
 
@@ -130,6 +201,10 @@ export {
     screensChanged,
     setContentSize,
     getUserContentSize,
+    isProgrammaticResize,
+    isNativeUserResize,
+    acceptNativeSizeChoice,
+    nativeResizeChanged,
     restoreUserContentSize,
     keepWindowOnScreen
 }

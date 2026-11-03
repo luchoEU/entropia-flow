@@ -1,7 +1,70 @@
 import { describe, expect, it } from 'bun:test';
-import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction } from './menuLayout';
+import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport } from './menuLayout';
 
 describe('layout menu rendering', () => {
+    it('updates the chooser viewport during resizing without replacing focused or scrolled content', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"><div class="layout-root"><div class="menu-container"><input class="menu-search"><div class="menu-body"></div></div></div></div>', { pretendToBeVisual: true });
+        const doc = dom.window.document;
+        const input = doc.querySelector('.menu-search') as HTMLInputElement;
+        const body = doc.querySelector('.menu-body') as HTMLElement;
+        input.focus(); input.value = 'Hunt'; body.scrollTop = 40;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        resizeMenuViewport(doc, { width: 520, height: 360 });
+        resizeMenuViewport(doc, { width: 460, height: 300 });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const selector of ['#stream', '.layout-root', '.menu-container']) {
+            const style = (doc.querySelector(selector) as HTMLElement).style;
+            expect([style.width, style.height]).toEqual(['460px', '300px']);
+        }
+        expect(doc.activeElement).toBe(input);
+        expect(input.value).toBe('Hunt');
+        expect(body.scrollTop).toBe(40);
+        dom.window.close();
+    });
+    it('fits a Mac Scale viewport before an asynchronous background finishes and keeps that viewport on redraw', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 400 });
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 200 });
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Example', htmlTemplate: '<div>Content</div>', cssTemplate: '', backgroundType: 0 };
+            const viewport = { width: 800, height: 300 };
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = (render as any)({ viewId: 'mac-viewport-test', data: {}, layout }, () => {}, 1, undefined, undefined, viewport, { width: 400, height: 200 }, undefined, undefined, true);
+            const immediateTransform = document.querySelector<HTMLElement>('.layout-root')!.style.transform;
+            const first = await pending;
+            const redraw = await (render as any)({ viewId: 'mac-viewport-test', data: {}, layout }, () => {}, 1, undefined, undefined, viewport, first, undefined, viewport, true);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(immediateTransform).toBe('scale(1.5)');
+            expect(first).toEqual(viewport);
+            expect(redraw).toEqual(viewport);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
     it('renders Scale and Reflow using the requested overlay dimensions', async () => {
         // ARRANGE
         const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
@@ -21,14 +84,16 @@ describe('layout menu rendering', () => {
             const transform = document.querySelector<HTMLElement>('.layout-root')!.style.transform;
             const reflow = await render({ viewId: 'reflow-test', data: {}, layout: { ...layout, resizeMode: 'reflow' } } as any, () => {}, 1, undefined, undefined, { width: 250, height: 350 });
             const root = document.querySelector<HTMLElement>('.layout-root')!;
+            const reflowStyle = { width: root.style.width, height: root.style.height, overflow: root.style.overflow, transform: root.style.transform };
+            const nextScaled = await render({ viewId: 'next-scale', data: {}, layout } as any, () => {}, 1, undefined, undefined, undefined, undefined, { viewport: { width: 300, height: 300 }, scale: 2 });
+            const nextTransform = document.querySelector<HTMLElement>('.layout-root')!.style.transform;
             // ASSERT
             expect(scaled).toEqual({ width: 800, height: 400 });
             expect(transform).toBe('scale(2)');
             expect(reflow).toEqual({ width: 250, height: 350 });
-            expect(root.style.width).toBe('250px');
-            expect(root.style.height).toBe('350px');
-            expect(root.style.overflow).toBe('auto');
-            expect(root.style.transform).toBe('');
+            expect(reflowStyle).toEqual({ width: '250px', height: '350px', overflow: 'auto', transform: '' });
+            expect(nextScaled).toEqual({ width: 300, height: 300 });
+            expect(nextTransform).toBe('scale(0.75)');
         } finally {
             for (const [name, value] of previous) (globalThis as any)[name] = value;
             globalThis.requestAnimationFrame = previousAnimationFrame;

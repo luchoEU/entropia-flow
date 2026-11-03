@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.4.1 | **Last modified:** 2026-11-02
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.7.0 | **Last modified:** 2026-11-03
 
 ## Purpose and scope
 
@@ -41,12 +41,26 @@ The client is a local development build for the current Mac. Public distribution
 - Verify exiting the Mac client and restarting it cleanly closes its windows and owned background services without a macOS crash report. Exercise the native shutdown path on macOS and cover any platform-specific lifecycle changes with automated tests; preserve Windows shutdown behavior.
 - Measure local rebuild and launch time and report the result. Cover platform adapters and shared behavior with meaningful automated tests.
 
+## Window sizing
+
+- Every visible Mac client window, including overlays, settings, layout management, editors, conversations, and account sign-in, has a complete outer frame no wider or taller than the screen it occupies. This applies when opening or restoring a window, during user or content-driven resizing, and when a window moves to another screen or screen dimensions change.
+- For a window spanning screens, use the screen containing the largest part of its frame; if none intersects, use the primary screen. Constrain width and height independently to that screen's full dimensions, including native window decorations. Keep the window usable at the constrained size, with scrolling or reflow where needed to reach its controls and content.
+- A screen-imposed size limit does not replace an overlay's saved user-chosen size. Restore that size when it fits again, without changing the overlay's state or Windows behavior.
+- Test new and restored windows, oversized initial and content-driven sizes, manual resizing, native decorations, screen changes, and multiple screens of different sizes. On macOS, verify each window type fits in both dimensions and remains usable on a small screen; verify an overlay's saved size can return on a larger screen.
+
 ## Window ordering
 
 - Visible macOS client windows use ordinary window ordering and do not request always-on-top status. This includes layouts, settings, layout manager, editors, and account sign-in. Other apps can cover them when brought to the foreground. Preserve normal interaction, focus, closing, and ordering between client windows.
 - Apply this behavior to newly opened and restored windows without changing Windows client behavior.
 - macOS Spaces, full-screen applications, and Parallels display modes can affect visibility. Client windows are not guaranteed to remain visible over a game; verify the user's actual setup and report any observed limitation.
 - Verify each window type can be covered by an ordinary Mac app after switching focus, including newly opened and restored windows. Test sign-in and system prompts, and test the actual Parallels game setup where available. Cover platform-specific window configuration with meaningful automated tests.
+
+## Double-click resizing
+
+- Double-clicking a resizable border, corner, or custom resize handle first returns the window to its original size and the next double-click maximizes it to the current screen's full dimensions. Subsequent double-clicks alternate between original and maximized sizes. If the window is already at its original size, the next double-click maximizes it. A manual resize makes the next double-click return to original size.
+- For a Scale overlay, original size is the displayed layout's natural content size at 100% scale. For a Reflow overlay or other freely resizable window, original size is the window's size when that window instance opened, including a restored size when it was reopened. Record that opening size independently for each window. A layout or mode change uses the currently displayed layout and mode to determine the next original size; changing layouts alone does not resize or reposition the window.
+- Apply this behavior to resizable Mac client windows, including overlays, editors, settings, and sign-in. Original and maximized sizes obey the [window sizing](#window-sizing) contract. Preserve window state and content, and verify the sequence from original, manually resized, and maximized states; after layout and mode changes; across restoration; and at screen limits.
+- Verify both directions of the toggle, each applicable resize target, and interaction with manual resizing and screen limits.
 
 ## Background startup
 

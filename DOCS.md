@@ -46,6 +46,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/loginhost_darwin.go](win-client-app/relay/loginhost_darwin.go) | macOS account login app executable path |
 | [win-client-app/login/NavigationPolicy.swift](win-client-app/login/NavigationPolicy.swift) | macOS sign-in navigation policy |
 | [win-client-app/login/NavigationPolicyTests.swift](win-client-app/login/NavigationPolicyTests.swift) | macOS sign-in navigation policy tests |
+| [win-client-app/login/WindowBounds.swift](win-client-app/login/WindowBounds.swift) | macOS sign-in window screen bounds |
+| [win-client-app/login/WindowBoundsTests.swift](win-client-app/login/WindowBoundsTests.swift) | macOS sign-in screen-bound geometry tests |
 | [win-client-app/login/credentialFill.js](win-client-app/login/credentialFill.js) | Origin-restricted Mac sign-in form filling |
 | [win-client-app/login/credentialFill.test.js](win-client-app/login/credentialFill.test.js) | Synthetic sign-in form and origin security coverage |
 | [win-client-app/login/CredentialStore.swift](win-client-app/login/CredentialStore.swift) | Mac login-host Keychain credential storage |
@@ -63,6 +65,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/mac-editor-launch.js](win-client-app/script/mac-editor-launch.js) | Individually addressable macOS editor and overlay window launcher |
 | [win-client-app/script/mac-editor-launch.test.js](win-client-app/script/mac-editor-launch.test.js) | macOS window identity and launch argument coverage |
 | [win-client-app/script/mac-menu.m](win-client-app/script/mac-menu.m) | Native macOS application menu integration |
+| [win-client-app/script/mac-window.m](win-client-app/script/mac-window.m) | Native macOS window screen bounds and resize toggle |
+| [win-client-app/script/mac-window-tests.m](win-client-app/script/mac-window-tests.m) | Native macOS window geometry tests |
 | [win-client-app/src/macMenu.ts](win-client-app/src/macMenu.ts) | Mac menu state and main-client command routing |
 | [win-client-app/src/macMenu.test.ts](win-client-app/src/macMenu.test.ts) | Mac menu availability coverage |
 | [win-client-app/src/overlayLifecycle.ts](win-client-app/src/overlayLifecycle.ts) | Overlay restoration and serialized close persistence |

@@ -25,7 +25,7 @@ try {
     const menuBuild = fs.mkdtempSync(path.join(os.tmpdir(), 'entropia-menu-build-'));
     try {
         const menuLibrary = path.join(menuBuild, 'mac-menu.dylib');
-        run('clang', ['-fobjc-arc', '-dynamiclib', '-framework', 'AppKit', '-framework', 'WebKit', '-o', menuLibrary, path.join(client, 'script', 'mac-menu.m')], client);
+        run('clang', ['-fobjc-arc', '-dynamiclib', '-framework', 'AppKit', '-framework', 'WebKit', '-o', menuLibrary, path.join(client, 'script', 'mac-menu.m'), path.join(client, 'script', 'mac-window.m')], client);
         publishExecutable(menuLibrary, path.join(output, 'bin', 'mac-menu.dylib'));
     } finally { fs.rmSync(menuBuild, { recursive: true, force: true }); }
     // The shared window-restoration path enumerates storage on first launch.
@@ -33,7 +33,7 @@ try {
     const go = process.env.ENTROPIA_GO || 'go';
     run(go, ['build', '-buildvcs=false', '-o', path.join(output, 'relay', 'EntropiaFlowClient-relay'), '.'], path.join(client, 'relay'));
     const loginSource = path.join(output, 'AccountLogin.generated.swift');
-    fs.writeFileSync(loginSource, ['NavigationPolicy.swift', 'CredentialStore.swift', 'AccountLogin.swift'].map(name => fs.readFileSync(path.join(client, 'login', name), 'utf8')).join('\n'));
+    fs.writeFileSync(loginSource, ['NavigationPolicy.swift', 'CredentialStore.swift', 'WindowBounds.swift', 'AccountLogin.swift'].map(name => fs.readFileSync(path.join(client, 'login', name), 'utf8')).join('\n'));
     const loginBuild = fs.mkdtempSync(path.join(os.tmpdir(), 'entropia-login-build-'));
     try {
         const loginExecutable = path.join(loginBuild, 'AccountLogin');
@@ -47,6 +47,7 @@ try {
     const webpack = path.join(extension, 'node_modules', '.bin', 'webpack');
     run(webpack, ['--config', 'webpack.stream.dev.js'], extension);
     run(webpack, ['--config', 'webpack.standalone.js'], extension);
+    fs.cpSync(path.join(extension, 'dist.win', 'stream'), path.join(client, 'resources', 'stream', 'stream'), { recursive: true, force: true });
     run('npm', ['run', 'build'], client);
     fs.cpSync(path.join(client, 'resources'), path.join(output, 'resources'), { recursive: true, force: true });
     fs.cpSync(path.join(extension, 'dist.win'), path.join(output, 'resources', 'stream'), { recursive: true, force: true });

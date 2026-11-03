@@ -1,0 +1,83 @@
+#import <AppKit/AppKit.h>
+#include <assert.h>
+
+extern NSRect FlowFitFrame(NSRect frame, NSArray<NSValue *> *screens);
+extern BOOL FlowCanToggleStyle(NSWindowStyleMask style);
+extern BOOL FlowCanConstrainStyle(NSWindowStyleMask style);
+extern BOOL FlowShouldClearSavedFrame(BOOL inLiveResize, BOOL adjusting);
+extern BOOL FlowIsFullScreenFrame(NSRect frame, NSRect screen);
+extern NSSize FlowLiveResizeAspect(BOOL scale, NSSize contentSize);
+extern void FlowBeginResizeConstraint(id window, BOOL scale, NSSize size);
+extern void FlowEndResizeConstraint(id window, BOOL scale);
+extern BOOL FlowShouldMaximize(NSSize current, NSSize original);
+
+@interface ResizeConstraintProbe : NSObject
+@property (nonatomic) NSSize contentAspectRatio;
+@property (nonatomic) NSSize contentResizeIncrements;
+@property NSUInteger aspectWrites;
+@property NSUInteger incrementWrites;
+@end
+@implementation ResizeConstraintProbe
+- (void)setContentAspectRatio:(NSSize)value { _contentAspectRatio = value; _aspectWrites++; }
+- (void)setContentResizeIncrements:(NSSize)value { _contentResizeIncrements = value; _incrementWrites++; }
+@end
+
+int main(void) {
+    @autoreleasepool {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        NSArray<NSValue *> *screens = @[[NSValue valueWithRect:NSMakeRect(0, 0, 800, 600)], [NSValue valueWithRect:NSMakeRect(800, 0, 1200, 900)]];
+        NSRect oversized = NSMakeRect(700, 0, 1800, 1100);
+        NSRect offscreen = NSMakeRect(-2000, 0, 200, 200);
+        NSRect tooTall = NSMakeRect(0, 0, 500, 1100);
+        NSRect lostAfterShrink = NSMakeRect(0, -1000, 500, 1100);
+        NSWindowStyleMask borderless = NSWindowStyleMaskBorderless | NSWindowStyleMaskResizable;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        NSRect fitted = FlowFitFrame(oversized, screens);
+        NSRect recovered = FlowFitFrame(offscreen, screens);
+        NSRect fittedHeight = FlowFitFrame(tooTall, screens);
+        NSRect fittedLost = FlowFitFrame(lostAfterShrink, screens);
+        BOOL borderlessCanToggle = FlowCanToggleStyle(borderless);
+        BOOL fixedCanToggle = FlowCanToggleStyle(NSWindowStyleMaskTitled);
+        BOOL menuCanConstrain = FlowCanConstrainStyle(NSWindowStyleMaskBorderless);
+        BOOL redrawClears = FlowShouldClearSavedFrame(NO, NO);
+        BOOL dragClears = FlowShouldClearSavedFrame(YES, NO);
+        BOOL toggleClears = FlowShouldClearSavedFrame(YES, YES);
+        BOOL fullFrame = FlowIsFullScreenFrame(NSMakeRect(0, 0, 800, 600), screens.firstObject.rectValue);
+        BOOL partialFrame = FlowIsFullScreenFrame(NSMakeRect(0, 0, 800, 500), screens.firstObject.rectValue);
+        NSSize scaleAspect = FlowLiveResizeAspect(YES, NSMakeSize(640, 360));
+        NSSize reflowAspect = FlowLiveResizeAspect(NO, NSMakeSize(640, 360));
+        NSSize invalidAspect = FlowLiveResizeAspect(YES, NSMakeSize(0, 360));
+        ResizeConstraintProbe *reflow = [ResizeConstraintProbe new];
+        FlowBeginResizeConstraint(reflow, NO, NSMakeSize(640, 360));
+        FlowEndResizeConstraint(reflow, NO);
+        ResizeConstraintProbe *scale = [ResizeConstraintProbe new];
+        FlowBeginResizeConstraint(scale, YES, NSMakeSize(640, 360));
+        FlowEndResizeConstraint(scale, YES);
+        BOOL fromManual = FlowShouldMaximize(NSMakeSize(600, 450), NSMakeSize(400, 300));
+        BOOL fromOriginal = FlowShouldMaximize(NSMakeSize(400, 300), NSMakeSize(400, 300));
+        BOOL fromMaximized = FlowShouldMaximize(NSMakeSize(1200, 900), NSMakeSize(400, 300));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        assert(NSEqualRects(fitted, NSMakeRect(700, 0, 1200, 900)));
+        assert(NSEqualRects(recovered, NSMakeRect(0, 0, 200, 200)));
+        assert(NSEqualRects(fittedHeight, NSMakeRect(0, 0, 500, 600)));
+        assert(NSEqualRects(fittedLost, NSMakeRect(0, 0, 500, 600)));
+        assert(borderlessCanToggle && !fixedCanToggle);
+        assert(!menuCanConstrain && FlowCanConstrainStyle(borderless) && FlowCanConstrainStyle(NSWindowStyleMaskTitled));
+        assert(!redrawClears && dragClears && !toggleClears);
+        assert(fullFrame && !partialFrame);
+        assert(NSEqualSizes(scaleAspect, NSMakeSize(640, 360)));
+        assert(NSEqualSizes(reflowAspect, NSZeroSize));
+        assert(NSEqualSizes(invalidAspect, NSZeroSize));
+        assert(reflow.aspectWrites == 0 && reflow.incrementWrites == 0);
+        assert(scale.aspectWrites == 1 && NSEqualSizes(scale.contentAspectRatio, NSMakeSize(640, 360)));
+        assert(scale.incrementWrites == 1 && NSEqualSizes(scale.contentResizeIncrements, NSMakeSize(1, 1)));
+        assert(!fromManual && fromOriginal && !fromMaximized);
+    }
+    return 0;
+}

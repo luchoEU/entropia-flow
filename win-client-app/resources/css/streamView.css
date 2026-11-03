@@ -27,7 +27,8 @@ body {
     font-size: 10px;
     pointer-events: none;
 }
-#entropia-flow-client-hover-area.entropia-flow-client-expanded:not(.entropia-flow-client-minimized) > #entropia-flow-client-size-indicator:not([hidden]) {
+#entropia-flow-client-hover-area.entropia-flow-client-expanded:not(.entropia-flow-client-minimized) > #entropia-flow-client-size-indicator:not([hidden]),
+#entropia-flow-client-hover-area.entropia-flow-client-resizing:not(.entropia-flow-client-minimized) > #entropia-flow-client-size-indicator:not([hidden]) {
     display: block;
 }
 .entropia-flow-client-loading {

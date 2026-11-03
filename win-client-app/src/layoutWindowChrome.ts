@@ -78,6 +78,7 @@ export function setupLayoutWindowChrome(doc: Document, app: HTMLElement, api: Ch
     const resize = doc.createElement('button'); resize.type = 'button'; resize.className = 'spec-window-resize';
     resize.setAttribute('aria-label', `Resize ${options.label} window`); resize.title = 'Resize window (arrow keys or drag)'; resize.textContent = '◢';
     app.append(resize);
+    const openingSize = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? api.getSize().catch(error => { api.onError?.(error); return undefined; }) : undefined;
     const resizeBy = async (dx: number, dy: number) => {
         const size = await api.getSize();
         await api.setSize({ width: Math.max(options.minWidth, size.width + dx), height: Math.max(options.minHeight, size.height + dy) });
@@ -105,5 +106,17 @@ export function setupLayoutWindowChrome(doc: Document, app: HTMLElement, api: Ch
     });
     const endDrag = () => { ++dragGeneration; dragState = undefined; };
     resize.addEventListener('pointerup', endDrag); resize.addEventListener('pointercancel', endDrag);
+    resize.addEventListener('dblclick', () => {
+        if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return;
+        const screen = doc.defaultView?.screen;
+        if (!screen || screen.width <= 0 || screen.height <= 0) return;
+        void (async () => {
+            const original = await openingSize;
+            if (!original) return;
+            const current = await api.getSize();
+            const atOriginal = Math.abs(current.width - original.width) <= 1 && Math.abs(current.height - original.height) <= 1;
+            await api.setSize(atOriginal ? { width: screen.width, height: screen.height } : original);
+        })().catch(api.onError);
+    });
     void api.setDragRegion(drag.id).catch(api.onError);
 }

@@ -111,6 +111,75 @@ describe('layout specification window', () => {
         dom.window.close();
     });
 
+    it('returns a manually resized Mac window to its opening size before maximizing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<main id="app"></main>');
+        const previousOS = (globalThis as any).NL_OS;
+        (globalThis as any).NL_OS = 'Darwin';
+        Object.defineProperty(dom.window.screen, 'width', { value: 1200 });
+        Object.defineProperty(dom.window.screen, 'height', { value: 800 });
+        let current = { width: 500, height: 400 };
+        const sizes: typeof current[] = [];
+        setupLayoutWindowChrome(dom.window.document, dom.window.document.getElementById('app')!, {
+            close: async () => {}, setDragRegion: async () => {}, getSize: async () => ({ ...current }),
+            setSize: async size => { current = size; sizes.push(size); },
+        });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        current = { width: 650, height: 500 };
+        const resize = dom.window.document.querySelector('[aria-label="Resize Definition window"]')!;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        resize.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        resize.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sizes).toEqual([{ width: 500, height: 400 }, { width: 1200, height: 800 }]);
+        (globalThis as any).NL_OS = previousOS;
+        dom.window.close();
+    });
+
+    it('toggles a Mac custom resize handle between the screen and its opening size', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<main id="app"></main>');
+        const doc = dom.window.document as Document;
+        const previousOS = (globalThis as any).NL_OS;
+        (globalThis as any).NL_OS = 'Darwin';
+        Object.defineProperty(dom.window.screen, 'width', { value: 1200 });
+        Object.defineProperty(dom.window.screen, 'height', { value: 800 });
+        let current = { width: 500, height: 400 };
+        const sizes: typeof current[] = [];
+        setupLayoutWindowChrome(doc, doc.getElementById('app')!, {
+            close: async () => {}, setDragRegion: async () => {},
+            getSize: async () => ({ ...current }),
+            setSize: async size => { current = size; sizes.push(size); },
+        });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const resize = doc.querySelector('[aria-label="Resize Definition window"]')!;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        resize.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        resize.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sizes).toEqual([{ width: 1200, height: 800 }, { width: 500, height: 400 }]);
+        (globalThis as any).NL_OS = previousOS;
+        dom.window.close();
+    });
+
 
     it('provides design-system window chrome without replacing manager content', () => {
         // ============================================================================
