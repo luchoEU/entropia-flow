@@ -551,6 +551,7 @@ describe('shared module stream data', () => {
         // ============================================================================
         expect(result.renderData.commonData.hunterInventoryModuleId).toBe('myInventory')
         expect(result.renderData.commonData.myInventory).toEqual({ ready: true })
+        expect(result.renderData.commonData.hunterItemsOutput).toEqual({ ready: true })
     })
 
 })

@@ -4,7 +4,8 @@ import { receiveCrafterCatalogAtom } from './crafter'
 import { initializeCraftStateAtom } from './craft'
 import { statusAtom } from './status'
 import { inventoryListAtom } from './history'
-import { lastTimestampAtom, initializeLastAtom } from './last'
+import { lastTimestampAtom, initializeLastAtom, lastPersistedAtom } from './last'
+import { updateHunterInclusion, updateHunterMarkup } from '../../../stream/hunterItemActions'
 import { rawInventoryItemsAtom } from './inventory'
 import { initializeItemsAtom, itemsMapAtom } from './items'
 import messagesApi from '../../services/api/messages'
@@ -105,6 +106,15 @@ export const initializeAppAtom = atom(
         },
         // Action view handler
         async (m: ViewDispatch) => {
+          if (m.action?.startsWith('hunter-item-action:')) {
+            const action = JSON.parse(m.action.slice('hunter-item-action:'.length))
+            if (action.type === 'markup') {
+              const items = get(itemsMapAtom)
+              set(itemsMapAtom, updateHunterMarkup({ map: items }, action.name, action.value, action.unit).map as typeof items)
+            } else if (action.type === 'include' || action.type === 'exclude') {
+              set(lastPersistedAtom, updateHunterInclusion(get(lastPersistedAtom), action.name, action.type === 'include'))
+            }
+          }
           if (m.action?.startsWith('refined-markup:')) {
             const { name, value, unit } = JSON.parse(m.action.slice('refined-markup:'.length))
             const items = get(itemsMapAtom)

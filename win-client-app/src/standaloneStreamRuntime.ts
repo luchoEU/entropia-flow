@@ -18,6 +18,7 @@ interface StreamPublisher {
     tick(): Promise<boolean>;
     refreshLayouts(): Promise<void>;
     refreshItems(): Promise<void>;
+    refreshLast(): Promise<void>;
     setLayoutStyles(styles: Record<string, string>): void;
     describeVariables(layoutId: string): Promise<string>;
     overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined;
@@ -213,6 +214,11 @@ class StandaloneStreamRuntime {
                     await this.publisher.setOverlayBackground(payload.overlayId, payload.backgroundType);
                 } else await this.publisher.setBackground(payload.layoutId, payload.backgroundType);
                 await this.refreshDesignStyles(); break;
+            case 'hunter-item-action':
+                if (payload.type === 'markup') { await this.api.saveHunterMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); }
+                else if (payload.type === 'include' || payload.type === 'exclude') { await this.api.saveHunterInclusion(payload.name, payload.type === 'include'); await this.publisher.refreshLast(); }
+                else throw new Error('Invalid Hunter item action');
+                break;
             case 'refined-markup': await this.api.saveRefinedMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); break;
             case 'change-state':
                 if (typeof payload?.layoutId !== 'string') throw new Error('Layout is unavailable');

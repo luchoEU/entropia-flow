@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "Hunter Items",
+  "author": "Entropia Flow",
+  "lastModified": 0,
+  "description": "Hunting session item changes",
+  "roles": [
+    "hunter"
+  ],
+  "resizeMode": "reflow",
+  "htmlTemplate": "<div class=\"hunter-items-root\" data-hunter-items></div><span style=\"display:none\">{{hunterItemsState}}{{hunterItemsOutput}}{{hunterItemsError}}{{inventoryMarkups}}{{inventorySessionSettings}}</span>",
+  "cssTemplate": ".hunter-items{font:13px sans-serif;min-width:280px;padding:8px}.hunter-header{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.hunter-items button{cursor:pointer}.hunter-items input{min-width:0}.hunter-items table{width:100%;border-collapse:collapse}.hunter-items td,.hunter-items th{padding:4px;text-align:right}.hunter-items td:nth-child(2),.hunter-items th:nth-child(2){text-align:left}.hunter-items .excluded{opacity:.5}.hunter-items [role=alert]{color:#e66}"
+}

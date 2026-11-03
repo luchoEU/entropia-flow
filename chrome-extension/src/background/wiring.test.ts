@@ -329,6 +329,29 @@ describe('full', () => {
             expect(layouts.two.state.mode).toBe('two')
         })
 
+        test('acknowledges Hunter item actions and reports storage failures', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const save = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('storage unavailable'))
+            ;(apiStorage as any).saveHunterInclusion = save
+            await doWiring()
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            const action = { type: 'exclude', name: 'Loot' }
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'hunter-item-action', data: { requestId, action } })
+            await webSocketClient.onMessage({ type: 'hunter-item-action', data: { requestId, action } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(save).toHaveBeenCalledWith('Loot', false)
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('hunter-item-action-result', { requestId })
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('hunter-item-action-result', { requestId, error: 'storage unavailable' })
+            expect(viewPort.sendMock).toHaveBeenCalledWith(MSG_NAME_ACTION_VIEW, { action: `hunter-item-action:${JSON.stringify(action)}` })
+        })
+
         test('acknowledges a persisted refined markup and notifies open views', async () => {
             // ============================================================================
             // ARRANGE

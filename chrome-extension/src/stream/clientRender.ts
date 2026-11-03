@@ -8,6 +8,7 @@ import { captureRefinedCalculatorFocus, fitRefinedCalculatorViewport, restoreRef
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
 import { bindLayoutClick } from './layoutClick'
+import { renderHunterItems } from './hunterItemsView'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
 
 const clientScrolls: SavedScrollPosition[] = [];
@@ -47,7 +48,7 @@ const STREAM_ID = 'stream'
 let isRendering = false;
 let previousView: string | object | undefined;
 let previousRoot: HTMLElement | undefined;
-export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number): Promise<StreamRenderSize | null> {
+export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string }) => Promise<void>): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
     }
@@ -101,6 +102,8 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
 
         restoreLayoutSearch(streamElement, searchState);
         setupLayoutSearch(streamElement);
+        const hunterRoot = streamElement.querySelector<HTMLElement>('[data-hunter-items]');
+        if (single.viewId === 'entropiaflow.hunter-items' && hunterRoot && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:hunterItemsState=${value}`));
         setupRefinedCalculator(streamElement, String(view), single.data.inventoryMarkups as any, saveMarkup);
         restoreRefinedCalculatorFocus(streamElement, calculatorFocus);
         previousView = view;

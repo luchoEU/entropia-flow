@@ -17,6 +17,7 @@ import {
     STORAGE_TAB_CONTENTS,
     STORAGE_TAB_VIEWS,
     STORAGE_VIEW_ITEMS,
+    STORAGE_VIEW_LAST,
     MSG_NAME_SET_WEB_SOCKET_URL,
     MSG_NAME_LOADING,
     MSG_NAME_REMAINING_SECONDS,
@@ -161,6 +162,27 @@ async function wiring(
                 await gameLogParser.onMessage(dataUnescaped)
                 await refreshManager.onLogMessageReceived()
                 break;
+            case "hunter-item-action": {
+                const { requestId, action } = msg.data ?? {}
+                if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
+                try {
+                    if (action?.type === 'markup') {
+                        if (!apiStorage.saveHunterMarkup) throw new Error('Markup saving is unavailable')
+                        await apiStorage.saveHunterMarkup(action.name, action.value, action.unit)
+                        await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
+                    } else if (action?.type === 'include' || action?.type === 'exclude') {
+                        if (!apiStorage.saveHunterInclusion) throw new Error('Inclusion is unavailable')
+                        await apiStorage.saveHunterInclusion(action.name, action.type === 'include')
+                        await streamDataBuilder.updateState(STORAGE_VIEW_LAST)
+                    } else throw new Error('Invalid Hunter item action')
+                    await streamDataBuilder.tick()
+                    await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)
+                    await webSocketClient.send('hunter-item-action-result', { requestId })
+                } catch (error) {
+                    await webSocketClient.send('hunter-item-action-result', { requestId, error: error instanceof Error ? error.message : String(error) })
+                }
+                break
+            }
             case "refined-markup": {
                 const { requestId, name, value, unit } = msg.data ?? {}
                 if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break

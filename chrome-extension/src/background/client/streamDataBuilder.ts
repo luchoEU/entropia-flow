@@ -33,6 +33,8 @@ interface IApiStorage {
     loadLast(): Promise<LastRequiredState>
     loadItems(): Promise<ItemsState>
     saveRefinedMarkup?(name: string, value: string, unit: string): Promise<void>
+    saveHunterInclusion?(name: string, included: boolean): Promise<void>
+    saveHunterMarkup?(name: string, value: string, unit: string): Promise<void>
     loadStream(): Promise<StreamStateIn>
     loadFavorites(): Promise<RoleFavorites>
     saveFavorites(favorites: RoleFavorites): Promise<void>
@@ -366,6 +368,9 @@ class StreamDataBuilder {
         const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal: this.signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
+        const hunterModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
+        commonData.hunterItemsOutput = moduleResults.outputs[hunterModuleId];
+        commonData.hunterItemsError = moduleResults.errors[hunterModuleId] ?? '';
         const sharedImageConflict = commonImageConflict || Object.prototype.hasOwnProperty.call(moduleResults.outputs, 'image');
         const sharedFormulaVariables: StreamStateVariable[] = Object.entries(moduleResults.outputs).flatMap(([id, value]) => [
             { name: id, value, moduleId: id },

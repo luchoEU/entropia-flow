@@ -8,6 +8,8 @@ jest.mock('snabbdom', () => ({
 import React from 'react'
 import reactElementToVNode from './ReactToSnabb'
 import { parseHtmlToReact } from './domParser'
+import { renderHtmlTemplate, getUsedVariablesInTemplate } from './template'
+import hunterItems from '../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
 
 describe('React to Snabbdom conversion', () => {
     it('reproduces the non-string selector supplied by a multi-root layout', () => {
@@ -97,6 +99,43 @@ describe('React to Snabbdom conversion', () => {
         // ============================================================================
         expect(vnode?.data?.props?.tabIndex).toBe('0')
         expect(vnode?.data?.props?.tabindex).toBeUndefined()
+    })
+
+    it('reproduces why a bare hidden attribute is lost by the DOM property assignment', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const parsed = parseHtmlToReact('<span hidden>internal</span>') as React.ReactElement
+        const vnode = reactElementToVNode(parsed)
+        const span = document.createElement('span')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        span.hidden = vnode?.data?.props?.hidden as boolean
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(span.hidden).toBe(false)
+    })
+
+    it('keeps Hunter data markers invisible while retaining all stream dependencies', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const template = hunterItems.htmlTemplate
+        const data = { hunterItemsOutput: {}, hunterItemsError: '', hunterItemsState: '', inventoryMarkups: {}, inventorySessionSettings: {} }
+        const parsed = parseHtmlToReact(renderHtmlTemplate(template, data))
+        const vnode = reactElementToVNode(React.createElement('div', null, parsed))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const span = vnode?.children?.find(child => (child as any).sel === 'span') as any
+        const used = getUsedVariablesInTemplate(template)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(span.data.style.display).toBe('none')
+        for (const name of Object.keys(data)) expect(used).toContain(name)
     })
 
 })

@@ -12,8 +12,10 @@ import {
 import pako from 'pako'
 import { refinedInitialMap } from '../../view/application/helpers/items'
 import { updateRefinedMarkup } from '../../stream/refinedMarkup'
+import { updateHunterInclusion, updateHunterMarkup } from '../../stream/hunterItemActions'
 import { compress } from '../../view/application/atoms/compressionUtils'
 import { removeLegacyLayoutSpecifications } from '../../stream/data.convert'
+import { createInitialStreamState } from '../../stream/defaultLayouts'
 
 /**
  * Atom Storage Bridge
@@ -50,6 +52,32 @@ class AtomStorageBridge implements IApiStorage {
     this.markupWrites = write.catch(() => {})
     return write
   }
+  async saveHunterInclusion(name: string, included: boolean): Promise<void> {
+    const write = this.markupWrites.then(async () => {
+      const current = await SYNC_STORAGE.get(STORAGE_VIEW_LAST) ?? {}
+      await SYNC_STORAGE.set(STORAGE_VIEW_LAST, updateHunterInclusion(current, name, included))
+    })
+    this.markupWrites = write.catch(() => {})
+    return write
+  }
+
+  async saveHunterMarkup(name: string, value: string, unit: string): Promise<void> {
+    const write = this.markupWrites.then(async () => {
+      const previous = await SYNC_STORAGE.get(STORAGE_VIEW_ITEMS)
+      const current = this._uncompress(previous) ?? { map: JSON.parse(JSON.stringify(refinedInitialMap)) }
+      const next = updateHunterMarkup(current, name, value, unit)
+      const cached = await LOCAL_STORAGE.get(STORAGE_VIEW_ITEMS)
+      await SYNC_STORAGE.set(STORAGE_VIEW_ITEMS, compress(next))
+      try {
+        await LOCAL_STORAGE.set(STORAGE_VIEW_ITEMS, { ...cached, map: { ...cached?.map, [name]: { ...cached?.map?.[name], ...next.map[name], web: cached?.map?.[name]?.web } } })
+      } catch (error) {
+        await SYNC_STORAGE.set(STORAGE_VIEW_ITEMS, previous)
+        throw error
+      }
+    })
+    this.markupWrites = write.catch(() => {})
+    return write
+  }
   async loadLast(): Promise<LastRequiredState> {
     const persisted = await SYNC_STORAGE.get(STORAGE_VIEW_LAST)
 
@@ -78,7 +106,18 @@ class AtomStorageBridge implements IApiStorage {
 
   async loadStream(): Promise<StreamStateIn> {
     const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
-    if (stream && removeLegacyLayoutSpecifications(stream)) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)
+    if (stream) {
+      let changed = removeLegacyLayoutSpecifications(stream)
+      const id = 'entropiaflow.hunter-items'
+      if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
+        stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
+        changed = true
+      }
+      if (stream.layouts?.[id]?.readonly) {
+        stream.layouts[id] = { ...stream.layouts[id], htmlTemplate: createInitialStreamState().layouts[id].htmlTemplate }
+      }
+      if (changed) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)
+    }
     return stream
   }
 

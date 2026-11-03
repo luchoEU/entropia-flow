@@ -5,6 +5,7 @@ import type { RoleFavorites } from '../../chrome-extension/src/view/application/
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
+import { updateHunterInclusion, updateHunterMarkup } from '../../chrome-extension/src/stream/hunterItemActions';
 import { validateCss, validateNoAutoplay } from './overlayValidation';
 import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
 import { getUsedVariablesInTemplate } from '../../chrome-extension/src/stream/templateVariables';
@@ -50,6 +51,20 @@ class StandaloneStreamStorage {
         });
     }
 
+    async saveHunterInclusion(name: string, included: boolean): Promise<void> {
+        await this.mutate(async () => {
+            const current = await this.area.get(STORAGE_VIEW_LAST) ?? {};
+            await this.area.set(STORAGE_VIEW_LAST, updateHunterInclusion(current, name, included));
+        });
+    }
+
+    async saveHunterMarkup(name: string, value: string, unit: string): Promise<void> {
+        await this.mutate(async () => {
+            const current = await this.loadItems();
+            await this.area.set(STORAGE_VIEW_ITEMS, updateHunterMarkup(current, name, value, unit));
+        });
+    }
+
     async loadStream(): Promise<StreamStateIn> {
         const existing = await this.area.get(STORAGE_VIEW_STREAM);
         if (existing) {
@@ -71,7 +86,7 @@ class StandaloneStreamStorage {
                 existing.layouts[id] = { ...saved, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies };
             }
-            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']) {
+            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items']) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

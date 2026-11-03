@@ -562,6 +562,34 @@ describe('standalone stream runtime', () => {
         expect(sent.some(delta => delta.layouts?.['entropiaflow.default']?.cssTemplate?.includes('--color-text:'))).toBe(true);
     });
 
+    it('routes Hunter item changes through standalone storage', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const storage = {
+            getKeys: async () => [...records.keys()],
+            getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+            setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+        };
+        const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api, new StandaloneStorage(storage, 'signed-out'), async () => {});
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('hunter-item-action', { type: 'exclude', name: 'Loot' });
+        await runtime.command('hunter-item-action', { type: 'markup', name: 'Loot', value: '123', unit: '%' });
+        const failure = runtime.command('hunter-item-action', { type: 'markup', name: 'Loot', value: 'bad', unit: '%' }).catch(error => error);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((await api.loadLast()).blacklist).toContain('Loot');
+        expect((await api.loadItems() as any).map.Loot.markup.value).toBe('123');
+        expect((await failure).message).toContain('number');
+        await runtime.stop();
+    });
+
     it('persists a refined markup and republishes it only after the backend accepts it', async () => {
         // ============================================================================
         // ARRANGE

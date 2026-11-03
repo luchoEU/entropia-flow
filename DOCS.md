@@ -32,6 +32,14 @@ Quick-reference index of all documentation files in the project.
 | [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
 | [spec/stream-design-system.md](spec/stream-design-system.md) | Shared overlay design systems, palettes, and background selection |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
+| [spec/client-hunter-items.md](spec/client-hunter-items.md) | Client layout matching the Hunter Items section |
+| [chrome-extension/src/stream/hunterItemActions.ts](chrome-extension/src/stream/hunterItemActions.ts) | Shared Hunter item action validation and state updates |
+| [chrome-extension/src/background/client/atomStorageBridge.test.ts](chrome-extension/src/background/client/atomStorageBridge.test.ts) | Saved Hunter Items layout refresh coverage |
+| [chrome-extension/src/stream/hunterItemActions.test.ts](chrome-extension/src/stream/hunterItemActions.test.ts) | Hunter item action validation tests |
+| [chrome-extension/src/stream/hunterItemsView.ts](chrome-extension/src/stream/hunterItemsView.ts) | Client Hunter Items overlay presentation |
+| [chrome-extension/src/stream/hunterItemsView.test.ts](chrome-extension/src/stream/hunterItemsView.test.ts) | Hunter Items overlay interaction tests |
+| [chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json) | Built-in Hunter Items layout definition |
+| [win-client-app/src/hunterItemActionBridge.ts](win-client-app/src/hunterItemActionBridge.ts) | Acknowledged client Hunter item actions |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |

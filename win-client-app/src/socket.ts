@@ -252,6 +252,12 @@ async function connectWebSocket() {
             case 'window-messages-ready':
                 void pollWindowMessages();
                 break;
+            case 'hunter-item-action-result': {
+                const { requestId, error } = message.data ?? {};
+                if (typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
+                    void Neutralino.storage.setData(`hunter-item-action-result-${requestId}`, JSON.stringify(error ? { error } : { ok: true }));
+                break;
+            }
             case 'refined-markup-result': {
                 const { requestId, error } = message.data ?? {};
                 if (typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
@@ -410,6 +416,19 @@ async function pollWindowMessages(): Promise<void> {
                     case 'mac-menu-command':
                         if (validMenuSession(message.payload?.session, macSession())) await dispatchMacMenuCommand(NL_OS, message.payload?.command, Tray.command);
                         break;
+                    case 'hunter-item-action-request': {
+                        const { requestId, action } = message.payload ?? {};
+                        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        const key = `hunter-item-action-result-${requestId}`;
+                        if (operatingMode === 'standalone') {
+                            try {
+                                if (!standaloneStream || !await standaloneStream.command('hunter-item-action', action)) throw new Error('Backend is unavailable');
+                                await Neutralino.storage.setData(key, JSON.stringify({ ok: true }));
+                            } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : String(error) })); }
+                        } else if (ws?.readyState === WebSocket.OPEN) sendMessageToRelay('hunter-item-action', { requestId, action });
+                        else await Neutralino.storage.setData(key, JSON.stringify({ error: 'Backend is not connected' }));
+                        break;
+                    }
                     case 'refined-markup-request': {
                         const { requestId, name, value, unit } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;

@@ -1,3 +1,4 @@
+import { sendHunterItemAction } from './hunterItemActionBridge';
 import { saveRefinedMarkup } from './refinedMarkupBridge';
 import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
 import { paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
@@ -757,7 +758,7 @@ async function renderNow(s: RenderRequest) {
     const previousText = timingElement?.textContent;
     const nextSizing = !s.minimized && _nextLayoutSizing?.layoutId === s.layoutId ? _nextLayoutSizing : undefined;
     const selectionBounds = nextSizing?.macSelection ? (await selectionScreenSize()) ?? null : undefined;
-    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined);
+    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, sendHunterItemAction);
     if (NL_OS === 'Darwin' && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
         if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });

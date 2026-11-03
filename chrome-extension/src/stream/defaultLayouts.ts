@@ -4,6 +4,7 @@ import { initialSharedModules } from './defaultFormulaModules'
 import type { StreamStateIn } from '../view/application/state/stream'
 import defaultLayout from '../view/application/helpers/layout/default.entropiaflow.layout.json'
 import huntLayout from '../view/application/helpers/layout/hunt.entropiaflow.layout.json'
+import hunterItemsLayout from '../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
 import lootLayout from '../view/application/helpers/layout/loot.entropiaflow.layout.json'
 import globalsLayout from '../view/application/helpers/layout/globals.entropiaflow.layout.json'
 import variablesLayout from '../view/application/helpers/layout/variables.entropiaflow.layout.json'
@@ -28,6 +29,7 @@ function createInitialStreamState(): StreamStateIn {
         layouts: {
             'entropiaflow.default': loadBuiltinLayout(defaultLayout),
             'entropiaflow.hunt': loadBuiltinLayout(huntLayout),
+            'entropiaflow.hunter-items': loadBuiltinLayout(hunterItemsLayout as StreamExportLayout),
             'entropiaflow.loot': loadBuiltinLayout(lootLayout),
             'entropiaflow.globals': loadBuiltinLayout(globalsLayout),
             'entropiaflow.skills': loadBuiltinLayout(skillsLayout),
