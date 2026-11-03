@@ -30,6 +30,13 @@ BOOL FlowShouldClearSavedFrame(BOOL inLiveResize, BOOL adjusting) { return inLiv
 BOOL FlowIsFullScreenFrame(NSRect frame, NSRect screen) { return frame.size.width >= screen.size.width - 1 && frame.size.height >= screen.size.height - 1; }
 BOOL FlowShouldMaximize(NSSize current, NSSize original) { return fabs(current.width - original.width) <= 1 && fabs(current.height - original.height) <= 1; }
 NSSize FlowLiveResizeAspect(BOOL scale, NSSize size) { return scale && size.width > 0 && size.height > 0 ? size : NSZeroSize; }
+NSRect FlowResizeFromTopLeft(NSRect frame, NSSize size, NSArray<NSValue *> *screens) {
+    CGFloat top = NSMaxY(frame);
+    frame.size = size;
+    frame = FlowFitFrame(frame, screens);
+    frame.origin.y = top - frame.size.height;
+    return FlowFitFrame(frame, screens);
+}
 void FlowBeginResizeConstraint(id window, BOOL scale, NSSize size) {
     NSSize aspect = FlowLiveResizeAspect(scale, size);
     if (!NSEqualSizes(aspect, NSZeroSize)) [window setContentAspectRatio:aspect];
@@ -57,6 +64,14 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     if (!message.frameInfo.mainFrame) return;
     NSWindow *window = message.webView.window;
     if (!window) return;
+    if ([message.name isEqualToString:@"flowResizeFromTopLeft"] && [message.body isKindOfClass:NSDictionary.class]) {
+        NSDictionary *body = message.body;
+        if (![body[@"width"] isKindOfClass:NSNumber.class] || ![body[@"height"] isKindOfClass:NSNumber.class]) return;
+        CGFloat width = [body[@"width"] doubleValue], height = [body[@"height"] doubleValue];
+        if (!isfinite(width) || !isfinite(height) || width <= 0 || height <= 0) return;
+        [window setFrame:FlowResizeFromTopLeft(window.frame, NSMakeSize(width, height), FlowScreens()) display:YES];
+        return;
+    }
     if ([message.name isEqualToString:@"flowOriginalSize"] && [message.body isKindOfClass:NSDictionary.class]) {
         NSDictionary *body = message.body;
         if (![body[@"width"] isKindOfClass:NSNumber.class] || ![body[@"height"] isKindOfClass:NSNumber.class]) return;
@@ -84,6 +99,8 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowResizeMode"];
     [configuration.userContentController removeScriptMessageHandlerForName:@"flowOriginalSize"];
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowOriginalSize"];
+    [configuration.userContentController removeScriptMessageHandlerForName:@"flowResizeFromTopLeft"];
+    [configuration.userContentController addScriptMessageHandler:handler name:@"flowResizeFromTopLeft"];
     return [self flow_initWithFrame:frame configuration:configuration];
 }
 @end

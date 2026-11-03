@@ -15,10 +15,9 @@ Use the following structure when writing or updating a specification.
 
 ## Writing Style
 
-Keep specifications brief and simple. State each requirement once; refer to its authoritative section instead of repeating it.
+Keep specifications brief and simple. Include only necessary information. State each requirement once; refer to its authoritative section instead of repeating it.
 
-Prefer tables and lists over prose when possible.
-Treat enumerations in prose as a signal to use a table or list.
+Use tables and lists, not prose.
 
 ## Open Questions Workflow
 

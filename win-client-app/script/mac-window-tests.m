@@ -10,6 +10,7 @@ extern NSSize FlowLiveResizeAspect(BOOL scale, NSSize contentSize);
 extern void FlowBeginResizeConstraint(id window, BOOL scale, NSSize size);
 extern void FlowEndResizeConstraint(id window, BOOL scale);
 extern BOOL FlowShouldMaximize(NSSize current, NSSize original);
+extern NSRect FlowResizeFromTopLeft(NSRect frame, NSSize size, NSArray<NSValue *> *screens);
 
 @interface ResizeConstraintProbe : NSObject
 @property (nonatomic) NSSize contentAspectRatio;
@@ -60,6 +61,10 @@ int main(void) {
         BOOL fromManual = FlowShouldMaximize(NSMakeSize(600, 450), NSMakeSize(400, 300));
         BOOL fromOriginal = FlowShouldMaximize(NSMakeSize(400, 300), NSMakeSize(400, 300));
         BOOL fromMaximized = FlowShouldMaximize(NSMakeSize(1200, 900), NSMakeSize(400, 300));
+        NSRect original = NSMakeRect(100, 200, 400, 300);
+        NSRect reproduced = FlowFitFrame(NSMakeRect(100, 200, 500, 400), screens);
+        NSRect resized = FlowResizeFromTopLeft(original, NSMakeSize(500, 400), screens);
+        NSRect constrained = FlowResizeFromTopLeft(original, NSMakeSize(900, 700), @[screens.firstObject]);
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -78,6 +83,9 @@ int main(void) {
         assert(scale.aspectWrites == 1 && NSEqualSizes(scale.contentAspectRatio, NSMakeSize(640, 360)));
         assert(scale.incrementWrites == 1 && NSEqualSizes(scale.contentResizeIncrements, NSMakeSize(1, 1)));
         assert(!fromManual && fromOriginal && !fromMaximized);
+        assert(NSMaxY(reproduced) != NSMaxY(original));
+        assert(NSEqualRects(resized, NSMakeRect(100, 100, 500, 400)));
+        assert(NSMaxY(constrained) == NSMaxY(original) && constrained.size.width == 800 && constrained.size.height == 600);
     }
     return 0;
 }

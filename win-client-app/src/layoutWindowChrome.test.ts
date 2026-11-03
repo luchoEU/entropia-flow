@@ -111,6 +111,35 @@ describe('layout specification window', () => {
         dom.window.close();
     });
 
+    it('uses the Mac top-left anchored resize for the custom handle', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<main id="app"></main>');
+        const previous = (globalThis as any).NL_OS;
+        (globalThis as any).NL_OS = 'Darwin';
+        const sizes: any[] = []; const fallback: any[] = [];
+        (dom.window as any).webkit = { messageHandlers: { flowResizeFromTopLeft: { postMessage: (size: any) => sizes.push(size) } } };
+        setupLayoutWindowChrome(dom.window.document, dom.window.document.getElementById('app')!, {
+            close: async () => {}, setDragRegion: async () => {}, getSize: async () => ({ width: 400, height: 350 }),
+            setSize: async size => { fallback.push(size); },
+        });
+        const resize = dom.window.document.querySelector('[aria-label="Resize Definition window"]')!;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        resize.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sizes).toEqual([{ width: 400, height: 370 }]);
+        expect(fallback).toEqual([]);
+        (globalThis as any).NL_OS = previous;
+        dom.window.close();
+    });
+
     it('returns a manually resized Mac window to its opening size before maximizing', async () => {
         // ============================================================================
         // ARRANGE

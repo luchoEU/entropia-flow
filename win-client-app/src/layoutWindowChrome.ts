@@ -78,10 +78,16 @@ export function setupLayoutWindowChrome(doc: Document, app: HTMLElement, api: Ch
     const resize = doc.createElement('button'); resize.type = 'button'; resize.className = 'spec-window-resize';
     resize.setAttribute('aria-label', `Resize ${options.label} window`); resize.title = 'Resize window (arrow keys or drag)'; resize.textContent = '◢';
     app.append(resize);
+    const setManualSize = (size: Size): Promise<void> => {
+        const handler = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin'
+            ? (doc.defaultView as any)?.webkit?.messageHandlers?.flowResizeFromTopLeft : undefined;
+        if (handler) { handler.postMessage(size); return Promise.resolve(); }
+        return api.setSize(size);
+    };
     const openingSize = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? api.getSize().catch(error => { api.onError?.(error); return undefined; }) : undefined;
     const resizeBy = async (dx: number, dy: number) => {
         const size = await api.getSize();
-        await api.setSize({ width: Math.max(options.minWidth, size.width + dx), height: Math.max(options.minHeight, size.height + dy) });
+        await setManualSize({ width: Math.max(options.minWidth, size.width + dx), height: Math.max(options.minHeight, size.height + dy) });
     };
     resize.addEventListener('keydown', event => {
         const offsets: Record<string, [number, number]> = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] };
@@ -102,7 +108,7 @@ export function setupLayoutWindowChrome(doc: Document, app: HTMLElement, api: Ch
         if (!dragState || dragState.id !== event.pointerId) return;
         const width = Math.max(options.minWidth, Math.round(dragState.size.width + event.screenX - dragState.x));
         const height = Math.max(options.minHeight, Math.round(dragState.size.height + event.screenY - dragState.y));
-        void api.setSize({ width, height }).catch(api.onError);
+        void setManualSize({ width, height }).catch(api.onError);
     });
     const endDrag = () => { ++dragGeneration; dragState = undefined; };
     resize.addEventListener('pointerup', endDrag); resize.addEventListener('pointercancel', endDrag);
