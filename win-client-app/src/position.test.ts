@@ -69,6 +69,33 @@ describe('window content sizing', () => {
     const originalOS = (globalThis as any).NL_OS;
     afterEach(() => { (globalThis as any).Neutralino = originalNeutralino; (globalThis as any).window = originalWindow; (globalThis as any).NL_OS = originalOS; });
 
+    it('preserves the Mac overlay position when a content resize recenters the native window', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize } = await import('./position');
+        const viewport = { innerWidth: 300, innerHeight: 200 };
+        let position = { x: 150, y: 120 };
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).window = viewport;
+        (globalThis as any).Neutralino = { window: {
+            getPosition: async () => ({ ...position }),
+            getSize: async () => ({ width: viewport.innerWidth, height: viewport.innerHeight }),
+            setSize: async (size: { width: number; height: number }) => { viewport.innerWidth = size.width; viewport.innerHeight = size.height; position = { x: 400, y: 300 }; },
+            move: async (x: number, y: number) => { position = { x, y }; },
+        } };
+        restoreUserContentSize();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await setContentSize({ width: 400, height: 250 }, false, true);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(position).toEqual({ x: 150, y: 120 });
+    });
+
     it('does not issue a native size or position correction during a Mac resize gesture', async () => {
         // ============================================================================
         // ARRANGE

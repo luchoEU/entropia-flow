@@ -138,6 +138,17 @@ function restoreUserContentSize(size?: ViewportSize): void { if (_nativeResizeEn
 function isProgrammaticResize(): boolean { return _programmaticResize || _screenResizing; }
 function isNativeUserResize(): boolean { return _nativeUserResize; }
 
+async function resizeContentWindow(size: ViewportSize, epoch: number): Promise<void> {
+    const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+    const original = mac ? await Neutralino.window.getPosition() : undefined;
+    if (epoch !== _resizeEpoch) return;
+    await Neutralino.window.setSize(size);
+    if (!original || epoch !== _resizeEpoch) return;
+    const actual = await Neutralino.window.getPosition();
+    if (epoch !== _resizeEpoch) return;
+    if (actual.x !== original.x || actual.y !== original.y) await Neutralino.window.move(original.x, original.y);
+}
+
 async function setContentSize(content: ViewportSize, minimized = false, constrained = false, onSettled?: (size: ViewportSize) => void): Promise<ViewportSize> {
     if (!minimized && !_minimizedSize) captureUserResize();
     _minimizedSize = minimized;
@@ -169,7 +180,7 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
                 _screenConstraint = { original: { ...guessSize }, applied: { width: Math.min(guessSize.width, screen.width), height: Math.min(guessSize.height, screen.height) } };
             }
         }
-        await Neutralino.window.setSize(guessSize);
+        await resizeContentWindow(guessSize, epoch);
         if (epoch !== _resizeEpoch) return viewport();
         if (_snap.right && deltaX !== 0 || _snap.bottom && deltaY !== 0) {
             const pos = await Neutralino.window.getPosition();
@@ -187,7 +198,7 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
                 } else if (current.width !== size.width || current.height !== size.height) {
                     _deltaW = guessSize.width - current.width;
                     _deltaH = guessSize.height - current.height;
-                    await Neutralino.window.setSize({ width: size.width + _deltaW, height: size.height + _deltaH });
+                    await resizeContentWindow({ width: size.width + _deltaW, height: size.height + _deltaH }, epoch);
                     await new Promise(resolve => setTimeout(resolve, 100));
                 }
             } catch (error) {
