@@ -8,7 +8,7 @@ import { fitRefinedCalculatorViewport, setupRefinedCalculator } from './refinedC
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
 import { bindLayoutClick } from './layoutClick'
-import { layoutResize, nextLayoutResize } from './layoutResize'
+import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
 
 const clientScrolls: SavedScrollPosition[] = [];
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ const STREAM_ID = 'stream'
 let isRendering = false;
 let previousView: string | object | undefined;
 let previousRoot: HTMLElement | undefined;
-export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false): Promise<StreamRenderSize | null> {
+export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
     }
@@ -115,11 +115,12 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
                 contentElement.style.overflow = 'auto';
             }
             const calc = (v: number, min?: number): number => Math.max(min ?? 0, scale ? v * scale : v);
+            const isMacSelection = !!nextLayout && macSelectionBounds !== undefined && single.layout.resizeMode !== 'reflow';
             const natural = {
-                width: calc(contentElement.offsetWidth, minSize?.width),
-                height: calc(contentElement.offsetHeight, minSize?.height)
+                width: calc(contentElement.offsetWidth, isMacSelection ? undefined : minSize?.width),
+                height: calc(contentElement.offsetHeight, isMacSelection ? undefined : minSize?.height)
             }
-            const resized = nextLayout ? nextLayoutResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale) : fitViewport && userSize ? nextLayoutResize(single.layout.resizeMode, natural, userSize, Number.POSITIVE_INFINITY) : layoutResize(single.layout.resizeMode, natural, userSize, previousSize, previousRequest)
+            const resized = nextLayout && macSelectionBounds !== undefined ? macLayoutSelectionResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale, macSelectionBounds ?? undefined, minSize) : nextLayout ? nextLayoutResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale) : fitViewport && userSize && previousSize && stableMacZoom !== undefined && single.layout.resizeMode !== 'reflow' ? macStableResize(userSize, previousSize, stableMacZoom) : fitViewport && userSize ? nextLayoutResize(single.layout.resizeMode, natural, userSize, Number.POSITIVE_INFINITY) : layoutResize(single.layout.resizeMode, natural, userSize, previousSize, previousRequest)
             size = { width: resized.width, height: resized.height }
             contentElement.style.transformOrigin = 'top left'
             contentElement.style.transform = resized.scale === 1 ? '' : `scale(${resized.scale})`

@@ -1,6 +1,105 @@
-import { layoutResize, nextLayoutResize } from './layoutResize'
+import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
 
 describe('layout resizing', () => {
+    it('reproduces the fixed viewport behavior of the previous fit path', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const natural = { width: 300, height: 100 }
+        const viewport = { width: 400, height: 300 }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = nextLayoutResize('scale', natural, viewport, 2)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({ ...viewport, scale: 4 / 3 })
+    })
+    it('sizes a Mac selection to its natural ratio at the existing zoom', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const natural = { width: 300, height: 100 }
+        const viewport = { width: 400, height: 300 }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const selected = macLayoutSelectionResize('scale', natural, viewport, 2)
+        const reflow = macLayoutSelectionResize('reflow', natural, viewport, 2)
+        const bounded = macLayoutSelectionResize('scale', natural, viewport, 2, { width: 450, height: 500 })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(selected).toEqual({ width: 600, height: 200, scale: 2 })
+        expect(reflow).toEqual({ ...viewport, scale: 1 })
+        expect(bounded).toEqual({ width: 450, height: 150, scale: 1.5 })
+    })
+    it('reproduces distortion when natural dimensions are independently clamped', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const natural = { width: 80, height: 30 }
+        const minimum = { width: 100, height: 50 }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const oldSize = { width: Math.max(natural.width, minimum.width), height: Math.max(natural.height, minimum.height) }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(oldSize.width / oldSize.height).not.toBe(natural.width / natural.height)
+    })
+    it('honors minimum dimensions without distorting a Mac Scale selection', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const natural = { width: 80, height: 30 }
+        const minimum = { width: 100, height: 50 }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const size = macLayoutSelectionResize('scale', natural, { width: 400, height: 300 }, 1, undefined, minimum)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(size.width).toBe(133)
+        expect(size.height).toBe(50)
+        expect(size.scale).toBeCloseTo(5 / 3)
+    })
+    it('reproduces zoom loss when a growing layout is fitted into the saved viewport', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const viewport = { width: 400, height: 200 }
+        const growingContent = { width: 400, height: 1000 }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const oldFit = nextLayoutResize('scale', growingContent, viewport, Infinity)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(oldFit.scale).toBe(0.2)
+    })
+    it('keeps zoom and viewport during content redraws and scales with a manual resize', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = { width: 400, height: 200 }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const redraw = macStableResize(previous, previous, 0.8)
+        const resized = macStableResize({ width: 600, height: 300 }, previous, 0.8)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(redraw).toEqual({ ...previous, scale: 0.8 })
+        expect(resized.width).toBe(600)
+        expect(resized.height).toBe(300)
+        expect(resized.scale).toBeCloseTo(1.2)
+    })
     it('keeps an aspect-corrected size stable when the same requested size is redrawn', () => {
         // ============================================================================
         // ARRANGE

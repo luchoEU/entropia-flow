@@ -21,3 +21,18 @@ export function layoutResize(mode: 'scale' | 'reflow' | undefined, natural: Size
     const scale = Math.max(0.01, widthChange >= heightChange ? requested.width / natural.width : requested.height / natural.height)
     return { width: Math.round(natural.width * scale), height: Math.round(natural.height * scale), scale }
 }
+
+/** Size a Mac layout selection at the preceding layout's zoom. */
+export function macLayoutSelectionResize(mode: 'scale' | 'reflow' | undefined, natural: Size, viewport: Size, zoom: number, bounds?: Size, minimum?: Size): Size & { scale: number } {
+    if (mode === 'reflow' || natural.width <= 0 || natural.height <= 0) return { ...viewport, scale: 1 }
+    const zoomValue = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+    const requested = minimum ? Math.max(zoomValue, minimum.width / natural.width, minimum.height / natural.height) : zoomValue
+    const scale = bounds && bounds.width > 0 && bounds.height > 0 ? Math.min(requested, bounds.width / natural.width, bounds.height / natural.height) : requested
+    return { width: Math.round(natural.width * scale), height: Math.round(natural.height * scale), scale }
+}
+
+/** Preserve zoom across content changes, scaling only when the viewport changes. */
+export function macStableResize(viewport: Size, previous: Size, previousScale: number): Size & { scale: number } {
+    const scale = previousScale * (previous.width > 0 ? viewport.width / previous.width : 1)
+    return { ...viewport, scale }
+}

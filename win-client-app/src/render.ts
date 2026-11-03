@@ -9,7 +9,7 @@ import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
 import { sendMessageToMain } from "./messages";
-import { setContentSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice } from "./position";
+import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice } from "./position";
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_INIT, STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
@@ -609,7 +609,7 @@ function nextLayout() {
     const nextLayoutId = _layoutIdList[nextIndex];
     const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
     const match = /^scale\(([\d.]+)\)$/.exec(transform);
-    _nextLayoutSizing = { layoutId: nextLayoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: match ? Number(match[1]) : 1 };
+    _nextLayoutSizing = { layoutId: nextLayoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: match ? Number(match[1]) : 1, macSelection: NL_OS === 'Darwin' };
     _layoutId = nextLayoutId;
     render({ layoutId: nextLayoutId });
 }
@@ -651,7 +651,9 @@ function dispatchOnClick(action: string) {
 }
 
 let _requestedLayout: string | undefined = undefined;
-let _nextLayoutSizing: { layoutId: string; viewport: { width: number; height: number }; scale: number } | undefined;
+let _nextLayoutSizing: { layoutId: string; viewport: { width: number; height: number }; scale: number; macSelection?: boolean } | undefined;
+let _lastLayoutZoom = 1;
+let _lastSelectedLayoutId: string | undefined;
 let _resizeIdentity = '';
 let indicatorMode: 'scale' | 'reflow' = 'scale';
 function updateSizeIndicator(available: boolean) {
@@ -754,7 +756,8 @@ async function renderNow(s: RenderRequest) {
     const timingElement = document.getElementById('stream');
     const previousText = timingElement?.textContent;
     const nextSizing = !s.minimized && _nextLayoutSizing?.layoutId === s.layoutId ? _nextLayoutSizing : undefined;
-    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin');
+    const selectionBounds = nextSizing?.macSelection ? (await selectionScreenSize()) ?? null : undefined;
+    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined);
     if (NL_OS === 'Darwin' && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
         if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });
@@ -784,8 +787,17 @@ async function renderNow(s: RenderRequest) {
     }
     Mouse.resetDrag();
     if (size) {
-        size = await setContentSize(size, !!s.minimized, !!nextSizing || (!!userSize && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale'));
+        size = await setContentSize(size, !!s.minimized, !!nextSizing || (!!userSize && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale'), nextSizing?.macSelection ? actual => {
+            if (_layoutId !== s.layoutId || isNativeUserResize()) return;
+            acceptNativeSizeChoice(actual);
+            void overlayWrites.save().catch(error => console.warn('Could not save layout size', error));
+        } : undefined);
         if (!s.minimized) { _previousLayoutSize = { ...size }; _previousResizeRequest = userSize && { ...userSize }; }
+        if (NL_OS === 'Darwin' && nextSizing?.macSelection && _nextLayoutSizing === nextSizing) {
+            _nextLayoutSizing = undefined;
+            acceptNativeSizeChoice(size);
+            void overlayWrites.save().catch(error => console.warn('Could not save layout size', error));
+        }
         const stream = document.getElementById('stream');
         if (stream) { stream.style.width = `${size.width}px`; stream.style.height = `${size.height}px`; }
         size = { width: Math.floor(size.width), height: Math.floor(size.height) };
@@ -808,6 +820,12 @@ async function renderNow(s: RenderRequest) {
     const hoverArea = document.getElementById('entropia-flow-client-hover-area');
     if (hoverArea) hoverArea.classList.toggle('entropia-flow-client-minimized', !!s.minimized);
     indicatorMode = layout?.resizeMode === 'reflow' ? 'reflow' : 'scale';
+    if (NL_OS === 'Darwin' && !s.minimized && s.layoutId !== MENU_LAYOUT_ID && s.layoutId !== WAITING_LAYOUT_ID && layout) {
+        const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
+        const match = /^scale\(([\d.]+)\)$/.exec(transform);
+        _lastLayoutZoom = indicatorMode === 'scale' && match ? Number(match[1]) : 1;
+        _lastSelectedLayoutId = s.layoutId;
+    }
     updateSizeIndicator(!s.minimized && !!size && !!d.layouts[s.layoutId] && s.layoutId !== MENU_LAYOUT_ID && !_availability.waiting);
     if (!s.minimized) captureMacOpeningSize();
 
@@ -974,7 +992,9 @@ async function setInitData(initData: WindowData) {
 }
 
 function selectLayout(layoutId: string) {
-    _nextLayoutSizing = undefined;
+    _nextLayoutSizing = NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
+        ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }
+        : undefined;
     _layoutId = layoutId;
     storeWindowData();
     render({ layoutId: _layoutId, minimized: _minimized });

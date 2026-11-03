@@ -65,6 +65,74 @@ describe('layout menu rendering', () => {
             dom.window.close();
         }
     });
+    it('preserves the natural ratio when Mac selection meets a minimum viewport', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 80 });
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 30 });
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Small', htmlTemplate: '<div>Content</div>', cssTemplate: '', backgroundType: 0 };
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await (render as any)({ viewId: 'mac-small-selection', data: {}, layout }, () => {}, 1, { width: 100, height: 50 }, undefined, undefined, undefined, { viewport: { width: 400, height: 300 }, scale: 1 }, undefined, true, null);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result).toEqual({ width: 133, height: 50 });
+            expect(Number(/^scale\((.+)\)$/.exec(document.querySelector<HTMLElement>('.layout-root')!.style.transform)![1])).toBeCloseTo(5 / 3);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
+    it('retains Mac Scale zoom when content grows and adjusts it on resize', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 400 });
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 1000 });
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Example', htmlTemplate: '<div>Content</div>', cssTemplate: '', backgroundType: 0 };
+            const viewport = { width: 400, height: 200 };
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const redraw = await (render as any)({ viewId: 'stable-mac-zoom', data: {}, layout }, () => {}, 1, undefined, undefined, viewport, viewport, undefined, viewport, true, undefined, 0.8);
+            const redrawTransform = document.querySelector<HTMLElement>('.layout-root')!.style.transform;
+            const resized = await (render as any)({ viewId: 'stable-mac-zoom', data: {}, layout }, () => {}, 1, undefined, undefined, { width: 600, height: 300 }, viewport, undefined, viewport, true, undefined, 0.8);
+            const resizedTransform = document.querySelector<HTMLElement>('.layout-root')!.style.transform;
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(redraw).toEqual(viewport);
+            expect(redrawTransform).toBe('scale(0.8)');
+            expect(resized).toEqual({ width: 600, height: 300 });
+            expect(Number(/^scale\((.+)\)$/.exec(resizedTransform)![1])).toBeCloseTo(1.2);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
     it('renders Scale and Reflow using the requested overlay dimensions', async () => {
         // ARRANGE
         const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');

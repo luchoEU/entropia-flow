@@ -16,6 +16,15 @@ function screensChanged(screens: OneScreen[]) {
     keepWindowOnScreen(false);
 };
 
+async function selectionScreenSize(): Promise<ViewportSize | undefined> {
+    if (!_screens.length) return undefined;
+    const pos = await Neutralino.window.getPosition();
+    const current = await Neutralino.window.getSize();
+    const overlap = (screen: OneScreen) => Math.max(0, Math.min(pos.x + (current.width ?? 0), screen.x + screen.width) - Math.max(pos.x, screen.x)) * Math.max(0, Math.min(pos.y + (current.height ?? 0), screen.y + screen.height) - Math.max(pos.y, screen.y));
+    const screen = _screens.reduce((best, candidate) => overlap(candidate) > overlap(best) ? candidate : best, _screens[0]);
+    return { width: screen.width, height: screen.height };
+}
+
 let _snap = {
     right: false,
     bottom: false,
@@ -98,7 +107,7 @@ let _nativeResizeEndTimer: ReturnType<typeof setTimeout> | undefined;
 let _screenResizing = false;
 let _screenResizeGeneration = 0;
 let _minimizedSize = false;
-let _pendingResize: { content: ViewportSize; minimized: boolean; constrained: boolean } | undefined;
+let _pendingResize: { content: ViewportSize; minimized: boolean; constrained: boolean; onSettled?: (size: ViewportSize) => void } | undefined;
 let _lastSettled: { requested: ViewportSize; actual: ViewportSize; minimized: boolean } | undefined;
 let _resizeEpoch = 0;
 function viewport(): ViewportSize { return { width: window.innerWidth, height: window.innerHeight }; }
@@ -129,20 +138,20 @@ function restoreUserContentSize(size?: ViewportSize): void { if (_nativeResizeEn
 function isProgrammaticResize(): boolean { return _programmaticResize || _screenResizing; }
 function isNativeUserResize(): boolean { return _nativeUserResize; }
 
-async function setContentSize(content: ViewportSize, minimized = false, constrained = false): Promise<ViewportSize> {
+async function setContentSize(content: ViewportSize, minimized = false, constrained = false, onSettled?: (size: ViewportSize) => void): Promise<ViewportSize> {
     if (!minimized && !_minimizedSize) captureUserResize();
     _minimizedSize = minimized;
     if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && _nativeUserResize) return viewport();
     const size = constrained && !minimized ? content : _sizePreference.target(content, minimized);
     if (constrained && !minimized && (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin')) _sizePreference.constrain(size);
-    if (_programmaticResize) { _pendingResize = { content, minimized, constrained }; return size; }
+    if (_programmaticResize) { _pendingResize = { content, minimized, constrained, onSettled }; return size; }
     const last = _lastSettled;
     if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && last && last.minimized === minimized &&
         last.requested.width === size.width && last.requested.height === size.height &&
         last.actual.width === window.innerWidth && last.actual.height === window.innerHeight) return size;
     const deltaX = window.innerWidth - size.width;
     const deltaY = window.innerHeight - size.height;
-    if (deltaX === 0 && deltaY === 0) { _sizePreference.recordProgrammatic(viewport()); return size; }
+    if (deltaX === 0 && deltaY === 0) { _sizePreference.recordProgrammatic(viewport()); onSettled?.(viewport()); return size; }
 
     const guessSize = { width: size.width + _deltaW, height: size.height + _deltaH };
     let screenLimited = false;
@@ -188,9 +197,10 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
                 _lastSettled = { requested: { ...size }, actual: viewport(), minimized };
                 _sizePreference.recordProgrammatic(viewport());
                 _programmaticResize = false;
+                onSettled?.(viewport());
                 const pending = _pendingResize;
                 _pendingResize = undefined;
-                if (pending) void setContentSize(pending.content, pending.minimized, pending.constrained).catch(error => console.warn('Could not resize overlay', error));
+                if (pending) void setContentSize(pending.content, pending.minimized, pending.constrained, pending.onSettled).catch(error => console.warn('Could not resize overlay', error));
             }
         }, 100);
     } catch (error) { if (epoch === _resizeEpoch) _programmaticResize = false; throw error; }
@@ -199,6 +209,7 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
 
 export {
     screensChanged,
+    selectionScreenSize,
     setContentSize,
     getUserContentSize,
     isProgrammaticResize,
