@@ -1,8 +1,73 @@
-import { calculateRefined, fitRefinedCalculatorViewport, setupRefinedCalculator } from './refinedCalculator'
+import { calculateRefined, captureRefinedCalculatorFocus, fitRefinedCalculatorViewport, restoreRefinedCalculatorFocus, setupRefinedCalculator } from './refinedCalculator'
 import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
 
 describe('refined calculator', () => {
+    it.each(['[data-refined-value="Mind Essence"]', '[data-refined-input="Force Nexus"]'])('preserves the focused edit and selection through a redraw: %s', selector => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        localStorage.clear()
+        const root = document.createElement('div')
+        document.body.appendChild(root)
+        const html = createInitialStreamState().layouts['entropiaflow.refined'].htmlTemplate!
+        const backend = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
+        root.innerHTML = renderHtmlTemplate(html, {})
+        setupRefinedCalculator(root, 'focus-test', backend, async () => {})
+        const input = root.querySelector<HTMLInputElement>(selector)!
+        input.focus()
+        input.value = '12345'
+        input.dispatchEvent(new Event('input'))
+        input.setSelectionRange(1, 3, 'backward')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const saved = captureRefinedCalculatorFocus(root)
+        root.innerHTML = renderHtmlTemplate(html, {})
+        setupRefinedCalculator(root, 'focus-test', backend, async () => {})
+        restoreRefinedCalculatorFocus(root, saved)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const restored = root.querySelector<HTMLInputElement>(selector)!
+        expect(document.activeElement).toBe(restored)
+        expect([restored.value, restored.selectionStart, restored.selectionEnd, restored.selectionDirection]).toEqual(['12345', 1, 3, 'backward'])
+        root.remove()
+    })
+
+    it('does not steal focus from another control or restore to a different calculator field', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = document.createElement('div')
+        root.innerHTML = '<div data-refined-calculator><section data-refined-section="Mind Essence"><input data-refined-value="Mind Essence"></section></div>'
+        const other = document.createElement('button')
+        document.body.append(root, other)
+        root.querySelector('input')!.focus()
+        const saved = captureRefinedCalculatorFocus(root)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        root.innerHTML = '<div data-refined-calculator><section data-refined-section="Mind Essence"><input data-refined-value="Mind Essence"></section></div>'
+        other.focus()
+        restoreRefinedCalculatorFocus(root, saved)
+        const activeAfterFocusChange = document.activeElement
+        other.blur()
+        root.querySelector('input')!.dataset.refinedValue = 'Nutrio Bar'
+        restoreRefinedCalculatorFocus(root, saved)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(activeAfterFocusChange).toBe(other)
+        expect(document.activeElement).toBe(document.body)
+        root.remove()
+        other.remove()
+    })
+
     it('reproduces the former viewport-relative shrink on repeated automatic sizing', () => {
         // ============================================================================
         // ARRANGE

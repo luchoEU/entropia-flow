@@ -1,3 +1,5 @@
+import { getStableSelector } from './scroll';
+
 type Calculator = { name: string; sources: [string, string]; value: string };
 const calculators: Calculator[] = [
     { name: 'Mind Essence', sources: ['Force Nexus', 'Vibrant Sweat'], value: '120' },
@@ -16,6 +18,42 @@ type SaveMarkup = (name: string, value: string, unit: string) => Promise<void>;
 const failures = new Map<string, string>();
 const pendingEdits = new Set<string>();
 const markupDrafts = new Map<string, string>();
+
+interface CalculatorFocus {
+    selector: string;
+    original: HTMLInputElement;
+    section: string | undefined;
+    field: string | undefined;
+    kind: 'value' | 'input';
+    start: number | null;
+    end: number | null;
+    direction: 'forward' | 'backward' | 'none' | null;
+}
+
+export function captureRefinedCalculatorFocus(root: HTMLElement): CalculatorFocus | undefined {
+    const active = root.ownerDocument.activeElement;
+    if (!active || active.tagName !== 'INPUT' || !root.contains(active) || !active.closest('[data-refined-calculator]')) return;
+    const input = active as HTMLInputElement;
+    const kind = input.hasAttribute('data-refined-value') ? 'value' : input.hasAttribute('data-refined-input') ? 'input' : undefined;
+    if (!kind) return;
+    return { selector: getStableSelector(input, root), original: input, section: input.closest<HTMLElement>('[data-refined-section]')?.dataset.refinedSection,
+        field: kind === 'value' ? input.dataset.refinedValue : input.dataset.refinedInput, kind,
+        start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
+}
+
+export function restoreRefinedCalculatorFocus(root: HTMLElement, saved?: CalculatorFocus): void {
+    if (!saved || !root.isConnected) return;
+    const active = root.ownerDocument.activeElement;
+    if (active && active !== root.ownerDocument.body && active !== saved.original) return;
+    let input: HTMLInputElement | null;
+    try { input = root.querySelector<HTMLInputElement>(saved.selector); } catch { return; }
+    if (!input || input.disabled || !input.closest('[data-refined-calculator]') || input.closest<HTMLElement>('[data-refined-section]')?.dataset.refinedSection !== saved.section ||
+        (saved.kind === 'value' ? input.dataset.refinedValue : input.dataset.refinedInput) !== saved.field) return;
+    input.focus();
+    if (saved.start !== null && saved.end !== null) {
+        try { input.setSelectionRange(saved.start, saved.end, saved.direction ?? undefined); } catch { /* Unsupported input type. */ }
+    }
+}
 
 /** Give a manually resized calculator a scrollable viewport without changing its intrinsic size. */
 export function fitRefinedCalculatorViewport(root: HTMLElement, size?: { width: number; height: number }, scale = 1): void {

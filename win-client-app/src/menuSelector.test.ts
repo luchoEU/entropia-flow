@@ -344,6 +344,44 @@ describe('layout menu rendering', () => {
         expect(commands).toEqual(['edit-layout']);
     });
 
+    it('preserves calculator editing through redraws without focusing a different layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>', { url: 'http://localhost' });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement', 'localStorage'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Calculator', htmlTemplate: '<div data-refined-calculator><section data-refined-section="Mind Essence"><input data-refined-value="Mind Essence"></section></div>' };
+            const view = { viewId: 'calculator-focus', data: {}, layout } as any;
+            await render(view, () => {});
+            const input = document.querySelector<HTMLInputElement>('input')!;
+            input.focus(); input.value = '12345'; input.dispatchEvent(new dom.window.Event('input')); input.setSelectionRange(1, 3);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await render(view, () => {});
+            await render(view, () => {});
+            const updated = document.querySelector<HTMLInputElement>('input')!;
+            const state = [document.activeElement === updated, updated.value, updated.selectionStart, updated.selectionEnd];
+            await render({ ...view, viewId: 'another-layout' }, () => {});
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(state).toEqual([true, '12345', 1, 3]);
+            expect(document.activeElement).not.toBe(document.querySelector('input'));
+        } finally {
+            for (const [name, value] of previous) { if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
+
     it('preserves the Variables query and caret across refresh without leaking to another layout', async () => {
         // ============================================================================
         // ARRANGE

@@ -4,7 +4,7 @@ import StreamViewDiv from "./StreamViewDiv"
 import reactElementToVNode from "./ReactToSnabb"
 import loadBackground from "./background"
 import { toCamelCase } from '../common/css'
-import { fitRefinedCalculatorViewport, setupRefinedCalculator } from './refinedCalculator'
+import { captureRefinedCalculatorFocus, fitRefinedCalculatorViewport, restoreRefinedCalculatorFocus, setupRefinedCalculator } from './refinedCalculator'
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
 import { bindLayoutClick } from './layoutClick'
@@ -63,6 +63,8 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         const view = single.viewId ?? single.layout;
         const searchState = streamElement && previousRoot === streamElement && previousView === view
             ? captureLayoutSearch(streamElement) : [];
+        const calculatorFocus = streamElement && previousRoot === streamElement && previousView === view
+            ? captureRefinedCalculatorFocus(streamElement) : undefined;
         const vNode: VNode | null = reactElementToVNode(StreamViewDiv({ id: STREAM_ID, size: undefined, single, scale }));
         if (!streamElement || !vNode) {
             throw new Error('Failed to render stream!');
@@ -100,6 +102,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         restoreLayoutSearch(streamElement, searchState);
         setupLayoutSearch(streamElement);
         setupRefinedCalculator(streamElement, String(view), single.data.inventoryMarkups as any, saveMarkup);
+        restoreRefinedCalculatorFocus(streamElement, calculatorFocus);
         previousView = view;
         previousRoot = streamElement;
 

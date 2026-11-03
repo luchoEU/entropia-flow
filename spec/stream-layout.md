@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 4.7.0 | **Last modified:** 2026-11-03
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 4.8.0 | **Last modified:** 2026-11-03
 
 ## Purpose
 
@@ -113,6 +113,8 @@ Existing definitions and imports without a saved mode use **Scale**. New definit
 The layout editing model receives the current definition and can understand and update its description, author, roles, dependencies, and resize mode as well as the existing editable layout content. Validate returned changes, retain unchanged fields, and apply the existing read-only, history, error, and live-overlay update behavior. The model understands the Scale and Reflow behaviors and the default for a missing mode. These requirements apply to the standalone and extension editing flows.
 
 Layout-local search fields retain their query, focus, and caret when the same overlay redraws, without transferring that state to another layout or window.
+
+In the refined calculator, an editable value or markup field retains focus, its current edit, and its caret or selection when the same overlay redraws. Continuous typing remains possible during incoming data updates. Do not move focus back after the user has deliberately focused another control, changed layouts, or closed the overlay; do not transfer editing state between overlays. Preserve existing markup save, validation, and error behavior. Verify value and markup edits across repeated redraws, selection and caret positions, focus changes, layout changes, and independent overlays, including on the Mac client; cover redraw behavior with automated tests.
 
 The layout Definition opens in a borderless, transparent Neutralino layout-style window with a draggable title area, close control, and mouse- and keyboard-accessible resizing. Its Definition remains sandboxed. Read-only layouts visibly say they are read-only and hide voice and conversation editing controls; chat retains its Definition action, and viewing and cloning remain available. The Definition has no direct undo or redo controls. Creating a layout opens only its Definition window. Its empty state guides the user to describe the goal, data to show, and appearance. The Definition is generated as described below. Chat opens in a separate window and offers an action to open the layout Definition. Voice is started and stopped from chat. The Definition has no control to open chat and no voice control. Chat and voice use the same persistent per-layout conversation history. The user can clear that history independently of the layout and its undo history. A clone starts with empty conversation and undo histories.
 
