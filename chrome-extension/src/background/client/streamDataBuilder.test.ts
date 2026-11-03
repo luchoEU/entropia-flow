@@ -10,8 +10,103 @@ import huntLayout from "../../view/application/helpers/layout/hunt.entropiaflow.
 import { DEFAULT_INVENTORY_CHANGES_MODULE } from '../../stream/defaultFormulaModules'
 import { evaluateSharedModules } from './sharedFormulaModules'
 import { renderHtmlTemplate } from '../../stream/template'
+import { createInitialStreamState } from '../../stream/defaultLayouts'
 
 describe('stream data builder temporal refresh', () => {
+    test.each(['standalone', 'extension'])('sends actual Trader rows and updates through the %s client publication filter', async (mode) => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        let favorites = ['Oil']
+        ;(api as any).traderSourceMode = mode
+        ;(api as any).loadTraderState = async () => ({ favorites, options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [], container: [], value: -1 } })
+        api.loadLastMock.mockResolvedValue({} as any)
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ id: '1', n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }] }] as any }] })
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['entropiaflow.trader-auction'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+        favorites = ['Ore']
+        await builder.updateState('jotai-v1-inventory-availableCriteria')
+        await builder.tick()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(publish.mock.calls[0][0].commonData.traderAuction).toMatchObject({ auction: [{ n: 'Ore' }], favorites: ['Oil'] })
+        expect(publish.mock.calls[1][0].commonData.traderAuction.favorites).toEqual(['Ore'])
+    })
+    test('publishes a specific inventory error when no snapshot is available', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        ;(api as any).traderSourceMode = 'standalone'
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [] }] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.commonData.traderAuctionError).toContain('Sign in')
+    })
+
+    test('distinguishes missing favorites from unavailable inventory', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        ;(api as any).traderSourceMode = 'extension'
+        ;(api as any).loadTraderState = async () => undefined
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [] }] as any }] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.commonData.traderAuctionError).toContain('favorites')
+        expect(renderData.commonData.traderAuctionError).toContain('Trader dashboard')
+    })
+    test('publishes auction rows and enriched favorite candidates from the latest inventory', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        ;(api as any).loadTraderState = async () => ({ favorites: ['Ore'], options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [], container: [], value: -1 } })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }, { n: 'Oil', q: '2', v: '3.00', c: 'CARRIED' }] }] as any }] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.commonData.traderAuction).toMatchObject({ auction: [{ n: 'Ore', c: 'AUCTION' }], owned: expect.arrayContaining([expect.objectContaining({ n: 'Oil' })]), favorites: ['Ore'] })
+    })
     test('calculates and persists independent state for two overlays sharing one definition', async () => {
         // ARRANGE
         const api = new MockApiStorage()

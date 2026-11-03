@@ -19,6 +19,7 @@ interface StreamPublisher {
     refreshLayouts(): Promise<void>;
     refreshItems(): Promise<void>;
     refreshLast(): Promise<void>;
+    refreshTrader?(): Promise<void>;
     setLayoutStyles(styles: Record<string, string>): void;
     describeVariables(layoutId: string): Promise<string>;
     overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined;
@@ -217,6 +218,7 @@ class StandaloneStreamRuntime {
             case 'hunter-item-action':
                 if (payload.type === 'markup') { await this.api.saveHunterMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); }
                 else if (payload.type === 'include' || payload.type === 'exclude') { await this.api.saveHunterInclusion(payload.name, payload.type === 'include'); await this.publisher.refreshLast(); }
+                else if (payload.type === 'favorite' || payload.type === 'unfavorite') { await this.api.saveTraderFavorite(payload.name, payload.type === 'favorite'); if (!this.publisher.refreshTrader) throw new Error('Item favorites are unavailable'); await this.publisher.refreshTrader(); }
                 else throw new Error('Invalid Hunter item action');
                 break;
             case 'refined-markup': await this.api.saveRefinedMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); break;

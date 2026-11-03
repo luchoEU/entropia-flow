@@ -16,6 +16,7 @@ import { updateHunterInclusion, updateHunterMarkup } from '../../stream/hunterIt
 import { compress } from '../../view/application/atoms/compressionUtils'
 import { removeLegacyLayoutSpecifications } from '../../stream/data.convert'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
+import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../stream/traderFavorites'
 
 /**
  * Atom Storage Bridge
@@ -33,7 +34,24 @@ import { createInitialStreamState } from '../../stream/defaultLayouts'
  * - Background worker gets read-only access to atom-managed state
  */
 class AtomStorageBridge implements IApiStorage {
+  readonly traderSourceMode = 'extension' as const
   private markupWrites: Promise<void> = Promise.resolve()
+
+  async loadTraderState() {
+    const [favorites, options, hidden] = await Promise.all([LOCAL_STORAGE.get(TRADER_FAVORITES_KEY), LOCAL_STORAGE.get(TRADER_OPTIONS_KEY), LOCAL_STORAGE.get(TRADER_HIDDEN_KEY)])
+    if (!favorites || !Array.isArray(favorites.name)) return undefined
+    return { favorites: favorites.name, options: options ?? defaultTraderOptions, hidden: hidden ?? defaultTraderHidden }
+  }
+
+  async saveTraderFavorite(name: string, favorite: boolean): Promise<void> {
+    const write = this.markupWrites.then(async () => {
+      const current = await LOCAL_STORAGE.get(TRADER_FAVORITES_KEY)
+      if (!current) throw new Error('Open the Trader dashboard to make favorites available')
+      await LOCAL_STORAGE.set(TRADER_FAVORITES_KEY, changeTraderFavorite(current, name, favorite))
+    })
+    this.markupWrites = write.catch(() => {})
+    return write
+  }
 
   async saveRefinedMarkup(name: string, value: string, unit: string): Promise<void> {
     const write = this.markupWrites.then(async () => {
@@ -108,13 +126,15 @@ class AtomStorageBridge implements IApiStorage {
     const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (stream) {
       let changed = removeLegacyLayoutSpecifications(stream)
-      const id = 'entropiaflow.hunter-items'
+      for (const id of ['entropiaflow.hunter-items', 'entropiaflow.trader-auction']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true
       }
       if (stream.layouts?.[id]?.readonly) {
-        stream.layouts[id] = { ...stream.layouts[id], htmlTemplate: createInitialStreamState().layouts[id].htmlTemplate }
+        const builtin = createInitialStreamState().layouts[id]
+        stream.layouts[id] = { ...stream.layouts[id], htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate }
+      }
       }
       if (changed) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)
     }

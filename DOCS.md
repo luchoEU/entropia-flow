@@ -33,6 +33,15 @@ Quick-reference index of all documentation files in the project.
 | [spec/stream-design-system.md](spec/stream-design-system.md) | Shared overlay design systems, palettes, and background selection |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/client-hunter-items.md](spec/client-hunter-items.md) | Client layout matching the Hunter Items section |
+| [spec/client-trader-auction.md](spec/client-trader-auction.md) | Client layout matching the Trader auction and favorites section |
+| [chrome-extension/src/stream/traderAuctionData.ts](chrome-extension/src/stream/traderAuctionData.ts) | Trader auction and favorite row composition and sorting |
+| [chrome-extension/src/stream/traderAuctionData.test.ts](chrome-extension/src/stream/traderAuctionData.test.ts) | Trader auction row composition and sorting coverage |
+| [chrome-extension/src/stream/traderAuctionView.ts](chrome-extension/src/stream/traderAuctionView.ts) | Client Trader auction and favorites presentation |
+| [chrome-extension/src/stream/traderAuctionView.test.ts](chrome-extension/src/stream/traderAuctionView.test.ts) | Trader auction presentation and interaction coverage |
+| [chrome-extension/src/stream/traderFavorites.ts](chrome-extension/src/stream/traderFavorites.ts) | Shared Trader item-favorite storage keys and updates |
+| [chrome-extension/src/view/application/atoms/traderStorage.ts](chrome-extension/src/view/application/atoms/traderStorage.ts) | Trader preference synchronization with the background |
+| [chrome-extension/src/view/application/helpers/traderEnrichment.ts](chrome-extension/src/view/application/helpers/traderEnrichment.ts) | Shared Trader owned-item enrichment pipeline |
+| [chrome-extension/src/view/application/helpers/layout/trader-auction.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/trader-auction.entropiaflow.layout.json) | Built-in Trader auction layout definition |
 | [chrome-extension/src/stream/hunterItemActions.ts](chrome-extension/src/stream/hunterItemActions.ts) | Shared Hunter item action validation and state updates |
 | [chrome-extension/src/background/client/atomStorageBridge.test.ts](chrome-extension/src/background/client/atomStorageBridge.test.ts) | Saved Hunter Items layout refresh coverage |
 | [chrome-extension/src/stream/hunterItemActions.test.ts](chrome-extension/src/stream/hunterItemActions.test.ts) | Hunter item action validation tests |

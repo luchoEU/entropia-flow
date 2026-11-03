@@ -9,6 +9,7 @@ import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './l
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
 import { bindLayoutClick } from './layoutClick'
 import { renderHunterItems } from './hunterItemsView'
+import { renderTraderAuction } from './traderAuctionView'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
 
 const clientScrolls: SavedScrollPosition[] = [];
@@ -104,6 +105,8 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         setupLayoutSearch(streamElement);
         const hunterRoot = streamElement.querySelector<HTMLElement>('[data-hunter-items]');
         if (single.viewId === 'entropiaflow.hunter-items' && hunterRoot && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:hunterItemsState=${value}`));
+        const traderRoot = streamElement.querySelector<HTMLElement>('[data-trader-auction]');
+        if (single.viewId === 'entropiaflow.trader-auction' && traderRoot && hunterAction) renderTraderAuction(traderRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:traderAuctionState=${value}`));
         setupRefinedCalculator(streamElement, String(view), single.data.inventoryMarkups as any, saveMarkup);
         restoreRefinedCalculatorFocus(streamElement, calculatorFocus);
         previousView = view;

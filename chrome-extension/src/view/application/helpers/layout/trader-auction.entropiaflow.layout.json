@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "Trader Auction",
+  "author": "Entropia Flow",
+  "lastModified": 0,
+  "description": "Auction items and favorite items",
+  "roles": [
+    "trader"
+  ],
+  "resizeMode": "reflow",
+  "htmlTemplate": "<div class=\"trader-auction-root\" data-trader-auction></div><span style=\"display:none\">{{traderAuctionState}}{{traderAuction}}{{traderAuctionError}}</span>",
+  "cssTemplate": ".trader-auction{font:13px sans-serif;min-width:280px;padding:12px;border-radius:8px;background:rgba(128,128,128,.08)}.trader-header{font-weight:bold}.trader-header div{font-size:11px;font-weight:normal;opacity:.7;margin:3px 0 8px}.trader-auction button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:3px}.trader-auction button:focus-visible,.trader-auction input:focus-visible{outline:2px solid #6caaf0}.trader-filter{display:flex;gap:4px;margin:6px 0}.trader-filter input{flex:1;min-width:0}.trader-filter [aria-pressed=true]{color:#e8bd42}.trader-auction table{width:100%;border-collapse:collapse}.trader-auction td,.trader-auction th{padding:4px;text-align:right}.trader-auction .trader-favorite-column{width:1%;white-space:nowrap;text-align:left;padding-left:0}.trader-auction td:nth-last-child(3),.trader-auction th:nth-last-child(3){text-align:left}.trader-auction tbody tr:nth-child(even){background:rgba(128,128,128,.1)}.trader-badge{font-size:9px;color:#dc9b44;margin-left:3px}.trader-auction [role=alert]{color:#e66}"
+}

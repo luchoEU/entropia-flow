@@ -45,7 +45,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']
+        const expected = ['entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']
 
         // ============================================================================
         // ACT

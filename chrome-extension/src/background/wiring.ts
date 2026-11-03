@@ -174,6 +174,10 @@ async function wiring(
                         if (!apiStorage.saveHunterInclusion) throw new Error('Inclusion is unavailable')
                         await apiStorage.saveHunterInclusion(action.name, action.type === 'include')
                         await streamDataBuilder.updateState(STORAGE_VIEW_LAST)
+                    } else if (action?.type === 'favorite' || action?.type === 'unfavorite') {
+                        if (!apiStorage.saveTraderFavorite) throw new Error('Item favorites are unavailable')
+                        await apiStorage.saveTraderFavorite(action.name, action.type === 'favorite')
+                        await streamDataBuilder.updateState('jotai-v1-inventory-availableCriteria')
                     } else throw new Error('Invalid Hunter item action')
                     await streamDataBuilder.tick()
                     await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)

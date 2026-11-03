@@ -18,6 +18,10 @@ import { executeLayoutJavaScript } from "./formulaJavaScript";
 import { evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
 import { SettingsState } from "../../view/application/state/settings";
 import { commonVariableRows, usesCommonVariables } from '../../stream/data';
+import { computeEnrichedItems } from '../../view/application/helpers/traderEnrichment';
+import { sortOwnedItems } from '../../view/application/helpers/trader';
+import { SORT_VALUE_DESCENDING } from '../../view/application/helpers/inventory.sort';
+import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY } from '../../stream/traderFavorites';
 
 /** Yield only after a work budget, without relying on background-clamped timers. */
 function yieldToEvents(): Promise<void> {
@@ -30,8 +34,11 @@ function yieldToEvents(): Promise<void> {
 }
 
 interface IApiStorage {
+    readonly traderSourceMode?: 'standalone' | 'extension'
     loadLast(): Promise<LastRequiredState>
     loadItems(): Promise<ItemsState>
+    loadTraderState?(): Promise<{ favorites: string[], options: any, hidden: any } | undefined>
+    saveTraderFavorite?(name: string, favorite: boolean): Promise<void>
     saveRefinedMarkup?(name: string, value: string, unit: string): Promise<void>
     saveHunterInclusion?(name: string, included: boolean): Promise<void>
     saveHunterMarkup?(name: string, value: string, unit: string): Promise<void>
@@ -234,6 +241,7 @@ class StreamDataBuilder {
 
 
     public async updateState(name: string) {
+        if ([TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY].includes(name)) this._isDirty = true
         if (name === STORAGE_VIEW_LAST || !this._builderState.last)
         {
             this._builderState.last = await this.apiStorage.loadLast()
@@ -371,6 +379,32 @@ class StreamDataBuilder {
         const hunterModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
         commonData.hunterItemsOutput = moduleResults.outputs[hunterModuleId];
         commonData.hunterItemsError = moduleResults.errors[hunterModuleId] ?? '';
+        if (this.apiStorage.loadTraderState) {
+            const history = commonData.inventoryHistory
+            const newest: any = Array.isArray(history) ? [...history].reverse().find((entry: any) => entry && entry.log === undefined && Array.isArray(entry.itemlist)) : undefined
+            if (!newest) {
+                commonData.traderAuctionError = this.apiStorage.traderSourceMode === 'standalone'
+                    ? 'No inventory is available. Sign in and refresh inventory in client Settings.'
+                    : 'No inventory is available. Connect the extension and refresh the items page.'
+            } else {
+                let trader: Awaited<ReturnType<NonNullable<IApiStorage['loadTraderState']>>>
+                try { trader = await this.apiStorage.loadTraderState() }
+                catch { trader = undefined }
+                if (!trader || !Array.isArray(trader.favorites)) {
+                    commonData.traderAuctionError = this.apiStorage.traderSourceMode === 'extension'
+                        ? 'Trader favorites are unavailable. Open the Trader dashboard in the extension and try again.'
+                        : 'Trader favorites could not be loaded. Retry the client stream.'
+                } else {
+                    try {
+                        const raw = newest.itemlist.map((item: any) => ({ data: item }))
+                        const enriched = computeEnrichedItems(raw, trader.options, this._builderState.items?.map ?? {}, null, undefined, trader.hidden, false)
+                        commonData.traderAuction = { auction: newest.itemlist.filter((item: any) => item.c === 'AUCTION'), owned: sortOwnedItems(enriched, { mode: 'standard', sortType: SORT_VALUE_DESCENDING }, this._builderState.items?.map ?? {}).map(item => item.data), favorites: trader.favorites } as any
+                    } catch {
+                        commonData.traderAuctionError = 'Trader inventory could not be processed. Refresh inventory and retry the client stream.'
+                    }
+                }
+            }
+        }
         const sharedImageConflict = commonImageConflict || Object.prototype.hasOwnProperty.call(moduleResults.outputs, 'image');
         const sharedFormulaVariables: StreamStateVariable[] = Object.entries(moduleResults.outputs).flatMap(([id, value]) => [
             { name: id, value, moduleId: id },

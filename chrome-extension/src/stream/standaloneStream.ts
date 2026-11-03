@@ -146,6 +146,10 @@ class StandaloneStream {
         await this.builder.updateState(STORAGE_VIEW_LAST)
     }
 
+    async refreshTrader(): Promise<void> {
+        await this.builder.updateState('jotai-v1-inventory-availableCriteria')
+    }
+
     async refreshLayouts(): Promise<void> {
         await this.builder.updateState(STORAGE_VIEW_STREAM)
     }

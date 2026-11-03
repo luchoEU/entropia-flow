@@ -6,6 +6,7 @@ import { createInitialStreamState } from '../../chrome-extension/src/stream/defa
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
 import { updateHunterInclusion, updateHunterMarkup } from '../../chrome-extension/src/stream/hunterItemActions';
+import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../chrome-extension/src/stream/traderFavorites';
 import { validateCss, validateNoAutoplay } from './overlayValidation';
 import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
 import { getUsedVariablesInTemplate } from '../../chrome-extension/src/stream/templateVariables';
@@ -15,8 +16,21 @@ const FAVORITES_KEY = 'jotai-v1-favorites';
 
 /** Storage interface used by the existing stream builder in standalone mode. */
 class StandaloneStreamStorage {
+    readonly traderSourceMode = 'standalone' as const;
     private mutations: Promise<void> = Promise.resolve();
     constructor(private readonly area: IStorageArea) {}
+
+    async loadTraderState() {
+        const [favorites, options, hidden] = await Promise.all([this.area.get(TRADER_FAVORITES_KEY), this.area.get(TRADER_OPTIONS_KEY), this.area.get(TRADER_HIDDEN_KEY)]);
+        return { favorites: favorites?.name ?? [], options: options ?? defaultTraderOptions, hidden: hidden ?? defaultTraderHidden };
+    }
+
+    async saveTraderFavorite(name: string, favorite: boolean): Promise<void> {
+        await this.mutate(async () => {
+            const current = await this.area.get(TRADER_FAVORITES_KEY) ?? { name: [] };
+            await this.area.set(TRADER_FAVORITES_KEY, changeTraderFavorite(current, name, favorite));
+        });
+    }
 
     private async mutate<T>(operation: () => Promise<T>): Promise<T> {
         const result = this.mutations.then(operation);
@@ -86,7 +100,7 @@ class StandaloneStreamStorage {
                 existing.layouts[id] = { ...saved, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies };
             }
-            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items']) {
+            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction']) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

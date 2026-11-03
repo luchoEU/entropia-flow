@@ -13,6 +13,25 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('persists item favorites independently of layout favorites', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.saveFavorites({ trader: ['layout'] });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.saveTraderFavorite('Ore', true);
+        await storage.saveTraderFavorite('Oil', true);
+        await storage.saveTraderFavorite('Ore', false);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((await storage.loadTraderState()).favorites).toEqual(['Oil']);
+        expect(await storage.loadFavorites()).toEqual({ trader: ['layout'] });
+        await expect(storage.saveTraderFavorite('', true)).rejects.toThrow();
+    });
     it('persists a layout resize mode across cloning and export', async () => {
         // ARRANGE
         const storage = new StandaloneStreamStorage(makeStorage());
@@ -69,7 +88,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(10);
+        expect(Object.keys(initial.layouts)).toHaveLength(11);
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
     });

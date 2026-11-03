@@ -482,7 +482,7 @@ describe('layout menu rendering', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(results).toEqual([true, true, true, true, true, true, true, true, true, true]);
+            expect(results).toEqual(Array(11).fill(true));
         } finally {
             for (const name of names) { const value = previous.get(name); if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
             globalThis.requestAnimationFrame = previousAnimationFrame;
