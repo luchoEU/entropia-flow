@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 6.0.0 | **Last modified:** 2026-11-03
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 6.1.0 | **Last modified:** 2026-11-03
 
 ## Purpose
 
@@ -60,6 +60,8 @@ An overlay has an internal identifier, a definition reference, independent curre
 ### Standalone client
 
 The client provides an overlay layout menu with role tabs, search, favorites, layout selection, and background selection. In standalone mode, the layout menu directly provides **New layout**, **Import**, and **Trash**; it has no separate **Manage layouts** view. Trash lists deleted layouts with **Restore** and **Permanently delete** actions and a clear empty state. Standalone layouts and their state are stored locally, independently of extension layouts. See [Standalone client](standalone-client.md) for operating-mode behavior. Moving a layout to trash is immediate and reversible; permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
+
+Background updates refresh the chooser without flickering the focused filter or disturbing its text, focus, cursor, or selection. They do not steal focus from other controls. Search, roles, favorites, and layout selection remain usable. Verify repeated updates and changed chooser content with automated tests and in a running Mac client; investigate the cause of any flicker and report validation limitations.
 
 The standalone chooser includes **Design systems** as a built-in layout authored by Entropia Flow. It appears and opens through the same layout selection, search, role, favorite, navigation, and restoration behavior as other built-in layouts. Selecting it displays the design-system manager in that overlay; the chooser has no separate design-system shortcut. Its management behavior is specified in [Overlay design systems](stream-design-system.md). Opening or switching this layout preserves other overlays and existing design-system data. Verify selection, search, favorites, switching away and back, restoration, and independent overlays alongside the manager's actions.
 

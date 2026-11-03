@@ -344,6 +344,47 @@ describe('layout menu rendering', () => {
         expect(commands).toEqual(['edit-layout']);
     });
 
+    it('preserves the chooser input and focus while refreshing its rows', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>', { url: 'http://localhost' });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement', 'localStorage'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const state = { activeRole: 'all', searchQuery: '' };
+            const view = (name: string) => ({ viewId: MENU_LAYOUT_ID, data: buildMenuData(state, { layouts: { one: { name } } }, true), layout: { htmlTemplate: MENU_HTML_TEMPLATE, cssTemplate: '' } } as any);
+            await render(view('One'), () => {});
+            const input = document.querySelector<HTMLInputElement>('.menu-search')!;
+            input.focus(); input.value = 'Up'; state.searchQuery = 'Up'; input.setSelectionRange(0, 1);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await render(view('Updated'), () => {});
+            await render(view('Updated again'), () => {});
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(document.querySelector('.menu-search')).toBe(input);
+            expect(document.activeElement).toBe(input);
+            expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['Up', 0, 1]);
+            expect(document.querySelector('.menu-grid')?.textContent).toContain('Updated');
+            const button = document.querySelector<HTMLButtonElement>('[data-create-layout]')!;
+            button.focus();
+            await render(view('Updated once more'), () => {});
+            expect(document.activeElement).toBe(button);
+        } finally {
+            for (const name of names) { const value = previous.get(name); if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
+
     it('preserves calculator editing through redraws without focusing a different layout', async () => {
         // ============================================================================
         // ARRANGE

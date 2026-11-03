@@ -49,6 +49,7 @@ const STREAM_ID = 'stream'
 let isRendering = false;
 let previousView: string | object | undefined;
 let previousRoot: HTMLElement | undefined;
+let chooserChildren: VNode[] | undefined;
 export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string }) => Promise<void>, liveMacResize = false, macContentBounds?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
@@ -85,7 +86,8 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             }
             if (vNode.children) {
                 for (let i = 0; i < streamElement.children.length && i < vNode.children.length; i++) {
-                    patch(streamElement.children[i], vNode.children[i] as VNode);
+                    const prior = single.viewId === 'entropiaflow.client.menu' && previousView === view && previousRoot === streamElement ? chooserChildren?.[i] : undefined;
+                    vNode.children[i] = patch(prior ?? streamElement.children[i], vNode.children[i] as VNode);
                 }
             }
         } else {
@@ -95,6 +97,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         if (!streamElement) {
             throw new Error('Failed to render stream!');
         }
+        chooserChildren = single.viewId === 'entropiaflow.client.menu' ? vNode.children as VNode[] : undefined;
 
         restoreScrollPositions(streamElement, clientScrolls);
 

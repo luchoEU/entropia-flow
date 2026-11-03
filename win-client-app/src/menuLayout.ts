@@ -281,6 +281,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
     const managing = standalone && !designing && menuState.managing === true;
     const choosing = !managing && !designing;
     const searchQuery = designing ? menuState.designSearch ?? '' : managing ? menuState.manageSearch ?? '' : menuState.searchQuery;
+    const normalizedQuery = searchQuery.toLowerCase();
     const favList = data.favorites?.[activeRole] || [];
     const showFav = true;
 
@@ -289,7 +290,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         .filter(([, l]) => managing || activeRole === 'all' || !l.roles?.length || l.roles.includes(activeRole))
         .filter(([id]) => !managing || !id.startsWith(PREFIX_LAYOUT_ID))
         .map(([id, l]) => ({ id, name: BUILTIN_LAYOUT_IDS.has(id) ? l.name.replace(/^Entropia Flow\s+/, '') : l.name, author: BUILTIN_LAYOUT_IDS.has(id) ? 'Entropia Flow' : l.author || '', description: l.description || '', readonly: !!l.readonly }))
-        .filter(l => !searchQuery || l.name.toLowerCase().includes(searchQuery))
+        .filter(l => !normalizedQuery || l.name.toLowerCase().includes(normalizedQuery))
         .sort((a, b) => {
             const aFav = favList.includes(a.id), bFav = favList.includes(b.id);
             if (!managing && aFav !== bFav) return aFav ? -1 : 1;
@@ -305,12 +306,12 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
     ];
 
     const trash = Object.entries(data.trashLayouts ?? {}).map(([id, layout]) => ({ id, name: layout.name }))
-        .filter(layout => !searchQuery || layout.name.toLowerCase().includes(searchQuery))
+        .filter(layout => !normalizedQuery || layout.name.toLowerCase().includes(normalizedQuery))
         .sort((a, b) => a.name.localeCompare(b.name));
     const designs = Object.entries(data.designSystems ?? {}).map(([id, system]) => ({ id, name: system.name, readonly: !!system.readonly, selected: id === data.selectedDesignId }))
-        .filter(system => !searchQuery || system.name.toLowerCase().includes(searchQuery)).sort((a, b) => a.name.localeCompare(b.name));
+        .filter(system => !normalizedQuery || system.name.toLowerCase().includes(normalizedQuery)).sort((a, b) => a.name.localeCompare(b.name));
     const designTrash = Object.entries(data.designTrash ?? {}).map(([id, system]) => ({ id, name: system.name }))
-        .filter(system => !searchQuery || system.name.toLowerCase().includes(searchQuery)).sort((a, b) => a.name.localeCompare(b.name));
+        .filter(system => !normalizedQuery || system.name.toLowerCase().includes(normalizedQuery)).sort((a, b) => a.name.localeCompare(b.name));
     const menuSize = data.menuSize;
     const hasMenuSize = !!menuSize && Number.isFinite(menuSize.width) && Number.isFinite(menuSize.height) && menuSize.width > 0 && menuSize.height > 0;
     return { layouts, roles, searchQuery, standalone, managing, designing, choosing, designs, designTrash, hasDesignTrash: Object.keys(data.designTrash ?? {}).length > 0, designNotice: data.designNotice ?? '', trash, hasTrash: Object.keys(data.trashLayouts ?? {}).length > 0, notice: data.notice ?? '', hasMenuSize,

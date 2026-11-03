@@ -231,6 +231,8 @@ interface StreamWindowRenderData {
     __logTiming?: { generation: number; events: { id: number; receivedAt: number }[] };
 }
 
+let _menuListeners: (() => void)[] = [];
+let _focusedMenuInput: HTMLInputElement | undefined;
 let _layoutIdList: string[] = [];
 let _lastData: StreamWindowRenderData = {
     layouts: {
@@ -313,26 +315,34 @@ let _lastData: StreamWindowRenderData = {
                 const container = document.querySelector('.menu-container') as HTMLElement
                 if (!container) return
 
+                for (const remove of _menuListeners) remove();
+                _menuListeners = [];
+                const listen = (target: Element | null, type: string, handler: (event: any) => void) => {
+                    if (!target) return;
+                    target.addEventListener(type, handler);
+                    _menuListeners.push(() => target.removeEventListener(type, handler));
+                };
+
                 // Prevent pointerdown from bubbling to the hover-area drag region.
                 // --neu-non-draggable-region CSS is not implemented in this Neutralino
                 // version, so we must stop propagation explicitly.
-                container.addEventListener('pointerdown', (e) => e.stopPropagation())
+                listen(container, 'pointerdown', (e) => e.stopPropagation())
 
-                container.querySelector('[data-trash-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(true); });
-                container.querySelector('[data-back-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(false); });
-                container.querySelector('[data-create-layout]')?.addEventListener('click', event => { event.stopPropagation(); void managementCommand('create-layout-editor', {}, 'entropia-flow-client'); });
-                container.querySelector('[data-import-layout]')?.addEventListener('click', event => { event.stopPropagation(); void importManagedLayout(); });
-                container.querySelector('[data-design-create]')?.addEventListener('click', event => { event.stopPropagation(); void designCommand('create-design-system-editor', {}, 'entropia-flow-client'); });
-                container.querySelector('[data-design-import]')?.addEventListener('click', event => { event.stopPropagation(); void importDesignSystem(); });
+                listen(container.querySelector('[data-trash-layouts]'), 'click', event => { event.stopPropagation(); setManaging(true); });
+                listen(container.querySelector('[data-back-layouts]'), 'click', event => { event.stopPropagation(); setManaging(false); });
+                listen(container.querySelector('[data-create-layout]'), 'click', event => { event.stopPropagation(); void managementCommand('create-layout-editor', {}, 'entropia-flow-client'); });
+                listen(container.querySelector('[data-import-layout]'), 'click', event => { event.stopPropagation(); void importManagedLayout(); });
+                listen(container.querySelector('[data-design-create]'), 'click', event => { event.stopPropagation(); void designCommand('create-design-system-editor', {}, 'entropia-flow-client'); });
+                listen(container.querySelector('[data-design-import]'), 'click', event => { event.stopPropagation(); void importDesignSystem(); });
                 const searchInput = container.querySelector('.menu-search') as HTMLInputElement
-                searchInput?.addEventListener('input', () => {
-                    if (_menuState.designing) _menuState.designSearch = searchInput.value.toLowerCase()
-                    else if (_menuState.managing) _menuState.manageSearch = searchInput.value.toLowerCase()
-                    else _menuState.searchQuery = searchInput.value.toLowerCase()
+                listen(searchInput, 'input', () => {
+                    if (_menuState.designing) _menuState.designSearch = searchInput.value
+                    else if (_menuState.managing) _menuState.manageSearch = searchInput.value
+                    else _menuState.searchQuery = searchInput.value
                     _reRenderMenu()
                 })
 
-                container.querySelector('.menu-roles')?.addEventListener('click', (e) => {
+                listen(container.querySelector('.menu-roles'), 'click', (e) => {
                     const btn = (e.target as HTMLElement).closest('[data-role]') as HTMLElement
                     if (!btn) return
                     e.stopPropagation()
@@ -340,7 +350,7 @@ let _lastData: StreamWindowRenderData = {
                     _reRenderMenu()
                 })
 
-                container.querySelector('.manage-body:not(.design-body)')?.addEventListener('click', event => {
+                listen(container.querySelector('.manage-body:not(.design-body)'), 'click', event => {
                     const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
                     if (!button) return;
                     event.stopPropagation();
@@ -354,7 +364,7 @@ let _lastData: StreamWindowRenderData = {
                     });
                 });
 
-                container.querySelector('.design-body')?.addEventListener('click', event => {
+                listen(container.querySelector('.design-body'), 'click', event => {
                     const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
                     if (!button) return;
                     event.stopPropagation();
@@ -367,7 +377,7 @@ let _lastData: StreamWindowRenderData = {
                 const grid = container.querySelector('.menu-grid')
                 const descEl = container.querySelector('.menu-description') as HTMLElement
 
-                grid?.addEventListener('click', (e) => {
+                listen(grid, 'click', (e) => {
                     const favBtn = (e.target as HTMLElement).closest('[data-fav]') as HTMLElement
                     if (favBtn) {
                         e.stopPropagation()
@@ -378,23 +388,21 @@ let _lastData: StreamWindowRenderData = {
                     if (item) { e.stopPropagation(); selectLayout(item.dataset.layout!) }
                 })
 
-                grid?.addEventListener('mouseover', (e) => {
+                listen(grid, 'mouseover', (e) => {
                     const item = (e.target as HTMLElement).closest('[data-layout]') as HTMLElement
                     if (item && descEl) descEl.textContent = item.dataset.description || ''
                 })
-                grid?.addEventListener('mouseleave', () => {
+                listen(grid, 'mouseleave', () => {
                     if (descEl) descEl.textContent = ''
                 })
 
-                // Focus search, cursor at end
-                setTimeout(() => {
-                    if (searchInput) {
-                        searchInput.focus()
-                        const v = searchInput.value
-                        searchInput.value = ''
-                        searchInput.value = v
-                    }
-                }, 50)
+                // Focus only when this input is first shown, and never override user focus.
+                if (searchInput && searchInput !== _focusedMenuInput) {
+                    _focusedMenuInput = searchInput;
+                    setTimeout(() => {
+                        if (searchInput.isConnected && document.activeElement === document.body) searchInput.focus();
+                    }, 50);
+                }
             }
         },
         [OCR_LAYOUT_ID]: {
