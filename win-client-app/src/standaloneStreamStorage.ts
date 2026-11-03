@@ -11,6 +11,7 @@ import { validateCss, validateNoAutoplay } from './overlayValidation';
 import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
 import { getUsedVariablesInTemplate } from '../../chrome-extension/src/stream/templateVariables';
 import { validateFormulaJavaScript } from '../../chrome-extension/src/view/services/streamAgentService';
+import { DESIGN_LAYOUT_ID, designSystemLayout } from './menuLayout';
 
 const FAVORITES_KEY = 'jotai-v1-favorites';
 
@@ -83,6 +84,7 @@ class StandaloneStreamStorage {
         const existing = await this.area.get(STORAGE_VIEW_STREAM);
         if (existing) {
             const defaults = createInitialStreamState();
+            defaults.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
             let changed = removeLegacyLayoutSpecifications(existing);
             if (existing.definitionVersion === 2) {
                 for (const collection of [existing.layouts, existing.trashLayouts]) {
@@ -100,7 +102,7 @@ class StandaloneStreamStorage {
                 existing.layouts[id] = { ...saved, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies };
             }
-            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction']) {
+            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', DESIGN_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;
@@ -118,6 +120,7 @@ class StandaloneStreamStorage {
             return existing;
         }
         const initial = createInitialStreamState();
+        initial.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
         await this.area.set(STORAGE_VIEW_STREAM, initial);
         return initial;
     }

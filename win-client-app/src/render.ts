@@ -136,6 +136,9 @@ async function exportManagedLayout(id: string) {
     } catch (error) { showManagementError(error); }
 }
 let _designNotice = '';
+function isDesignManagerLayout(id: string): boolean {
+    return _standaloneMenu && !!_lastData.layouts[id]?.htmlTemplate?.includes('data-design-manager-layout');
+}
 let _designTimer: ReturnType<typeof setInterval> | undefined;
 let _designManager: Promise<import('./overlayDesignSystems').OverlayDesignSystems> | undefined;
 function designManager() {
@@ -148,13 +151,13 @@ function showDesignError(error: unknown) {
     const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
     if (_designNotice === message) return;
     _designNotice = message;
-    if (_layoutId === MENU_LAYOUT_ID && _menuState.designing) _reRenderMenu();
+    if (isDesignManagerLayout(_layoutId)) _reRenderMenu();
 }
 async function refreshDesignNotice() {
     if (!_menuState.designing) return;
     try {
         const notice = await (await designManager()).notice();
-        if (_menuState.designing && notice !== _designNotice) { _designNotice = notice; if (_layoutId === MENU_LAYOUT_ID) _reRenderMenu(); }
+        if (_menuState.designing && notice !== _designNotice) { _designNotice = notice; if (isDesignManagerLayout(_layoutId)) _reRenderMenu(); }
     } catch (error) { if (_menuState.designing) showDesignError(error); }
 }
 function setDesigning(value: boolean) {
@@ -162,7 +165,6 @@ function setDesigning(value: boolean) {
     if (_designTimer) clearInterval(_designTimer);
     _designTimer = undefined;
     if (value) { void refreshDesignNotice(); _designTimer = setInterval(() => { void refreshDesignNotice(); }, 1000); }
-    _reRenderMenu();
 }
 async function designCommand(type: string, payload: unknown, destination = 'chrome-extension') {
     try {
@@ -320,8 +322,6 @@ let _lastData: StreamWindowRenderData = {
                 container.querySelector('[data-back-layouts]')?.addEventListener('click', event => { event.stopPropagation(); setManaging(false); });
                 container.querySelector('[data-create-layout]')?.addEventListener('click', event => { event.stopPropagation(); void managementCommand('create-layout-editor', {}, 'entropia-flow-client'); });
                 container.querySelector('[data-import-layout]')?.addEventListener('click', event => { event.stopPropagation(); void importManagedLayout(); });
-                container.querySelector('[data-design-systems]')?.addEventListener('click', event => { event.stopPropagation(); setDesigning(true); });
-                container.querySelector('[data-back-designs]')?.addEventListener('click', event => { event.stopPropagation(); setDesigning(false); });
                 container.querySelector('[data-design-create]')?.addEventListener('click', event => { event.stopPropagation(); void designCommand('create-design-system-editor', {}, 'entropia-flow-client'); });
                 container.querySelector('[data-design-import]')?.addEventListener('click', event => { event.stopPropagation(); void importDesignSystem(); });
                 const searchInput = container.querySelector('.menu-search') as HTMLInputElement
@@ -585,7 +585,7 @@ function _setupButtons() {
 function _reRenderMenu() {
     if (_availability.waiting) return;
     _lastActionLayoutId = undefined
-    render({ layoutId: MENU_LAYOUT_ID, minimized: _minimized })
+    render({ layoutId: isDesignManagerLayout(_layoutId) ? _layoutId : MENU_LAYOUT_ID, minimized: _minimized })
 }
 
 function receive(delta: any) {
@@ -598,7 +598,7 @@ function receive(delta: any) {
         .map(([id,]) => id)
         .filter(k => k !== OCR_LAYOUT_ID);
 
-    if (_layoutId === MENU_LAYOUT_ID) {
+    if (_layoutId === MENU_LAYOUT_ID || isDesignManagerLayout(_layoutId)) {
         _lastActionLayoutId = undefined  // allow action to re-run after re-render
     }
 }
@@ -709,6 +709,8 @@ const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
 function render(s: RenderRequest): Promise<void> { return renderQueue.request(s); }
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
+    const designing = isDesignManagerLayout(s.layoutId);
+    if (!!_menuState.designing !== designing) setDesigning(designing);
     if (_requestedLayout !== s.layoutId) {
         _requestedLayout = s.layoutId;
         sendMessageToMain('layout-changed', { pid: NL_PID, overlayId: _overlayId, layoutId: s.layoutId });
@@ -716,6 +718,7 @@ async function renderNow(s: RenderRequest) {
 
     const d = _lastData;
     let layout = d.layouts[s.layoutId];
+    if (designing && layout) layout = { ...layout, action: d.layouts[MENU_LAYOUT_ID].action };
     const instanceData = overlayDataForLayout(d.layoutData, _overlayId, s.layoutId);
     if (layout && typeof instanceData?.__backgroundType === 'number') layout = { ...layout, backgroundType: instanceData.__backgroundType };
     if (layout && _clientTheme) {
@@ -732,12 +735,12 @@ async function renderNow(s: RenderRequest) {
         scale = 1;
     }
 
-    if (s.layoutId === MENU_LAYOUT_ID) {
-        layout = { ...layout, resizeMode: 'reflow' };
-        d.layoutData![MENU_LAYOUT_ID] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
+    if (s.layoutId === MENU_LAYOUT_ID || designing) {
+        if (s.layoutId === MENU_LAYOUT_ID) layout = { ...layout, resizeMode: 'reflow' };
+        d.layoutData![s.layoutId] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
     }
     if (NL_OS === 'Darwin') setMacResizeMode(window, !s.minimized && !!layout && (layout.resizeMode ?? 'scale') === 'scale');
-    const layoutData = s.layoutId.startsWith('entropiaflow.client.') ? d.layoutData?.[s.layoutId] : instanceData;
+    const layoutData = s.layoutId.startsWith('entropiaflow.client.') || designing ? d.layoutData?.[s.layoutId] : instanceData;
     const commonData = _standaloneMenu && d.commonData ? liveStatusData(d.commonData, _liveAccount, Date.now()) : d.commonData;
     const single: StreamRenderSingle & { viewId: string } = {
         viewId: s.layoutId,

@@ -253,7 +253,7 @@ describe('layout menu rendering', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(shortcuts).toHaveLength(4);
+        expect(shortcuts).toHaveLength(3);
         expect(doc.querySelector('.menu-container')?.outerHTML).toBe(extension.window.document.querySelector('.menu-container')?.outerHTML);
         expect([...doc.querySelectorAll('[data-layout]')].map((item: Element) => item.getAttribute('data-layout'))).toEqual(['hunt', 'all']);
         expect(doc.querySelector('[data-role="hunter"]')?.classList.contains('active')).toBe(true);
@@ -509,7 +509,7 @@ describe('layout menu rendering', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(doc.querySelector('[data-back-designs]')).not.toBeNull();
+        expect(doc.querySelector('[data-back-designs]')).toBeNull();
         expect(doc.querySelector('[data-design-create]')).not.toBeNull();
         expect(doc.querySelector('[data-design-import]')).not.toBeNull();
         expect(doc.querySelector('[data-design-palettes]')).toBeNull();

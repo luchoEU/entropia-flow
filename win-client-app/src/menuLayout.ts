@@ -2,9 +2,10 @@
 
 const PREFIX_LAYOUT_ID = 'entropiaflow.client.';
 const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
-const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, ...['default', 'hunt', 'loot', 'globals', 'skills', 'inventory', 'variables', 'refined', 'history'].map(id => `entropiaflow.${id}`)]);
+const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, ...['default', 'hunt', 'loot', 'globals', 'skills', 'inventory', 'variables', 'refined', 'history', 'design-systems'].map(id => `entropiaflow.${id}`)]);
 
 export const MENU_LAYOUT_ID = PREFIX_LAYOUT_ID + 'menu';
+export const DESIGN_LAYOUT_ID = 'entropiaflow.design-systems';
 
 export function replaceRemoteLayouts<T>(current: Record<string, T>, incoming: Record<string, T>): Record<string, T> {
     return { ...Object.fromEntries(Object.entries(current).filter(([id]) => id.startsWith(PREFIX_LAYOUT_ID))), ...incoming };
@@ -35,9 +36,9 @@ export function resizeMenuViewport(doc: Document, size: { width: number; height:
 export const MENU_HTML_TEMPLATE = `
 <div class="menu-container flow-panel flow-text" {{#hasMenuSize}}style="width: {{menuWidth}}px; height: {{menuHeight}}px; min-height: 0; max-height: none;"{{/hasMenuSize}}>
   <div class="menu-header">
-    {{#standalone}}{{#choosing}}<button class="menu-item-action" data-create-layout>New layout</button><button class="menu-item-action" data-import-layout>Import</button><button class="menu-item-action" data-trash-layouts>Trash</button><button class="menu-item-action" data-design-systems>Design systems</button>{{/choosing}}{{/standalone}}
+    {{#standalone}}{{#choosing}}<button class="menu-item-action" data-create-layout>New layout</button><button class="menu-item-action" data-import-layout>Import</button><button class="menu-item-action" data-trash-layouts>Trash</button>{{/choosing}}{{/standalone}}
     {{#managing}}<div class="manage-toolbar"><button data-back-layouts>← Back</button><strong>Trash</strong></div>{{/managing}}
-    {{#designing}}<div class="manage-toolbar"><button data-back-designs>← Back</button><button data-design-create>New design system</button><button data-design-import>Import</button></div>{{/designing}}
+    {{#designing}}<div class="manage-toolbar"><button data-design-create>New design system</button><button data-design-import>Import</button></div>{{/designing}}
     <input class="menu-search flow-text" type="text" aria-label="{{#designing}}Filter design systems{{/designing}}{{^designing}}Filter layouts{{/designing}}" placeholder="{{#designing}}Filter design systems...{{/designing}}{{^designing}}Filter layouts...{{/designing}}" value="{{searchQuery}}">
   </div>
   {{#choosing}}
@@ -241,6 +242,16 @@ export const MENU_CSS_TEMPLATE = `
         display: block;
     }
 `;
+
+/** The standalone manager is a stored, read-only layout with normal overlay controls. */
+export function designSystemLayout() {
+    return {
+        name: 'Design systems', author: 'Entropia Flow', lastModified: 0,
+        description: 'Manage overlay design systems.', readonly: true, stared: false,
+        resizeMode: 'reflow' as const, htmlTemplate: MENU_HTML_TEMPLATE.replace('class="menu-container ', 'data-design-manager-layout class="menu-container '),
+        cssTemplate: MENU_CSS_TEMPLATE.replace(/\s*#entropia-flow-client-minimize,[\s\S]*?display: none !important;\s*}/, ''),
+    };
+}
 
 export interface MenuState {
     activeRole: string;

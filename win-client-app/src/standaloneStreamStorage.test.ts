@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
+import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -13,6 +14,35 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('installs the design systems layout for new and existing streams without resetting layouts', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const initial = await storage.loadStream();
+        delete initial.layouts[DESIGN_LAYOUT_ID];
+        initial.layouts['entropiaflow.hunt'].name = 'Saved hunting';
+        await area.set(STORAGE_VIEW_STREAM, initial);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = await storage.loadStream();
+        await storage.cloneLayout(DESIGN_LAYOUT_ID, 'design-copy', 'Copy', '', 1);
+        const clone = (await storage.loadStream()).layouts['design-copy'];
+        const chooser = buildMenuData({ activeRole: 'all', searchQuery: 'design' }, { layouts: restored.layouts, favorites: { all: [DESIGN_LAYOUT_ID] } }, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored.layouts[DESIGN_LAYOUT_ID].readonly).toBe(true);
+        expect(restored.layouts[DESIGN_LAYOUT_ID].resizeMode).toBe('reflow');
+        expect(clone.readonly).toBe(false);
+        expect(clone.htmlTemplate).toContain('data-design-manager-layout');
+        expect(restored.layouts['entropiaflow.hunt'].name).toBe('Saved hunting');
+        expect(chooser.layouts).toHaveLength(1);
+        expect(chooser.layouts[0]).toMatchObject({ id: DESIGN_LAYOUT_ID, author: 'Entropia Flow', isFav: true });
+        expect(restored.layouts[DESIGN_LAYOUT_ID].cssTemplate).not.toContain('#entropia-flow-client-menu');
+    });
     it('persists item favorites independently of layout favorites', async () => {
         // ============================================================================
         // ARRANGE
@@ -88,7 +118,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(11);
+        expect(Object.keys(initial.layouts)).toHaveLength(12);
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
     });
