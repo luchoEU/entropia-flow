@@ -1,7 +1,30 @@
 import { describe, expect, it } from 'bun:test';
-import { editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
 
 describe('opening a layout overview from management', () => {
+    it('opens the Definition layout in an independent overlay with its target and origin', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const target = 'entropiaflow.hunt';
+        const request = '11111111-1111-4111-8111-111111111111';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const opened = definitionWindowData(target, request, 123);
+        const unassociated = definitionWindowData(target, undefined, -1);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(opened.layoutId).toBe(DEFINITION_LAYOUT_ID);
+        expect(opened.definitionTargetId).toBe(target);
+        expect(opened.definitionOriginPid).toBe(123);
+        expect(opened.definitionOpenRequest).toBe(request);
+        expect(unassociated.definitionOriginPid).toBeUndefined();
+        expect(unassociated.definitionOpenRequest).toBeUndefined();
+    });
     it('uses a readiness key accepted by Neutralino storage', () => {
         // ============================================================================
         // ARRANGE

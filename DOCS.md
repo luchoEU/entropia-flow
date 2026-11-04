@@ -197,6 +197,10 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/layoutWindowChrome.ts](win-client-app/src/layoutWindowChrome.ts) | Borderless layout-style window controls and sizing |
 | [win-client-app/src/layoutWindowChrome.test.ts](win-client-app/src/layoutWindowChrome.test.ts) | Layout-style window control accessibility coverage |
 | [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Standalone overview and conversation windows |
+| [win-client-app/src/definitionLayout.ts](win-client-app/src/definitionLayout.ts) | Bundled Definition layout and view data |
+| [win-client-app/src/definitionLayout.test.ts](win-client-app/src/definitionLayout.test.ts) | Definition layout rendering and independent state coverage |
+| [win-client-app/src/definitionOperations.ts](win-client-app/src/definitionOperations.ts) | Confirmed Definition overlay actions |
+| [win-client-app/src/definitionOperations.test.ts](win-client-app/src/definitionOperations.test.ts) | Definition action confirmation and protection tests |
 | [win-client-app/src/layoutOverview.test.ts](win-client-app/src/layoutOverview.test.ts) | Generated overview variable and escaping coverage |
 | [win-client-app/resources/layoutEditor.html](win-client-app/resources/layoutEditor.html) | Standalone layout editor window shell |
 | [win-client-app/resources/css/layoutEditor.css](win-client-app/resources/css/layoutEditor.css) | Standalone layout editor styling |

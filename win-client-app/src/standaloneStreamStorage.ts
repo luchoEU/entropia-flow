@@ -13,6 +13,8 @@ import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
 import { getUsedVariablesInTemplate } from '../../chrome-extension/src/stream/templateVariables';
 import { validateFormulaJavaScript } from '../../chrome-extension/src/view/services/streamAgentService';
 import { DESIGN_LAYOUT_ID, designSystemLayout } from './menuLayout';
+import { DEFINITION_LAYOUT_ID } from './editorOpen';
+import { definitionSystemLayout } from './definitionLayout';
 import { initializeTraderModule } from '../../chrome-extension/src/stream/defaultFormulaModules';
 
 const FAVORITES_KEY = 'jotai-v1-favorites';
@@ -87,6 +89,7 @@ class StandaloneStreamStorage {
         if (existing) {
             const defaults = createInitialStreamState();
             defaults.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
+            defaults.layouts[DEFINITION_LAYOUT_ID] = definitionSystemLayout();
             let changed = removeLegacyLayoutSpecifications(existing);
             changed = initializeTraderModule(existing) || changed;
             if (existing.definitionVersion === 2) {
@@ -105,7 +108,15 @@ class StandaloneStreamStorage {
                 existing.layouts[id] = { ...saved, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies };
             }
-            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', DESIGN_LAYOUT_ID]) {
+            // Copies made with the former frame-only template need its replacement too.
+            for (const layout of Object.values(existing.layouts) as StreamSavedLayout[]) {
+                if (layout.htmlTemplate === '<div data-definition-layout class="definition-layout"><div data-definition-frame></div></div>') {
+                    const replacement = definitionSystemLayout();
+                    layout.htmlTemplate = replacement.htmlTemplate;
+                    layout.cssTemplate = replacement.cssTemplate;
+                }
+            }
+            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;
@@ -123,6 +134,7 @@ class StandaloneStreamStorage {
         }
         const initial = createInitialStreamState();
         initial.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
+        initial.layouts[DEFINITION_LAYOUT_ID] = definitionSystemLayout();
         await this.area.set(STORAGE_VIEW_STREAM, initial);
         return initial;
     }

@@ -62,6 +62,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         if (!single.layout) {
             throw new Error('Undefined layout!');
         }
+        const preserveChildren = single.viewId === 'entropiaflow.client.menu';
 
         // render
         let streamElement: HTMLElement | null = document.getElementById(STREAM_ID);
@@ -88,7 +89,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             }
             if (vNode.children) {
                 for (let i = 0; i < streamElement.children.length && i < vNode.children.length; i++) {
-                    const prior = single.viewId === 'entropiaflow.client.menu' && previousView === view && previousRoot === streamElement ? chooserChildren?.[i] : undefined;
+                    const prior = preserveChildren && previousView === view && previousRoot === streamElement ? chooserChildren?.[i] : undefined;
                     vNode.children[i] = patch(prior ?? streamElement.children[i], vNode.children[i] as VNode);
                 }
             }
@@ -99,7 +100,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         if (!streamElement) {
             throw new Error('Failed to render stream!');
         }
-        chooserChildren = single.viewId === 'entropiaflow.client.menu' ? vNode.children as VNode[] : undefined;
+        chooserChildren = preserveChildren ? vNode.children as VNode[] : undefined;
         if (previousView !== view || previousRoot !== streamElement) { viewGeneration++; resetPendingLayoutState(streamElement); }
         const actionGeneration = viewGeneration;
 

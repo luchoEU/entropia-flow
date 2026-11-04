@@ -37,7 +37,7 @@ window.addEventListener('beforeunload', () => {
 });
 
 const initKey = interpolate(STORE_INIT, NL_PID);
-sendMessageToMain('identify', { pid: NL_PID });
+sendMessageToMain('identify', { pid: NL_PID, launchId: new URLSearchParams(location.search).get('launch') ?? undefined });
 const initInterval = setInterval(async () => {
     try {
         const d = await Neutralino.storage.getData(initKey);

@@ -5,6 +5,18 @@ interface EditorOpenApi {
     sleep(ms: number): Promise<void>;
 }
 
+const DEFINITION_LAYOUT_ID = 'entropiaflow.layout-definition';
+
+/** Initial state for an independent overlay inspecting a particular definition. */
+function definitionWindowData(id: string, requestId?: string, originPid?: number) {
+    return {
+        layoutId: DEFINITION_LAYOUT_ID, minimized: false, time: Date.now(), x: 100, y: 100, width: 800, height: 650,
+        definitionTargetId: id,
+        ...(requestId ? { definitionOpenRequest: requestId } : {}),
+        ...(Number.isSafeInteger(originPid) && originPid! > 0 ? { definitionOriginPid: originPid } : {}),
+    };
+}
+
 function layoutEditorUrl(id: string, requestId?: string, originPid?: number, mode?: 'chat'): string {
     return `/layoutEditor.html?id=${encodeURIComponent(id)}${mode === 'chat' ? '&mode=chat' : ''}${requestId ? `&openRequest=${encodeURIComponent(requestId)}` : ''}${Number.isSafeInteger(originPid) && originPid! > 0 ? `&originPid=${originPid}` : ''}`;
 }
@@ -43,4 +55,4 @@ async function openEditorForSelection(id: string, handlers: {
     catch (error) { if (handlers.isCurrent()) handlers.error(error); }
 }
 
-export { editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };
+export { DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };

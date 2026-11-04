@@ -622,6 +622,7 @@ async function pollWindowMessages(): Promise<void> {
                         break;
                     case 'overview-closed':
                         if (operatingMode === 'standalone' && Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) standaloneStream?.closeOverview(message.payload.pid);
+                        if (typeof message.payload?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(message.payload.requestId)) await Neutralino.storage.setData(editorOpenResultKey(message.payload.requestId), JSON.stringify({ ok: true }));
                         break;
                     case "menu":
                         if (waitingForIdentify) {
@@ -632,7 +633,7 @@ async function pollWindowMessages(): Promise<void> {
                         openGameWindow();
                         break;
                     case 'identify':
-                        identifyWindow(message.payload.pid);
+                        identifyWindow(message.payload.pid, typeof message.payload.launchId === 'string' ? message.payload.launchId : undefined);
                         waitingForIdentify = false;
                         break;
                     case 'overlay-focused':

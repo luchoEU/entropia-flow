@@ -1,7 +1,7 @@
 import { sendHunterItemAction } from './hunterItemActionBridge';
 import { saveRefinedMarkup } from './refinedMarkupBridge';
 import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
-import { paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
+import { buildClientTheme, paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
 import { render as clientRender, applyDelta } from "clientStream";
 import { liveStatusData } from './accountRefreshCountdown';
@@ -9,7 +9,7 @@ import type { StandaloneAccountStatus } from '../../chrome-extension/src/stream/
 import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
-import { sendMessageToMain } from "./messages";
+import { sendMessageToMain, sendOverviewRequest } from "./messages";
 import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice } from "./position";
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_INIT, STORE_WINDOW } from "./const";
@@ -25,6 +25,10 @@ import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from
 import { closeEditorWindow } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey, overlayIdentity, validOverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage } from './overviewControl';
+import { buildDefinitionData, isDefinitionHost, type DefinitionViewState } from './definitionLayout';
+import { overviewRows, overviewJavaScriptUsage, highlightOverviewCode, type OverviewRow, type OverviewContent, type OverviewCode } from '../../chrome-extension/src/stream/overviewVariables';
+import { currentMacSession } from './macMenu';
+import { createDefinitionOperations, type DefinitionOperation } from './definitionOperations';
 
 /// Menu ///
 
@@ -43,6 +47,141 @@ function managementStorage() {
         const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
         return new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
     });
+}
+function isDefinitionLayout(id: string): boolean { return isDefinitionHost(id, _lastData.layouts[id]?.htmlTemplate); }
+let definitionTargetId = '';
+let definitionOriginPid: number | undefined;
+let definitionRows: OverviewRow[] = [];
+let definitionCode: OverviewCode | undefined;
+let definitionContent: OverviewContent | undefined;
+let definitionState: DefinitionViewState = { choosing: true, status: 'Choose a layout to inspect.' };
+let definitionLoading = false;
+let definitionSubscribed = false;
+let definitionSnapshot = '';
+let definitionGeneration = 0;
+let definitionRenderedRows: OverviewRow[] = [];
+let definitionRenderedTargets: { id: string; name: string }[] = [];
+let definitionFocus: 'input' | 'edit' | undefined;
+let definitionOpenRequest: string | undefined;
+let definitionClose: Promise<void> = Promise.resolve();
+
+function definitionRedraw(): void {
+    if (isDefinitionLayout(_layoutId) && !_availability.waiting) void render({ layoutId: _layoutId, minimized: _minimized });
+}
+function closeDefinitionSubscription(): Promise<void> {
+    ++definitionGeneration;
+    if (definitionSubscribed) definitionClose = definitionClose.then(() => requestEditorOpen('close', crypto.randomUUID(), {
+        send: (_id, requestId) => sendMessageToMain('overview-closed', { pid: Number(NL_PID), requestId }),
+        read: key => Neutralino.storage.getData(key), remove: key => Neutralino.storage.setData(key, null!),
+        sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    }, 3000, 'Could not release Definition data.')).catch(error => { console.error('Could not release Definition data', error); });
+    definitionSubscribed = false;
+    return definitionClose;
+}
+function setDefinitionTarget(id: string, originPid?: number): void {
+    if (id) ++definitionGeneration; else void closeDefinitionSubscription();
+    definitionTargetId = id;
+    definitionOriginPid = originPid;
+    definitionRows = []; definitionCode = undefined; definitionContent = undefined; definitionSnapshot = '';
+    definitionState = { ...definitionState, choosing: !id, editingName: false, error: '', status: id ? 'Loading…' : 'Choose a layout to inspect.' };
+    void overlayWrites.save().catch(console.error);
+    definitionRedraw();
+    void refreshDefinition();
+}
+async function refreshDefinition(): Promise<void> {
+    if (!isDefinitionLayout(_layoutId) || definitionLoading || _closing) return;
+    definitionLoading = true;
+    const generation = definitionGeneration;
+    const id = definitionTargetId;
+    try {
+        const storage = await managementStorage();
+        const stream = await storage.loadStream();
+        if (generation !== definitionGeneration || !isDefinitionLayout(_layoutId)) return;
+        definitionState.targets = Object.entries(stream.layouts).map(([key, layout]) => ({ id: key, name: layout.name })).sort((a, b) => a.name.localeCompare(b.name));
+        const layout = stream.layouts[id];
+        if (!id || !layout) {
+            if (id && definitionOpenRequest) { const request = definitionOpenRequest; definitionOpenRequest = undefined; await Neutralino.storage.setData(editorOpenResultKey(request), JSON.stringify({ error: 'This layout is no longer available.' })); }
+            if (id && !layout) { closeDefinitionSubscription(); definitionTargetId = ''; definitionOriginPid = undefined; }
+            definitionContent = undefined;
+            definitionState.choosing = true;
+            definitionState.status = id ? 'This layout is no longer available. Choose another layout.' : 'Choose a layout to inspect.';
+        } else {
+            let response: any;
+            try { response = JSON.parse(await Neutralino.storage.getData(`overview-${NL_PID}`)); } catch { /* Await first publication. */ }
+            if (response?.id !== id) response = undefined;
+            await definitionClose;
+            if (generation !== definitionGeneration || !isDefinitionLayout(_layoutId)) return;
+            definitionSubscribed = true;
+            void sendOverviewRequest(id, Number(NL_PID), currentMacSession(), definitionOriginPid).catch(console.error);
+            definitionRows = overviewRows(layout, response?.data, response?.variables, response?.state);
+            definitionCode = highlightOverviewCode(layout);
+            const timestamp = Number(layout.lastModified);
+            const list = (items: string[] | undefined) => items?.filter(item => typeof item === 'string' && item.trim()).join(', ') || 'Not specified';
+            definitionContent = { information: { name: layout.name, editable: !layout.readonly,
+                description: layout.description?.trim() || 'Describe the goal, data to show, and appearance in chat or voice.',
+                author: layout.author?.trim() || 'Not specified', lastModified: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp).toLocaleString() : 'Not specified',
+                roles: list(layout.roles), dependencies: list(layout.dependencies), resizeMode: layout.resizeMode === 'reflow' ? 'Reflow' : 'Scale' },
+                overlayContext: response?.associated ? 'Values from the associated overlay.' : 'No associated overlay; overlay state is unavailable.',
+                usageUncertain: overviewJavaScriptUsage(layout.formulaJavaScript).uncertain, images: layout.images ?? [] };
+            definitionState.readonly = !!layout.readonly;
+            const status = await storage.loadLayoutAgentStatus(id);
+            if (generation !== definitionGeneration || !isDefinitionLayout(_layoutId)) return;
+            definitionState.status = status.state === 'error' ? `Error: ${status.detail ?? 'Please retry.'}` : status.state === 'updating' ? 'Updating…' : 'Ready';
+        }
+        const snapshot = JSON.stringify([definitionRows, definitionCode, definitionContent, definitionState]);
+        if (snapshot !== definitionSnapshot) { definitionSnapshot = snapshot; definitionRedraw(); }
+    } catch (error) {
+        definitionState.error = error instanceof Error ? error.message : String(error);
+        definitionRedraw();
+    } finally { definitionLoading = false; }
+}
+const definitionOperations = createDefinitionOperations({
+    send: (type, payload) => sendMessageToMain(type, payload),
+    read: key => Neutralino.storage.getData(key),
+    write: (key, value) => Neutralino.storage.setData(key, value),
+    remove: key => Neutralino.storage.setData(key, null!),
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    uuid: () => crypto.randomUUID(),
+    loadLayout: async id => (await (await managementStorage()).loadStream()).layouts[id],
+    exportLayout: async id => (await managementStorage()).exportLayout(id),
+    download: async (name, json) => { const url = URL.createObjectURL(new Blob([json], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); },
+    copy: value => Neutralino.clipboard.writeText(value),
+    setTarget: async id => { setDefinitionTarget(id, definitionOriginPid); },
+    leave: async () => { selectLayout(MENU_LAYOUT_ID); },
+    isCurrent: id => isDefinitionLayout(_layoutId) && definitionTargetId === id,
+    onBusy: busy => { definitionState.busy = busy; definitionRedraw(); },
+    onError: message => { definitionState.error = message; definitionRedraw(); },
+});
+function definitionAction(action: string): boolean {
+    if (!isDefinitionLayout(_layoutId)) return false;
+    if (action.startsWith('set-input:')) {
+        try { const input = JSON.parse(action.slice(10));
+            if (input.key === 'definitionFilter') { definitionState.filter = input.value; definitionRedraw(); return true; }
+            if (input.key === 'definitionName') { definitionState.nameDraft = input.value; return true; }
+        } catch { /* Ignore invalid input. */ }
+    }
+    if (!action.startsWith('definition:')) return false;
+    const [, command, argument] = action.split(':');
+    if (command === 'choose') { definitionState.choosing = !definitionState.choosing; definitionRedraw(); }
+    else if (command === 'target') { const target = definitionRenderedTargets[Number(argument)]; if (target) setDefinitionTarget(target.id); }
+    else if (command === 'toggle' && argument) { definitionState.expanded = { ...definitionState.expanded, [argument]: !definitionState.expanded?.[argument] }; definitionRedraw(); }
+    else if (command === 'sort' && ['source', 'name', 'value', 'description'].includes(argument)) {
+        const sort = argument as NonNullable<DefinitionViewState['sort']>;
+        definitionState.ascending = (definitionState.sort ?? 'name') === sort ? definitionState.ascending === false : true; definitionState.sort = sort; definitionRedraw();
+    } else if (command === 'edit-name' && !definitionState.readonly) {
+        definitionState.nameDraft = definitionContent?.information?.name ?? ''; definitionState.editingName = true; definitionFocus = 'input'; definitionRedraw();
+    } else if (command === 'cancel-name') { definitionState.editingName = false; definitionFocus = 'edit'; definitionRedraw(); }
+    else if (['overlay', 'clone', 'export', 'trash', 'save-name', 'author', 'copy'].includes(command) && definitionTargetId) {
+        const type = command === 'save-name' ? 'rename' : command as DefinitionOperation;
+        const row = definitionRenderedRows[Number(argument)];
+        const value = type === 'rename' ? definitionState.nameDraft : type === 'copy' ? row?.copyValue ?? row?.value : undefined;
+        if (type === 'copy' && !row) return true;
+        void definitionOperations.execute(type, definitionTargetId, definitionOriginPid, value).then(() => {
+            if (type === 'rename') { if (!definitionState.error) { definitionState.editingName = false; definitionFocus = 'edit'; } else definitionFocus = 'input'; definitionRedraw(); }
+            void refreshDefinition();
+        });
+    }
+    return true;
 }
 async function refreshManagement() {
     if (!_menuState.managing || _manageLoading) return;
@@ -637,6 +776,7 @@ function nextLayout() {
     if (index === -1) return;
     const nextIndex = (index + 1) % _layoutIdList.length;
     const nextLayoutId = _layoutIdList[nextIndex];
+    if (isDefinitionLayout(_layoutId) && nextLayoutId !== _layoutId) closeDefinitionSubscription();
     const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
     const match = /^scale\(([\d.]+)\)$/.exec(transform);
     _nextLayoutSizing = { layoutId: nextLayoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: match ? Number(match[1]) : 1, macSelection: NL_OS === 'Darwin' };
@@ -651,6 +791,7 @@ function changeState(keyOrUpdates: string | Record<string, any>, value?: any) {
 }
 
 function dispatchOnClick(action: string) {
+    if (definitionAction(action)) return;
     if (action.startsWith('set-state:')) {
         try {
             const updates = JSON.parse(action.slice('set-state:'.length));
@@ -783,7 +924,10 @@ async function renderNow(s: RenderRequest) {
         d.layoutData![s.layoutId] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
     }
     if (NL_OS === 'Darwin') setMacResizeMode(window, !s.minimized && !!layout && (layout.resizeMode ?? 'scale') === 'scale');
-    const layoutData = s.layoutId.startsWith('entropiaflow.client.') || designing ? d.layoutData?.[s.layoutId] : instanceData;
+    const rowsForRender = isDefinitionLayout(s.layoutId) ? definitionRows : [];
+    const targetsForRender = isDefinitionLayout(s.layoutId) ? [...(definitionState.targets ?? [])] : [];
+    const definitionReady = isDefinitionLayout(s.layoutId) && !!definitionContent?.information;
+    const layoutData: Record<string, any> | undefined = isDefinitionLayout(s.layoutId) ? buildDefinitionData(rowsForRender, definitionCode, definitionContent, definitionState) : s.layoutId.startsWith('entropiaflow.client.') || designing ? d.layoutData?.[s.layoutId] : instanceData;
     const commonData = _standaloneMenu && d.commonData ? liveStatusData(d.commonData, _liveAccount, Date.now()) : d.commonData;
     const single: StreamRenderSingle & { viewId: string } = {
         viewId: s.layoutId,
@@ -816,6 +960,18 @@ async function renderNow(s: RenderRequest) {
     const macBounds = NL_OS === 'Darwin' && !s.minimized && (nextSizing?.macSelection || ((layout.resizeMode ?? 'scale') === 'scale' && userSize)) ? await selectionScreenSize() : undefined;
     const selectionBounds = nextSizing?.macSelection ? macBounds ?? null : undefined;
     let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, sendHunterItemAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
+    if (isDefinitionLayout(s.layoutId) && _layoutId === s.layoutId && size) {
+        definitionRenderedRows = rowsForRender; definitionRenderedTargets = targetsForRender;
+        if (definitionFocus) {
+            const selector = definitionFocus === 'input' ? '[data-state-input="definitionName"]' : '[data-click="definition:edit-name"]';
+            document.querySelector<HTMLElement>(selector)?.focus();
+            definitionFocus = undefined;
+        }
+        if (definitionReady && definitionOpenRequest) {
+            const request = definitionOpenRequest; definitionOpenRequest = undefined;
+            void Neutralino.storage.setData(editorOpenResultKey(request), JSON.stringify({ ok: true }));
+        }
+    }
     if (NL_OS === 'Darwin' && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
         if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });
@@ -969,6 +1125,7 @@ async function closeOverlay(removeSavedData: boolean): Promise<void> {
     if (_closing) return;
     _closing = true;
     try {
+        await closeDefinitionSubscription();
         if (NL_OS !== 'Darwin') {
             await overlayWrites.close(removeSavedData);
             if (removeSavedData) await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
@@ -991,6 +1148,7 @@ async function persistWindowData() {
     const size = await Neutralino.window.getSize();
     const winData: WindowData = {
         overlayId: _overlayId, layoutId: _layoutId, minimized: _minimized, time: Date.now(),
+        definitionTargetId: definitionTargetId || undefined, definitionOriginPid,
         x: pos.x, y: pos.y, width: size.width!, height: size.height!,
         userSize: getUserContentSize(),
         layoutZoom: NL_OS === 'Darwin' && _lastSelectedLayoutId === _layoutId ? _lastLayoutZoom : undefined,
@@ -1051,20 +1209,23 @@ async function setInitData(initData: WindowData) {
     _restoredLayoutZoom = NL_OS === 'Darwin' && Number.isFinite(initData.layoutZoom) && initData.layoutZoom! > 0 && restoredSize.width > 0 && restoredSize.height > 0
         ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
     _layoutId = initData.layoutId;
+    if (isDefinitionLayout(_layoutId)) { definitionOpenRequest = initData.definitionOpenRequest; setDefinitionTarget(initData.definitionTargetId ?? '', initData.definitionOriginPid); }
     _minimized = initData.minimized;
     await Neutralino.window.move(initData.x, initData.y);
     await Neutralino.window.setSize({ width: initData.width, height: initData.height });
     if (_storeReady) await storeWindowData();
     if (!_availability.waiting) {
-        render({ layoutId: _layoutId, minimized: _minimized });
+        await render({ layoutId: _layoutId, minimized: _minimized });
     }
 }
 
 function selectLayout(layoutId: string) {
+    if (isDefinitionLayout(_layoutId) && layoutId !== _layoutId) closeDefinitionSubscription();
     _nextLayoutSizing = NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
         ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }
         : undefined;
     _layoutId = layoutId;
+    if (isDefinitionLayout(layoutId)) void refreshDefinition();
     storeWindowData();
     render({ layoutId: _layoutId, minimized: _minimized });
 }
@@ -1125,11 +1286,18 @@ async function pollOverlayFocus(): Promise<void> {
     finally { overlayFocusPolling = false; }
 }
 window.addEventListener('focus', () => { void sendMessageToMain('overlay-focused', { pid: Number(NL_PID) }).catch(() => {}); });
+window.addEventListener('keydown', event => {
+    if (!isDefinitionLayout(_layoutId) || !definitionState.editingName || !(event.target instanceof HTMLInputElement) || event.target.dataset.stateInput !== 'definitionName') return;
+    if (event.key === 'Enter') { event.preventDefault(); definitionAction('definition:save-name'); }
+    if (event.key === 'Escape') { event.preventDefault(); definitionAction('definition:cancel-name'); }
+});
 
 document.addEventListener("DOMContentLoaded", async function () {
     _setupButtons();
     const cloneSwitchTimer = setInterval(() => { void pollCloneSwitch(); void pollOverlayFocus(); }, 250);
+    const definitionTimer = setInterval(() => { void refreshDefinition(); }, 500);
     window.addEventListener('beforeunload', () => clearInterval(cloneSwitchTimer), { once: true });
+    window.addEventListener('beforeunload', () => { clearInterval(definitionTimer); closeDefinitionSubscription(); }, { once: true });
     
     // Load initialization data
     const initKey = interpolate(STORE_INIT, NL_PID);
@@ -1146,6 +1314,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     _restoredLayoutZoom = NL_OS === 'Darwin' && Number.isFinite(initData.layoutZoom) && initData.layoutZoom! > 0 && restoredSize.width > 0 && restoredSize.height > 0
         ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
     _layoutId = layoutId;
+    if (isDefinitionLayout(layoutId)) { definitionOpenRequest = initData.definitionOpenRequest; setDefinitionTarget(initData.definitionTargetId ?? '', initData.definitionOriginPid); }
     _minimized = minimized;
     if (validOverlayGeometry(x, y, width, height)) {
         await Neutralino.window.move(x, y);

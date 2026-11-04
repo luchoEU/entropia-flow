@@ -1,5 +1,5 @@
-import { layoutEditorUrl } from './editorOpen';
-import { designSystemWindowOptions, designSystemWindowUrl, specificationWindowOptions } from './layoutWindowChrome';
+import { definitionWindowData, layoutEditorUrl } from './editorOpen';
+import { designSystemWindowOptions, designSystemWindowUrl } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
 import { sendInitMessageToWindow } from "./messages";
 import { sendMessageToRelay } from "./socket";
@@ -29,6 +29,9 @@ type WindowData = {
     height: number;
     userSize?: { width: number; height: number };
     layoutZoom?: number;
+    definitionTargetId?: string;
+    definitionOriginPid?: number;
+    definitionOpenRequest?: string;
 }
 
 async function layoutChanged(pid: number, layoutId: string, overlayId?: string) {
@@ -40,9 +43,11 @@ function overlayFocused(pid: number) { usedLayouts.markFocused(pid); }
 function findOverlayForLayout(id: string, preferred?: number): number | undefined { return usedLayouts.find(id, preferred); }
 function overlayForOrigin(pid: number, layoutId: string): string | undefined { return usedLayouts.overlayFor(pid, layoutId); }
 
-async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string) {
+async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string, initialData?: WindowData) {
     const clientSettings = savedSettings ?? await readClientSettings();
-    if (layoutId) _initWindowData.push({ layoutId, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 });
+    const pending = initialData ?? (layoutId ? { layoutId, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 } : undefined);
+    const launchId = pending ? crypto.randomUUID() : undefined;
+    if (pending && launchId) _pendingWindowData.set(launchId, pending);
     const options = withInspectorEnabled({
         title: 'Entropia Flow Client',
         icon: '/resources/img/appIcon.png',
@@ -55,14 +60,20 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string)
         hidden: false,
         exitProcessOnClose: true,
     } as any, clientSettings); // use any since the definition is wrong in center, x, y
-    await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
-        (url, windowOptions) => Neutralino.window.create(url, windowOptions));
+    try {
+        await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
+            (url, windowOptions) => Neutralino.window.create(url, windowOptions), launchId ? `/streamView.html?launch=${encodeURIComponent(launchId)}` : undefined);
+    } catch (error) {
+        if (launchId) _pendingWindowData.delete(launchId);
+        throw error;
+    }
 }
 
 async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number, mode?: 'chat') {
+    if (mode !== 'chat') return openGameWindow(undefined, undefined, definitionWindowData(id, requestId, originPid));
     const settings = await readClientSettings();
     const url = layoutEditorUrl(id, requestId, originPid, mode);
-    const options = withInspectorEnabled((mode === 'chat' ? { title: 'Layout conversation', width: 480, height: 650, minWidth: 300, minHeight: 300, center: true, hidden: false, exitProcessOnClose: true } : specificationWindowOptions) as any, settings);
+    const options = withInspectorEnabled({ title: 'Layout conversation', width: 480, height: 650, minWidth: 300, minHeight: 300, center: true, hidden: false, exitProcessOnClose: true } as any, settings);
     if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') await openMacEditorWindow(url, options);
     else await Neutralino.window.create(url, options);
 }
@@ -96,8 +107,10 @@ async function openSettingsWindow() {
 }
 
 let _initWindowData: WindowData[] = [];
-async function identifyWindow(pid: number) {
-    const initData = _initWindowData.pop();
+const _pendingWindowData = new Map<string, WindowData>();
+async function identifyWindow(pid: number, launchId?: string) {
+    const initData = launchId ? _pendingWindowData.get(launchId) : _initWindowData.pop();
+    if (launchId) _pendingWindowData.delete(launchId);
     usedLayouts.restore(pid, initData);
     await sendInitMessageToWindow(pid, initData);
 }
@@ -115,7 +128,7 @@ async function openLastGameWindows() {
     if (snapshot?.state === 'clean' && Array.isArray(snapshot.windows)) {
         snapshot.windows = excludeClosed(snapshot.windows as (WindowData & { restorePid?: string })[], winKeys);
     }
-    _initWindowData = selectRestoredWindows(records, snapshot, Date.now());
+    _initWindowData = selectRestoredWindows(records, snapshot, Date.now()).map(({ definitionOriginPid: _oldPid, definitionOpenRequest: _oldRequest, ...window }) => window);
     await Neutralino.storage.setData(overlaySnapshotKey, JSON.stringify({ state: 'running', windows: [] }));
     await Promise.all(winKeys.filter(key => key.startsWith(storeWindowKeyStart) || key.startsWith('overlay-closed-'))
         .map(key => Neutralino.storage.setData(key, null!)));

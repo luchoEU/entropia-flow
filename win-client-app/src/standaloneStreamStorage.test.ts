@@ -3,6 +3,8 @@ import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
+import { DEFINITION_LAYOUT_ID } from './editorOpen';
+import { isDefinitionHost } from './definitionLayout';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -15,6 +17,55 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('loads old frame-only Definition copies using the ordinary layout content', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        stream.layouts.copy = { ...stream.layouts[DEFINITION_LAYOUT_ID], name: 'Copy', readonly: false,
+            htmlTemplate: '<div data-definition-layout class="definition-layout"><div data-definition-frame></div></div>' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const copy = (await storage.loadStream()).layouts.copy;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(copy.name).toBe('Copy');
+        expect(copy.readonly).toBe(false);
+        expect(copy.htmlTemplate).toContain('definition:choose');
+        expect(copy.htmlTemplate).not.toContain('data-definition-frame');
+    });
+    it('installs Layout Definition in the chooser for new and existing streams', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const original = await storage.loadStream();
+        const initial = original.layouts[DEFINITION_LAYOUT_ID];
+        delete original.layouts[DEFINITION_LAYOUT_ID];
+        await area.set(STORAGE_VIEW_STREAM, original);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = await storage.loadStream();
+        await storage.cloneLayout(DEFINITION_LAYOUT_ID, 'definition-clone', 'Definition copy', '', 1);
+        const clone = (await storage.loadStream()).layouts['definition-clone'];
+        const chooser = buildMenuData({ activeRole: 'all', searchQuery: 'Layout Definition' }, { layouts: restored.layouts }, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial?.readonly).toBe(true);
+        expect(restored.layouts[DEFINITION_LAYOUT_ID]?.resizeMode).toBe('reflow');
+        expect(chooser.layouts).toHaveLength(1);
+        expect(chooser.layouts[0]).toMatchObject({ id: DEFINITION_LAYOUT_ID, name: 'Layout Definition', author: 'Entropia Flow' });
+        expect(isDefinitionHost('definition-clone', clone.htmlTemplate)).toBe(true);
+        expect(isDefinitionHost('imported', '<div data-definition-layout>untrusted</div>')).toBe(false);
+    });
     it('installs the Trader module once and preserves its later deletion', async () => {
         // ============================================================================
         // ARRANGE
@@ -143,7 +194,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(12);
+        expect(Object.keys(initial.layouts)).toHaveLength(13);
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
     });

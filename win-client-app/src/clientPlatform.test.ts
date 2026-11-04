@@ -2,6 +2,25 @@ import { describe, expect, it } from 'bun:test';
 import { MacRelayPlatform, WindowsRelayPlatform, openMacEditorWindow, openOverlayWindow, closeEditorWindow, type ProcessAPI } from './clientPlatform';
 
 describe('client platform adapters', () => {
+    it('preserves an overlay launch identity on both desktop platforms', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const urls: string[] = [];
+        const capture = async (url: string) => { urls.push(url); };
+        const url = '/streamView.html?launch=abc';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await openOverlayWindow('Darwin', {} as any, capture, capture, url);
+        await openOverlayWindow('Windows', {} as any, capture, capture, url);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(urls).toEqual([url, url]);
+    });
     it('routes Mac overlays to independent app bundles and keeps the Windows launcher', async () => {
         // ============================================================================
         // ARRANGE
