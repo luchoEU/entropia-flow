@@ -34,7 +34,7 @@ export const getStableSelector = (el: HTMLElement, root: HTMLElement): string =>
 };
 
 export const saveScrollPositions = (container: HTMLElement): SavedScrollPosition[] => {
-    const scrollables = container.querySelectorAll('*');
+    const scrollables = [container, ...Array.from(container.querySelectorAll<HTMLElement>('*'))];
     const saved: SavedScrollPosition[] = [];
     scrollables.forEach(el => {
         const htmlEl = el as HTMLElement;
@@ -47,17 +47,13 @@ export const saveScrollPositions = (container: HTMLElement): SavedScrollPosition
             });
         }
     });
-    if (saved.length > 0) {
-        console.log('[Scroll Preservation] Saved positions:', saved);
-    }
     return saved;
 };
 
 export const restoreScrollPositions = (container: HTMLElement, saved: SavedScrollPosition[]) => {
-    const restore = () => {
-        saved.forEach(pos => {
+    saved.forEach(pos => {
             try {
-                const htmlEl = container.querySelector(pos.selector) as HTMLElement | null;
+                const htmlEl = pos.selector ? container.querySelector<HTMLElement>(pos.selector) : container;
                 if (htmlEl) {
                     htmlEl.scrollTop = pos.scrollTop;
                     htmlEl.scrollLeft = pos.scrollLeft;
@@ -65,16 +61,5 @@ export const restoreScrollPositions = (container: HTMLElement, saved: SavedScrol
             } catch (e) {
                 console.error('Failed to restore scroll position for selector:', pos.selector, e);
             }
-        });
-    };
-
-    console.log('[Scroll Preservation] Restoring positions:', saved);
-
-    // 1. Restore synchronously immediately
-    restore();
-
-    // 2. Restore in next animation frames & timeout to handle layout/repaint delays
-    requestAnimationFrame(restore);
-    setTimeout(restore, 20);
-    setTimeout(restore, 100);
+    });
 };

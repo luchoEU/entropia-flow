@@ -1,47 +1,80 @@
-import type { OverviewCode, OverviewContent, OverviewRow } from '../../chrome-extension/src/stream/overviewVariables';
-
-export type DefinitionSort = 'source' | 'name' | 'value' | 'description';
-export interface DefinitionViewState {
-    filter?: string;
-    sort?: DefinitionSort;
-    ascending?: boolean;
-    editingName?: boolean;
-    nameDraft?: string;
-    expanded?: Record<string, boolean>;
-    status?: string;
-    readonly?: boolean;
-    busy?: boolean;
-    error?: string;
-    choosing?: boolean;
-    targets?: { id: string; name: string }[];
+/** Layout Definition is a normal layout: its inputs, state and actions use the shared layout contract. */
+const formulaJavaScript = String.raw`
+var catalog = typeof layoutCatalog !== 'undefined' && Array.isArray(layoutCatalog) ? layoutCatalog : [];
+var snapshots = typeof layoutSnapshots === 'object' && layoutSnapshots ? layoutSnapshots : {};
+var targetId = typeof layoutSnapshotIds === 'string' ? layoutSnapshotIds : '';
+var target = catalog.filter(function(item) { return item.id === targetId; })[0];
+var snapshotKey = typeof layoutSnapshotKey === 'string' && layoutSnapshotKey ? layoutSnapshotKey : targetId;
+var candidate = snapshots[snapshotKey];
+var snapshot = candidate && (snapshotKey === targetId || candidate.definitionId === targetId) ? candidate : (snapshots[targetId] || {});
+var currentData = snapshot.data || {};
+var currentVariables = Array.isArray(snapshot.variables) ? snapshot.variables : [];
+var filter = typeof definitionFilter === 'string' ? definitionFilter : '';
+var sortKey = typeof definitionSort === 'string' ? definitionSort : 'name';
+var ascending = typeof definitionAscending === 'undefined' || definitionAscending !== '0';
+var choosing = !target || (typeof definitionChoosing !== 'undefined' && definitionChoosing === '1');
+var editing = typeof definitionEditing !== 'undefined' && definitionEditing === '1';
+var nameDraft = typeof definitionName === 'string' ? definitionName : (target ? target.name : '');
+var message = typeof streamActionError === 'string' ? streamActionError : '';
+function text(value) {
+  if (value === undefined || value === null) return value === undefined ? 'Unavailable' : 'null';
+  if (typeof value === 'string') return value;
+  try { var result = JSON.stringify(value); return typeof result === 'string' ? result : String(value); }
+  catch (error) { return '[Unable to display value]'; }
 }
+function bounded(value) { var str = text(value); return str.length > 256 ? str.slice(0, 256) + '…' : str; }
+function list(value) { return Array.isArray(value) && value.length ? value.join(', ') : 'Not specified'; }
+function expanded(value) { return value === '1'; }
+function section(key, label, opened, value) { return { key:key, label:label, stateKey:'definitionSection_' + key, next:opened ? '0' : '1', expanded:opened, information:key === 'information' ? value : null, variables:key === 'variables' ? value : null, images:key === 'images' ? value : null, source:key === 'javascript' || key === 'css' || key === 'html' ? value : null }; }
+var rows = Array.isArray(snapshot.referencedVariables) ? snapshot.referencedVariables.slice() : [];
+var sources = target ? String(target.formulaJavaScript || '') + ' ' + String(target.htmlTemplate || '') + ' ' + String(target.cssTemplate || '') : '';
+for (var i = 0; !Array.isArray(snapshot.referencedVariables) && i < currentVariables.length; i++) {
+  var variable = currentVariables[i];
+  if (!variable || !variable.name || variable.name.indexOf('.') !== -1 || variable.source === 'image') continue;
+  if (variable.source !== 'local' && sources.indexOf(variable.name) === -1) continue;
+  var duplicate = rows.some(function(row) { return row.name === variable.name && row.source === variable.source; });
+  if (!duplicate) rows.push({ name:variable.name, source:variable.source || 'unknown', value:bounded(variable.value), copyValue:text(variable.value), description:variable.description || '', formula:variable.formula || '' });
+}
+var allRows = rows.length;
+var query = filter.toLocaleLowerCase();
+rows = rows.filter(function(row) { return [row.source,row.name,row.value,row.description].some(function(value) { return String(value).toLocaleLowerCase().indexOf(query) !== -1; }); });
+if (['source','name','value','description'].indexOf(sortKey) === -1) sortKey = 'name';
+rows.sort(function(a,b) { return String(a[sortKey]).localeCompare(String(b[sortKey])) * (ascending ? 1 : -1); });
+var columns = ['source','name','value','description'].map(function(key) { return { key:key, label:key.charAt(0).toUpperCase() + key.slice(1), nextAscending:sortKey === key && ascending ? '0' : '1' }; });
+var images = (target && Array.isArray(target.images) ? target.images : []).map(function(image) { return { name:image.name, value:image.value, description:image.description, valid:/^(?:data:image\/(?:png|jpeg|gif|webp|svg\+xml);|https?:\/\/)/i.test(image.value || '') }; });
+var information = target ? { name:target.name, editable:!target.readonly, editingName:editing, nameDraft:nameDraft, description:target.description || 'Describe the goal, data to show, and appearance in chat or voice.', author:target.author || 'Not specified', lastModified:target.lastModified ? new Date(target.lastModified).toLocaleString() : 'Not specified', roles:list(target.roles), dependencies:list(target.dependencies), resizeMode:target.resizeMode === 'reflow' ? 'Reflow' : 'Scale' } : {};
+var associated = snapshotKey.indexOf('overlay:') === 0 && snapshot === candidate && candidate.definitionId === targetId;
+var variables = { rows:rows, columns:columns, filter:filter, rowStatus:!allRows ? 'No variables are available or referenced.' : !rows.length ? 'No variables match the filter.' : '', overlayContext:associated ? 'Values from the associated overlay.' : 'No associated overlay; overlay state is unavailable.' };
+var highlighted = target && target.highlightedSource || {};
+var sections = [section('information','Information',expanded(typeof definitionSection_information === 'undefined' ? '' : definitionSection_information),information), section('variables','Variables',expanded(typeof definitionSection_variables === 'undefined' ? '' : definitionSection_variables),variables), section('images','Images',expanded(typeof definitionSection_images === 'undefined' ? '' : definitionSection_images),{items:images}), section('javascript','JavaScript',expanded(typeof definitionSection_javascript === 'undefined' ? '' : definitionSection_javascript),{highlighted:highlighted.javascript}), section('css','CSS',expanded(typeof definitionSection_css === 'undefined' ? '' : definitionSection_css),{highlighted:highlighted.css}), section('html','HTML',expanded(typeof definitionSection_html === 'undefined' ? '' : definitionSection_html),{highlighted:highlighted.html})];
+return { sections:sections, targets:catalog.map(function(item) { return { id:item.id, name:item.name }; }), targetId:targetId, hasTarget:!!target, readonly:!!(target && target.readonly), busy:typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1', choosing:choosing, chooseNext:choosing ? '0' : '1', status:message || (typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1' ? 'Updating…' : targetId && !target ? 'This layout is no longer available. Choose another layout.' : !target ? 'Choose a layout to inspect.' : 'Ready') };
+`;
 
 const contentTemplate = `
 <section class="definition flow-panel flow-text">
   <div class="definition-status" role="status">{{status}}</div>
-  <button class="flow-button" data-click="definition:choose">Choose layout</button>
-  {{#choosing}}<div class="definition-targets">{{#targets}}<button class="flow-button" data-click="definition:target:{{index}}">{{name}}</button>{{/targets}}{{^targets}}No layouts available.{{/targets}}</div>{{/choosing}}
+  <button class="flow-button" data-state-key="definitionChoosing" data-state-value="{{chooseNext}}">Choose layout</button>
+  {{#choosing}}<div class="definition-targets">{{#targets}}<button class="flow-button" data-state-key="layoutSnapshotIds" data-state-value="{{id}}" data-state-clear="definitionChoosing,definitionEditing,definitionName,layoutSnapshotKey">{{name}}</button>{{/targets}}{{^targets}}No layouts available.{{/targets}}</div>{{/choosing}}
   {{#hasTarget}}
   {{#readonly}}<p>Read-only. Clone this layout to edit it.</p>{{/readonly}}
   <div class="definition-toolbar">
-    <button class="flow-button" data-click="definition:overlay" {{#busy}}disabled="disabled"{{/busy}}>Overlay</button>
-    <button class="flow-button" data-click="definition:clone" {{#busy}}disabled="disabled"{{/busy}}>Clone</button>
-    <button class="flow-button" data-click="definition:export" {{#busy}}disabled="disabled"{{/busy}}>Export</button>
-    {{^readonly}}<button class="flow-button" data-click="definition:trash" {{#busy}}disabled="disabled"{{/busy}}>Move to trash</button>{{/readonly}}
+    <button class="flow-button" data-stream-action="layout-open" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}}>Overlay</button>
+    <button class="flow-button" data-stream-action="layout-clone" data-action-name="{{targetId}}" data-action-unit="layoutSnapshotIds" {{#busy}}disabled="disabled"{{/busy}}>Clone</button>
+    <button class="flow-button" data-stream-action="layout-export" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}}>Export</button>
+    {{^readonly}}<button class="flow-button" data-stream-action="layout-delete" data-action-name="{{targetId}}" data-action-unit="layoutSnapshotIds" data-action-close-on-success="true" {{#busy}}disabled="disabled"{{/busy}}>Move to trash</button>{{/readonly}}
   </div>
   {{#sections}}
   <section class="definition-section">
-    <button type="button" class="definition-section-title" data-click="definition:toggle:{{key}}" aria-expanded="{{expanded}}">{{label}}</button>
+    <button type="button" class="definition-section-title" data-state-key="{{stateKey}}" data-state-value="{{next}}" aria-expanded="{{expanded}}">{{label}}</button>
     {{#expanded}}
       {{#information}}<dl>
-        <dt>Name</dt><dd>{{#editingName}}<input aria-label="Layout name" data-state-input="definitionName" value="{{nameDraft}}"><button data-click="definition:save-name" aria-label="Confirm layout name" {{#busy}}disabled="disabled"{{/busy}}>✓</button><button data-click="definition:cancel-name" aria-label="Cancel layout name" {{#busy}}disabled="disabled"{{/busy}}>✕</button>{{/editingName}}{{^editingName}}{{name}}{{#editable}} <button data-click="definition:edit-name" aria-label="Edit layout name">✎</button>{{/editable}}{{/editingName}}</dd>
-        <dt>Description</dt><dd>{{description}}</dd><dt>Author</dt><dd>{{author}}{{#editable}} <button data-click="definition:author" aria-label="Set author to my avatar" {{#busy}}disabled="disabled"{{/busy}}>👤</button>{{/editable}}</dd>
+        <dt>Name</dt><dd>{{#editingName}}<input aria-label="Layout name" data-state-input="definitionName" data-focus-group="layoutName" data-enter-control="saveName" data-escape-control="cancelName" value="{{nameDraft}}"><button data-stream-action="layout-rename" data-action-name="{{targetId}}" data-action-value-state="definitionName" data-action-clear-state="definitionEditing" data-control-id="saveName" {{#busy}}disabled="disabled"{{/busy}} aria-label="Confirm layout name">✓</button><button data-state-key="definitionEditing" data-state-value="0" data-control-id="cancelName" {{#busy}}disabled="disabled"{{/busy}} aria-label="Cancel layout name">✕</button>{{/editingName}}{{^editingName}}{{name}}{{#editable}} <button data-state-key="definitionEditing" data-state-value="1" data-focus-group="layoutName" aria-label="Edit layout name">✎</button>{{/editable}}{{/editingName}}</dd>
+        <dt>Description</dt><dd>{{description}}</dd><dt>Author</dt><dd>{{author}}{{#editable}} <button data-stream-action="layout-author" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}} aria-label="Set author to my avatar">👤</button>{{/editable}}</dd>
         <dt>Last modified</dt><dd>{{lastModified}}</dd><dt>Roles</dt><dd>{{roles}}</dd><dt>Dependencies</dt><dd>{{dependencies}}</dd><dt>Resize mode</dt><dd>{{resizeMode}}</dd>
       </dl>{{/information}}
-      {{#variables}}<p>{{overlayContext}}</p>{{#usageUncertain}}<p role="status">Some variable usage could not be determined from the layout code.</p>{{/usageUncertain}}
-        <input type="search" aria-label="Filter variables" placeholder="Filter variables" data-state-input="definitionFilter" value="{{filter}}">
-        <p role="status">{{rowStatus}}</p><table class="flow-table"><thead><tr>{{#columns}}<th><button data-click="definition:sort:{{key}}">{{label}}</button></th>{{/columns}}</tr></thead><tbody>
-        {{#rows}}<tr><td>{{source}}</td><td>{{name}}</td><td><button data-click="definition:copy:{{index}}" aria-label="Copy value of {{name}}">Copy</button> <span title="{{formula}}">{{value}}</span></td><td>{{description}}</td></tr>{{/rows}}
+      {{#variables}}<p>{{overlayContext}}</p><input type="search" aria-label="Filter variables" placeholder="Filter variables" data-state-input="definitionFilter" value="{{filter}}">
+        <p role="status">{{rowStatus}}</p><table class="flow-table"><thead><tr>{{#columns}}<th><button data-click="set:definitionSort={{key}};set:definitionAscending={{nextAscending}}">{{label}}</button></th>{{/columns}}</tr></thead><tbody>
+        {{#rows}}<tr><td>{{source}}</td><td>{{name}}</td><td><button data-stream-action="copy" data-action-name="{{name}}" data-action-value="{{#copyValue}}{{copyValue}}{{/copyValue}}{{^copyValue}}{{value}}{{/copyValue}}" {{#busy}}disabled="disabled"{{/busy}} aria-label="Copy value of {{name}}">Copy</button>{{#copyValueTruncated}} <span>Copy is truncated.</span>{{/copyValueTruncated}} <span title="{{formula}}">{{value}}</span></td><td>{{description}}</td></tr>{{/rows}}
         </tbody></table>{{/variables}}
       {{#images}}<div>{{^items}}No images.{{/items}}{{#items}}<div><strong>{{name}}</strong>{{#valid}}<img src="{{value}}" alt="{{name}}">{{/valid}}{{^valid}}<span>Unavailable</span>{{/valid}}{{#description}}<p>{{description}}</p>{{/description}}</div>{{/items}}</div>{{/images}}
       {{#source}}<pre><code>{{{highlighted}}}{{^highlighted}}No source.{{/highlighted}}</code></pre>{{/source}}
@@ -68,37 +101,6 @@ const cssTemplate = `
 `;
 
 export function definitionSystemLayout() {
-    return { name: 'Layout Definition', author: 'Entropia Flow', lastModified: 0, readonly: true, resizeMode: 'reflow' as const,
-        htmlTemplate: contentTemplate, cssTemplate };
-}
-
-export function definitionContentLayout() {
-    return definitionSystemLayout();
-}
-
-/** Recognize the built-in Definition layout and unmodified copies. */
-export function isDefinitionHost(id: string, template?: string): boolean {
-    return id === 'entropiaflow.layout-definition' || template === definitionSystemLayout().htmlTemplate;
-}
-
-/** Build the layout view from one inspected definition and one window's local state. */
-export function buildDefinitionData(rows: OverviewRow[], code: OverviewCode | undefined, content: OverviewContent | undefined, state: DefinitionViewState = {}) {
-    const filter = state.filter ?? '';
-    const columns: DefinitionSort[] = ['source', 'name', 'value', 'description'];
-    const sort = state.sort && columns.includes(state.sort) ? state.sort : 'name';
-    const shown = rows.map((row, index) => ({ ...row, index }))
-        .filter(row => columns.some(key => (row[key] ?? '').toLocaleLowerCase().includes(filter.toLocaleLowerCase())))
-        .sort((a, b) => (a[sort] ?? '').localeCompare(b[sort] ?? '') * (state.ascending === false ? -1 : 1));
-    const information = content?.information;
-    const views: Record<string, object> = {
-        information: { information: { ...information, editingName: !!state.editingName, nameDraft: state.nameDraft ?? information?.name ?? '' } },
-        variables: { variables: { overlayContext: content?.overlayContext ?? '', usageUncertain: !!content?.usageUncertain, filter, rows: shown,
-            rowStatus: !rows.length ? 'No variables are available or referenced.' : !shown.length ? 'No variables match the filter.' : '',
-            columns: columns.map(key => ({ key, label: key[0].toUpperCase() + key.slice(1) })) } },
-        images: { images: { items: (content?.images ?? []).map(image => ({ ...image, valid: /^(?:data:image\/(?:png|jpeg|gif|webp|svg\+xml);|https?:\/\/)/i.test(image.value) })) } },
-        javascript: { source: { highlighted: code?.javascript ?? '' } }, css: { source: { highlighted: code?.css ?? '' } }, html: { source: { highlighted: code?.html ?? '' } },
-    };
-    return { status: state.error || state.status || 'Loading…', readonly: !!state.readonly, busy: !!state.busy, hasTarget: !!content?.information, choosing: !!state.choosing, targets: (state.targets ?? []).map((target, index) => ({ ...target, index })),
-        sections: ([['information', 'Information'], ['variables', 'Variables'], ['images', 'Images'], ['javascript', 'JavaScript'], ['css', 'CSS'], ['html', 'HTML']] as const)
-            .map(([key, label]) => ({ key, label, expanded: !!state.expanded?.[key], ...views[key] })) };
+    return { name: 'Layout Definition', author: 'Entropia Flow', lastModified: 0, readonly: true,
+        resizeMode: 'reflow' as const, builtinDataSources: ['layoutCatalog' as const], formulaJavaScript, htmlTemplate: contentTemplate, cssTemplate };
 }

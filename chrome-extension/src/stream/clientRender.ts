@@ -6,37 +6,11 @@ import loadBackground from "./background"
 import { toCamelCase } from '../common/css'
 import { captureRefinedCalculatorFocus, fitRefinedCalculatorViewport, restoreRefinedCalculatorFocus, setupRefinedCalculator } from './refinedCalculator'
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
-import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
-import { bindLayoutClick, layoutStateRevision, pendingLayoutValue, resetPendingLayoutState } from './layoutClick'
+import { saveScrollPositions, restoreScrollPositions } from './scroll'
+import { bindLayoutClick, layoutStateRevision, pendingLayoutValue, resetPendingLayoutState, restoreReplacementFocus } from './layoutClick'
 import { renderHunterItems } from './hunterItemsView'
 import { renderTraderAuction } from './traderAuctionView'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
-
-const clientScrolls: SavedScrollPosition[] = [];
-if (typeof window !== 'undefined') {
-    window.addEventListener('scroll', (e) => {
-        const target = e.target as HTMLElement;
-        const stream = document.getElementById('stream');
-        if (target && target.tagName && stream) {
-            const selector = getStableSelector(target, stream);
-            const index = clientScrolls.findIndex(p => p.selector === selector);
-            if (index !== -1) {
-                clientScrolls[index] = {
-                    selector,
-                    scrollTop: target.scrollTop,
-                    scrollLeft: target.scrollLeft
-                };
-            } else {
-                clientScrolls.push({
-                    selector,
-                    scrollTop: target.scrollTop,
-                    scrollLeft: target.scrollLeft
-                });
-            }
-        }
-    }, true); // useCapture = true
-}
-
 
 const patch = init([
     attributesModule,
@@ -67,6 +41,9 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         // render
         let streamElement: HTMLElement | null = document.getElementById(STREAM_ID);
         const view = single.viewId ?? single.layout;
+        const focused = streamElement?.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+        const scrollPositions = streamElement && previousRoot === streamElement && previousView === view
+            ? saveScrollPositions(streamElement) : [];
         const searchState = streamElement && previousRoot === streamElement && previousView === view
             ? captureLayoutSearch(streamElement) : [];
         const calculatorFocus = streamElement && previousRoot === streamElement && previousView === view
@@ -103,8 +80,6 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         chooserChildren = preserveChildren ? vNode.children as VNode[] : undefined;
         if (previousView !== view || previousRoot !== streamElement) { viewGeneration++; resetPendingLayoutState(streamElement); }
         const actionGeneration = viewGeneration;
-
-        restoreScrollPositions(streamElement, clientScrolls);
 
         // add click handlers
         bindLayoutClick(streamElement, dispatchOnClick, (action, options) => {
@@ -143,6 +118,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
 
         restoreLayoutSearch(streamElement, searchState);
         setupLayoutSearch(streamElement);
+        if (previousRoot === streamElement && previousView === view) restoreReplacementFocus(streamElement, focused);
         const hunterRoot = streamElement.querySelector<HTMLElement>('[data-hunter-items]');
         if (hunterRoot && single.viewId && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:hunterItemsState=${value}`));
         const traderRoot = streamElement.querySelector<HTMLElement>('[data-trader-auction]');
@@ -178,6 +154,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             streamElement.style.width = `${size.width}px`;
             streamElement.style.height = `${size.height}px`;
         }
+        restoreScrollPositions(streamElement, scrollPositions);
         // Keep the fitted layout visible while background resources load.
         await loadBackground(single.layout.backgroundType, streamElement, streamElement)
         return size;

@@ -1,4 +1,88 @@
-import { bindLayoutClick } from './layoutClick'
+import { bindLayoutClick, restoreReplacementFocus } from './layoutClick'
+
+it('activates only the input\'s declared controls for Enter and Escape', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<input data-enter-control="save" data-escape-control="cancel"><button data-control-id="save" data-stream-action="layout-rename" data-action-name="id"></button><button data-control-id="cancel" data-state-key="editing" data-state-value=""></button>'
+    const dispatch = jest.fn(), action = jest.fn()
+    bindLayoutClick(root, dispatch, action)
+    const input = root.querySelector('input')!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(action).toHaveBeenCalledWith({ type: 'layout-rename', name: 'id' })
+    expect(dispatch).toHaveBeenCalledWith('set-input:' + JSON.stringify({ key: 'editing', value: '' }))
+})
+
+it('passes a declarative close request with the action data', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<button data-stream-action="layout-delete" data-action-name="id" data-action-close-on-success="true"></button>'
+    const action = jest.fn()
+    bindLayoutClick(root, jest.fn(), action)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    root.querySelector('button')!.click()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(action).toHaveBeenCalledWith({ type: 'layout-delete', name: 'id', closeOnSuccess: true })
+})
+
+it('restores focus only when a grouped focused control was replaced', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    document.body.append(root)
+    root.innerHTML = '<button data-focus-group="name">Edit</button>'
+    const previous = root.firstElementChild as HTMLElement
+    previous.focus()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    root.innerHTML = '<input data-focus-group="name">'
+    restoreReplacementFocus(root, previous)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.activeElement).toBe(root.firstElementChild)
+    root.remove()
+})
+
+it('does not steal focus after the user focuses another control', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    document.body.append(root)
+    root.innerHTML = '<button data-focus-group="name">Edit</button><button id="other">Other</button>'
+    const previous = root.querySelector('[data-focus-group]') as HTMLElement
+    previous.focus()
+    previous.remove()
+    root.insertAdjacentHTML('afterbegin', '<input data-focus-group="name">')
+    const other = root.querySelector<HTMLElement>('#other')!
+    other.focus()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    restoreReplacementFocus(root, previous)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.activeElement).toBe(other)
+    root.remove()
+})
 
 it('dispatches only the nested action once after repeated binding', () => {
     // ============================================================================

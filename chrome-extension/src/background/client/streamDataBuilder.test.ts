@@ -14,8 +14,177 @@ import { createInitialStreamState } from '../../stream/defaultLayouts'
 import { serialize, deserialize } from 'v8'
 import * as nativeLayoutEvaluator from './nativeLayoutEvaluator'
 import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
+const { definitionSystemLayout } = require('../../../../win-client-app/src/definitionLayout')
 
 describe('stream data builder temporal refresh', () => {
+    test('provides generic layout catalog and subscribed snapshots to any layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            inspector: { name: 'Inspector', builtinDataSources: ['layoutCatalog'], state: { layoutSnapshotIds: 'other' }, formulaJavaScript: 'return { catalog: layoutCatalog, snapshots: layoutSnapshots };' },
+            other: { name: 'Other', formulaJavaScript: 'return { answer: 42 };' },
+        }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((result.renderData.layoutData.inspector.catalog as any[]).map(entry => entry.id)).toEqual(expect.arrayContaining(['inspector', 'other']))
+        expect((result.renderData.layoutData.inspector.snapshots as any).other.data.answer).toBe(42)
+        expect((result.renderData.layoutData.inspector.snapshots as any).other.variables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'answer', value: 42, source: 'local' })]))
+    })
+    test('exposes the previous completed output and local variables for self inspection', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const layouts = { inspector: { name: 'Inspector', builtinDataSources: ['layoutCatalog'], state: { layoutSnapshotIds: 'inspector' }, formulaJavaScript: "return { sections: [{ name: 'visible' }], seen: layoutSnapshots.inspector ? layoutSnapshots.inspector.data.sections[0].name : 'pending' };" } }
+        api.loadStreamMock.mockResolvedValue({ layouts, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        const second = await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(second.renderData.layoutData.inspector.seen).toBe('visible')
+        expect((second.renderData.layoutData.inspector.layoutSnapshots as any).inspector.variables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'sections', source: 'local' })]))
+        expect((second.renderData.layoutData.inspector.layoutSnapshots as any).inspector.referencedVariables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'sections', source: 'local', value: '[{"name":"visible"}]' })]))
+        expect((second.renderData.layoutData.inspector.layoutSnapshots as any).inspector.referencedVariables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'layoutSnapshots', source: 'builtin:layoutCatalog' })]))
+    })
+    test('provides independent current snapshots for active overlays of the same layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            inspector: { name: 'Inspector', builtinDataSources: ['layoutCatalog'], state: { layoutSnapshotIds: 'other' }, formulaJavaScript: 'return { snapshots: layoutSnapshots };' },
+            other: { name: 'Other', formulaJavaScript: "return { answer: typeof count === 'undefined' ? 0 : count };" },
+        }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.registerOverlay('one', 'other')
+        await builder.registerOverlay('two', 'other')
+        await builder.changeOverlayState('one', 'count', 3)
+        await builder.changeOverlayState('two', 'count', 9)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        const snapshots = result.renderData.layoutData.inspector.snapshots as any
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(snapshots['overlay:one']).toMatchObject({ definitionId: 'other', state: { count: 3 }, data: { answer: 3 } })
+        expect(snapshots['overlay:two']).toMatchObject({ definitionId: 'other', state: { count: 9 }, data: { answer: 9 } })
+        expect(snapshots['overlay:one'].referencedVariables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'answer', value: '3', source: 'local' })]))
+    })
+    test('keeps repeated self-inspection snapshots bounded and exposes sections', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+        api.loadStreamMock.mockResolvedValue({ layouts: { definition: definitionSystemLayout() }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.registerOverlay('self', 'definition')
+        await builder.changeOverlayState('self', { layoutSnapshotIds: 'definition', layoutSnapshotKey: 'overlay:self', definitionSection_variables: '1' })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let result: Awaited<ReturnType<typeof builder.getVariablesAndData>> | undefined
+        for (let i = 0; i < 6; i++) result = await builder.getVariablesAndData(undefined, undefined, new Set(['definition']))
+        const snapshot = (result!.renderData.layoutData['overlay:self'].layoutSnapshots as any)['overlay:self']
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(snapshot.referencedVariables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'sections', source: 'local' })]))
+        expect(JSON.stringify(snapshot).length).toBeLessThan(250000)
+        expect(() => JSON.stringify(result!.renderData)).not.toThrow()
+        const row = snapshot.referencedVariables.find((entry: any) => entry.name === 'sections')
+        expect(row.copyValueTruncated).toBe(true)
+        expect(row.copyValue.length).toBeLessThanOrEqual(2049)
+    })
+    test('retains full copy values for large ordinary variables', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            inspector: { name: 'Inspector', builtinDataSources: ['layoutCatalog'], state: { layoutSnapshotIds: 'other' }, formulaJavaScript: 'return { snapshots: layoutSnapshots };' },
+            other: { name: 'Other', formulaJavaScript: "return { value: Array(5001).join('x') };" },
+        }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        const row = (result.renderData.layoutData.inspector.snapshots as any).other.referencedVariables.find((entry: any) => entry.name === 'value')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(row.copyValue.length).toBe(5000)
+        expect(row.copyValueTruncated).toBeUndefined()
+    })
+    test('discards data for layouts no longer subscribed', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            inspector: { name: 'Inspector', builtinDataSources: ['layoutCatalog'], state: { layoutSnapshotIds: 'first' }, formulaJavaScript: 'return { snapshots: layoutSnapshots };' },
+            first: { name: 'First', formulaJavaScript: 'return { value: 1 };' },
+            second: { name: 'Second', formulaJavaScript: 'return { value: 2 };' },
+        }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.changeState('layoutSnapshotIds', 'second', 'inspector')
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        const snapshots = result.renderData.layoutData.inspector.snapshots as any
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(snapshots.first).toBeUndefined()
+        expect(snapshots.second.data.value).toBe(2)
+    })
+    test('does not mistake user data resembling a variable row for recursive metadata', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            inspector: { name: 'Inspector', builtinDataSources: ['layoutCatalog'], state: { layoutSnapshotIds: 'other' }, formulaJavaScript: 'return { snapshots: layoutSnapshots };' },
+            other: { name: 'Other', formulaJavaScript: "return { value: [{ name: 'value', source: 'local', copyValue: Array(5001).join('x') }] };" },
+        }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        const row = (result.renderData.layoutData.inspector.snapshots as any).other.referencedVariables.find((entry: any) => entry.name === 'value')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(JSON.parse(row.copyValue)[0].copyValue.length).toBe(5000)
+        expect(row.copyValueTruncated).toBeUndefined()
+    })
     test('does not cache direct module results when an active custom layout can mutate inputs', async () => {
         // ============================================================================
         // ARRANGE
@@ -1511,6 +1680,25 @@ describe('bundled layout parameters', () => {
 })
 
  describe('variables overlay', () => {
+    test('provides shared source and description metadata for stream variables', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', author: 'test', lastModified: 0 } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        builder.addBuilder({ getName: () => 'account', getVariables: async () => [{ name: 'avatar', value: 'Trader', description: 'Avatar name' }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['entropiaflow.variables'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((result.renderData.layoutData['entropiaflow.variables'].streamVariableMetadata as any).avatar).toEqual({ source: 'account', description: 'Avatar name' })
+    })
     test('lists current stream values and shared module outputs', async () => {
         // ============================================================================
         // ARRANGE

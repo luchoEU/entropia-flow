@@ -141,7 +141,7 @@ describe('restricted native layout evaluation', () => {
             [hunterItems.formulaJavaScript, { hunterExpanded: '1', hunterTree: '1', hunterMu: '1', hunterFilter: 'o', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }] }, inventoryMarkups: { Loot: { value: '150', unit: '%' } }, inventorySessionSettings: { peds: [] } }],
             [traderAuction.formulaJavaScript, { traderFavorites: 'true', traderInventory: { available: true, auction: [{ n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }], owned: [], favorites: ['Ore', 'Missing'] } }],
             [inventory.formulaJavaScript, { items: [{ name: 'Iron', container: 'Storage', quantity: 12, value: 1.2 }], inventorySearch: 'ir' }],
-            [variables.formulaJavaScript, { streamVariables: { example: 7, other: 'hello' }, variablesSearch: 'example' }],
+            [variables.formulaJavaScript, { streamVariables: { example: 7, other: 'hello' }, streamVariableMetadata: {}, variablesSearch: 'example' }],
             [refined.formulaJavaScript, { inventoryMarkups: {} }],
         ]
 

@@ -418,7 +418,8 @@ describe('standalone stream publisher', () => {
         expect(Array.isArray(source?.variableRows)).toBe(true)
         expect(clone?.variableRows).toEqual(source?.variableRows)
         expect(clone?.variableRows.length).toBeGreaterThan(0)
-        expect(source?.filteredVariableRows).toEqual(source?.variableRows)
+        expect(source?.filteredVariableRows.map(({ name, value }: any) => ({ name, value }))).toEqual(source?.variableRows)
+        expect(source?.filteredVariableRows.every((row: any) => row.source && row.schema && row.description)).toBe(true)
         expect(clone?.filteredVariableRows).toEqual(source?.filteredVariableRows)
     })
 

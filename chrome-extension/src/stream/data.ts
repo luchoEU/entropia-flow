@@ -46,7 +46,7 @@ interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly' | 'back
     author: string,
     lastModified: number,
     dependencies?: string[],
-    builtinDataSources?: ('commonVariables')[],
+    builtinDataSources?: ('commonVariables' | 'layoutCatalog')[],
     formulaJavaScript?: string
 }
 
@@ -70,7 +70,7 @@ interface StreamExportLayout {
     author: string
     lastModified: number
     dependencies?: string[]
-    builtinDataSources?: ('commonVariables')[]
+    builtinDataSources?: ('commonVariables' | 'layoutCatalog')[]
     formulaJavaScript?: string
     htmlTemplate?: string
     cssTemplate?: string

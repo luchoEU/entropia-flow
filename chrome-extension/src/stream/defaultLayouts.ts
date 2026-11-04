@@ -37,7 +37,7 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.globals': loadBuiltinLayout(globalsLayout),
             'entropiaflow.skills': loadBuiltinLayout(skillsLayout),
             'entropiaflow.inventory': loadBuiltinLayout(inventoryLayout),
-            'entropiaflow.variables': loadBuiltinLayout(variablesLayout),
+            'entropiaflow.variables': loadBuiltinLayout(variablesLayout as StreamExportLayout),
             'entropiaflow.refined': loadBuiltinLayout(refinedLayout),
             'entropiaflow.history': loadBuiltinLayout(historyLayout),
         },

@@ -21,6 +21,11 @@ const EDGE_MARGIN = 5;
 let _isDragging = false;
 let _capturedPointerId: number | null = null;
 let _resetPending = false;
+let _onMoveFinished: (() => void) | undefined;
+
+function saveFinishedMove() {
+    setTimeout(() => { void keepWindowOnScreen().then(() => _onMoveFinished?.()).catch(error => console.warn('Could not finish moving overlay', error)); }, 50);
+}
 
 function isInEdgeMargin(e: PointerEvent): boolean {
     return e.clientX < EDGE_MARGIN
@@ -72,6 +77,7 @@ function cancelActiveDrag() {
     _isDragging = false;
     _capturedPointerId = null;
     runPendingReset();
+    saveFinishedMove();
 }
 
 // Manual user-triggered recovery (dblclick / right-click). Kept as a
@@ -88,7 +94,8 @@ function cancelDrag() {
 }
 
 const Mouse = {
-    init: () => {
+    init: (onMoveFinished?: () => void) => {
+        _onMoveFinished = onMoveFinished;
         const hoverArea = document.getElementById(HOVER_AREA_ID);
 
         // Registered BEFORE setDraggableRegion so this listener is invoked
@@ -120,13 +127,9 @@ const Mouse = {
             _isDragging = false;
             _capturedPointerId = null;
             runPendingReset();
+            saveFinishedMove();
         };
-        document.addEventListener('pointerup', () => {
-            endDrag();
-            setTimeout(async () => {
-                keepWindowOnScreen();
-            }, 50);
-        });
+        document.addEventListener('pointerup', endDrag);
         document.addEventListener('pointercancel', endDrag);
 
         // Defense-in-depth: manual recovery if a drag ever wedges.

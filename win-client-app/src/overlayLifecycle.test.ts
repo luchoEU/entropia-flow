@@ -1,7 +1,79 @@
 import { describe, expect, it } from 'bun:test';
-import { excludeClosed, OverlayWrites, selectRestoredWindows, overlayIdentity, validOverlayGeometry } from './overlayLifecycle';
+import { excludeClosed, OverlayWrites, PendingOverlayLaunches, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry } from './overlayLifecycle';
 
 describe('overlay restoration', () => {
+    it('restores position after sizing even when the platform recenters on resize', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let position = { x: 0, y: 0 };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await restoreOverlayGeometry({ x: 120, y: 250, width: 600, height: 400 }, {
+            setSize: async () => { position = { x: 500, y: 500 }; },
+            move: async (x, y) => { position = { x, y }; },
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(position).toEqual({ x: 120, y: 250 });
+    });
+    it('waits for each open window to save its latest position before taking a snapshot', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new Map<string, string>();
+        const saved: string[] = [];
+        let now = 0;
+        const api = { read: async (key: string) => storage.get(key), write: async (key: string, value: string) => { storage.set(key, value); }, remove: async (key: string) => { storage.delete(key); } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const timedOut = await requestOverlaySaves(['11', '22'], 'session', { ...api, now: () => now, sleep: async () => {
+            now += 10;
+            await Promise.all(['22', '11'].map(pid => respondToOverlaySave(pid, api, async () => { saved.push(pid); })));
+        } }, 100);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(timedOut).toEqual([]);
+        expect(saved.sort()).toEqual(['11', '22']);
+        expect(storage.size).toBe(0);
+    });
+    it('does not acknowledge an obsolete save request', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new Map([['overlay-save-11', 'old']]);
+        const api = { read: async (key: string) => storage.get(key), write: async (key: string, value: string) => { storage.set(key, value); }, remove: async (key: string) => { storage.delete(key); } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await respondToOverlaySave('11', api, async () => { storage.set('overlay-save-11', 'new'); });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(storage.get('overlay-save-11')).toBe('new');
+    });
+    it('keeps saved geometry attached to each launch when windows identify out of order', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const overlays = [{ id: 'first', x: 50, y: 100 }, { id: 'second', x: 600, y: 300 }];
+        const pending = new PendingOverlayLaunches<(typeof overlays)[number]>();
+        const launched: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await launchRestoredOverlays(overlays, async overlay => { const token = `launch-${overlay.id}`; pending.add(token, overlay); launched.push(token); });
+        const identified = [...launched].reverse().map(token => pending.take(token));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(identified).toEqual([{ id: 'second', x: 600, y: 300 }, { id: 'first', x: 50, y: 100 }]);
+        expect(pending.take('launch-first')).toBeUndefined();
+    });
     it('restores windows at zero coordinates and rejects invalid sizes', () => {
         // ARRANGE / ACT / ASSERT
         expect(validOverlayGeometry(0, 0, 400, 300)).toBe(true);

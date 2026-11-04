@@ -146,6 +146,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |
 | [chrome-extension/src/stream/standaloneVariableTypes.test.ts](chrome-extension/src/stream/standaloneVariableTypes.test.ts) | Variable description privacy coverage |
 | [chrome-extension/src/stream/layoutOverview.ts](chrome-extension/src/stream/layoutOverview.ts) | Generated, sandboxed layout overview |
+| [chrome-extension/src/stream/scroll.test.ts](chrome-extension/src/stream/scroll.test.ts) | Layout scroll preservation regression tests |
+| [win-client-app/src/layoutScroll.test.ts](win-client-app/src/layoutScroll.test.ts) | Shared renderer scrolling integration test |
 | [chrome-extension/src/stream/overviewVariables.ts](chrome-extension/src/stream/overviewVariables.ts) | Sandboxed overview variable rows and interactive table |
 | [chrome-extension/src/stream/layoutJavaScriptUsage.ts](chrome-extension/src/stream/layoutJavaScriptUsage.ts) | Cached layout JavaScript reference analysis |
 | [chrome-extension/src/background/client/nativeLayoutEvaluator.ts](chrome-extension/src/background/client/nativeLayoutEvaluator.ts) | Restricted native layout evaluation with interpreter fallback |
@@ -197,10 +199,11 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/layoutWindowChrome.ts](win-client-app/src/layoutWindowChrome.ts) | Borderless layout-style window controls and sizing |
 | [win-client-app/src/layoutWindowChrome.test.ts](win-client-app/src/layoutWindowChrome.test.ts) | Layout-style window control accessibility coverage |
 | [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Standalone overview and conversation windows |
-| [win-client-app/src/definitionLayout.ts](win-client-app/src/definitionLayout.ts) | Bundled Definition layout and view data |
+| [win-client-app/src/definitionLayout.ts](win-client-app/src/definitionLayout.ts) | Bundled Definition layout JavaScript, HTML, and CSS |
+| [win-client-app/src/legacyDefinitionTemplate.json](win-client-app/src/legacyDefinitionTemplate.json) | Identifies unmodified legacy Definition copies for migration |
 | [win-client-app/src/definitionLayout.test.ts](win-client-app/src/definitionLayout.test.ts) | Definition layout rendering and independent state coverage |
-| [win-client-app/src/definitionOperations.ts](win-client-app/src/definitionOperations.ts) | Confirmed Definition overlay actions |
-| [win-client-app/src/definitionOperations.test.ts](win-client-app/src/definitionOperations.test.ts) | Definition action confirmation and protection tests |
+| [win-client-app/src/layoutManagementActions.ts](win-client-app/src/layoutManagementActions.ts) | Generic confirmed layout-management actions |
+| [win-client-app/src/layoutManagementActions.test.ts](win-client-app/src/layoutManagementActions.test.ts) | Generic layout action tests |
 | [win-client-app/src/layoutOverview.test.ts](win-client-app/src/layoutOverview.test.ts) | Generated overview variable and escaping coverage |
 | [win-client-app/resources/layoutEditor.html](win-client-app/resources/layoutEditor.html) | Standalone layout editor window shell |
 | [win-client-app/resources/css/layoutEditor.css](win-client-app/resources/css/layoutEditor.css) | Standalone layout editor styling |

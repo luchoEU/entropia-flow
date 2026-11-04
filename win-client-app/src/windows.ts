@@ -7,7 +7,7 @@ import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
-import { excludeClosed, selectRestoredWindows, type OverlaySnapshot } from './overlayLifecycle';
+import { excludeClosed, launchRestoredOverlays, PendingOverlayLaunches, requestOverlaySaves, selectRestoredWindows, type OverlaySnapshot } from './overlayLifecycle';
 
 const overlaySnapshotKey = 'overlay-session';
 
@@ -29,9 +29,9 @@ type WindowData = {
     height: number;
     userSize?: { width: number; height: number };
     layoutZoom?: number;
-    definitionTargetId?: string;
-    definitionOriginPid?: number;
-    definitionOpenRequest?: string;
+    initialState?: Record<string, string>;
+    originPid?: number;
+    openRequest?: string;
 }
 
 async function layoutChanged(pid: number, layoutId: string, overlayId?: string) {
@@ -47,7 +47,7 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
     const clientSettings = savedSettings ?? await readClientSettings();
     const pending = initialData ?? (layoutId ? { layoutId, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 } : undefined);
     const launchId = pending ? crypto.randomUUID() : undefined;
-    if (pending && launchId) _pendingWindowData.set(launchId, pending);
+    if (pending && launchId) _pendingWindowData.add(launchId, pending);
     const options = withInspectorEnabled({
         title: 'Entropia Flow Client',
         icon: '/resources/img/appIcon.png',
@@ -64,13 +64,13 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
         await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
             (url, windowOptions) => Neutralino.window.create(url, windowOptions), launchId ? `/streamView.html?launch=${encodeURIComponent(launchId)}` : undefined);
     } catch (error) {
-        if (launchId) _pendingWindowData.delete(launchId);
+        if (launchId) _pendingWindowData.discard(launchId);
         throw error;
     }
 }
 
 async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number, mode?: 'chat') {
-    if (mode !== 'chat') return openGameWindow(undefined, undefined, definitionWindowData(id, requestId, originPid));
+    if (mode !== 'chat') return openGameWindow(undefined, undefined, definitionWindowData(id, requestId, originPid, originPid ? overlayForOrigin(originPid, id) : undefined));
     const settings = await readClientSettings();
     const url = layoutEditorUrl(id, requestId, originPid, mode);
     const options = withInspectorEnabled({ title: 'Layout conversation', width: 480, height: 650, minWidth: 300, minHeight: 300, center: true, hidden: false, exitProcessOnClose: true } as any, settings);
@@ -106,11 +106,9 @@ async function openSettingsWindow() {
     } as any, clientSettings)); // use any since the definition is wrong in center, x, y
 }
 
-let _initWindowData: WindowData[] = [];
-const _pendingWindowData = new Map<string, WindowData>();
+const _pendingWindowData = new PendingOverlayLaunches<WindowData>();
 async function identifyWindow(pid: number, launchId?: string) {
-    const initData = launchId ? _pendingWindowData.get(launchId) : _initWindowData.pop();
-    if (launchId) _pendingWindowData.delete(launchId);
+    const initData = launchId ? _pendingWindowData.take(launchId) : undefined;
     usedLayouts.restore(pid, initData);
     await sendInitMessageToWindow(pid, initData);
 }
@@ -128,14 +126,14 @@ async function openLastGameWindows() {
     if (snapshot?.state === 'clean' && Array.isArray(snapshot.windows)) {
         snapshot.windows = excludeClosed(snapshot.windows as (WindowData & { restorePid?: string })[], winKeys);
     }
-    _initWindowData = selectRestoredWindows(records, snapshot, Date.now()).map(({ definitionOriginPid: _oldPid, definitionOpenRequest: _oldRequest, ...window }) => window);
+    const windows = selectRestoredWindows(records, snapshot, Date.now()).map(({ originPid: _oldPid, openRequest: _oldRequest, initialState: _initialState, ...window }) => window);
     await Neutralino.storage.setData(overlaySnapshotKey, JSON.stringify({ state: 'running', windows: [] }));
     await Promise.all(winKeys.filter(key => key.startsWith(storeWindowKeyStart) || key.startsWith('overlay-closed-'))
         .map(key => Neutralino.storage.setData(key, null!)));
-    if (_initWindowData.length === 0) {
+    if (windows.length === 0) {
         await openGameWindow(clientSettings);
     } else {
-        await Promise.all(_initWindowData.map(() => openGameWindow(clientSettings)));
+        await launchRestoredOverlays(windows, window => openGameWindow(clientSettings, undefined, window));
     }
 
     // garbage collect old windows every 60 seconds
@@ -166,6 +164,16 @@ async function readOverlayRecords(keys: string[]): Promise<WindowData[]> {
 }
 
 async function snapshotOverlayWindows(): Promise<void> {
+    const recordsBeforeSave = await readOverlayRecords(await Neutralino.storage.getKeys());
+    const pids = recordsBeforeSave.map(record => (record as WindowData & { restorePid?: string }).restorePid).filter((pid): pid is string => !!pid);
+    const timedOut = await requestOverlaySaves(pids, crypto.randomUUID(), {
+        read: async key => { try { return await Neutralino.storage.getData(key); } catch { return undefined; } },
+        write: (key, value) => Neutralino.storage.setData(key, value),
+        remove: key => Neutralino.storage.setData(key, null!),
+        now: Date.now,
+        sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    });
+    if (timedOut.length) console.warn('Some overlay windows did not confirm saving their positions.');
     const records = await readOverlayRecords(await Neutralino.storage.getKeys());
     const windows = selectRestoredWindows(records, { state: 'clean', windows: records }, Date.now());
     await Neutralino.storage.setData(overlaySnapshotKey, JSON.stringify({ state: 'clean', windows }));

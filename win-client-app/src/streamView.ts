@@ -2,7 +2,8 @@ import { STORE_INIT, STORE_OCR, STORE_SCREENS, STORE_SETTINGS, STORE_STREAM } fr
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, closeOverlay, standaloneAccountChanged, updateLiveStatus } from "./render";
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, closeOverlay, saveOverlayPosition, standaloneAccountChanged, updateLiveStatus } from "./render";
+import { respondToOverlaySave } from './overlayLifecycle';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { interpolate } from "./utils";
 import { readClientSettings } from "./clientSettings";
@@ -13,6 +14,19 @@ Neutralino.init();
 initMacMenu(false);
 if (NL_OS === 'Darwin') Neutralino.events.on('windowClose', () => { void closeOverlay(true).catch(error => console.error('Could not close overlay', error)); });
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
+let savingForShutdown = false;
+async function respondToSaveRequest(): Promise<void> {
+    if (savingForShutdown) return;
+    savingForShutdown = true;
+    try {
+        await respondToOverlaySave(String(NL_PID), {
+            read: async key => { try { return await Neutralino.storage.getData(key); } catch { return undefined; } },
+            write: (key, value) => Neutralino.storage.setData(key, value),
+            remove: key => Neutralino.storage.setData(key, null!),
+        }, saveOverlayPosition);
+    } catch (error) { console.warn('Could not save overlay position', error); }
+    finally { savingForShutdown = false; }
+}
 Neutralino.events.on('ready', () => {
     void readClientSettings().then(settings => {
         const standalone = settings.operatingMode === 'standalone';
@@ -28,8 +42,9 @@ Neutralino.events.on('ready', () => {
     _intervalIds.push(receiveUpdates(STORE_OCR, 200, ocrResult));
     _intervalIds.push(receiveUpdates('standalone-account', 100, standaloneAccountChanged));
     _intervalIds.push(setInterval(updateLiveStatus, 200));
+    _intervalIds.push(setInterval(() => { void respondToSaveRequest(); }, 250));
 });
-Mouse.init();
+Mouse.init(() => { void saveOverlayPosition().catch(error => console.warn('Could not save overlay position', error)); });
 
 window.addEventListener('beforeunload', () => {
     stopLayoutTiming();

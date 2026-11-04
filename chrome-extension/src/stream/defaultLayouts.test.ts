@@ -7,13 +7,32 @@ import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
 
 describe('default stream layouts', () => {
+    it('shows variable metadata in a reflowing five-column layout', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.variables']
+        const inputs = { streamVariables: { avatar: 'Trader' }, streamVariableMetadata: { avatar: { source: 'account', description: 'Avatar name' } }, variablesSearch: '' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, inputs).map(v => [v.name, v.value]))
+        const html = renderHtmlTemplate(layout.htmlTemplate!, data)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.resizeMode).toBe('reflow')
+        expect(html).toContain('<th>Source</th><th>Name</th><th>Value</th><th>Schema</th><th>Description</th>')
+        expect(data.filteredVariableRows).toEqual([expect.objectContaining({ source: 'account', name: 'avatar', value: 'Trader', schema: 'string', description: 'Avatar name' })])
+        expect(layout.cssTemplate).not.toMatch(/width:\s*580px|max-height:\s*400px/)
+    })
     it('retains the common data dependency for exact legacy Variables copies', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const legacy = '<div class="variables" data-search-scope><div class="variables-header"><b>Variables</b><input type="search" placeholder="Search variables or values" aria-label="Search variables" data-search-input></div><div class="variables-list"><table><thead><tr><th>Variable</th><th>Value</th></tr></thead><tbody>{{#variableRows}}<tr data-search-row><td>{{name}}</td><td>{{value}}</td></tr>{{/variableRows}}</tbody></table></div></div>'
         const current = createInitialStreamState().layouts['entropiaflow.variables']
-        const copy = { ...current, htmlTemplate: legacy, readonly: false }
+        const copy = { ...current, htmlTemplate: legacy, readonly: false, builtinDataSources: undefined }
         // ============================================================================
         // ACT
         // ============================================================================
@@ -91,11 +110,11 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(all.filteredVariableRows).toEqual([
+        expect((all.filteredVariableRows as any[]).map(({ name, value }) => ({ name, value }))).toEqual([
             { name: 'avatar', value: 'Trader' }, { name: 'empty', value: 'null' }, { name: 'flag', value: 'false' },
             { name: 'nested', value: '{"item":"Ore"}' }, { name: 'zebra', value: '0' },
         ])
-        expect(filtered.filteredVariableRows).toEqual([{ name: 'nested', value: '{"item":"Ore"}' }])
+        expect(filtered.filteredVariableRows).toEqual([expect.objectContaining({ name: 'nested', value: '{"item":"Ore"}' })])
         expect(calculate('missing').filteredVariableRows).toEqual([])
     })
     it('uses the same text styling for both hunting refresh labels', () => {

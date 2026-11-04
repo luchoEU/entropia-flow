@@ -24,6 +24,22 @@ import { computeEnrichedItems } from '../../view/application/helpers/traderEnric
 import { sortOwnedItems } from '../../view/application/helpers/trader';
 import { SORT_VALUE_DESCENDING } from '../../view/application/helpers/inventory.sort';
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY } from '../../stream/traderFavorites';
+import { highlightOverviewCode, overviewRows, type OverviewCode } from '../../stream/overviewVariables';
+
+/** A variable containing its own overview row cannot have a finite full copy. */
+function containsRecursiveOverviewRow(value: unknown, name: string, marker: string): boolean {
+    const seen = new WeakSet<object>()
+    const pending: unknown[] = [value]
+    while (pending.length) {
+        const current = pending.pop()
+        if (!current || typeof current !== 'object' || seen.has(current)) continue
+        seen.add(current)
+        const item = current as Record<string, unknown>
+        if (item[marker] === true && item.name === name && typeof item.copyValue === 'string') return true
+        pending.push(...Object.values(item))
+    }
+    return false
+}
 
 /** Yield only after a work budget, without relying on background-clamped timers. */
 function yieldToEvents(): Promise<void> {
@@ -76,6 +92,9 @@ class StreamDataBuilder {
     private _overviewLayouts = new Set<string>()
     private _previewLayouts: string[] = []
     private _includePreviewLayouts = false
+    private _layoutSnapshots: Record<string, any> = {}
+    private _highlightedSources = new Map<string, { source: string; highlighted: OverviewCode }>()
+    private readonly _overviewMetadataMarker = `__layoutOverview_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`
     public sendClientData?: (data: any) => Promise<void>
     public timing?: (stage: string, duration: number) => void
     public profileLayoutFunctionsUntil = 0
@@ -384,6 +403,23 @@ class StreamDataBuilder {
     }
 
     private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>, signal = this.signal): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[], layoutVariables: Record<string, StreamStateVariable[]> }> {
+        // A layout may request snapshots of other layouts without depending on a
+        // particular built-in layout or opening an overlay for each target.
+        const subscribed = new Set<string>()
+        if (requestedLayouts) {
+            const expanded = new Set(requestedLayouts)
+            const include = (layout: StreamSavedLayout, state: Record<string, any>) => {
+                if (!layout.builtinDataSources?.includes('layoutCatalog')) return
+                const ids = Array.isArray(state.layoutSnapshotIds) ? state.layoutSnapshotIds : [state.layoutSnapshotIds]
+                for (const id of ids) if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(layouts, id)) { expanded.add(id); subscribed.add(id) }
+            }
+            for (const [id, layout] of Object.entries(layouts)) if (expanded.has(id)) include(layout, layout.state ?? {})
+            for (const [id, overlay] of Object.entries(this._overlayInstances)) {
+                const layout = layouts[overlay.definitionId]
+                if (this._activeOverlays.has(id) && layout && expanded.has(overlay.definitionId)) include(layout, overlay.state)
+            }
+            requestedLayouts = expanded
+        }
         const vars = Object.values(variables.single).flat();
         const data = Object.fromEntries(vars.filter(v => !v.isImage).map(v => [v.name, v.value]));
         const sharedImages = Object.fromEntries(Object.entries(variables.single).filter(([source]) => source !== 'layout').flatMap(([, entries]) => entries.filter(v => v.isImage).map(v => [v.name, v.value])));
@@ -459,6 +495,19 @@ class StreamDataBuilder {
             ...(value && typeof value === 'object' && !Array.isArray(value)
                 ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested, moduleId: id })) : [])
         ]);
+        const streamVariableMetadata: Record<string, { source: string; description: string }> = {};
+        for (const [source, entries] of Object.entries(variables.single)) {
+            if (source === 'formula' || source === 'layout') continue;
+            for (const entry of entries) {
+                if (entry.isImage) continue;
+                const previous = streamVariableMetadata[entry.name];
+                streamVariableMetadata[entry.name] = { source: previous && previous.source !== source ? 'unknown' : source || 'unknown', description: previous && previous.source !== source ? '' : entry.description ?? '' };
+            }
+        }
+        for (const id of Object.keys(moduleResults.outputs)) {
+            const previous = streamVariableMetadata[id];
+            streamVariableMetadata[id] = { source: previous ? 'unknown' : `module:${id}`, description: '' };
+        }
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
         const refreshResults = new Map<string, { key: string; variables: StreamStateVariable[] }>()
         let rows: { name: string; value: string }[] | undefined
@@ -470,6 +519,25 @@ class StreamDataBuilder {
             const definition = layouts[overlay.definitionId];
             if (definition) work.push([`overlay:${overlayId}`, { ...definition, state: overlay.state, backgroundType: overlay.backgroundType }, overlay.definitionId]);
         }
+        // Producers run before consumers so subscriptions see current data;
+        // self-inspection uses the last completed snapshot.
+        work.sort((a, b) => Number(!!a[1].builtinDataSources?.includes('layoutCatalog')) - Number(!!b[1].builtinDataSources?.includes('layoutCatalog')))
+        const useCatalog = work.some(([, layout, definitionId]) => layout.builtinDataSources?.includes('layoutCatalog') && (!requestedLayouts || requestedLayouts.has(definitionId)))
+        const catalog = useCatalog ? Object.entries(layouts).map(([id, layout]) => {
+            const source = JSON.stringify([layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate])
+            let cached = this._highlightedSources.get(id)
+            if (!cached || cached.source !== source) { cached = { source, highlighted: highlightOverviewCode(layout) }; this._highlightedSources.set(id, cached) }
+            return { id, name: layout.name, author: layout.author, description: layout.description, lastModified: layout.lastModified, readonly: !!layout.readonly, resizeMode: layout.resizeMode ?? 'scale', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '', cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], highlightedSource: cached.highlighted }
+        }) : []
+        if (useCatalog) for (const id of this._highlightedSources.keys()) if (!Object.prototype.hasOwnProperty.call(layouts, id)) this._highlightedSources.delete(id)
+        if (!requestedLayouts && useCatalog) for (const [, layout] of work) {
+            if (!layout.builtinDataSources?.includes('layoutCatalog')) continue
+            const ids = Array.isArray(layout.state?.layoutSnapshotIds) ? layout.state!.layoutSnapshotIds : [layout.state?.layoutSnapshotIds]
+            for (const id of ids) if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(layouts, id)) subscribed.add(id)
+        }
+        const snapshotKeys = new Set(subscribed)
+        for (const [id, overlay] of Object.entries(this._overlayInstances)) if (this._activeOverlays.has(id) && subscribed.has(overlay.definitionId)) snapshotKeys.add(`overlay:${id}`)
+        const snapshots: Record<string, any> = useCatalog ? Object.fromEntries(Object.entries(this._layoutSnapshots).filter(([id]) => snapshotKeys.has(id))) : {}
         for (const [id, layout, definitionId] of work) {
             this.throwIfCancelled(signal)
             const currentIndex = layoutIndex++
@@ -486,7 +554,8 @@ class StreamDataBuilder {
             const needsRows = usesCommonVariables(definitionId, layout, layouts['entropiaflow.variables'])
                 && (showingLayoutId === id || id === validatingId || requestedLayouts?.has(definitionId) || this._builderState.usedLayouts?.includes(definitionId) || this._overviewLayouts.has(definitionId));
             if (needsRows) rows ??= commonVariableRows(commonData);
-            const backComputed = computeFormulas({ ...commonData, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: commonData } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
+            const hasCatalog = !!layout.builtinDataSources?.includes('layoutCatalog')
+            const backComputed = computeFormulas({ ...commonData, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: commonData } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariableMetadata') ? { streamVariableMetadata } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutStarted = performance.now()
@@ -523,14 +592,32 @@ class StreamDataBuilder {
                 layoutObj.variableRows = rows;
             }
             if (needsRows && !Object.prototype.hasOwnProperty.call(layoutObj, 'streamVariables')) layoutObj.streamVariables = backComputed.streamVariables;
+            if (needsRows && !Object.prototype.hasOwnProperty.call(layoutObj, 'streamVariableMetadata')) layoutObj.streamVariableMetadata = backComputed.streamVariableMetadata;
             const imageConflict = namespaceConflict || layoutVariables.some(v => v.name === 'image');
             layoutObj.img = imageAssets;
             if (!imageConflict) layoutObj.image = imageAssets;
             else layoutObj.__imageNamespaceError = 'The name image is already used. Rename that value to use image.name; img.name remains available.';
+            if (hasCatalog) { layoutObj.layoutCatalog = catalog as any; layoutObj.layoutSnapshots = snapshots as any; }
             layoutTuple.push([id, layoutVariables, layoutObj]);
+            if (useCatalog && snapshotKeys.has(id)) {
+                const snapshotData: Record<string, any> = { ...backComputed, ...layoutObj };
+                // Catalogs are inputs, not a nested copy of every prior catalog.
+                delete snapshotData.layoutCatalog; delete snapshotData.layoutSnapshots;
+                const inputs = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula').flatMap(([source, entries]) => entries.filter(v => !v.isImage).map(v => ({ source, name: v.name, value: snapshotData[v.name], description: v.description })));
+                const locals = layoutVariables.map(v => ({ source: 'local', name: v.name, value: v.value, description: v.description }));
+                const snapshotVariables = [...inputs, ...sharedFormulaVariables.map(v => ({ source: v.moduleId ? `module:${v.moduleId}` : 'local', name: v.name, value: v.value, description: v.description })), ...locals];
+                const recursiveNames = new Set(layoutVariables.filter(v => containsRecursiveOverviewRow(v.value, v.name, this._overviewMetadataMarker)).map(v => v.name));
+                const referencedVariables = overviewRows(layout, snapshotData, snapshotVariables, state).map(row => ({
+                    ...row, [this._overviewMetadataMarker]: true,
+                    ...(row.source === 'local' && recursiveNames.has(row.name) && row.copyValue && row.copyValue.length > 2048
+                        ? { copyValue: `${row.copyValue.slice(0, 2048)}…`, copyValueTruncated: true } : {}),
+                }));
+                snapshots[id] = { definitionId, data: snapshotData, variables: snapshotVariables, referencedVariables, state };
+            }
             this.trace('layout', 'complete', currentIndex)
         }
         const layoutData: Record<string, StreamRenderObject> = Object.fromEntries(layoutTuple.map(([id,, obj]) => [id, obj]));
+        if (useCatalog) { this.throwIfCancelled(signal); this._layoutSnapshots = snapshots; }
         const renderData: StreamRenderData = { commonData, layoutData, layouts: layoutsToRender };
 
         let formulaVariables: StreamStateVariable[] | undefined = undefined;

@@ -1,136 +1,141 @@
 import { describe, expect, it } from 'bun:test';
 import { JSDOM } from '../../chrome-extension/node_modules/jsdom';
 import Mustache from '../../chrome-extension/node_modules/mustache';
-import { buildDefinitionData, definitionContentLayout, definitionSystemLayout } from './definitionLayout';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
+import { definitionSystemLayout } from './definitionLayout';
 
-const puppeteer = require('../../chrome-extension/node_modules/puppeteer');
-const bundle = resolve(import.meta.dir, '../resources/stream/clientStream.js');
-let browserAvailable = false;
-try { browserAvailable = existsSync(puppeteer.executablePath()) && existsSync(bundle); } catch { /* Browser is optional. */ }
+function calculate(context: Record<string, unknown>) {
+    return Object.fromEntries(executeLayoutJavaScript(definitionSystemLayout().formulaJavaScript, context).map(item => [item.name, item.value])) as any;
+}
 
-describe('Definition system layout', () => {
-    (browserAvailable ? it : it.skip)('renders and selects a target through the ordinary layout renderer', async () => {
+describe('Layout Definition', () => {
+    it('lists targets and uses ordinary overlay state for selection', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const browser = await puppeteer.launch({ headless: true });
-        try {
-            const page = await browser.newPage();
-            await page.setRequestInterception(true);
-            page.on('request', (request: any) => request.respond(request.url().endsWith('/clientStream.js')
-                ? { status: 200, contentType: 'application/javascript', body: readFileSync(bundle) }
-                : { status: 200, contentType: 'text/html', body: '<div id="stream"></div><script src="/clientStream.js"></script>' }));
-            await page.goto('http://definition.test/');
-            const data = buildDefinitionData([], undefined, undefined, { choosing: true, targets: [{ id: 'hunt', name: 'Hunting' }] });
-            // ============================================================================
-            // ACT
-            // ============================================================================
-            await page.evaluate(async ({ layout, data }: any) => {
-                (window as any).actions = [];
-                await (window as any).ClientStream.render({ viewId: 'entropiaflow.layout-definition', layout, data }, (action: string) => (window as any).actions.push(action), 1, { width: 1, height: 1 }, undefined, { width: 500, height: 400 });
-            }, { layout: definitionSystemLayout(), data });
-            await page.click('[data-click="definition:target:0"]');
-            // ============================================================================
-            // ASSERT
-            // ============================================================================
-            expect(await page.$eval('#stream', (node: Element) => node.textContent)).toContain('Hunting');
-            expect(await page.evaluate(() => (window as any).actions)).toContain('definition:target:0');
-            expect(await page.$('iframe')).toBeNull();
-        } finally { await browser.close(); }
-    }, 30000);
-    it('shows the chooser directly in the normal layout template', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const data = buildDefinitionData([], undefined, undefined, { choosing: true, targets: [{ id: 'hunt', name: 'Hunting' }] });
-        const oldTemplate = '<div data-definition-layout class="definition-layout"><div data-definition-frame></div></div>';
+        const input = { layoutCatalog: [{ id: 'hunt', name: 'Hunting' }], layoutSnapshots: {} };
         // ============================================================================
         // ACT
         // ============================================================================
-        const oldView = new JSDOM(Mustache.render(oldTemplate, data));
-        const view = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, data));
+        const data = calculate(input);
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, data)).window.document;
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(oldView.window.document.body.textContent).not.toContain('Hunting');
-        expect(view.window.document.body.textContent).toContain('Hunting');
-        expect(view.window.document.querySelector('[data-click="definition:target:0"]')).not.toBeNull();
-        expect(view.window.document.querySelector('iframe,[data-definition-frame]')).toBeNull();
-    });
-    it('offers a target chooser before a definition is selected', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const state = { choosing: true, targets: [{ id: 'one', name: 'Hunting' }, { id: 'two', name: 'Loot' }] };
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const dom = new JSDOM(Mustache.render(definitionContentLayout().htmlTemplate, buildDefinitionData([], undefined, undefined, state)));
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(dom.window.document.querySelector('[data-click="definition:target:0"]')?.textContent).toBe('Hunting');
-        expect(dom.window.document.querySelector('[data-click="definition:target:1"]')?.textContent).toBe('Loot');
-        expect(dom.window.document.querySelector('[data-click="definition:overlay"]')).toBeNull();
-    });
-    it('filters and sorts rows while keeping copy actions tied to the original row', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const rows = [{ source: 'local', name: 'Zebra', value: 'one', description: '' }, { source: 'local', name: 'Alpha', value: 'two', description: '' }];
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const data = buildDefinitionData(rows, undefined, { images: [], information: { name: 'Test', editable: false, description: '', author: '', lastModified: '', roles: '', dependencies: '' } }, { filter: 'local', expanded: { variables: true } });
-        const dom = new JSDOM(Mustache.render(definitionContentLayout().htmlTemplate, data));
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        const rendered = [...dom.window.document.querySelectorAll('tbody tr')];
-        expect(rendered.map(row => row.children[1].textContent)).toEqual(['Alpha', 'Zebra']);
-        expect(rendered[0].querySelector('button')?.getAttribute('data-click')).toBe('definition:copy:1');
-        expect(rows[0].name).toBe('Zebra');
+        expect(definitionSystemLayout().builtinDataSources).toEqual(['layoutCatalog']);
+        expect(document.querySelector('[data-state-key="layoutSnapshotIds"]')?.getAttribute('data-state-value')).toBe('hunt');
+        expect(document.body.textContent).toContain('Hunting');
+        expect(document.querySelector('iframe')).toBeNull();
     });
 
-    it('escapes inspected content and protects read-only controls', () => {
+    it('returns sections as regular calculated variables and displays them when self-inspecting', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const content = { information: { name: '<img src=x onerror=alert(1)>', editable: false, description: 'Test', author: 'A', lastModified: 'Today', roles: '', dependencies: '' }, images: [{ name: 'Unsafe', value: 'javascript:alert(1)' }] };
-        const state = { readonly: true, expanded: { information: true, images: true } };
+        const layout = definitionSystemLayout();
+        const first = calculate({ layoutCatalog: [{ ...layout, id: 'definition' }], layoutSnapshots: {}, layoutSnapshotIds: 'definition' });
+        const snapshots = { definition: { data: first, variables: [{ source: 'local', name: 'sections', value: first.sections }] } };
         // ============================================================================
         // ACT
         // ============================================================================
-        const dom = new JSDOM(Mustache.render(definitionContentLayout().htmlTemplate, buildDefinitionData([], undefined, content, state)));
+        const second = calculate({ layoutCatalog: [{ ...layout, id: 'definition' }], layoutSnapshots: snapshots, layoutSnapshotIds: 'definition', definitionSection_variables: '1' });
+        const document = new JSDOM(Mustache.render(layout.htmlTemplate, second)).window.document;
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(dom.window.document.body.textContent).toContain('<img src=x onerror=alert(1)>');
-        expect(dom.window.document.querySelector('img')).toBeNull();
-        expect(dom.window.document.querySelector('[data-click="definition:trash"]')).toBeNull();
-        expect(dom.window.document.querySelector('[data-click="definition:edit-name"]')).toBeNull();
+        expect(Array.isArray(first.sections)).toBe(true);
+        expect(document.querySelector('tbody')?.textContent).toContain('sections');
+        expect(document.querySelector('[data-stream-action="copy"]')).not.toBeNull();
     });
 
-    it('keeps separate window filters, expansion and editable name drafts', () => {
+    it('retains independent per-overlay filters and protects read-only layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const rows = [{ source: 'local', name: 'First', value: 'one', description: '' }, { source: 'local', name: 'Second', value: 'two', description: '' }];
-        const content = { information: { name: 'Original', editable: true, description: '', author: '', lastModified: '', roles: '', dependencies: '' }, images: [] };
+        const target = { id: 'a', name: '<Test>', readonly: true, formulaJavaScript: 'return { First: 1, Second: 2 };' };
+        const snapshots = { a: { variables: [{ source: 'local', name: 'First', value: 1 }, { source: 'local', name: 'Second', value: 2 }] } };
+        const common = { layoutCatalog: [target], layoutSnapshots: snapshots, layoutSnapshotIds: 'a', definitionSection_variables: '1' };
         // ============================================================================
         // ACT
         // ============================================================================
-        const first = new JSDOM(Mustache.render(definitionContentLayout().htmlTemplate, buildDefinitionData(rows, undefined, content, { filter: 'First', editingName: true, nameDraft: 'Draft', expanded: { information: true, variables: true } })));
-        const second = new JSDOM(Mustache.render(definitionContentLayout().htmlTemplate, buildDefinitionData(rows, undefined, content, { filter: 'Second', expanded: { variables: true } })));
+        const first = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate({ ...common, definitionFilter: 'First' }))).window.document;
+        const second = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate({ ...common, definitionFilter: 'Second' }))).window.document;
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(first.window.document.querySelector('input[aria-label="Layout name"]')?.getAttribute('value')).toBe('Draft');
-        expect(first.window.document.querySelector('tbody')?.textContent).toContain('First');
-        expect(first.window.document.querySelector('tbody')?.textContent).not.toContain('Second');
-        expect(second.window.document.querySelector('tbody')?.textContent).toContain('Second');
-        expect(second.window.document.querySelector('input[aria-label="Layout name"]')).toBeNull();
+        expect(first.querySelector('tbody')?.textContent).toContain('First');
+        expect(first.querySelector('tbody')?.textContent).not.toContain('Second');
+        expect(second.querySelector('tbody')?.textContent).toContain('Second');
+        expect(first.querySelector('[data-stream-action="layout-delete"]')).toBeNull();
+    });
+
+    it('does not show an unrelated originating overlay after changing target', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], layoutSnapshotIds: 'b', layoutSnapshotKey: 'overlay:one', definitionSection_variables: '1',
+            layoutSnapshots: { 'overlay:one': { definitionId: 'a', variables: [{ source: 'local', name: 'oldValue', value: 1 }] }, b: { definitionId: 'b', variables: [{ source: 'local', name: 'newValue', value: 2 }] } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(document.querySelector('tbody')?.textContent).toContain('newValue');
+        expect(document.querySelector('tbody')?.textContent).not.toContain('oldValue');
+        expect(document.body.textContent).toContain('No associated overlay');
+    });
+
+    it('identifies a matching associated overlay and requests close only after deletion succeeds', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'A', readonly: false }], layoutSnapshotIds: 'a', layoutSnapshotKey: 'overlay:one', definitionSection_variables: '1',
+            layoutSnapshots: { 'overlay:one': { definitionId: 'a', state: {}, variables: [] } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(document.body.textContent).toContain('Values from the associated overlay.');
+        expect(document.querySelector('[data-stream-action="layout-delete"]')?.getAttribute('data-action-close-on-success')).toBe('true');
+    });
+
+    it('renders shared source highlighting and sorts referenced roots', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'A', highlightedSource: { javascript: '<span class="token keyword">return</span> 1' } }], layoutSnapshotIds: 'a', definitionSection_variables: '1', definitionSection_javascript: '1', definitionSort: 'name', definitionAscending: '0',
+            layoutSnapshots: { a: { referencedVariables: [{ source: 'local', name: 'Alpha', value: '1', copyValue: '1', description: '' }, { source: 'local', name: 'Zebra', value: '2', copyValue: '2', description: '' }] } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([...document.querySelectorAll('tbody tr')].map(row => row.children[1].textContent)).toEqual(['Zebra', 'Alpha']);
+        expect(document.querySelector('code .token.keyword')?.textContent).toBe('return');
+        expect(document.querySelector('[data-click="set:definitionSort=name;set:definitionAscending=1"]')).not.toBeNull();
+    });
+
+    it('indicates when a recursive value cannot be copied in full', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'A' }], layoutSnapshotIds: 'a', definitionSection_variables: '1',
+            layoutSnapshots: { a: { referencedVariables: [{ source: 'local', name: 'sections', value: 'bounded…', copyValue: 'bounded…', copyValueTruncated: true, description: '' }] } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(document.querySelector('tbody')?.textContent).toContain('Copy is truncated.');
+        expect(document.querySelector('[data-stream-action="copy"]')?.getAttribute('data-action-value')).toBe('bounded…');
     });
 });

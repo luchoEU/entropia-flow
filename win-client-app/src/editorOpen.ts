@@ -8,12 +8,12 @@ interface EditorOpenApi {
 const DEFINITION_LAYOUT_ID = 'entropiaflow.layout-definition';
 
 /** Initial state for an independent overlay inspecting a particular definition. */
-function definitionWindowData(id: string, requestId?: string, originPid?: number) {
+function definitionWindowData(id: string, requestId?: string, originPid?: number, originOverlayId?: string) {
     return {
         layoutId: DEFINITION_LAYOUT_ID, minimized: false, time: Date.now(), x: 100, y: 100, width: 800, height: 650,
-        definitionTargetId: id,
-        ...(requestId ? { definitionOpenRequest: requestId } : {}),
-        ...(Number.isSafeInteger(originPid) && originPid! > 0 ? { definitionOriginPid: originPid } : {}),
+        initialState: { layoutSnapshotIds: id, ...(originOverlayId ? { layoutSnapshotKey: `overlay:${originOverlayId}` } : {}) },
+        ...(requestId ? { openRequest: requestId } : {}),
+        ...(Number.isSafeInteger(originPid) && originPid! > 0 ? { originPid } : {}),
     };
 }
 

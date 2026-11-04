@@ -1,6 +1,41 @@
 import { createOverviewTable, highlightOverviewCode, overviewRows, overviewJavaScriptUsage } from './overviewVariables'
 
 describe('overview variables', () => {
+    it('labels missing sources and identifies declared built-in inputs', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { builtinDataSources: ['layoutCatalog'], formulaJavaScript: 'return { count: layoutCatalog.length, selected: layoutSnapshots, other: missingInput, item: unlabelled };' } as any
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, {}, [{ name: 'unlabelled', source: '', value: 1 }])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'layoutCatalog', source: 'builtin:layoutCatalog' }),
+            expect.objectContaining({ name: 'layoutSnapshots', source: 'builtin:layoutCatalog' }),
+            expect.objectContaining({ name: 'missingInput', source: 'unknown', value: 'Unavailable' }),
+            expect.objectContaining({ name: 'unlabelled', source: 'unknown', value: '1' }),
+        ]))
+        expect(rows.every(row => !!row.source)).toBe(true)
+    })
+
+    it('identifies state keys declared by ordinary layout controls', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { htmlTemplate: '<button data-state-key="selected" data-state-value="x"></button>{{selected}}' } as any
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, {}, [])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'selected', source: 'local', value: 'Unavailable' })]))
+    })
     it('shows available metadata and nested or missing template references', () => {
         // ============================================================================
         // ARRANGE

@@ -15,6 +15,7 @@ import { validateFormulaJavaScript } from '../../chrome-extension/src/view/servi
 import { DESIGN_LAYOUT_ID, designSystemLayout } from './menuLayout';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import { definitionSystemLayout } from './definitionLayout';
+import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
 import { initializeTraderModule } from '../../chrome-extension/src/stream/defaultFormulaModules';
 
 const FAVORITES_KEY = 'jotai-v1-favorites';
@@ -105,15 +106,19 @@ class StandaloneStreamStorage {
             for (const [id, builtin] of Object.entries(defaults.layouts)) {
                 const saved = existing.layouts[id];
                 if (!saved?.readonly) continue;
-                existing.layouts[id] = { ...saved, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
-                    formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies };
+                existing.layouts[id] = { ...saved, resizeMode: builtin.resizeMode ?? saved.resizeMode, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
+                    formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources };
             }
-            // Copies made with the former frame-only template need its replacement too.
+            // Upgrade unmodified copies of earlier built-in Definition templates.
             for (const layout of Object.values(existing.layouts) as StreamSavedLayout[]) {
-                if (layout.htmlTemplate === '<div data-definition-layout class="definition-layout"><div data-definition-frame></div></div>') {
+                const oldFrame = layout.htmlTemplate === '<div data-definition-layout class="definition-layout"><div data-definition-frame></div></div>' && layout.cssTemplate === '.definition-layout,[data-definition-frame]{width:100%;height:100%;min-width:350px;min-height:300px} [data-definition-frame] iframe{width:100%;height:100%;border:0;display:block}' && !layout.formulaJavaScript;
+                const oldTemplate = layout.htmlTemplate === legacyDefinitionTemplate.htmlTemplate && layout.cssTemplate === legacyDefinitionTemplate.cssTemplate && !layout.formulaJavaScript;
+                if (oldFrame || oldTemplate) {
                     const replacement = definitionSystemLayout();
                     layout.htmlTemplate = replacement.htmlTemplate;
                     layout.cssTemplate = replacement.cssTemplate;
+                    layout.formulaJavaScript = replacement.formulaJavaScript;
+                    layout.builtinDataSources = replacement.builtinDataSources;
                 }
             }
             for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
@@ -174,7 +179,7 @@ class StandaloneStreamStorage {
         if (data.resizeMode !== undefined && data.resizeMode !== 'scale' && data.resizeMode !== 'reflow') throw new Error('Invalid resize mode');
         for (const list of [data.roles, data.dependencies, data.favoriteRoles]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
         for (const flag of [data.readonly, data.stared]) if (flag !== undefined && typeof flag !== 'boolean') throw new Error('Invalid layout flag');
-        if (data.builtinDataSources !== undefined && (!Array.isArray(data.builtinDataSources) || data.builtinDataSources.some(item => item !== 'commonVariables'))) throw new Error('Invalid built-in data source');
+        if (data.builtinDataSources !== undefined && (!Array.isArray(data.builtinDataSources) || data.builtinDataSources.some(item => item !== 'commonVariables' && item !== 'layoutCatalog'))) throw new Error('Invalid built-in data source');
         for (const list of [data.images]) if (list !== undefined && (!Array.isArray(list) || list.some(item => !item || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error('Invalid layout variables');
         if (data.htmlTemplate !== undefined) getUsedVariablesInTemplate(data.htmlTemplate);
         if (data.cssTemplate !== undefined) { getUsedVariablesInTemplate(data.cssTemplate); validateCss(data.cssTemplate); }

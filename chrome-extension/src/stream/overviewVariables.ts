@@ -27,6 +27,13 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
             const key = element.getAttribute('data-state-input')?.trim() ?? '';
             if (/^[A-Za-z_$][\w$]*$/.test(key)) clickState.add(key);
         }
+        for (const element of Array.from(template.content.querySelectorAll('[data-state-key], [data-state-clear]'))) {
+            const names = [element.getAttribute('data-state-key') ?? '', ...(element.getAttribute('data-state-clear') ?? '').split(',')];
+            for (const name of names) {
+                const key = name.trim();
+                if (/^[A-Za-z_$][\w$]*$/.test(key)) clickState.add(key);
+            }
+        }
         for (const element of Array.from(template.content.querySelectorAll('[data-click]'))) {
             const action = element.getAttribute('data-click')?.trim() ?? '';
             if (!action.startsWith('set:')) continue;
@@ -85,9 +92,11 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
     }
     const rows: OverviewRow[] = [];
     for (const v of roots) {
-        if ((v.source !== 'local' && !referenced.has(v.name)) || rows.some(row => row.name === v.name && row.source === v.source)) continue;
-        rows.push({ source: v.source, name: v.name, value: format(v.value), description: v.description ?? '', formula: v.formula, copyValue: format(v.value, false) });
+        const source = v.source || 'unknown';
+        if ((source !== 'local' && !referenced.has(v.name)) || rows.some(row => row.name === v.name && row.source === source)) continue;
+        rows.push({ source, name: v.name, value: format(v.value), description: v.description ?? '', formula: v.formula, copyValue: format(v.value, false) });
     }
+    for (const name of Object.keys(overlayState ?? {})) if (referenced.has(name)) clickState.add(name);
     for (const name of clickState) {
         const value = overlayState && Object.prototype.hasOwnProperty.call(overlayState, name) ? overlayState[name] : undefined;
         const existing = rows.find(row => row.name === name && row.source === 'local');
@@ -98,7 +107,9 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
         if (rows.some(row => row.name === name)) continue;
         const image = (name === 'image' || name === 'img') && variables.some(v => v.source === 'image' && v.name.startsWith(`${name}.`));
         const value = data?.[name];
-        rows.push({ source: image && value !== undefined ? 'image' : '', name, value: format(value), description: '', copyValue: format(value, false) });
+        const builtin = layout.builtinDataSources?.includes('layoutCatalog') && (name === 'layoutCatalog' || name === 'layoutSnapshots') ? 'builtin:layoutCatalog'
+            : layout.builtinDataSources?.includes('commonVariables') && (name === 'streamVariables' || name === 'streamVariableMetadata' || name === 'variableRows') ? 'builtin:commonVariables' : undefined;
+        rows.push({ source: image && value !== undefined ? 'image' : builtin ?? 'unknown', name, value: format(value), description: '', copyValue: format(value, false) });
     }
     return rows;
 }

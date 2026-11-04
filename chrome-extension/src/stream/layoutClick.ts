@@ -1,5 +1,5 @@
 /** Bind one delegated handler so nested actions and repeated renders dispatch once. */
-export type LayoutStreamAction = { type: string; name: string; value?: string; unit?: string }
+export type LayoutStreamAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean }
 
 type ActionOptions = { valueState?: string; unitState?: string; guardState?: string; clearState?: string }
 const pending = new WeakMap<HTMLElement, Map<string, unknown>>()
@@ -13,11 +13,23 @@ function remember(root: HTMLElement, key: string, value: unknown): void {
 export function pendingLayoutValue(root: HTMLElement, key: string): unknown { return pending.get(root)?.get(key) }
 export function layoutStateRevision(root: HTMLElement, key: string): number { return revisions.get(root)?.get(key) ?? 0 }
 export function resetPendingLayoutState(root: HTMLElement): void { pending.delete(root); revisions.delete(root) }
+
+/** Restore focus only when the previously focused grouped control was replaced. */
+export function restoreReplacementFocus(root: HTMLElement, previous: HTMLElement | null): void {
+    const group = previous?.dataset.focusGroup
+    if (!group || root.contains(previous)) return
+    const current = root.ownerDocument.activeElement
+    if (current && current !== root.ownerDocument.body && current !== root.ownerDocument.documentElement) return
+    const replacement = Array.from(root.querySelectorAll<HTMLElement>('[data-focus-group]'))
+        .find(element => element.dataset.focusGroup === group && !(element as HTMLButtonElement).disabled)
+    replacement?.focus()
+}
+
 export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) => void, action?: (action: LayoutStreamAction, options?: ActionOptions) => void): void {
     const invoke = (element: HTMLElement, type: string, value?: string) => {
         if (!action) return
-        const { actionName, actionValue, actionUnit, actionValueState, actionUnitState, actionGuardState, actionClearState } = element.dataset
-        const payload = { type, name: actionName ?? '', ...((value ?? actionValue) !== undefined ? { value: value ?? actionValue } : {}), ...(actionUnit !== undefined ? { unit: actionUnit } : {}) }
+        const { actionName, actionValue, actionUnit, actionValueState, actionUnitState, actionGuardState, actionClearState, actionCloseOnSuccess } = element.dataset
+        const payload = { type, name: actionName ?? '', ...((value ?? actionValue) !== undefined ? { value: value ?? actionValue } : {}), ...(actionUnit !== undefined ? { unit: actionUnit } : {}), ...(actionCloseOnSuccess === 'true' ? { closeOnSuccess: true } : {}) }
         const valueState = actionValueState ?? (value !== undefined ? element.dataset.stateInput : undefined)
         const options = { ...(valueState ? { valueState } : {}), ...(actionUnitState ? { unitState: actionUnitState } : {}), ...(actionGuardState ? { guardState: actionGuardState } : {}), ...(actionClearState ? { clearState: actionClearState } : {}) }
         if (Object.keys(options).length) action(payload, options)
@@ -55,5 +67,15 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         const input = event.target
         if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
         if (input.dataset.streamChangeAction) invoke(input, input.dataset.streamChangeAction, input.value)
+    }
+    root.onkeydown = event => {
+        const input = event.target
+        if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
+        const control = event.key === 'Enter' && !(input instanceof HTMLTextAreaElement) ? input.dataset.enterControl
+            : event.key === 'Escape' ? input.dataset.escapeControl : undefined
+        if (!control || event.isComposing) return
+        const button = Array.from(root.querySelectorAll<HTMLButtonElement>('button[data-control-id]'))
+            .find(element => element.dataset.controlId === control && !element.disabled)
+        if (button) { event.preventDefault(); button.click() }
     }
 }

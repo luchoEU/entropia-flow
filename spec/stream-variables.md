@@ -9,7 +9,9 @@
 - Apply these rules to bundled layouts and editable copies in both client modes. Definitions expose their source, variables and module dependencies; clones retain them and can be edited independently.
 - Preserve user-authored definitions and edits. Supported legacy layouts remain usable without silently rewriting their source.
 - `traderSource` supplies the active mode's saved Trader favorites, options and hidden criteria. `traderItemMetadata` supplies raw item metadata, and `inventorySourceError` and `traderSourceError` identify unavailable inputs. These inputs are available to shared modules and layouts independently of inventory availability.
-- The Variables layout receives common data as `streamVariables`; legacy copies also retain `variableRows`. Do not replace user-defined values with these built-in inputs.
+- The Variables layout receives common data as `streamVariables` and source and description metadata as `streamVariableMetadata`; legacy copies also retain `variableRows`. Do not replace user-defined values with these built-in inputs.
+- The Variables layout shows Source, Name, Value, Schema, and Description for each variable. Schema describes the variable's type or structure; identify unavailable metadata rather than inventing it. Search applies to the displayed fields.
+- The Variables layout reflows to use the available overlay width and height when resized, with scrolling for overflow. Preserve the search and scroll position during updates and resizing.
 
 ## Acceptance coverage
 

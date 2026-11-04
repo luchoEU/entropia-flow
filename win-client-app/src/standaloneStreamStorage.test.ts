@@ -4,7 +4,7 @@ import { STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
-import { isDefinitionHost } from './definitionLayout';
+import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -17,6 +17,65 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('updates the saved read-only Variables layout to its bundled reflow mode', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        stream.layouts['entropiaflow.variables'].resizeMode = 'scale';
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const updated = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(updated.layouts['entropiaflow.variables'].resizeMode).toBe('reflow');
+    });
+    it('upgrades unmodified legacy copies without changing edited copies', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const old = { ...stream.layouts[DEFINITION_LAYOUT_ID], ...legacyDefinitionTemplate, readonly: false, formulaJavaScript: undefined, builtinDataSources: undefined };
+        stream.layouts.old = { ...old, name: 'Old' };
+        stream.layouts.edited = { ...old, name: 'Edited', cssTemplate: old.cssTemplate + '\n/* my changes */' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts.old.builtinDataSources).toContain('layoutCatalog');
+        expect(loaded.layouts.old.formulaJavaScript).toContain('sections');
+        expect(loaded.layouts.edited.cssTemplate).toBe(old.cssTemplate + '\n/* my changes */');
+        expect(loaded.layouts.edited.formulaJavaScript).toBeUndefined();
+    });
+    it('updates an existing read-only built-in to its bundled data sources', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        delete stream.layouts[DEFINITION_LAYOUT_ID].builtinDataSources;
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored.layouts[DEFINITION_LAYOUT_ID].builtinDataSources).toEqual(['layoutCatalog']);
+    });
     it('loads old frame-only Definition copies using the ordinary layout content', async () => {
         // ============================================================================
         // ARRANGE
@@ -25,7 +84,8 @@ describe('standalone stream storage', () => {
         const storage = new StandaloneStreamStorage(area);
         const stream = await storage.loadStream();
         stream.layouts.copy = { ...stream.layouts[DEFINITION_LAYOUT_ID], name: 'Copy', readonly: false,
-            htmlTemplate: '<div data-definition-layout class="definition-layout"><div data-definition-frame></div></div>' };
+            htmlTemplate: '<div data-definition-layout class="definition-layout"><div data-definition-frame></div></div>',
+            cssTemplate: '.definition-layout,[data-definition-frame]{width:100%;height:100%;min-width:350px;min-height:300px} [data-definition-frame] iframe{width:100%;height:100%;border:0;display:block}', formulaJavaScript: undefined };
         await area.set(STORAGE_VIEW_STREAM, stream);
         // ============================================================================
         // ACT
@@ -36,7 +96,8 @@ describe('standalone stream storage', () => {
         // ============================================================================
         expect(copy.name).toBe('Copy');
         expect(copy.readonly).toBe(false);
-        expect(copy.htmlTemplate).toContain('definition:choose');
+        expect(copy.htmlTemplate).toContain('data-state-key="layoutSnapshotIds"');
+        expect(copy.builtinDataSources).toContain('layoutCatalog');
         expect(copy.htmlTemplate).not.toContain('data-definition-frame');
     });
     it('installs Layout Definition in the chooser for new and existing streams', async () => {
@@ -63,8 +124,8 @@ describe('standalone stream storage', () => {
         expect(restored.layouts[DEFINITION_LAYOUT_ID]?.resizeMode).toBe('reflow');
         expect(chooser.layouts).toHaveLength(1);
         expect(chooser.layouts[0]).toMatchObject({ id: DEFINITION_LAYOUT_ID, name: 'Layout Definition', author: 'Entropia Flow' });
-        expect(isDefinitionHost('definition-clone', clone.htmlTemplate)).toBe(true);
-        expect(isDefinitionHost('imported', '<div data-definition-layout>untrusted</div>')).toBe(false);
+        expect(clone.formulaJavaScript).toBe(restored.layouts[DEFINITION_LAYOUT_ID].formulaJavaScript);
+        expect(clone.builtinDataSources).toContain('layoutCatalog');
     });
     it('installs the Trader module once and preserves its later deletion', async () => {
         // ============================================================================

@@ -12,18 +12,18 @@ describe('opening a layout overview from management', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const opened = definitionWindowData(target, request, 123);
+        const opened = definitionWindowData(target, request, 123, 'origin-overlay');
         const unassociated = definitionWindowData(target, undefined, -1);
 
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(opened.layoutId).toBe(DEFINITION_LAYOUT_ID);
-        expect(opened.definitionTargetId).toBe(target);
-        expect(opened.definitionOriginPid).toBe(123);
-        expect(opened.definitionOpenRequest).toBe(request);
-        expect(unassociated.definitionOriginPid).toBeUndefined();
-        expect(unassociated.definitionOpenRequest).toBeUndefined();
+        expect(opened.initialState).toEqual({ layoutSnapshotIds: target, layoutSnapshotKey: 'overlay:origin-overlay' });
+        expect(opened.originPid).toBe(123);
+        expect(opened.openRequest).toBe(request);
+        expect(unassociated.originPid).toBeUndefined();
+        expect(unassociated.openRequest).toBeUndefined();
     });
     it('uses a readiness key accepted by Neutralino storage', () => {
         // ============================================================================
