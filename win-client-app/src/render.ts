@@ -14,7 +14,7 @@ import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserCon
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_INIT, STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport } from "./menuLayout";
+import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, startManagementSession } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
 import { setupWindowBackgroundControls } from "./windowBackgroundControls";
@@ -34,6 +34,7 @@ let _manageTrash: Record<string, { name: string }> = {};
 let _manageNotice = '';
 let _manageTimer: ReturnType<typeof setInterval> | undefined;
 let _manageLoading = false;
+let _manageReady: Promise<void> = Promise.resolve();
 let _manageGeneration = 0;
 let _editorOpening = false;
 let _manageStorage: Promise<import('./standaloneStreamStorage').StandaloneStreamStorage> | undefined;
@@ -70,17 +71,27 @@ function showManagementError(error: unknown) {
 }
 function setManaging(value: boolean, refresh = true) {
     _menuState.managing = value;
+    _menuState.trashing = false;
     ++_manageGeneration;
     if (_manageTimer) clearInterval(_manageTimer);
     _manageTimer = undefined;
-    if (value) { void refreshManagement(); _manageTimer = setInterval(() => { void refreshManagement(); }, 1000); }
+    _manageNotice = '';
+    if (value) {
+        const generation = _manageGeneration;
+        _manageReady = _manageReady.catch(() => {}).then(() => startManagementSession(
+            async () => { await (await managementStorage()).setLayoutManagerNotice(''); },
+            () => { if (_menuState.managing && generation === _manageGeneration) { void refreshManagement(); _manageTimer = setInterval(() => { void refreshManagement(); }, 1000); } },
+        )).catch(error => { if (_menuState.managing && generation === _manageGeneration) showManagementError(error); });
+    }
     if (refresh) _reRenderMenu();
 }
 async function managementCommand(type: string, payload: unknown, destination = 'chrome-extension') {
     try {
+        await _manageReady;
         const storage = await managementStorage();
         await storage.setLayoutManagerNotice('');
         _manageNotice = '';
+        if (_layoutId === MENU_LAYOUT_ID && _menuState.managing) _reRenderMenu();
         await sendMessageToMain(type, payload, destination);
     } catch (error) { showManagementError(error); }
 }
@@ -328,7 +339,9 @@ let _lastData: StreamWindowRenderData = {
                 // version, so we must stop propagation explicitly.
                 listen(container, 'pointerdown', (e) => e.stopPropagation())
 
-                listen(container.querySelector('[data-trash-layouts]'), 'click', event => { event.stopPropagation(); setManaging(true); });
+                listen(container.querySelector('[data-manage-layouts]'), 'click', event => { event.stopPropagation(); setManaging(true); });
+                listen(container.querySelector('[data-trash-layouts]'), 'click', event => { event.stopPropagation(); _menuState.trashing = true; _menuState.manageSearch = ''; _reRenderMenu(); });
+                listen(container.querySelector('[data-back-trash]'), 'click', event => { event.stopPropagation(); _menuState.trashing = false; _menuState.manageSearch = ''; _reRenderMenu(); });
                 listen(container.querySelector('[data-back-layouts]'), 'click', event => { event.stopPropagation(); setManaging(false); });
                 listen(container.querySelector('[data-create-layout]'), 'click', event => { event.stopPropagation(); void managementCommand('create-layout-editor', {}, 'entropia-flow-client'); });
                 listen(container.querySelector('[data-import-layout]'), 'click', event => { event.stopPropagation(); void importManagedLayout(); });
@@ -354,6 +367,11 @@ let _lastData: StreamWindowRenderData = {
                     const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
                     if (!button) return;
                     event.stopPropagation();
+                    if (button.dataset.agent) {
+                        const id = button.dataset.agent;
+                        void managementCommand(overviewOpenMessage(!!_lastData.layouts[id]?.readonly), { id }, 'entropia-flow-client');
+                        return;
+                    }
                     const action = resolveManagementAction(button.dataset, _lastData.layouts);
                     if (!action) return;
                     if (action.type === 'edit-layout') { void openManagedEditor(action.payload.id as string); return; }

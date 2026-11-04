@@ -59,27 +59,29 @@ An overlay has an internal identifier, a definition reference, independent curre
 
 ### Standalone client
 
-The client provides an overlay layout menu with role tabs, search, favorites, layout selection, and background selection. In standalone mode, the layout menu directly provides **New layout**, **Import**, and **Trash**; it has no separate **Manage layouts** view. Trash lists deleted layouts with **Restore** and **Permanently delete** actions and a clear empty state. Standalone layouts and their state are stored locally, independently of extension layouts. See [Standalone client](standalone-client.md) for operating-mode behavior. Moving a layout to trash is immediate and reversible; permanent deletion is irreversible and takes effect immediately without a confirmation dialog.
+The standalone client layout menu has these views:
+
+- **Chooser:** **Manage layouts** is the only management button.
+- **Manage:** **Back**, **New layout**, **Import**, and **Trash**; a searchable layout list. Each layout has an agent icon (chat for editable layouts, Definition for read-only layouts). Editable layouts also have a delete icon that moves them to trash.
+- **Trash:** **Back** returns to Manage; **Restore** and **Permanently delete** act on deleted layouts. Show an empty state when appropriate.
+
+The Manage view agent icon is grey. Show errors from actions initiated in the current management session; do not show saved errors from earlier sessions when opening Manage. Keep current errors visible until another action starts or the user leaves Manage. Icon actions have accessible names, tooltips, keyboard activation, and visible focus. Report failures without changing the selected layout. Moving to trash is immediate and reversible; permanent deletion is immediate and irreversible. Standalone layouts and their state are stored locally, independently of extension layouts. See [Standalone client](standalone-client.md) for operating-mode behavior.
 
 Background updates refresh the chooser without flickering the focused filter or disturbing its text, focus, cursor, or selection. They do not steal focus from other controls. Search, roles, favorites, and layout selection remain usable. Verify repeated updates and changed chooser content with automated tests and in a running Mac client; investigate the cause of any flicker and report validation limitations.
 
 The standalone chooser includes **Design systems** as a built-in layout authored by Entropia Flow. It appears and opens through the same layout selection, search, role, favorite, navigation, and restoration behavior as other built-in layouts. Selecting it displays the design-system manager in that overlay; the chooser has no separate design-system shortcut. Its management behavior is specified in [Overlay design systems](stream-design-system.md). Opening or switching this layout preserves other overlays and existing design-system data. Verify selection, search, favorites, switching away and back, restoration, and independent overlays alongside the manager's actions.
 
-In the client layout chooser, each row has the layout name on the first line, a favorite star at the right, and the author in smaller text below the name. For example:
+Layout row presentation:
 
-```text
-Hunting                    ★
-Entropia Flow
-
-Inventory                  ☆
-Entropia Flow
-```
+- **Chooser:** layout name with a favorite star at the right; author below the name.
+- **Manage:** layout name followed by the author.
+- **Both views:** show the author in smaller, greyer text than the layout name; omit it when unavailable.
 
 For a layout created or cloned in the standalone client, record the signed-in avatar’s full name as its author at creation time. When no avatar is available, leave the author unspecified. The saved author remains associated with the layout after sign-out or an avatar change; imported layouts retain their supplied authors and built-in layouts retain Entropia Flow as their author. Show the saved author consistently in the Definition and chooser, and preserve it through export and import. Verify signed-in and signed-out creation and cloning, avatar changes, built-in and imported layouts, and export and import.
 
 In the client Definition, every editable layout offers an action to assign the signed-in avatar’s full name as its author, including when an author is already saved or the layout was imported. Present the action as a person icon beside the author, with a transparent background, the tooltip and accessible name “Set author to my avatar”, keyboard activation, and visible focus. The action replaces the saved author only when the user requests it. If no verified avatar is available, explain that sign-in is needed and do not change the author. After a successful assignment, refresh the Definition and chooser; report failures without claiming success or changing the displayed saved author. Read-only layouts cannot be changed. Verify assignment with and without an existing author, imported layouts, signed-out guidance, failed saves, read-only protection, and avatar changes.
 
-The author lines are smaller than the layout names. ★ indicates a favorite; ☆ indicates a layout that is not a favorite. Built-in layouts show their actual names without the `Entropia Flow` prefix and identify **Entropia Flow** as author. User-created, cloned, and imported layouts retain their own names and authors; missing authors do not prevent selection. Preserve favorite state and its per-role behavior, layout identifiers, selection, search, and ordering behavior in both operating modes. Existing built-ins receive the corrected presentation without resetting user data or favorites. Clients and extensions that lack the author metadata continue to show and select layouts safely.
+★ indicates a favorite; ☆ indicates a layout that is not a favorite. Built-in layouts show their actual names without the `Entropia Flow` prefix and identify **Entropia Flow** as author. User-created, cloned, and imported layouts retain their own names and authors; missing authors do not prevent selection. Preserve favorite state and its per-role behavior, layout identifiers, selection, search, and ordering behavior in both operating modes. Existing built-ins receive the corrected presentation without resetting user data or favorites. Clients and extensions that lack the author metadata continue to show and select layouts safely.
 
 The Definition provides **Clone** and **Export** for both editable and built-in layouts, and **Move to trash** for editable layouts. Built-in layouts cannot be edited or moved to trash. When an editable layout is moved to trash, close its initiating Definition after deletion is confirmed and switch any overlays displaying it to the layout chooser. Other overlays retain their current layouts. Report failures and retain the original view and selection when trashing does not succeed. Provide accessible labels, keyboard access, focus, and clear error feedback for these controls.
 

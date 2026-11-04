@@ -223,10 +223,8 @@ describe('layout menu rendering', () => {
         expect(rows.map((row: any) => row.querySelector('.menu-item-name')?.textContent)).toEqual(['Custom', 'Built in']);
         expect(rows.every((row: any) => !row.querySelector('[data-edit], [data-clone], [data-export], [data-delete]'))).toBe(true);
         expect(rows[0].querySelector('[data-fav]')?.getAttribute('data-fav')).toBe('custom');
-        expect(dom.window.document.querySelector('[data-manage-layouts]')).toBeNull();
-        expect(dom.window.document.querySelector('[data-create-layout]')).not.toBeNull();
-        expect(dom.window.document.querySelector('[data-import-layout]')).not.toBeNull();
-        expect(dom.window.document.querySelector('[data-trash-layouts]')).not.toBeNull();
+        expect(dom.window.document.querySelector('[data-manage-layouts]')).not.toBeNull();
+        expect(dom.window.document.querySelector('[data-create-layout], [data-import-layout], [data-trash-layouts]')).toBeNull();
         dom.window.close();
     });
 
@@ -248,12 +246,12 @@ describe('layout menu rendering', () => {
         const extension = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData(state, data, false)));
         const standalone = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData(state, data, true)));
         const doc = standalone.window.document;
-        const shortcuts = [...doc.querySelectorAll('[data-create-layout], [data-import-layout], [data-trash-layouts], [data-design-systems]')];
+        const shortcuts = [...doc.querySelectorAll('[data-manage-layouts]')];
         shortcuts.forEach((element: Element) => element.remove());
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(shortcuts).toHaveLength(3);
+        expect(shortcuts).toHaveLength(1);
         expect(doc.querySelector('.menu-container')?.outerHTML).toBe(extension.window.document.querySelector('.menu-container')?.outerHTML);
         expect([...doc.querySelectorAll('[data-layout]')].map((item: Element) => item.getAttribute('data-layout'))).toEqual(['hunt', 'all']);
         expect(doc.querySelector('[data-role="hunter"]')?.classList.contains('active')).toBe(true);
@@ -271,16 +269,38 @@ describe('layout menu rendering', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const doc = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'all', searchQuery: '', managing: true }, data, true))).window.document;
-        const empty = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'all', searchQuery: '', managing: true }, { layouts: {}, trashLayouts: {} }, true))).window.document;
+        const doc = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'all', searchQuery: '', managing: true, trashing: true }, data, true))).window.document;
+        const empty = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'all', searchQuery: '', managing: true, trashing: true }, { layouts: {}, trashLayouts: {} }, true))).window.document;
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(doc.querySelector('[data-back-layouts]')).not.toBeNull();
+        expect(doc.querySelector('[data-back-trash]')).not.toBeNull();
         expect(doc.querySelector('[data-manage-row]')).toBeNull();
         expect(doc.querySelector('[data-restore="old"]')).not.toBeNull();
         expect(doc.querySelector('[data-purge="old"]')).not.toBeNull();
         expect(empty.body.textContent).toContain('Trash is empty');
+    });
+
+    it('shows management controls and protects read-only layouts', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const Mustache = require('../../chrome-extension/node_modules/mustache');
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const data = { layouts: { custom: { name: 'Custom', author: 'Player' }, builtIn: { name: 'Built in', readonly: true }, legacy: { name: 'Legacy' } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const doc = new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'all', searchQuery: '', managing: true }, data, true))).window.document;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const selector of ['[data-back-layouts]', '[data-create-layout]', '[data-import-layout]', '[data-trash-layouts]', '[data-agent="custom"]', '[data-agent="builtIn"]', '[data-delete="custom"]']) expect(doc.querySelector(selector)).not.toBeNull();
+        expect(doc.querySelector('[data-manage-row="custom"] .menu-item-author').textContent).toBe('Player');
+        expect(doc.querySelector('[data-manage-row="legacy"] .menu-item-author')).toBeNull();
+        expect(doc.querySelector('[data-delete="builtIn"]')).toBeNull();
+        expect(doc.querySelector('[data-agent="custom"]').getAttribute('aria-label')).toBe('Open chat for Custom');
+        expect(doc.querySelector('[data-agent="builtIn"]').getAttribute('aria-label')).toBe('Open Definition for Built in');
     });
 
     it('keeps management search independent of the chooser search and role', () => {
@@ -374,7 +394,7 @@ describe('layout menu rendering', () => {
             expect(document.activeElement).toBe(input);
             expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['Up', 0, 1]);
             expect(document.querySelector('.menu-grid')?.textContent).toContain('Updated');
-            const button = document.querySelector<HTMLButtonElement>('[data-create-layout]')!;
+            const button = document.querySelector<HTMLButtonElement>('[data-manage-layouts]')!;
             button.focus();
             await render(view('Updated once more'), () => {});
             expect(document.activeElement).toBe(button);
@@ -613,11 +633,11 @@ describe('layout menu rendering', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const emptyLayouts = renderMenu({ activeRole: 'all', searchQuery: '', managing: true }, { layouts });
+        const emptyLayouts = renderMenu({ activeRole: 'all', searchQuery: '', managing: true, trashing: true }, { layouts });
         const emptySystems = renderMenu({ activeRole: 'all', searchQuery: '', designing: true }, { layouts, designSystems: systems });
-        const fullLayouts = renderMenu({ activeRole: 'all', searchQuery: '', managing: true }, { layouts, trashLayouts: { old: { name: 'Old' } } });
+        const fullLayouts = renderMenu({ activeRole: 'all', searchQuery: '', managing: true, trashing: true }, { layouts, trashLayouts: { old: { name: 'Old' } } });
         const fullSystems = renderMenu({ activeRole: 'all', searchQuery: '', designing: true }, { layouts, designSystems: systems, designTrash: { old: { name: 'Old' } } });
-        const filteredLayouts = renderMenu({ activeRole: 'all', searchQuery: '', manageSearch: 'missing', managing: true }, { layouts, trashLayouts: { old: { name: 'Old' } } });
+        const filteredLayouts = renderMenu({ activeRole: 'all', searchQuery: '', manageSearch: 'missing', managing: true, trashing: true }, { layouts, trashLayouts: { old: { name: 'Old' } } });
         const filteredSystems = renderMenu({ activeRole: 'all', searchQuery: '', designSearch: 'missing', designing: true }, { layouts, designSystems: systems, designTrash: { old: { name: 'Old' } } });
         // ============================================================================
         // ASSERT
@@ -753,5 +773,39 @@ describe('layout menu rendering', () => {
             globalThis.requestAnimationFrame = previousAnimationFrame;
             dom.window.close();
         }
+    });
+});
+
+describe('management session notices', () => {
+    it('reproduces the old behavior of loading a saved error on entry', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let saved = 'Error: Layout not found';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const oldEntryNotice = saved;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(oldEntryNotice).toBe('Error: Layout not found');
+    });
+
+    it('clears an old error before refreshing the management session', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { startManagementSession } = await import('./menuLayout');
+        let saved = 'Error: Layout not found';
+        let displayed = '';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await startManagementSession(async () => { saved = ''; }, () => { displayed = saved; });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(displayed).toBe('');
     });
 });

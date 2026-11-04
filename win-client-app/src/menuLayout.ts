@@ -36,8 +36,9 @@ export function resizeMenuViewport(doc: Document, size: { width: number; height:
 export const MENU_HTML_TEMPLATE = `
 <div class="menu-container flow-panel flow-text" {{#hasMenuSize}}style="width: {{menuWidth}}px; height: {{menuHeight}}px; min-height: 0; max-height: none;"{{/hasMenuSize}}>
   <div class="menu-header">
-    {{#standalone}}{{#choosing}}<button class="menu-item-action" data-create-layout>New layout</button><button class="menu-item-action" data-import-layout>Import</button><button class="menu-item-action" data-trash-layouts>Trash</button>{{/choosing}}{{/standalone}}
-    {{#managing}}<div class="manage-toolbar"><button data-back-layouts>← Back</button><strong>Trash</strong></div>{{/managing}}
+    {{#standalone}}{{#choosing}}<button class="menu-item-action" data-manage-layouts>Manage layouts</button>{{/choosing}}{{/standalone}}
+    {{#managing}}<div class="manage-toolbar"><button data-back-layouts>← Back</button><button data-create-layout>New layout</button><button data-import-layout>Import</button><button data-trash-layouts>Trash</button></div>{{/managing}}
+    {{#trashing}}<div class="manage-toolbar"><button data-back-trash>← Back</button><strong>Trash</strong></div>{{/trashing}}
     {{#designing}}<div class="manage-toolbar"><button data-design-create>New design system</button><button data-design-import>Import</button></div>{{/designing}}
     <input class="menu-search flow-text" type="text" aria-label="{{#designing}}Filter design systems{{/designing}}{{^designing}}Filter layouts{{/designing}}" placeholder="{{#designing}}Filter design systems...{{/designing}}{{^designing}}Filter layouts...{{/designing}}" value="{{searchQuery}}">
   </div>
@@ -55,6 +56,11 @@ export const MENU_HTML_TEMPLATE = `
   {{#managing}}
   <div class="menu-body manage-body">
     <div class="manage-status" role="status" aria-live="polite">{{notice}}</div>
+    <div class="manage-list">{{#layouts}}<div class="manage-row" data-manage-row="{{id}}"><span class="manage-name">{{name}}{{#author}} <span class="menu-item-author">{{author}}</span>{{/author}}</span><span class="manage-actions"><button class="menu-item-fav menu-icon-action" data-agent="{{id}}" aria-label="{{#readonly}}Open Definition for{{/readonly}}{{^readonly}}Open chat for{{/readonly}} {{name}}" title="{{#readonly}}Open Definition for{{/readonly}}{{^readonly}}Open chat for{{/readonly}} {{name}}"><img src="/img/agent.svg" alt="" width="16" height="16"></button>{{^readonly}}<button class="menu-item-fav menu-icon-action" data-delete="{{id}}" aria-label="Move {{name}} to trash" title="Move {{name}} to trash"><span aria-hidden="true">&#128465;&#65038;</span></button>{{/readonly}}</span></div>{{/layouts}}</div>
+  </div>
+  {{/managing}}
+  {{#trashing}}
+  <div class="menu-body manage-body"><div class="manage-status" role="status" aria-live="polite">{{notice}}</div>
     {{#hasTrash}}<div class="trash-heading">Trash</div><div class="manage-list">
     {{#trash}}<div class="manage-row" data-trash-row="{{id}}"><span class="manage-name">{{name}}</span><span class="manage-actions">
       <button class="menu-item-fav menu-icon-action" data-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}"><span aria-hidden="true">&#8630;</span></button>
@@ -64,7 +70,7 @@ export const MENU_HTML_TEMPLATE = `
     </div>{{/hasTrash}}
     {{^hasTrash}}<div class="manage-empty">Trash is empty</div>{{/hasTrash}}
   </div>
-  {{/managing}}
+  {{/trashing}}
   {{#designing}}
   <div class="menu-body manage-body design-body">
     <div class="manage-status" role="status" aria-live="polite">{{designNotice}}</div>
@@ -123,6 +129,7 @@ export const MENU_CSS_TEMPLATE = `
     .manage-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .manage-actions { display: flex; flex: none; gap: 2px; }
     .manage-actions .menu-icon-action { display: inline-flex; align-items: center; justify-content: center; min-width: 25px; min-height: 25px; font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif; font-size: 14px; }
+    .manage-actions [data-agent] img { filter: invert(70%); }
     .icon-document { position: relative; display: inline-block; width: 10px; height: 13px; border: 1px solid currentColor; border-radius: 1px; }
     .icon-document::before { content: ''; position: absolute; left: 2px; right: 2px; top: 3px; height: 1px; background: currentColor; box-shadow: 0 3px currentColor, 0 6px currentColor; }
     .manage-status { color: var(--color-warning, #ffcf8c); white-space: pre-wrap; }
@@ -253,11 +260,17 @@ export function designSystemLayout() {
     };
 }
 
+export async function startManagementSession(clear: () => Promise<void>, refresh: () => void): Promise<void> {
+    await clear();
+    refresh();
+}
+
 export interface MenuState {
     activeRole: string;
     searchQuery: string;
     managing?: boolean;
     manageSearch?: string;
+    trashing?: boolean;
     designing?: boolean;
     designSearch?: string;
 }
@@ -278,9 +291,10 @@ export interface MenuDataInput {
 export function buildMenuData(menuState: MenuState, data: MenuDataInput, standalone = false) {
     const { activeRole } = menuState;
     const designing = standalone && menuState.designing === true;
-    const managing = standalone && !designing && menuState.managing === true;
-    const choosing = !managing && !designing;
-    const searchQuery = designing ? menuState.designSearch ?? '' : managing ? menuState.manageSearch ?? '' : menuState.searchQuery;
+    const trashing = standalone && !designing && menuState.managing === true && menuState.trashing === true;
+    const managing = standalone && !designing && menuState.managing === true && !trashing;
+    const choosing = !managing && !trashing && !designing;
+    const searchQuery = designing ? menuState.designSearch ?? '' : (managing || trashing) ? menuState.manageSearch ?? '' : menuState.searchQuery;
     const normalizedQuery = searchQuery.toLowerCase();
     const favList = data.favorites?.[activeRole] || [];
     const showFav = true;
@@ -314,7 +328,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         .filter(system => !normalizedQuery || system.name.toLowerCase().includes(normalizedQuery)).sort((a, b) => a.name.localeCompare(b.name));
     const menuSize = data.menuSize;
     const hasMenuSize = !!menuSize && Number.isFinite(menuSize.width) && Number.isFinite(menuSize.height) && menuSize.width > 0 && menuSize.height > 0;
-    return { layouts, roles, searchQuery, standalone, managing, designing, choosing, designs, designTrash, hasDesignTrash: Object.keys(data.designTrash ?? {}).length > 0, designNotice: data.designNotice ?? '', trash, hasTrash: Object.keys(data.trashLayouts ?? {}).length > 0, notice: data.notice ?? '', hasMenuSize,
+    return { layouts, roles, searchQuery, standalone, managing, trashing, designing, choosing, designs, designTrash, hasDesignTrash: Object.keys(data.designTrash ?? {}).length > 0, designNotice: data.designNotice ?? '', trash, hasTrash: Object.keys(data.trashLayouts ?? {}).length > 0, notice: data.notice ?? '', hasMenuSize,
         menuWidth: hasMenuSize ? Math.round(menuSize!.width) : undefined,
         menuHeight: hasMenuSize ? Math.round(menuSize!.height) : undefined };
 
