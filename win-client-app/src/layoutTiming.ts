@@ -39,7 +39,7 @@ class LayoutTiming {
     }
 
     record(stage: string, duration: number): void {
-        if (!stages.has(stage) && !/^(?:builder|temporal)\.\d{1,3}$|^module\.\d{1,3}\.total$|^module\.cache\.(?:custom-check|context-check|input-check|key|load|tracked-hit)$|^module\.comparison\.(?:hit|miss)$|^module\.trader\.(?:validate|inputs|native|tracked-hit|cache\.hit)$|^module\.native\.(?:execute|fallback)$|^layout\.\d{1,3}\.(?:total|setup|program|selection|creation|copy|execute|native|fallback|function\.\d{1,4})$/.test(stage)) return;
+        if (!stages.has(stage) && !/^(?:builder|temporal)\.\d{1,3}$|^module\.\d{1,3}\.total$|^module\.cache\.(?:custom-check|context-check|input-check|key|load|tracked-hit)$|^module\.comparison\.(?:hit|miss)$|^module\.trader\.(?:validate|inputs|native|tracked-hit|cache\.hit|function\.join)$|^module\.inventory\.function\.(?:sessionChanges|getDifference|legacyDifference|_sortList)$|^module\.(?:direct(?:\.cache\.(?:hit|validate))?|native\.(?:execute|fallback))$|^layout\.\d{1,3}\.(?:total|setup|program|selection|creation|copy|execute|native|fallback|direct|function\.\d{1,4})$/.test(stage)) return;
         if (!Number.isFinite(duration) || duration < 0) return;
         const sample = this.samples.get(stage) ?? { count: 0, total: 0, max: 0 };
         if (sample.count < 1000000) { sample.count++; sample.total += duration; }

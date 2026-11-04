@@ -2,7 +2,7 @@ import { evaluateSharedModules, evaluateSharedModulesAsync } from './sharedFormu
 import { SharedFormulaModule } from '../../stream/data'
 import { initialSharedModules } from '../../stream/defaultFormulaModules'
 import { getDifference } from '../../view/application/helpers/diff'
-import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, executeLayoutJavaScript } from './formulaJavaScript'
+import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, executeLayoutJavaScript, executeDirectJavaScript } from './formulaJavaScript'
 import { DEFAULT_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
 import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 import { deserialize, serialize } from 'v8'
@@ -54,6 +54,213 @@ describe('shared formula modules', () => {
         if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, writable: true, value: (value: unknown) => deserialize(serialize(value)) })
     })
     afterAll(() => { if (!originalClone) delete (globalThis as any).structuredClone })
+    it('directly evaluates layout returns and module exports against live inputs', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const context = { input: 4, items: [{ value: 1 }] }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const layout = executeDirectJavaScript('items[0].value = 3; return { total: input * 2 };', context, true)
+        const module = executeDirectJavaScript('var total = input * 2; function helper() { return 1; }', context, false)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout).toEqual([{ name: 'total', value: 8 }])
+        expect(module).toEqual([{ name: 'total', value: 8 }])
+        expect(context.items[0].value).toBe(3)
+    })
+    it('directly evaluates shared modules in dependency order', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules: SharedFormulaModule[] = [
+            { id: 'first', name: 'First', dependencies: [], source: 'var total = input * 2;' },
+            { id: 'second', name: 'Second', dependencies: ['first'], source: 'var result = first.total + 1;' },
+        ]
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await evaluateSharedModulesAsync(modules, { input: 4 }, undefined, undefined, { directEvaluation: true })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.outputs).toEqual({ first: { total: 8 }, second: { result: 9 } })
+        expect(result.errors).toEqual({})
+    })
+    it('reuses direct bundled module results only while tracked inputs remain unchanged', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = DEFAULT_TRADER_INVENTORY_MODULE
+        const input = { inventoryHistory: [{ itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'CARRIED' }] }], traderSource: { favorites: [], options: {}, hidden: {} }, traderItemMetadata: {} }
+        const cache = new Map(), stages: string[] = []
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, trackedInventoryRevision: 'rev-1', timing: (stage: string) => stages.push(stage) }
+        const first = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        const firstStages = [...stages]
+        stages.length = 0
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const repeated = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        const hitStages = [...stages]
+        const changedInput = { ...input, traderSource: { ...input.traderSource, favorites: ['Ore'] } }
+        const changed = await evaluateSharedModulesAsync([module], changedInput as any, cache, undefined, options)
+        const revisedInput = { ...input, inventoryHistory: [{ itemlist: [] }] }
+        const revised = await evaluateSharedModulesAsync([module], revisedInput as any, cache, undefined, { ...options, trackedInventoryRevision: 'rev-2' })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(repeated).toEqual(first)
+        expect(firstStages).toContain('module.trader.function.join')
+        expect(hitStages).toContain('module.direct.cache.hit')
+        expect(hitStages).not.toContain('module.direct')
+        expect(changed).toEqual(evaluateSharedModules([module], changedInput as any))
+        expect(revised).toEqual(evaluateSharedModules([module], revisedInput as any))
+    }, 30000)
+    it('profiles direct inventory comparisons and invalidates them when the inventory revision changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const entry = (date: number, quantity: string) => ({ meta: { date }, itemlist: [{ n: 'Ore', q: quantity, v: '2.00', c: 'CARRIED' }] })
+        const input = { inventoryHistory: [entry(1, '1'), entry(2, '2')], inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const cache = new Map(), stages: string[] = []
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, trackedInventoryRevision: 'rev-1', timing: (stage: string) => stages.push(stage) }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        const firstStages = [...stages]; stages.length = 0
+        const repeated = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        const repeatedStages = [...stages]; stages.length = 0
+        const changedInput = { ...input, inventoryHistory: [entry(1, '1'), entry(2, '3')] }
+        const changed = await evaluateSharedModulesAsync([module], changedInput as any, cache, undefined, { ...options, trackedInventoryRevision: 'rev-2' })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(firstStages).toContain('module.inventory.function.sessionChanges')
+        expect(firstStages).toContain('module.inventory.function.getDifference')
+        expect(repeatedStages).toContain('module.direct.cache.hit')
+        expect(repeated).toEqual(first)
+        expect(changed).toEqual(evaluateSharedModules([module], changedInput as any))
+    }, 30000)
+    it('does not reuse direct results when a relevant input is unverified', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = DEFAULT_TRADER_INVENTORY_MODULE
+        const input = { inventoryHistory: [{ itemlist: [] }], traderSource: { favorites: [], options: { unverified: () => 1 }, hidden: {} }, traderItemMetadata: {} }
+        const cache = new Map(), stages: string[] = []
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, trackedInventoryRevision: 'rev-1', timing: (stage: string) => stages.push(stage) }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        stages.length = 0
+        await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stages).toContain('module.direct')
+        expect(stages).not.toContain('module.direct.cache.hit')
+    })
+    it.each(['inventoryChanges', 'traderInventory'])('validates only referenced inputs for direct %s caching', async id => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = id === 'traderInventory' ? DEFAULT_TRADER_INVENTORY_MODULE : initialSharedModules().find(item => item.id === id)!
+        const input = { inventoryHistory: [{ meta: { date: 1 }, itemlist: [] }], inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {}, traderSource: { favorites: [], options: {}, hidden: {} }, traderItemMetadata: {}, unrelated: () => 1 }
+        const cache = new Map(), stages: string[] = []
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, trackedInventoryRevision: 'rev-1', timing: (stage: string) => stages.push(stage) }
+        const first = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        stages.length = 0
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const repeated = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(repeated).toEqual(first)
+        expect(stages).toContain('module.direct.cache.hit')
+    }, 30000)
+    it('does not cache when inventory data used by the calculation is unsafe', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const input = { inventoryHistory: [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '1', c: 'CARRIED', extra: () => 1 }] }], inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const cache = new Map(), stages: string[] = []
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, trackedInventoryRevision: 'rev-1', timing: (stage: string) => stages.push(stage) }
+        await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        stages.length = 0
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stages).toContain('module.direct')
+        expect(stages).not.toContain('module.direct.cache.hit')
+    })
+    it('does not reuse results when a custom module can mutate inventory without a revision', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const trader = DEFAULT_TRADER_INVENTORY_MODULE
+        const mutator: SharedFormulaModule = { id: 'mutator', name: 'Mutator', dependencies: [], source: "inventoryHistory[0].itemlist.push({ n: 'Ore', q: '1', v: '2', c: 'CARRIED' });" }
+        const input = { inventoryHistory: [{ itemlist: [] as any[] }], traderSource: { favorites: [], options: {}, hidden: {} }, traderItemMetadata: {} }
+        const cache = new Map(), stages: string[] = []
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, trackedInventoryRevision: 'rev-1', timing: (stage: string) => stages.push(stage) }
+        await evaluateSharedModulesAsync([trader, mutator], input as any, cache, undefined, options)
+        stages.length = 0
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await evaluateSharedModulesAsync([trader, mutator], input as any, cache, undefined, options)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stages).not.toContain('module.direct.cache.hit')
+        expect((result.outputs.traderInventory as any).owned).toHaveLength(1)
+    })
+    it('directly evaluates bundled modules with representative inventory data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules = initialSharedModules()
+        const context = { inventoryHistory: [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'CARRIED' }] }], inventorySessionBoundary: 0, inventorySessionSettings: {}, inventoryMarkups: {}, traderSource: { favorites: [], options: {}, hidden: {} }, traderItemMetadata: {} }
+        const expected = evaluateSharedModules(modules, context as any)
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await evaluateSharedModulesAsync(modules, context as any, undefined, undefined, { directEvaluation: true })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual(expected)
+    })
     it('exposes native module exports to dependent modules', async () => {
         // ============================================================================
         // ARRANGE

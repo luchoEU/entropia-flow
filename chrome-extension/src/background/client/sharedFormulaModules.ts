@@ -1,5 +1,5 @@
 import { SharedFormulaModule, StreamRenderObject } from '../../stream/data'
-import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, hasCacheableFormulaSyntax, hasSameProgram, transpileFormulaJavaScript } from './formulaJavaScript'
+import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, executeDirectJavaScript, hasCacheableFormulaSyntax, hasSameProgram, transpileFormulaJavaScript } from './formulaJavaScript'
 import { tryEvaluateNativeModule } from './nativeLayoutEvaluator'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
 import { calculateBundledTrader, DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
@@ -119,6 +119,8 @@ const inventoryGlobals = [
     'isNaN', 'isFinite', 'parseInt', 'parseFloat', 'undefined', 'NaN', 'Infinity', 'this', 'window', 'self',
     'globalThis', 'Function', 'eval', 'constructor', '__proto__', 'prototype'
 ]
+const directInventoryInputs = ['inventoryHistory', 'inventorySessionBoundary', 'inventorySessionSettings', 'inventoryMarkups', ...inventoryGlobals]
+const directTraderInputs = ['inventoryHistory', 'traderSource', 'traderItemMetadata', 'inventorySourceError', 'traderSourceError']
 
 // These common values are overwritten by the bundled module's exports; they
 // are not read by its comparison logic, but must still participate in caching.
@@ -241,7 +243,7 @@ export function evaluateSharedModules(modules: SharedFormulaModule[], common: St
 }
 
 /** Evaluate modules without monopolizing the background event loop. */
-export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
+export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
     const outputs: StreamRenderObject = {}
     const errors: Record<string, string> = {}
     const measure = <T>(stage: string, operation: () => T): T => {
@@ -250,6 +252,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         finally { try { options.timing?.(stage, performance.now() - start) } catch { /* Optional diagnostics. */ } }
     }
     const byId = new Map(modules.map(module => [module.id, module]))
+    const directModulesAudited = modules.every(module => module.dependencies.length === 0 && (module.source === DEFAULT_INVENTORY_FORMULA || module.source === DEFAULT_TRADER_INVENTORY_MODULE.source))
     const visiting: string[] = []
     const done = new Set<string>()
     const evaluate = async (id: string): Promise<void> => {
@@ -279,6 +282,43 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         if (!errors[id]) {
             try {
                 const context = { ...common, ...Object.fromEntries(module.dependencies.map(dep => [dep, outputs[dep]])) }
+                if (options.directEvaluation) {
+                    const inventory = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_INVENTORY_FORMULA
+                    const trader = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_TRADER_INVENTORY_MODULE.source &&
+                        !['available', 'error', 'auction', 'owned', 'favorites', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                    let directKey: string | undefined
+                    try {
+                        if (cache && options.directCacheSafe && directModulesAudited && options.trackedInventoryRevision !== undefined && (inventory || trader)) {
+                            const values = inventory
+                                ? Object.fromEntries(inventoryGlobals.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
+                                : [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError].map(value => value === undefined ? [false] : [true, value])
+                            const snapshot = dataSnapshot(values)
+                            if (snapshot !== undefined) directKey = JSON.stringify(['direct', options.trackedInventoryRevision, module.source, snapshot, Intl.Collator().resolvedOptions()])
+                        }
+                    } catch { /* Recalculate if input tracking cannot be verified. */ }
+                    const previous = directKey === undefined ? undefined : cache?.get(id)
+                    if (previous?.trackedKey === directKey && directKey !== undefined) {
+                        outputs[id] = structuredClone(previous.value)
+                        try { options.timing?.('module.direct.cache.hit', 0) } catch { /* Optional diagnostics. */ }
+                        visiting.pop(); done.add(id); return
+                    }
+                    const validated = directKey !== undefined && measure('module.direct.cache.validate', () => {
+                        const names = inventory ? directInventoryInputs : directTraderInputs
+                        const relevant = Object.fromEntries(names.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
+                        return dataSnapshot(relevant, true)
+                    }) !== undefined
+                    const profile = options.timing && (inventory || trader) ? {
+                        names: inventory ? ['sessionChanges', 'getDifference', 'legacyDifference', '_sortList'] : ['join'],
+                        record: (name: string, duration: number) => options.timing?.(`module.${inventory ? 'inventory' : 'trader'}.function.${name}`, duration),
+                    } : undefined
+                    const values = Object.fromEntries(measure('module.direct', () => executeDirectJavaScript(module.source, context, false, profile)).map(variable => [variable.name, variable.value]))
+                    const legacy = values.output
+                    outputs[id] = legacy && typeof legacy === 'object' && !Array.isArray(legacy) ? legacy : values
+                    if (validated && cache && directKey !== undefined && dataSnapshot(outputs[id], true) !== undefined) {
+                        try { cache.set(id, { key: 'direct', value: structuredClone(outputs[id]), trackedKey: directKey }) } catch { cache.delete(id) }
+                    } else cache?.delete(id)
+                    visiting.pop(); done.add(id); return
+                }
                 const traderDefault = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_TRADER_INVENTORY_MODULE.source &&
                     !['available', 'error', 'auction', 'owned', 'favorites', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
                 if (traderDefault) {

@@ -40,7 +40,7 @@ interface StreamPublisher {
 }
 
 interface StreamLibrary {
-    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown, viewSettings?: unknown, timing?: (stage: string, duration: number) => void, operation?: (stage: string, event: string, index: number) => void, signal?: AbortSignal): StreamPublisher;
+    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown, viewSettings?: unknown, timing?: (stage: string, duration: number) => void, operation?: (stage: string, event: string, index: number) => void, signal?: AbortSignal, directEvaluation?: boolean): StreamPublisher;
 }
 
 function loadStreamLibrary(): Promise<StreamLibrary> {
@@ -114,7 +114,7 @@ class StandaloneStreamRuntime {
             if (this.active && generation === this.generation) this.firstPublished = true;
         }, this.inventoryManager, this.viewSettings, (stage, duration) => {
             if (this.active && generation === this.generation) recordLayoutTiming(stage, duration);
-        }, this.onOperation, this.abort.signal);
+        }, this.onOperation, this.abort.signal, true);
         this.publisher.setAccountState?.(this.accountState);
         this.onStage?.('Loading saved layouts, favorites, and game log');
         await this.publisher.initialize();

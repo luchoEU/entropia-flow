@@ -12,6 +12,8 @@ import variablesLayout from '../../view/application/helpers/layout/variables.ent
 import refinedLayout from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
 
 type NativeOptions = { signal?: AbortSignal; timeoutMs?: number }
+const auditedBuiltinLayouts = [huntingLayout.formulaJavaScript, globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript]
+export function isAuditedDirectLayout(code?: string): boolean { return !code?.trim() || auditedBuiltinLayouts.includes(code) }
 const modulePrograms = new Map<string, { wrapped: string; names: string[] } | null>()
 
 /** Only straight-line declarations can satisfy the interpreter's step limit without instrumentation. */
@@ -101,7 +103,7 @@ function eligibleRoots(code: string): Set<string> | null {
     }
     const usage = overviewJavaScriptUsage(code)
     // These audited sources use computed properties for data indexing only.
-    const indexedBuiltin = [huntingLayout.formulaJavaScript, globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript].includes(code)
+    const indexedBuiltin = auditedBuiltinLayouts.includes(code)
     if (usage.uncertain && !indexedBuiltin) return remember(null)
     let unsafe = false
     let returned = false

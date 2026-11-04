@@ -40,7 +40,8 @@ class StandaloneStream {
         private readonly gameLogStorage?: GameLogStorage,
         private readonly timing?: (stage: string, duration: number) => void,
         operation?: (stage: string, event: string, index: number) => void,
-        signal?: AbortSignal
+        signal?: AbortSignal,
+        directEvaluation = false
     ) {
         this.gameLog = new GameLogHistory(timing)
         const gameLog = this.gameLog
@@ -51,6 +52,7 @@ class StandaloneStream {
         })
         const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
         this.builder = new StreamDataBuilder(api)
+        this.builder.directEvaluation = directEvaluation
         this.builder.onDataChanged = async (variables, data, layoutVariables, sharedFormulaVariables) => {
             this.latestVariables = { variables, renderData: data, layoutVariables, sharedFormulaVariables }
             this.latestRenderData = data
@@ -243,10 +245,11 @@ function createStandaloneStream(
     viewSettings?: ViewSettings,
     timing?: (stage: string, duration: number) => void,
     operation?: (stage: string, event: string, index: number) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    directEvaluation = false
 ): StandaloneStream {
     return new StandaloneStream(api, inventoryManager ?? new InventoryManager(new InventoryStorage(inventoryArea)),
-        viewSettings ?? new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea), timing, operation, signal)
+        viewSettings ?? new ViewSettings(inventoryArea), getLogoUrl, send, new GameLogStorage(inventoryArea), timing, operation, signal, directEvaluation)
 }
 
 export { StandaloneStream, createStandaloneStream }

@@ -13,8 +13,60 @@ import { renderHtmlTemplate } from '../../stream/template'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
 import { serialize, deserialize } from 'v8'
 import * as nativeLayoutEvaluator from './nativeLayoutEvaluator'
+import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 
 describe('stream data builder temporal refresh', () => {
+    test('does not cache direct module results when an active custom layout can mutate inputs', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "inventoryHistory[0].itemlist.push({ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }); return {};" } }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = [{ itemlist: [] as any[] }]
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true
+        builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision')
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        const second = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((second.renderData.commonData.traderInventory as any).owned).toHaveLength(1)
+        if (!originalClone) delete (globalThis as any).structuredClone
+    })
+    test('uses direct evaluation for shared modules and layouts when enabled', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: metrics.total + 1 };' } }, modules: [{ id: 'metrics', name: 'Metrics', dependencies: [], source: 'var total = 4;' }] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.directEvaluation = true
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.commonData.metrics).toEqual({ total: 4 })
+        expect(result.renderData.layoutData.demo.value).toBe(5)
+    })
     test('uses native layout results and falls back when native evaluation is unavailable', async () => {
         // ============================================================================
         // ARRANGE

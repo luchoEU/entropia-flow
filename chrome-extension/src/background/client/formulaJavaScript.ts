@@ -147,6 +147,71 @@ export function executeFormulaJavaScript(code: string, context: Record<string, a
 }
 
 const layoutReturnModes = new Map<string, boolean>()
+const directPrograms = new Map<string, { run: (scope: object) => any; names: string[] }>()
+const directProfiledSources = new Map<string, string>()
+
+function profileDirectFunctions(code: string, names: readonly string[]): string {
+    const key = JSON.stringify([code, names])
+    const cached = directProfiledSources.get(key)
+    if (cached !== undefined) return cached
+    const { types: t, traverse, generator } = (Babel as any).packages
+    const ast = Babel.transform(code, { ast: true, code: false }).ast as any
+    traverse.default(ast, { FunctionDeclaration(path: any) {
+        const name = path.node.id?.name
+        if (!names.includes(name)) return
+        const original = path.node.body.body
+        path.node.body.body = [t.expressionStatement(t.callExpression(t.identifier('__flowDirectEnter'), [t.stringLiteral(name)])),
+            t.tryStatement(t.blockStatement(original), null, t.blockStatement([t.expressionStatement(t.callExpression(t.identifier('__flowDirectExit'), [t.stringLiteral(name)]))]))]
+    } })
+    const result = generator.default(ast).code
+    if (directProfiledSources.size >= 16) directProfiledSources.clear()
+    directProfiledSources.set(key, result)
+    return result
+}
+
+/** Evaluate directly in the client runtime, with no sandbox or execution deadline. */
+export function executeDirectJavaScript(code: string, context: Record<string, any>, layout: boolean, profile?: { names: readonly string[]; record: (name: string, duration: number) => void }): StreamStateVariable[] {
+    if (profile && !Object.prototype.hasOwnProperty.call(context, '__flowDirectEnter') && !Object.prototype.hasOwnProperty.call(context, '__flowDirectExit')) {
+        const stacks = new Map<string, number[]>()
+        Object.defineProperty(context, '__flowDirectEnter', { configurable: true, value: (name: string) => { const stack = stacks.get(name) ?? []; stack.push(performance.now()); stacks.set(name, stack) } })
+        Object.defineProperty(context, '__flowDirectExit', { configurable: true, value: (name: string) => { const start = stacks.get(name)?.pop(); if (start !== undefined) try { profile.record(name, performance.now() - start) } catch { /* Optional diagnostics. */ } } })
+        try { return executeDirectJavaScript(profileDirectFunctions(code, profile.names), context, layout) }
+        finally { delete context.__flowDirectEnter; delete context.__flowDirectExit }
+    }
+    const explicitReturn = layout && hasLayoutReturn(code)
+    const cacheKey = `${explicitReturn ? 'return:' : 'globals:'}${code}`
+    let program = directPrograms.get(cacheKey)
+    if (!program) {
+        const names: string[] = []
+        if (!explicitReturn) {
+            Babel.transform(code, { code: false, parserOpts: { allowReturnOutsideFunction: true }, plugins: [() => ({ visitor: {
+                Program(path: any) { names.push(...Object.keys(path.scope.bindings)) },
+                AssignmentExpression(path: any) { const left = path.node.left; if (left?.type === 'Identifier' && !path.scope.hasBinding(left.name, true) && !names.includes(left.name)) names.push(left.name) },
+                UpdateExpression(path: any) { const value = path.node.argument; if (value?.type === 'Identifier' && !path.scope.hasBinding(value.name, true) && !names.includes(value.name)) names.push(value.name) },
+            } })] })
+        }
+        const exports = names.map(name => `[${JSON.stringify(name)}, typeof ${name} === 'undefined' ? undefined : ${name}]`).join(',')
+        const body = explicitReturn ? code : `${code}\nreturn [${exports}];`
+        const run = new Function('scope', `with (scope) { return (function () {\n${body}\n}).call(globalThis); }`) as (scope: object) => any
+        program = { run, names }
+        if (directPrograms.size >= 32) directPrograms.clear()
+        directPrograms.set(cacheKey, program)
+    }
+    const before = { ...context }
+    const scope = new Proxy(context, {
+        has: (target, key) => key in target || key in globalThis,
+        get: (target, key) => key === Symbol.unscopables ? undefined : key in target ? Reflect.get(target, key) : Reflect.get(globalThis, key),
+        set: (target, key, value) => Reflect.set(target, key, value),
+    })
+    const result = program.run(scope)
+    if (explicitReturn) {
+        if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Layout JavaScript must return an object of template variables.')
+        return Object.entries(result as Record<string, any>).map(([name, value]) => ({ name, value }))
+    }
+    const values = new Map<string, any>(result)
+    for (const name of Object.keys(context)) if (!Object.prototype.hasOwnProperty.call(before, name) || !deepEqual(before[name], context[name])) values.set(name, context[name])
+    return [...values].filter(([name, value]) => !name.startsWith('__') && name !== 'window' && name !== 'self' && value !== undefined && typeof value !== 'function' && !deepEqual(before[name], value)).map(([name, value]) => ({ name, value }))
+}
 
 /** Only a return in the layout body opts in; returns inside helpers remain legacy. */
 function hasLayoutReturn(code: string): boolean {

@@ -1,7 +1,7 @@
 import { createInitialStreamState, resetLegacyDefinitions } from './defaultLayouts'
 import { exportToSavedLayout, savedToExportLayout, savedToRenderLayout, removeLegacyLayoutSpecifications } from './data.convert'
 import { renderHtmlTemplate } from './template'
-import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
+import { executeLayoutJavaScript, executeDirectJavaScript } from '../background/client/formulaJavaScript'
 import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
@@ -403,8 +403,10 @@ describe('default stream layouts', () => {
             expect(source).toMatch(/return __layoutValues;\s*$/)
             const result = Object.fromEntries(executeLayoutJavaScript(source, context).map(item => [item.name, item.value]))
             const profiled = Object.fromEntries(executeLayoutJavaScript(source, context, undefined, () => {}).map(item => [item.name, item.value]))
-            if ('now' in result) { delete result.now; delete profiled.now }
+            const direct = Object.fromEntries(executeDirectJavaScript(source, context, true).map(item => [item.name, item.value]))
+            if ('now' in result) { delete result.now; delete profiled.now; delete direct.now }
             expect(profiled).toEqual(result)
+            expect(direct).toEqual(result)
             expect(Object.keys(result)).toEqual(expect.arrayContaining(expected))
             expect(result).not.toHaveProperty('pad')
             expect(result).not.toHaveProperty('on')

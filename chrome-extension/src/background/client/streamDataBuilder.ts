@@ -14,8 +14,8 @@ import { StreamStateIn } from "../../view/application/state/stream";
 import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
 import { initialSharedModules } from "../../stream/defaultFormulaModules";
-import { executeLayoutJavaScript, hasCacheableFormulaSyntax } from "./formulaJavaScript";
-import { tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
+import { executeLayoutJavaScript, executeDirectJavaScript, hasCacheableFormulaSyntax } from "./formulaJavaScript";
+import { isAuditedDirectLayout, tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
 import { dataSnapshot, evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
 import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json';
 import { SettingsState } from "../../view/application/state/settings";
@@ -82,6 +82,7 @@ class StreamDataBuilder {
     public operation?: (stage: string, event: string, index: number) => void
     public signal?: AbortSignal
     public moduleTimeoutMs?: number
+    public directEvaluation = false
     /** Set only when all variable builders supply first-party plain data. */
     public trustedPlainContext = false
 
@@ -425,7 +426,9 @@ class StreamDataBuilder {
         this.throwIfCancelled(signal)
         let trackedInventoryRevision: string | undefined
         if (this.trustedPlainContext && this._trackedInventorySources) try { trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, this._trackedInventorySources()]) } catch { /* Use validation when tracking is unavailable. */ }
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision });
+        const directCacheSafe = this.directEvaluation && !validatingId && !!requestedLayouts && Object.entries(layouts)
+            .filter(([id]) => requestedLayouts.has(id)).every(([, layout]) => isAuditedDirectLayout(layout.formulaJavaScript))
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, directEvaluation: this.directEvaluation, directCacheSafe });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
         const hunterModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
@@ -557,6 +560,11 @@ class StreamDataBuilder {
     
         try {
             this.throwIfCancelled(signal)
+            if (this.directEvaluation) {
+                const started = performance.now()
+                try { return executeDirectJavaScript(jsCode, context, true) }
+                finally { try { this.timing?.(`layout.${index}.direct`, performance.now() - started) } catch { /* Optional diagnostics. */ } }
+            }
             // Validation has a stricter interpreter step budget. Keep that contract
             // unless native execution can enforce the same bound.
             if (maxSteps === undefined) {
