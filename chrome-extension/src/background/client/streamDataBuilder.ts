@@ -15,6 +15,7 @@ import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
 import { initialSharedModules } from "../../stream/defaultFormulaModules";
 import { executeLayoutJavaScript, hasCacheableFormulaSyntax } from "./formulaJavaScript";
+import { tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
 import { dataSnapshot, evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
 import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json';
 import { SettingsState } from "../../view/application/state/settings";
@@ -55,7 +56,13 @@ class StreamDataBuilder {
     private _temporalVariablesBuilders: StreamTemporalVariablesBuilder[] = []
     private _builderState: StreamBuilderState = { } as StreamBuilderState
     private _dataInClient: StreamRenderData | undefined = undefined
-    private _isDirty: boolean = false
+    private _dirty: boolean = false
+    private _activeRefresh?: AbortController
+    private get _isDirty(): boolean { return this._dirty }
+    private set _isDirty(value: boolean) {
+        this._dirty = value
+        if (value) this._activeRefresh?.abort()
+    }
     private _roles: string[] = []
     private _favorites: RoleFavorites = {}
     private _layoutStyles: Record<string, string> = {}
@@ -80,6 +87,10 @@ class StreamDataBuilder {
 
     private trace(stage: string, event: string, index: number): void {
         try { this.operation?.(stage, event, index) } catch { /* Diagnostics are optional. */ }
+    }
+
+    private throwIfCancelled(signal = this.signal): void {
+        if (signal?.aborted || this.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
     }
 
     constructor(private apiStorage: IApiStorage) {
@@ -337,15 +348,17 @@ class StreamDataBuilder {
     /** Enable only after installing the owned standalone sources and their revision counters. */
     public trackInventorySources(revisions: () => string): void { this._trackedInventorySources = revisions }
 
-    public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData, layoutVariables: Record<string, StreamStateVariable[]>, sharedFormulaVariables: StreamStateVariable[] }>
+    public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>, signal = this.signal): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData, layoutVariables: Record<string, StreamStateVariable[]>, sharedFormulaVariables: StreamStateVariable[] }>
     {
         const refreshStarted = performance.now();
+        this.throwIfCancelled(signal)
         const set: StreamStateVariablesSet = { single: {}, temporal: {} };
         for (const [index, builder] of this._variablesBuilders.entries()) {
             this.trace('builder', 'start', index)
             const started = performance.now()
             try { set.single[builder.getName()] = await builder.getVariables(this._builderState) }
             finally { try { this.timing?.(`builder.${index}`, performance.now() - started) } catch {} this.trace('builder', 'complete', index) }
+            this.throwIfCancelled(signal)
         }
         for (const [index, builder] of this._temporalVariablesBuilders.entries()) {
             const source = builder.getTemporalName()
@@ -354,10 +367,12 @@ class StreamDataBuilder {
             let vars
             try { vars = await builder.getTemporalVariables(this._builderState) }
             finally { try { this.timing?.(`temporal.${index}`, performance.now() - started) } catch {} this.trace('temporal', 'complete', index) }
+            this.throwIfCancelled(signal)
             set.single[source] = vars as any
             set.temporal[source] = vars
         }
-        const { renderData, formulaVariables, sharedFormulaVariables, layoutVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts);
+        const { renderData, formulaVariables, sharedFormulaVariables, layoutVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts, signal);
+        this.throwIfCancelled(signal)
         const refreshDuration = Math.max(0, performance.now() - refreshStarted).toFixed(1);
         for (const data of Object.values(renderData.layoutData)) data.__layoutRefreshDurationMs = refreshDuration;
         const allFormulaVariables = [...sharedFormulaVariables, ...(formulaVariables ?? [])]
@@ -367,7 +382,7 @@ class StreamDataBuilder {
         return { variables: set, renderData, layoutVariables, sharedFormulaVariables };
     }
 
-    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[], layoutVariables: Record<string, StreamStateVariable[]> }> {
+    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>, signal = this.signal): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[], layoutVariables: Record<string, StreamStateVariable[]> }> {
         const vars = Object.values(variables.single).flat();
         const data = Object.fromEntries(vars.filter(v => !v.isImage).map(v => [v.name, v.value]));
         const sharedImages = Object.fromEntries(Object.entries(variables.single).filter(([source]) => source !== 'layout').flatMap(([, entries]) => entries.filter(v => v.isImage).map(v => [v.name, v.value])));
@@ -407,9 +422,10 @@ class StreamDataBuilder {
                 : 'Trader favorites could not be loaded. Retry the client stream.';
         }
         const modulesStarted = performance.now()
+        this.throwIfCancelled(signal)
         let trackedInventoryRevision: string | undefined
         if (this.trustedPlainContext && this._trackedInventorySources) try { trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, this._trackedInventorySources()]) } catch { /* Use validation when tracking is unavailable. */ }
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal: this.signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision });
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
         const hunterModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
@@ -452,6 +468,7 @@ class StreamDataBuilder {
             if (definition) work.push([`overlay:${overlayId}`, { ...definition, state: overlay.state, backgroundType: overlay.backgroundType }, overlay.definitionId]);
         }
         for (const [id, layout, definitionId] of work) {
+            this.throwIfCancelled(signal)
             const currentIndex = layoutIndex++
             if (requestedLayouts && !requestedLayouts.has(definitionId) && id !== validatingId) continue
             this.trace('layout', 'start', currentIndex)
@@ -481,7 +498,7 @@ class StreamDataBuilder {
             }
             const layoutVariables = failedDependency
                 ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${moduleResults.errors[failedDependency] ?? 'module is missing'}` }]
-                : reused ?? this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined, currentIndex);
+                : reused ?? await this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined, currentIndex, signal);
             if (reused) try { this.timing?.('layout.reuse', 0) } catch { /* Optional diagnostics. */ }
             if (!reused && key !== undefined && !layoutVariables.some(variable => variable.name === '!error')) {
                 try { refreshResults.set(definitionId, { key, variables: structuredClone(layoutVariables) }) } catch { /* Recalculate values that cannot be cloned. */ }
@@ -534,13 +551,24 @@ class StreamDataBuilder {
         if (error) throw new Error(String(error))
     }
 
-    private getLayoutVariables(context: any, layout?: StreamSavedLayout, maxSteps?: number, index = 0): StreamStateVariable[] {
+    private async getLayoutVariables(context: any, layout?: StreamSavedLayout, maxSteps?: number, index = 0, signal = this.signal): Promise<StreamStateVariable[]> {
         const jsCode = layout?.formulaJavaScript;
         if (!jsCode?.trim()) return [];
     
         try {
+            this.throwIfCancelled(signal)
+            // Validation has a stricter interpreter step budget. Keep that contract
+            // unless native execution can enforce the same bound.
+            if (maxSteps === undefined) {
+                const nativeStarted = performance.now()
+                const native = await tryEvaluateNativeLayout(jsCode, context, { signal });
+                this.throwIfCancelled(signal)
+                try { this.timing?.(`layout.${index}.${native === undefined ? 'fallback' : 'native'}`, performance.now() - nativeStarted) } catch { /* Diagnostics are optional. */ }
+                if (native !== undefined) return native;
+            }
             return executeLayoutJavaScript(jsCode, context, maxSteps, this.timing ? (stage, duration) => this.timing?.(`layout.${index}.${stage}`, duration) : undefined, Date.now() < this.profileLayoutFunctionsUntil)
         } catch (e) {
+            if (e?.name === 'AbortError') throw e;
             return [{ name: '!error', value: e.message }];
         }
     }
@@ -616,6 +644,7 @@ class StreamDataBuilder {
     }
 
     public async tick(now = Date.now()): Promise<boolean> {
+        if (this._activeRefresh) return false;
         const hasTemporalBuilders = this._temporalVariablesBuilders.length > 0;
         const shouldRefreshTemporal = hasTemporalBuilders && (this._lastTemporalRefresh === -1 || now - this._lastTemporalRefresh >= 1000);
 
@@ -628,19 +657,34 @@ class StreamDataBuilder {
             this._lastTemporalRefresh = now;
         }
 
-        const started = performance.now();
-        const requested = new Set([...(this._builderState.usedLayouts ?? []), ...this._overviewLayouts]);
-        if (this._includePreviewLayouts) for (const id of this._previewLayouts) requested.add(id);
-        if (this._builderState.showingLayoutId) requested.add(this._builderState.showingLayoutId);
-        const { variables, renderData, layoutVariables, sharedFormulaVariables } = await this.getVariablesAndData(undefined, undefined, requested);
-        try { this.timing?.('stream.calculate', performance.now() - started) } catch { /* Diagnostics are optional. */ }
-        if (this.onDataChanged)
-            await this.onDataChanged(variables, renderData, layoutVariables, sharedFormulaVariables);
-        const sending = performance.now();
-        this.trace('publish', 'start', 0)
-        try { await this.sendDataToClient(renderData); }
-        finally { this.trace('publish', 'complete', 0); try { this.timing?.('stream.delta', performance.now() - sending) } catch { /* Diagnostics are optional. */ } }
-        return true;
+        const refresh = new AbortController()
+        this._activeRefresh = refresh
+        const abort = () => refresh.abort()
+        this.signal?.addEventListener('abort', abort, { once: true })
+        if (this.signal?.aborted) abort()
+        try {
+            const started = performance.now();
+            const requested = new Set([...(this._builderState.usedLayouts ?? []), ...this._overviewLayouts]);
+            if (this._includePreviewLayouts) for (const id of this._previewLayouts) requested.add(id);
+            if (this._builderState.showingLayoutId) requested.add(this._builderState.showingLayoutId);
+            const { variables, renderData, layoutVariables, sharedFormulaVariables } = await this.getVariablesAndData(undefined, undefined, requested, refresh.signal);
+            this.throwIfCancelled(refresh.signal)
+            try { this.timing?.('stream.calculate', performance.now() - started) } catch { /* Diagnostics are optional. */ }
+            if (this.onDataChanged)
+                await this.onDataChanged(variables, renderData, layoutVariables, sharedFormulaVariables);
+            this.throwIfCancelled(refresh.signal)
+            const sending = performance.now();
+            this.trace('publish', 'start', 0)
+            try { await this.sendDataToClient(renderData); }
+            finally { this.trace('publish', 'complete', 0); try { this.timing?.('stream.delta', performance.now() - sending) } catch { /* Diagnostics are optional. */ } }
+            return true;
+        } catch (error) {
+            if (error?.name === 'AbortError' && refresh.signal.aborted && !this.signal?.aborted) return false
+            throw error
+        } finally {
+            this.signal?.removeEventListener('abort', abort)
+            if (this._activeRefresh === refresh) this._activeRefresh = undefined
+        }
     }
 }
 

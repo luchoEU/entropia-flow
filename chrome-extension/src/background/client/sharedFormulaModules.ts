@@ -1,5 +1,6 @@
 import { SharedFormulaModule, StreamRenderObject } from '../../stream/data'
 import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, hasCacheableFormulaSyntax, hasSameProgram, transpileFormulaJavaScript } from './formulaJavaScript'
+import { tryEvaluateNativeModule } from './nativeLayoutEvaluator'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
 import { calculateBundledTrader, DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 
@@ -280,17 +281,29 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 const context = { ...common, ...Object.fromEntries(module.dependencies.map(dep => [dep, outputs[dep]])) }
                 const traderDefault = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_TRADER_INVENTORY_MODULE.source &&
                     !['available', 'error', 'auction', 'owned', 'favorites', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
-                if (traderDefault && measure('module.trader.validate', () => dataSnapshot(context, true)) !== undefined) {
+                if (traderDefault) {
+                    const trackedInputs = [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError].map(value => value === undefined ? [false] : [true, value])
+                    const trackedSnapshot = options.trackedInventoryRevision !== undefined && cache ? dataSnapshot(trackedInputs) : undefined
+                    let traderTrackedKey: string | undefined
+                    try { if (trackedSnapshot !== undefined) traderTrackedKey = JSON.stringify(['trader-tracked', options.trackedInventoryRevision, module.source, trackedSnapshot, Intl.Collator().resolvedOptions()]) } catch { /* Fall back to full validation. */ }
+                    const trackedTrader = traderTrackedKey === undefined ? undefined : cache?.get(id)
+                    if (trackedTrader && trackedTrader.trackedKey === traderTrackedKey) {
+                        outputs[id] = structuredClone(trackedTrader.value)
+                        try { options.timing?.('module.trader.tracked-hit', 0) } catch { /* Optional diagnostics. */ }
+                        visiting.pop(); done.add(id); return
+                    }
+                    if (measure('module.trader.validate', () => dataSnapshot(context, true)) !== undefined) {
                     try {
                         const input = (value: unknown) => value === undefined ? [false] : [true, value]
                         const inputs = [context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError].map(input)
                         // The cache key must distinguish missing properties from
                         // explicitly undefined values in returned auction rows.
-                        const snapshot = cache ? dataSnapshot(inputs) : undefined
+                        const snapshot = cache ? measure('module.trader.inputs', () => dataSnapshot(inputs)) : undefined
                         const key = snapshot === undefined ? undefined : JSON.stringify(['trader', module.source, snapshot, Intl.Collator().resolvedOptions()])
                         const cached = key === undefined ? undefined : cache?.get(id)
                         if (cached && cached.key === key) {
                             outputs[id] = structuredClone(cached.value)
+                            if (traderTrackedKey !== undefined) cached.trackedKey = traderTrackedKey
                             try { options.timing?.('module.trader.cache.hit', 0) } catch { /* Optional diagnostics. */ }
                             visiting.pop(); done.add(id); return
                         }
@@ -298,11 +311,12 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                         const saved = dataSnapshot(value, true)
                         if (saved !== undefined) {
                             outputs[id] = structuredClone(value) as StreamRenderObject
-                            if (cache && key !== undefined) cache.set(id, { key, value: structuredClone(value) })
+                            if (cache && key !== undefined) cache.set(id, { key, value: structuredClone(value), ...(traderTrackedKey !== undefined ? { trackedKey: traderTrackedKey } : {}) })
                             else cache?.delete(id)
                             visiting.pop(); done.add(id); return
                         }
                     } catch { /* Malformed inputs or unsafe values use the interpreter. */ }
+                    }
                 }
                 const defaultFormula = !!cache && options.trustedPlainContext === true && module.dependencies.length === 0 && hasSameProgram(module.source, DEFAULT_INVENTORY_FORMULA)
                 const globals = defaultFormula ? Object.fromEntries(inventoryGlobals.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]])) : undefined
@@ -361,10 +375,15 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 try { trace?.('start', index) } catch { /* Optional diagnostics. */ }
                 let values: Record<string, any>
                 let nextComparisons: ComparisonCache | undefined
-                const workerEligible = options.trustedPlainContext === true && typeof Worker !== 'undefined' &&
+                const workerEligible = () => options.trustedPlainContext === true && typeof Worker !== 'undefined' &&
                     typeof URL.createObjectURL === 'function' && dataSnapshot(context, true) !== undefined
                 try {
-                    if (workerEligible) {
+                    const nativeStarted = performance.now()
+                    const native = await tryEvaluateNativeModule(module.source, context, { signal: options.signal, timeoutMs: options.timeoutMs })
+                    try { options.timing?.(native === undefined ? 'module.native.fallback' : 'module.native.execute', performance.now() - nativeStarted) } catch { /* Optional diagnostics. */ }
+                    if (native !== undefined) {
+                        values = Object.fromEntries(native.map(variable => [variable.name, variable.value]))
+                    } else if (workerEligible()) {
                         const compacted = module.source === DEFAULT_INVENTORY_FORMULA &&
                             !inventoryOptimizationGlobals.some(name => Object.prototype.hasOwnProperty.call(context, name))
                             ? compactBundledInventory(context) : undefined

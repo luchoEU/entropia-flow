@@ -12,8 +12,264 @@ import { evaluateSharedModules } from './sharedFormulaModules'
 import { renderHtmlTemplate } from '../../stream/template'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
 import { serialize, deserialize } from 'v8'
+import * as nativeLayoutEvaluator from './nativeLayoutEvaluator'
 
 describe('stream data builder temporal refresh', () => {
+    test('uses native layout results and falls back when native evaluation is unavailable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        const native = jest.spyOn(nativeLayoutEvaluator, 'tryEvaluateNativeLayout')
+            .mockResolvedValueOnce([{ name: 'value', value: 7 }]).mockResolvedValueOnce(undefined)
+        const builder = new StreamDataBuilder(api)
+        const timing: string[] = []
+        builder.timing = stage => { timing.push(stage) }
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const fast = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        const fallback = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(fast.renderData.layoutData.demo.value).toBe(7)
+        expect(fallback.renderData.layoutData.demo.value).toBe(1)
+        expect(timing).toEqual(expect.arrayContaining(['layout.0.native', 'layout.0.fallback']))
+        native.mockRestore()
+    })
+
+    test('surfaces native layout errors and propagates cancellation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        const native = jest.spyOn(nativeLayoutEvaluator, 'tryEvaluateNativeLayout')
+            .mockRejectedValueOnce(new Error('Execution limit exceeded'))
+            .mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const failed = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        const cancelled = builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(failed.renderData.layoutData.demo.__layoutError).toBe('Execution limit exceeded')
+        await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+        native.mockRestore()
+    })
+
+    test('uses the bounded interpreter for layout validation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        const native = jest.spyOn(nativeLayoutEvaluator, 'tryEvaluateNativeLayout')
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.validateLayout('demo', { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } as any)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(native).not.toHaveBeenCalled()
+        native.mockRestore()
+    })
+
+    test('cancels an in-progress native calculation without publishing obsolete data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        const controller = new AbortController()
+        let entered!: () => void
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const native = jest.spyOn(nativeLayoutEvaluator, 'tryEvaluateNativeLayout').mockImplementation(async (_code, _context, options) => {
+            expect(options?.signal).toBeDefined()
+            entered()
+            return new Promise((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true }))
+        })
+        const builder = new StreamDataBuilder(api)
+        builder.signal = controller.signal
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = builder.tick()
+        await started
+        controller.abort()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+        expect(publish).not.toHaveBeenCalled()
+        native.mockRestore()
+    })
+
+    test('cancels an obsolete refresh during an input burst and retries current data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', htmlTemplate: '{{value}}', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        let entered!: () => void
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const native = jest.spyOn(nativeLayoutEvaluator, 'tryEvaluateNativeLayout')
+            .mockImplementationOnce(async (_code, _context, options) => {
+                entered()
+                return new Promise((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(new DOMException('Obsolete', 'AbortError')), { once: true }))
+            })
+            .mockResolvedValue([{ name: 'value', value: 2 }])
+        const builder = new StreamDataBuilder(api)
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const obsolete = builder.tick()
+        await started
+        builder.setRoles(['first'])
+        builder.setRoles(['second'])
+        builder.setRoles(['latest'])
+        const ignored = await obsolete
+        const refreshed = await builder.tick()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ignored).toBe(false)
+        expect(refreshed).toBe(true)
+        expect(publish).toHaveBeenCalledTimes(1)
+        expect(publish.mock.calls[0][0].layoutData.demo.value).toBe(2)
+        native.mockRestore()
+    })
+
+    test('does not cancel an active calculation merely because a temporal tick occurs', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        let entered!: () => void
+        let complete!: (value: any) => void
+        let signal: AbortSignal | undefined
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const native = jest.spyOn(nativeLayoutEvaluator, 'tryEvaluateNativeLayout').mockImplementationOnce(async (_code, _context, options) => {
+            signal = options?.signal
+            entered()
+            return new Promise(resolve => { complete = resolve })
+        })
+        const builder = new StreamDataBuilder(api)
+        builder.addTemporalBuilder({ getTemporalName: () => 'clock', getTemporalVariables: async () => [] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = builder.tick(0)
+        await started
+        const overlappingTick = await builder.tick(1000)
+        complete([{ name: 'value', value: 1 }])
+        const completed = await first
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(overlappingTick).toBe(false)
+        expect(signal?.aborted).toBe(false)
+        expect(completed).toBe(true)
+        native.mockRestore()
+    })
+
+    test('does not start client publication when inputs change during the data callback', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        let callbackCount = 0
+        builder.onDataChanged = async () => { if (++callbackCount === 1) builder.setRoles(['updated']) }
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const obsolete = await builder.tick()
+        const current = await builder.tick()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(obsolete).toBe(false)
+        expect(current).toBe(true)
+        expect(callbackCount).toBe(2)
+        expect(publish).toHaveBeenCalledTimes(1)
+    })
+
+    test('schedules a new refresh when inputs change after publication starts', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', htmlTemplate: '{{value}}', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        let entered!: () => void
+        let finish!: () => void
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const publish = jest.fn().mockImplementationOnce(async () => {
+            entered()
+            await new Promise<void>(resolve => { finish = resolve })
+        }).mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = builder.tick()
+        await started
+        builder.setRoles(['updated'])
+        finish()
+        const firstCompleted = await first
+        const retried = await builder.tick()
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(firstCompleted).toBe(true)
+        expect(retried).toBe(true)
+        expect(publish).toHaveBeenCalledTimes(2)
+    })
     test('reuses safe matching overlay calculations only within one refresh', async () => {
         // ============================================================================
         // ARRANGE

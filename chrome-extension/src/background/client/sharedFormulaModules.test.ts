@@ -9,6 +9,7 @@ import { deserialize, serialize } from 'v8'
 import { Worker as NodeWorker } from 'worker_threads'
 import { GameLogVariablesBuilder } from './gameLogVariablesBuilder'
 import { emptyGameLogData } from './gameLogData'
+import * as nativeEvaluator from './nativeLayoutEvaluator'
 
 jest.mock('js-interpreter/lib/js-interpreter.js?worker-source', () =>
     require('fs').readFileSync(require.resolve('js-interpreter/lib/js-interpreter.js'), 'utf8'), { virtual: true })
@@ -53,6 +54,30 @@ describe('shared formula modules', () => {
         if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, writable: true, value: (value: unknown) => deserialize(serialize(value)) })
     })
     afterAll(() => { if (!originalClone) delete (globalThis as any).structuredClone })
+    it('exposes native module exports to dependent modules', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules: SharedFormulaModule[] = [
+            { id: 'first', name: 'First', dependencies: [], source: 'var total = input * 2;' },
+            { id: 'second', name: 'Second', dependencies: ['first'], source: 'var result = first.total + 1;' },
+        ]
+        const native = jest.spyOn(nativeEvaluator, 'tryEvaluateNativeModule')
+            .mockResolvedValueOnce([{ name: 'total', value: 8 }])
+            .mockResolvedValueOnce([{ name: 'result', value: 9 }])
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await evaluateSharedModulesAsync(modules, { input: 4 })
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.outputs).toEqual({ first: { total: 8 }, second: { result: 9 } })
+            expect(native.mock.calls[1][1]).toMatchObject({ first: { total: 8 } })
+        } finally { native.mockRestore() }
+    })
     it('accelerates the unchanged Trader module and invalidates its cache on input changes', async () => {
         // ============================================================================
         // ARRANGE
@@ -81,6 +106,34 @@ describe('shared formula modules', () => {
         expect(hit).toContain('module.trader.cache.hit')
         expect(stages).not.toContain('module.trader.native')
         expect((changed.outputs.traderInventory as any).changed).toBe(true)
+    }, 30000)
+    it('reuses validated Trader inventory revisions without rescanning the full stream context', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = DEFAULT_TRADER_INVENTORY_MODULE
+        const input = { inventoryHistory: [{ itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'CARRIED' }] }], traderSource: { favorites: [], options: {}, hidden: {} }, traderItemMetadata: {} }
+        const cache = new Map(), stages: string[] = []
+        const options = { trustedPlainContext: true, trackedInventoryRevision: 'rev-1', timing: (stage: string) => stages.push(stage) }
+        const initial = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        stages.length = 0
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const repeated = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        const repeatedStages = [...stages]
+        const changed = await evaluateSharedModulesAsync([module], { ...input, traderSource: { ...input.traderSource, favorites: ['Ore'] } } as any, cache, undefined, options)
+        const revised = await evaluateSharedModulesAsync([module], { ...input, inventoryHistory: [{ itemlist: [] }] } as any, cache, undefined, { ...options, trackedInventoryRevision: 'rev-2' })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(repeated).toEqual(initial)
+        expect(repeatedStages).toContain('module.trader.tracked-hit')
+        expect(repeatedStages).not.toContain('module.trader.validate')
+        expect(changed).toEqual(evaluateSharedModules([module], { ...input, traderSource: { ...input.traderSource, favorites: ['Ore'] } } as any))
+        expect(revised).toEqual(evaluateSharedModules([module], { ...input, inventoryHistory: [{ itemlist: [] }] } as any))
     }, 30000)
     it('accelerates without runtime code generation and preserves undefined output fields', async () => {
         // ============================================================================
