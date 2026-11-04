@@ -16,8 +16,11 @@ import { matchDate } from '../../common/date'
 
 class InventoryStorage {
     private list: Array<Inventory> | undefined // sorted by date, oldest first (smallest date first)
+    private revision = 0
 
     constructor(private area: IStorageArea, private limit: number = INVENTORY_LIMIT, private daysLimit: number = INVENTORY_DAYS_LIMIT) { }
+
+    public getRevision(): number { return this.revision }
 
     public async get(): Promise<Array<Inventory>> {
         if (!this.list) {
@@ -27,6 +30,7 @@ class InventoryStorage {
     }
 
     private async _set(list: Array<Inventory>) {
+        this.revision++
         this.list = list
         await this._writeToStorage(list)
     }

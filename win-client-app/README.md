@@ -34,7 +34,7 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 - Settings can store or clear a Gemini API key, select separate chat/editing and compatible Live voice models, and open Google AI Studio.
 - Operating mode selection in Settings; switching modes restarts the client. In standalone mode, the tray offers account sign-in when needed, and Settings shows inventory refresh for an active session. Sign-in closes automatically after verification and a 15-second password-prompt grace period. Standalone account sign-in uses the existing WebView2 Runtime and requires Windows validation.
 - Standalone game-log history and inventory refresh timing are stored locally per avatar.
-- Standalone layout timing summaries are written to `neutralinojs.log` every five seconds when activity is recorded. Search for `Standalone layout timing`; each stage reports a count and mean and maximum duration in milliseconds, without game or account data. Separate `main` and `overlay` summaries identify the originating window.
+- Standalone layout timing summaries are written to `neutralinojs.log` every five seconds when activity is recorded. Search for `Standalone layout timing`; each stage reports a count and mean and maximum duration in milliseconds, without game or account data. Separate `main` and `overlay` summaries identify the originating window. Numeric builder, module, layout, and function identifiers follow their calculation order. Detailed function profiling runs for 30 seconds after startup or a change of signed-in avatar; timings include nested calls and profiling overhead.
 
 ## Local macOS development
 

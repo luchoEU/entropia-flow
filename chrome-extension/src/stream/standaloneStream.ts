@@ -29,6 +29,7 @@ class StandaloneStream {
     private readonly parser = new GameLogParser()
     private readonly status = new StandaloneStatusVariablesBuilder()
     private readonly gameLog: GameLogHistory
+    private profiledAvatar = ''
 
     constructor(
         api: IApiStorage,
@@ -56,6 +57,7 @@ class StandaloneStream {
             for (const id of this.pendingOverviews) if (Object.prototype.hasOwnProperty.call(data.layoutData, id)) this.pendingOverviews.delete(id)
         }
         this.builder.timing = timing
+        this.builder.profileLayoutFunctionsUntil = Date.now() + 30000
         this.builder.moduleTimeoutMs = Infinity
         this.builder.operation = operation
         this.builder.signal = signal
@@ -68,6 +70,7 @@ class StandaloneStream {
         this.builder.addBuilder(gameLogBuilder)
         this.builder.addTemporalBuilder(gameLogBuilder)
         this.builder.trustedPlainContext = true
+        this.builder.trackInventorySources(() => JSON.stringify([this.inventory.getRevision(), this.settings.getRevision()]))
         this.builder.sendClientData = send
         this.parser.onLines = lines => gameLog.onLines(lines)
     }
@@ -79,7 +82,12 @@ class StandaloneStream {
         await this.builder.loadFavorites()
     }
 
-    setAccountState(account: StandaloneAccountStatus): void { this.status.setAccount(account) }
+    setAccountState(account: StandaloneAccountStatus): void {
+        const avatar = account.avatar?.trim() ?? ''
+        if (avatar && avatar !== this.profiledAvatar) { this.profiledAvatar = avatar; this.builder.profileLayoutFunctionsUntil = Date.now() + 30000 }
+        if (!avatar) this.profiledAvatar = ''
+        this.status.setAccount(account)
+    }
 
     async validateLayout(id: string, layout: StreamSavedLayout): Promise<void> {
         await this.builder.validateLayout(id, layout)

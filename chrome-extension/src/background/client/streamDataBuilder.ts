@@ -14,8 +14,9 @@ import { StreamStateIn } from "../../view/application/state/stream";
 import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
 import { initialSharedModules } from "../../stream/defaultFormulaModules";
-import { executeLayoutJavaScript } from "./formulaJavaScript";
-import { evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
+import { executeLayoutJavaScript, hasCacheableFormulaSyntax } from "./formulaJavaScript";
+import { dataSnapshot, evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
+import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json';
 import { SettingsState } from "../../view/application/state/settings";
 import { commonVariableRows, usesCommonVariables } from '../../stream/data';
 import { computeEnrichedItems } from '../../view/application/helpers/traderEnrichment';
@@ -60,6 +61,8 @@ class StreamDataBuilder {
     private _layoutStyles: Record<string, string> = {}
     private _lastTemporalRefresh = -1
     private _sharedFormulaCache: SharedFormulaCache = new Map()
+    private _inventoryCacheRevision = 0
+    private _trackedInventorySources?: () => string
     private _overlayInstances: Record<string, OverlayInstance> = {}
     private _activeOverlays = new Set<string>()
     private _overlayWrites: Promise<void> = Promise.resolve()
@@ -68,6 +71,7 @@ class StreamDataBuilder {
     private _includePreviewLayouts = false
     public sendClientData?: (data: any) => Promise<void>
     public timing?: (stage: string, duration: number) => void
+    public profileLayoutFunctionsUntil = 0
     public operation?: (stage: string, event: string, index: number) => void
     public signal?: AbortSignal
     public moduleTimeoutMs?: number
@@ -241,6 +245,9 @@ class StreamDataBuilder {
 
 
     public async updateState(name: string) {
+        const affectsInventory = !name || name === STORAGE_VIEW_LAST || name === STORAGE_VIEW_ITEMS || name === STORAGE_VIEW_STREAM || !this._builderState.last || !this._builderState.items || !this._builderState.layouts
+        if (affectsInventory) this._inventoryCacheRevision++
+        try {
         if ([TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY].includes(name)) this._isDirty = true
         if (name === STORAGE_VIEW_LAST || !this._builderState.last)
         {
@@ -270,6 +277,7 @@ class StreamDataBuilder {
             }
             this._isDirty = true
         }
+        } finally { if (affectsInventory) this._inventoryCacheRevision++ }
     }
 
     public async updateShowingLayoutId(showingLayoutId: string | undefined) {
@@ -312,36 +320,46 @@ class StreamDataBuilder {
 
     public addBuilder(builder: StreamVariablesBuilder) {
         this.trustedPlainContext = false
+        this._trackedInventorySources = undefined
         this._variablesBuilders.push(builder)
         this._isDirty = true
-        builder.onChanged = async () => { this._isDirty = true }
+        builder.onChanged = async () => { this._isDirty = true; if (builder.getName() === 'last' || builder.getName() === 'inventory') this._inventoryCacheRevision++ }
     }
 
     public addTemporalBuilder(builder: StreamTemporalVariablesBuilder) {
         this.trustedPlainContext = false
+        this._trackedInventorySources = undefined
         this._temporalVariablesBuilders.push(builder)
         this._isDirty = true
         builder.onTemporalChanged = async () => { this._isDirty = true }
     }
 
+    /** Enable only after installing the owned standalone sources and their revision counters. */
+    public trackInventorySources(revisions: () => string): void { this._trackedInventorySources = revisions }
+
     public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData, layoutVariables: Record<string, StreamStateVariable[]>, sharedFormulaVariables: StreamStateVariable[] }>
     {
+        const refreshStarted = performance.now();
         const set: StreamStateVariablesSet = { single: {}, temporal: {} };
         for (const [index, builder] of this._variablesBuilders.entries()) {
             this.trace('builder', 'start', index)
+            const started = performance.now()
             try { set.single[builder.getName()] = await builder.getVariables(this._builderState) }
-            finally { this.trace('builder', 'complete', index) }
+            finally { try { this.timing?.(`builder.${index}`, performance.now() - started) } catch {} this.trace('builder', 'complete', index) }
         }
         for (const [index, builder] of this._temporalVariablesBuilders.entries()) {
             const source = builder.getTemporalName()
             this.trace('temporal', 'start', index)
+            const started = performance.now()
             let vars
             try { vars = await builder.getTemporalVariables(this._builderState) }
-            finally { this.trace('temporal', 'complete', index) }
+            finally { try { this.timing?.(`temporal.${index}`, performance.now() - started) } catch {} this.trace('temporal', 'complete', index) }
             set.single[source] = vars as any
             set.temporal[source] = vars
         }
         const { renderData, formulaVariables, sharedFormulaVariables, layoutVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts);
+        const refreshDuration = Math.max(0, performance.now() - refreshStarted).toFixed(1);
+        for (const data of Object.values(renderData.layoutData)) data.__layoutRefreshDurationMs = refreshDuration;
         const allFormulaVariables = [...sharedFormulaVariables, ...(formulaVariables ?? [])]
         if (allFormulaVariables.length) {
             set.single.formula = allFormulaVariables;
@@ -373,7 +391,9 @@ class StreamDataBuilder {
         this.trace('common', 'complete', 0)
         commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
         const modulesStarted = performance.now()
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal: this.signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext });
+        let trackedInventoryRevision: string | undefined
+        if (this.trustedPlainContext && this._trackedInventorySources) try { trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, this._trackedInventorySources()]) } catch { /* Use validation when tracking is unavailable. */ }
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal: this.signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
         const hunterModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
@@ -412,6 +432,7 @@ class StreamDataBuilder {
                 ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested, moduleId: id })) : [])
         ]);
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
+        const refreshResults = new Map<string, { key: string; variables: StreamStateVariable[] }>()
         let rows: { name: string; value: string }[] | undefined
         let sliceStarted = performance.now()
         let layoutIndex = 0
@@ -437,10 +458,24 @@ class StreamDataBuilder {
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutStarted = performance.now()
+            const source = layout.formulaJavaScript ?? ''
+            const shareable = this.trustedPlainContext && id !== validatingId && !failedDependency &&
+                (source === huntingLayout.formulaJavaScript || hasCacheableFormulaSyntax(source))
+            const key = shareable ? dataSnapshot([state, backDark, namespaceConflict]) : undefined
+            const previous = key === undefined ? undefined : refreshResults.get(definitionId)
+            let reused: StreamStateVariable[] | undefined
+            if (previous && previous.key === key) {
+                try { reused = structuredClone(previous.variables) } catch { /* Recalculate values that cannot be cloned. */ }
+            }
             const layoutVariables = failedDependency
                 ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${moduleResults.errors[failedDependency] ?? 'module is missing'}` }]
-                : this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined);
+                : reused ?? this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined, currentIndex);
+            if (reused) try { this.timing?.('layout.reuse', 0) } catch { /* Optional diagnostics. */ }
+            if (!reused && key !== undefined && !layoutVariables.some(variable => variable.name === '!error')) {
+                try { refreshResults.set(definitionId, { key, variables: structuredClone(layoutVariables) }) } catch { /* Recalculate values that cannot be cloned. */ }
+            }
             try { this.timing?.('layout.calculate', performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
+            try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             const layoutObj: StreamRenderObject = {
                 ...Object.fromEntries(layoutVariables.map(v => [v.name, v.value])),
                 backDark,
@@ -487,12 +522,12 @@ class StreamDataBuilder {
         if (error) throw new Error(String(error))
     }
 
-    private getLayoutVariables(context: any, layout?: StreamSavedLayout, maxSteps?: number): StreamStateVariable[] {
+    private getLayoutVariables(context: any, layout?: StreamSavedLayout, maxSteps?: number, index = 0): StreamStateVariable[] {
         const jsCode = layout?.formulaJavaScript;
         if (!jsCode?.trim()) return [];
     
         try {
-            return executeLayoutJavaScript(jsCode, context, maxSteps)
+            return executeLayoutJavaScript(jsCode, context, maxSteps, this.timing ? (stage, duration) => this.timing?.(`layout.${index}.${stage}`, duration) : undefined, Date.now() < this.profileLayoutFunctionsUntil)
         } catch (e) {
             return [{ name: '!error', value: e.message }];
         }

@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 7.0.0 | **Last modified:** 2026-11-03
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 7.1.0 | **Last modified:** 2026-11-04
 
 ## Purpose
 
@@ -41,6 +41,9 @@ An overlay has an internal identifier, a definition reference, independent curre
 - Preserve compatibility with supported imported and cloned layouts: `img.name` remains an alias for `image.name` in templates and calculations, including shared logo selection. Do not silently rewrite user-owned templates or source during load, import, export, or upgrade. Built-in layouts and new agent-generated examples use `image.name`. If an existing top-level value named `image` conflicts with the image namespace, preserve the existing value and report an actionable conflict; the legacy `img` alias remains available.
 - Layouts can declare shared formula module dependencies. Their evaluation and error behavior are specified in [Stream formula modules](stream-formula-module.md).
 - Calculate layout-specific JavaScript for layouts whose current data is needed by an active overlay, an extension stream preview, an open Definition or editor, the Hunter dashboard, validation, or an explicit data request. Make newly requested layouts available without requiring another window to be open, and refresh their values and errors as inputs or the relevant overlay state change. Layouts with no current consumer need not run their calculations. Shared module evaluation and layout management remain available independently of which overlays are open.
+- Give layout JavaScript only the variables it needs when these can be identified safely; otherwise provide the full context. Analyze the layout code rather than generated wrappers.
+- Reuse a calculation within a refresh when the definition and overlay have equivalent inputs and reuse preserves behavior. Calculate separately when needed to preserve independent state, dynamic behavior, and errors.
+- Verify dependency selection, dynamic fallback, shared and independent calculations, and unchanged results. Measure signed-in macOS performance before and after.
 - Overlay-scoped state supports interactive controls and persists independently for each overlay. Route actions and calculations by overlay identity, so a state change and its rendered results affect only the originating overlay, even when multiple overlays reference the same definition.
 - Standalone overlay controls must promptly apply and display their resulting state and calculated content, including when the main Mac client window is inactive. Background scheduling must not add a separate long delay for each saved layout; retain responsiveness without blocking other client work. Preserve ordering and persistence of rapid actions, and report failures instead of showing an unconfirmed state indefinitely.
 - Deliver overlay actions and refresh their calculated results promptly when the main client is inactive, without depending on background-throttled polling for each stage. Restored overlays must be registered as active after startup and runtime replacement so their layout data is published without further user interaction.

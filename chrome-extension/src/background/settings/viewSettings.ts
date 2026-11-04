@@ -6,6 +6,7 @@ class ViewSettings {
     private storage: IStorageArea
     private last: number | null | undefined
     private webSocketUrl: string | null | undefined
+    private revision = 0
     public onChanged?: () => Promise<void>
 
     constructor(storage: IStorageArea) {
@@ -13,9 +14,12 @@ class ViewSettings {
     }
 
     public async setLast(date: number): Promise<void> {
+        this.revision++
         this.last = date
         await this._save()
     }
+
+    public getRevision(): number { return this.revision }
 
     public async getLast(): Promise<number> {
         if (this.last === undefined)

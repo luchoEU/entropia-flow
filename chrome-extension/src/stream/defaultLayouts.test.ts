@@ -6,6 +6,112 @@ import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
 
 describe('default stream layouts', () => {
+    it('uses the same text styling for both hunting refresh labels', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.hunt']
+        const root = document.createElement('div')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, { message: 'Next refresh in 1:00', __layoutRefreshDurationMs: '5.0' })
+        const countdown = root.querySelector('.message')
+        const duration = root.querySelector('.variable-refresh')
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(countdown?.textContent).toContain('Next refresh')
+        expect(duration?.textContent).toContain('Variable refresh')
+        expect(layout.cssTemplate).toContain('.message, .variable-refresh { font-size: 10px; }')
+        expect(layout.cssTemplate).toContain('.message, .variable-refresh { text-align: center; width: 100%; }')
+    })
+    it('copies only referenced layout inputs and retains dynamic global access', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let unusedReads = 0
+        const context = { used: 2, get unused() { unusedReads++; return 7 } }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const direct = executeLayoutJavaScript('// this comment is not dynamic access\nreturn { result: used };', context)
+        const afterDirect = unusedReads
+        const dynamic = executeLayoutJavaScript("return { result: eval('unused') };", context)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(direct).toEqual([{ name: 'result', value: 2 }])
+        expect(afterDirect).toBe(0)
+        expect(dynamic).toEqual([{ name: 'result', value: 7 }])
+        expect(unusedReads).toBeGreaterThan(0)
+    })
+    it('does not copy unrelated inputs into the bundled hunting calculation', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let unusedReads = 0
+        const empty = { history: [] }
+        const context = { inventoryTime: 1, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0 }, inventorySessionSettings: { showMarkup: false }, loot: [], damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: empty, get unrelatedPayload() { unusedReads++; return [1, 2, 3] } }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = executeLayoutJavaScript(createInitialStreamState().layouts['entropiaflow.hunt'].formulaJavaScript!, context)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.find(value => value.name === 'huntingAvailable')?.value).toBe(true)
+        expect(unusedReads).toBe(0)
+    })
+    it('measures context copying on the production interpreter path', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const value = { get item() { const end = performance.now() + 15; while (performance.now() < end) {} return 7 } }
+        const samples: { stage: string, duration: number }[] = []
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = executeLayoutJavaScript('return { result: value.item };', { value }, undefined, (stage, duration) => samples.push({ stage, duration }), false)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual([{ name: 'result', value: 7 }])
+        expect(samples.find(sample => sample.stage === 'copy')!.duration).toBeGreaterThanOrEqual(15)
+    })
+    it('profiles nested layout functions without changing returned values', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const source = 'function sum(values) { return values.map(x => x * 2).reduce((a, b) => a + b, 0); } return { result: sum([1, 2, 3]) };'
+        const samples: { stage: string, duration: number }[] = []
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const expected = executeLayoutJavaScript(source, {})
+        const actual = executeLayoutJavaScript(source, {}, undefined, (stage, duration) => samples.push({ stage, duration }))
+        const laterSamples: string[] = []
+        const afterProfiling = executeLayoutJavaScript(source, {}, undefined, stage => laterSamples.push(stage), false)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actual).toEqual(expected)
+        expect(afterProfiling).toEqual(expected)
+        expect(laterSamples).toEqual(['program', 'selection', 'copy', 'creation', 'setup', 'execute'])
+        expect(samples.filter(sample => sample.stage.startsWith('function.')).length).toBeGreaterThan(1)
+        expect(samples.every(sample => sample.duration >= 0)).toBe(true)
+        expect(samples.map(sample => sample.stage)).toEqual(expect.arrayContaining(['program', 'selection', 'copy', 'creation', 'setup', 'execute']))
+    })
     it('includes the layout author in the client render payload', () => {
         // ARRANGE
         const layout = { name: 'Custom', author: 'Player', lastModified: 1 }
@@ -204,6 +310,9 @@ describe('default stream layouts', () => {
             const source = layouts[`entropiaflow.${id}`].formulaJavaScript!
             expect(source).toMatch(/return __layoutValues;\s*$/)
             const result = Object.fromEntries(executeLayoutJavaScript(source, context).map(item => [item.name, item.value]))
+            const profiled = Object.fromEntries(executeLayoutJavaScript(source, context, undefined, () => {}).map(item => [item.name, item.value]))
+            if ('now' in result) { delete result.now; delete profiled.now }
+            expect(profiled).toEqual(result)
             expect(Object.keys(result)).toEqual(expect.arrayContaining(expected))
             expect(result).not.toHaveProperty('pad')
             expect(result).not.toHaveProperty('on')

@@ -2,10 +2,12 @@ import { SharedFormulaModule, StreamRenderObject } from '../../stream/data'
 import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, hasCacheableFormulaSyntax, hasSameProgram, transpileFormulaJavaScript } from './formulaJavaScript'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
 
-export type SharedFormulaCache = Map<string, { key: string, value: any }>
+type ComparisonCache = { source: string; locale: string; entries: [string, unknown][] }
+export type SharedFormulaCache = Map<string, { key: string, value: any, trackedKey?: string }>
+const comparisonCaches = new WeakMap<SharedFormulaCache, Map<string, ComparisonCache>>()
 
 /** Run user source only inside the same bounded interpreter, isolated in a disposable worker. */
-async function executeModuleWorker(code: string, context: StreamRenderObject, options: { signal?: AbortSignal; timeoutMs?: number }, optimizeInventory = false): Promise<Record<string, unknown>> {
+async function executeModuleWorker(code: string, context: StreamRenderObject, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void }, optimizeInventory = false, comparisons?: [string, unknown][]): Promise<{ values: Record<string, unknown>; comparisons?: [string, unknown][] }> {
     const started = performance.now()
     const start = code.indexOf('function getDifference(inventory, previous) {')
     const end = code.indexOf('function legacyDifference(inventory, previous) {', start)
@@ -23,9 +25,29 @@ async function executeModuleWorker(code: string, context: StreamRenderObject, op
             var Interpreter = typeof JSInterpreter !== 'undefined' ? JSInterpreter : module.exports;
             var context = event.data.context;
             var inputs = event.data.inputs;
+            var memo = new Map(event.data.comparisons || []), memoBytes = 0, hits = 0, misses = 0;
+            memo.forEach(function(value, key) { memoBytes += key.length + JSON.stringify(value).length; });
             var interpreter = new Interpreter(event.data.code, function(i, global) {
                 if (event.data.optimizeInventory) i.setProperty(global, '__nativeInventoryDifference', i.createNativeFunction(function(a, b) {
-                    return i.nativeToPseudo(getDifference(i.pseudoToNative(a), i.pseudoToNative(b)));
+                    var current = i.pseudoToNative(a), previous = i.pseudoToNative(b), key, difference;
+                    if (event.data.useComparisonCache) {
+                        key = JSON.stringify([current && current.itemlist, previous && previous.itemlist]);
+                        if (memo.has(key)) { hits++; difference = memo.get(key); memo.delete(key); memo.set(key, difference); return i.nativeToPseudo(difference); }
+                    }
+                    difference = getDifference(current, previous);
+                    if (key !== undefined) {
+                        misses++;
+                        var size = key.length + JSON.stringify(difference).length;
+                        if (size <= 8 * 1024 * 1024) {
+                            while (memo.size && (memo.size >= 32 || memoBytes + size > 8 * 1024 * 1024)) {
+                                var oldest = memo.keys().next().value;
+                                memoBytes -= oldest.length + JSON.stringify(memo.get(oldest)).length;
+                                memo.delete(oldest);
+                            }
+                            memo.set(key, difference); memoBytes += size;
+                        }
+                    }
+                    return i.nativeToPseudo(difference);
                 }));
                 Object.keys(inputs).forEach(function(key) { i.setProperty(global, key, i.nativeToPseudo(inputs[key])); });
             });
@@ -44,7 +66,7 @@ async function executeModuleWorker(code: string, context: StreamRenderObject, op
                 value = interpreter.pseudoToNative(value);
                 if (!equal(context[name], value)) values[name] = value;
             });
-            postMessage({ value: values });
+            postMessage({ value: values, comparisons: event.data.useComparisonCache ? Array.from(memo) : undefined, hits: hits, misses: misses });
         } catch (error) { postMessage({ error: String(error && error.message || error) }); }
     };`
     let url: string
@@ -55,7 +77,7 @@ async function executeModuleWorker(code: string, context: StreamRenderObject, op
     } catch { throw new Error('Formula worker unavailable') }
     return new Promise((resolve, reject) => {
         let settled = false
-        const finish = (error?: Error, value?: Record<string, unknown>) => {
+        const finish = (error?: Error, value?: { values: Record<string, unknown>; comparisons?: [string, unknown][] }) => {
             if (settled) return
             settled = true
             if (timer !== undefined) clearTimeout(timer)
@@ -70,14 +92,18 @@ async function executeModuleWorker(code: string, context: StreamRenderObject, op
         worker.onmessage = event => {
             if (performance.now() - started >= (options.timeoutMs ?? 10000)) finish(new Error('Module execution time limit exceeded'))
             else if (event.data.error) finish(new Error(event.data.error))
-            else finish(undefined, Object.fromEntries(Object.entries(event.data.value).filter(([, value]) => value !== undefined)))
+            else {
+                for (let i = 0; i < Math.min(event.data.hits || 0, 10000); i++) try { options.timing?.('module.comparison.hit', 0) } catch { /* Optional diagnostics. */ }
+                for (let i = 0; i < Math.min(event.data.misses || 0, 10000); i++) try { options.timing?.('module.comparison.miss', 0) } catch { /* Optional diagnostics. */ }
+                finish(undefined, { values: Object.fromEntries(Object.entries(event.data.value).filter(([, value]) => value !== undefined)), comparisons: event.data.comparisons })
+            }
         }
         worker.onerror = () => finish(new Error('Formula worker unavailable'))
         if (options.signal?.aborted) abort()
         else {
             const dynamicGlobals = /\b(?:this|window|self|globalThis|eval|Function|constructor)\b|\\u(?:[\da-fA-F]{4}|\{)/.test(code)
             const inputs = dynamicGlobals ? context : Object.fromEntries(Object.keys(context).filter(name => name && code.includes(name)).map(name => [name, context[name]]))
-            try { worker.postMessage({ code: transformed, context, inputs, optimizeInventory: optimized !== code }) }
+            try { worker.postMessage({ code: transformed, context, inputs, optimizeInventory: optimized !== code, useComparisonCache: comparisons !== undefined && optimized !== code, comparisons }) }
             catch (error) { finish(error instanceof Error ? error : new Error(String(error))) }
         }
     })
@@ -125,7 +151,7 @@ function compactBundledInventory(context: StreamRenderObject): StreamRenderObjec
 }
 
 /** Encode only ordinary acyclic data without getters, hidden properties, or lossy numbers. */
-function dataSnapshot(value: unknown, forWorker = false): string | undefined {
+export function dataSnapshot(value: unknown, forWorker = false): string | undefined {
     try {
         if (typeof structuredClone !== 'function') return undefined
         const pending = [value]
@@ -212,9 +238,14 @@ export function evaluateSharedModules(modules: SharedFormulaModule[], common: St
 }
 
 /** Evaluate modules without monopolizing the background event loop. */
-export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
+export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
     const outputs: StreamRenderObject = {}
     const errors: Record<string, string> = {}
+    const measure = <T>(stage: string, operation: () => T): T => {
+        const start = performance.now()
+        try { return operation() }
+        finally { try { options.timing?.(stage, performance.now() - start) } catch { /* Optional diagnostics. */ } }
+    }
     const byId = new Map(modules.map(module => [module.id, module]))
     const visiting: string[] = []
     const done = new Set<string>()
@@ -246,38 +277,54 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
             try {
                 const context = { ...common, ...Object.fromEntries(module.dependencies.map(dep => [dep, outputs[dep]])) }
                 const defaultFormula = !!cache && options.trustedPlainContext === true && module.dependencies.length === 0 && hasSameProgram(module.source, DEFAULT_INVENTORY_FORMULA)
-                const customSnapshot = cache && !defaultFormula && hasCacheableFormulaSyntax(module.source) ? dataSnapshot(context) : undefined
+                const globals = defaultFormula ? Object.fromEntries(inventoryGlobals.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]])) : undefined
+                let trackedKey: string | undefined
+                if (defaultFormula && options.trackedInventoryRevision !== undefined) {
+                    try {
+                        const globalsSnapshot = dataSnapshot(globals)
+                        if (globalsSnapshot !== undefined) trackedKey = JSON.stringify([options.trackedInventoryRevision, module.source, globalsSnapshot, Intl.Collator().resolvedOptions()])
+                    } catch { /* Unverifiable inputs use the normal validation path. */ }
+                }
+                const tracked = trackedKey === undefined ? undefined : cache?.get(id)
+                if (tracked && tracked.trackedKey === trackedKey) {
+                    outputs[id] = measure('module.cache.load', () => JSON.parse(tracked.value))
+                    try { options.timing?.('module.cache.tracked-hit', 0) } catch { /* Optional diagnostics. */ }
+                    visiting.pop()
+                    done.add(id)
+                    return
+                }
+                const customSnapshot = cache && !defaultFormula && hasCacheableFormulaSyntax(module.source) ? measure('module.cache.custom-check', () => dataSnapshot(context)) : undefined
                 let inventorySnapshot: string | undefined
                 if (cache && defaultFormula) {
-                    const globals = Object.fromEntries(inventoryGlobals.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
                     try {
                         const locale = JSON.stringify(Intl.Collator().resolvedOptions())
                         // Dynamic-global loading converts the entire context. Only skip
                         // that work when conversion cannot invoke getters or host code.
                         const input = (value: unknown) => value === undefined ? [false] : [true, value]
-                        if (dataSnapshot(context, true) !== undefined) {
+                        if (measure('module.cache.context-check', () => dataSnapshot(context, true)) !== undefined) {
                             // The bundled comparison skips log entries but uses their indexes.
                             // Keep each position while excluding fields it never reads.
                             const history = Array.isArray(context.inventoryHistory)
                                 ? context.inventoryHistory.map((entry: any) => entry && entry.log !== undefined ? [false] : [true, entry])
                                 : context.inventoryHistory
-                            inventorySnapshot = dataSnapshot([
+                            inventorySnapshot = measure('module.cache.input-check', () => dataSnapshot([
                                 input(history), input(context.inventorySessionBoundary),
                                 input(context.inventorySessionSettings), input(context.inventoryMarkups), globals, locale
-                            ])
+                            ]))
                             if (inventorySnapshot === undefined) try { options.timing?.('module.cache.inputs', 0) } catch { /* Optional diagnostics. */ }
                         } else try { options.timing?.('module.cache.context', 0) } catch { /* Optional diagnostics. */ }
                     } catch { /* Skip caching if locale is unavailable. */ }
                 }
-                const key = cache && defaultFormula && inventorySnapshot !== undefined
+                const key = measure('module.cache.key', () => cache && defaultFormula && inventorySnapshot !== undefined
                     ? JSON.stringify(['default', inventorySnapshot])
-                    : customSnapshot === undefined ? undefined : JSON.stringify(['custom', module.source, module.dependencies, customSnapshot])
+                    : customSnapshot === undefined ? undefined : JSON.stringify(['custom', module.source, module.dependencies, customSnapshot]))
                 const cached = key === undefined ? undefined : cache?.get(id)
                 if (defaultFormula) {
                     try { options.timing?.(key === undefined ? 'module.cache.unavailable' : cached?.key === key ? 'module.cache.hit' : 'module.cache.miss', 0) } catch { /* Optional diagnostics. */ }
                 }
                 if (cached && cached.key === key) {
-                    outputs[id] = JSON.parse(cached.value)
+                    outputs[id] = measure('module.cache.load', () => JSON.parse(cached.value))
+                    if (trackedKey !== undefined && inventorySnapshot !== undefined) cached.trackedKey = trackedKey
                     visiting.pop()
                     done.add(id)
                     return
@@ -285,6 +332,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 const index = modules.indexOf(module)
                 try { trace?.('start', index) } catch { /* Optional diagnostics. */ }
                 let values: Record<string, any>
+                let nextComparisons: ComparisonCache | undefined
                 const workerEligible = options.trustedPlainContext === true && typeof Worker !== 'undefined' &&
                     typeof URL.createObjectURL === 'function' && dataSnapshot(context, true) !== undefined
                 try {
@@ -294,7 +342,18 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                             ? compactBundledInventory(context) : undefined
                         const optimizeInventory = compacted !== undefined
                         const workerContext = compacted ?? context
-                        try { values = await executeModuleWorker(module.source, workerContext, options, optimizeInventory) }
+                        let locale: string | undefined
+                        if (optimizeInventory && key !== undefined && inventorySnapshot !== undefined) {
+                            try { locale = JSON.stringify(Intl.Collator().resolvedOptions()) } catch { /* Disable comparison reuse without a stable locale. */ }
+                        }
+                        const savedComparisons = cache && locale !== undefined ? comparisonCaches.get(cache)?.get(id) : undefined
+                        const prior = savedComparisons?.source === module.source && savedComparisons.locale === locale
+                            ? savedComparisons.entries : []
+                        try {
+                            const result = await executeModuleWorker(module.source, workerContext, options, optimizeInventory, locale === undefined ? undefined : prior)
+                            values = result.values
+                            if (locale !== undefined && result.comparisons) nextComparisons = { source: module.source, locale, entries: result.comparisons }
+                        }
                         catch (error) {
                             if (!(error instanceof Error) || error.message !== 'Formula worker unavailable') throw error
                             const variables = await executeFormulaJavaScriptAsync(module.source, context, 50000000, options)
@@ -312,7 +371,13 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 if (defaultFormula && key !== undefined && saved === undefined) {
                     try { options.timing?.('module.cache.output-unavailable', 0) } catch { /* Optional diagnostics. */ }
                 }
-                if (cache && key !== undefined && saved !== undefined) cache.set(id, { key, value: saved })
+                if (cache && nextComparisons) {
+                    let comparisons = comparisonCaches.get(cache)
+                    if (!comparisons) { comparisons = new Map(); comparisonCaches.set(cache, comparisons) }
+                    if (!comparisons.has(id) && comparisons.size >= 4) comparisons.delete(comparisons.keys().next().value!)
+                    comparisons.set(id, nextComparisons)
+                }
+                if (cache && key !== undefined && saved !== undefined) cache.set(id, { key, value: saved, ...(inventorySnapshot !== undefined && trackedKey !== undefined ? { trackedKey } : {}) })
                 else cache?.delete(id)
             } catch (error) {
                 if (options.signal?.aborted) throw error
@@ -323,6 +388,10 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         visiting.pop()
         done.add(id)
     }
-    for (const module of modules) await evaluate(module.id)
+    for (const [index, module] of modules.entries()) {
+        const started = performance.now()
+        try { await evaluate(module.id) }
+        finally { try { options.timing?.(`module.${index}.total`, performance.now() - started) } catch { /* Optional diagnostics. */ } }
+    }
     return { outputs, errors }
 }

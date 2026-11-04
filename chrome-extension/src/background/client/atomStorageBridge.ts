@@ -126,7 +126,7 @@ class AtomStorageBridge implements IApiStorage {
     const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (stream) {
       let changed = removeLegacyLayoutSpecifications(stream)
-      for (const id of ['entropiaflow.hunter-items', 'entropiaflow.trader-auction']) {
+      for (const id of ['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true

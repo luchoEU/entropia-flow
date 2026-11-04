@@ -52,6 +52,137 @@ describe('shared formula modules', () => {
         if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, writable: true, value: (value: unknown) => deserialize(serialize(value)) })
     })
     afterAll(() => { if (!originalClone) delete (globalThis as any).structuredClone })
+    it('reuses unchanged snapshot comparisons and matches a full calculation after changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const restoreWorker = installInventoryWorker()
+        const cache = new Map()
+        const row = (n: string, q: string, v: string, c: string) => ({ n, q, v, c })
+        const first = { meta: { date: 1 }, itemlist: [row('Ore', '1', '1.00', 'CARRIED'), row('Ore', '2', '2.00', 'STORAGE'), row('PED Card', '1', '10.00', 'CARRIED'), row('Oil', '2', '2.00', 'AUCTION')] }
+        const second = { meta: { date: 2 }, itemlist: [row('Ore', '2', '2.00', 'CARRIED'), row('Ore', '1', '1.00', 'STORAGE'), row('PED Card', '1', '12.00', 'CARRIED'), row('Oil', '1', '1.00', 'AUCTION')] }
+        const third = { meta: { date: 3 }, itemlist: [row('Ore', '3', '3.00', 'CARRIED'), row('Ore', '1', '1.00', 'STORAGE'), row('PED Card', '1', '14.00', 'CARRIED'), row('Oil', '0', '0.00', 'AUCTION')] }
+        const settings = { blacklist: [], permanentBlacklist: [], peds: [], showMarkup: false }
+        const base = { inventoryHistory: [first, second], inventorySessionBoundary: 1, inventorySessionSettings: settings, inventoryMarkups: {} }
+        const stages: string[] = []
+        const options = { trustedPlainContext: true, timing: (stage: string) => stages.push(stage) }
+        const modules = initialSharedModules()
+        try {
+            await evaluateSharedModulesAsync(modules, base, cache, undefined, options)
+            stages.length = 0
+
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const appended = { ...base, inventoryHistory: [first, second, third] }
+            const incremental = await evaluateSharedModulesAsync(modules, appended, cache, undefined, options)
+            const reuseStages = [...stages]
+            const variants = [
+                { ...appended, inventorySessionBoundary: 2 },
+                { ...appended, inventorySessionSettings: { ...settings, blacklist: ['Ore'] }, inventoryMarkups: { Ore: { value: '120', unit: '%' } } },
+                { ...appended, inventoryHistory: [first, { meta: { date: 2 }, itemlist: null }, third] },
+                { ...appended, inventoryHistory: [first, { ...second, meta: { date: 1 } }, third] },
+                { ...appended, inventoryHistory: [first, { ...second, itemlist: [row('Ore', '9', '9.00', 'CARRIED')] }, third] },
+            ]
+            const comparisons = []
+            for (const context of variants) comparisons.push({ actual: await evaluateSharedModulesAsync(modules, context as any, cache, undefined, options), expected: evaluateSharedModules(modules, context as any) })
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(incremental).toEqual(evaluateSharedModules(modules, appended))
+            expect(reuseStages).toContain('module.comparison.hit')
+            expect(reuseStages).toContain('module.comparison.miss')
+            for (const comparison of comparisons) expect(comparison.actual).toEqual(comparison.expected)
+        } finally { restoreWorker() }
+    }, 30000)
+    it('uses tracked inventory revisions only after validation and invalidates on changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const cache = new Map()
+        const snapshots = [
+            { meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '1', c: 'CARRIED' }] },
+            { meta: { date: 2 }, itemlist: [{ n: 'Ore', q: '2', v: '2', c: 'CARRIED' }] }
+        ]
+        const context = { inventoryHistory: snapshots, inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const samples: string[] = []
+        const options = { trustedPlainContext: true, trackedInventoryRevision: 'revision-1', timing: (stage: string) => samples.push(stage) }
+        const first = await evaluateSharedModulesAsync(initialSharedModules(), context, cache, undefined, options)
+        samples.length = 0
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const repeated = await evaluateSharedModulesAsync(initialSharedModules(), { ...context, unrelated: ['new event'] }, cache, undefined, options)
+        const fastStages = [...samples]
+        samples.length = 0
+        const changedContext = { ...context, inventorySessionBoundary: 2 }
+        const changed = await evaluateSharedModulesAsync(initialSharedModules(), changedContext, cache, undefined, { ...options, trackedInventoryRevision: 'revision-2' })
+        const expected = await evaluateSharedModulesAsync(initialSharedModules(), changedContext, new Map(), undefined, { trustedPlainContext: true })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(repeated).toEqual(first)
+        expect(fastStages).toContain('module.cache.tracked-hit')
+        expect(fastStages).not.toContain('module.cache.context-check')
+        expect(samples).toContain('module.cache.context-check')
+        expect(changed).toEqual(expected)
+    })
+
+    it('does not use tracked reuse when the initial context cannot be validated', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const cache = new Map()
+        const context = { inventoryHistory: [], inventorySessionBoundary: 0, inventorySessionSettings: {}, inventoryMarkups: {}, unsafe: { get value() { return 1 } } }
+        const samples: string[] = []
+        const options = { trustedPlainContext: true, trackedInventoryRevision: 'same', timing: (stage: string) => samples.push(stage) }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await evaluateSharedModulesAsync(initialSharedModules(), context, cache, undefined, options)
+        samples.length = 0
+        await evaluateSharedModulesAsync(initialSharedModules(), context, cache, undefined, options)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(samples).toContain('module.cache.context-check')
+        expect(samples).not.toContain('module.cache.tracked-hit')
+    })
+    it('measures cache validation and loading without changing cached results', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const cache = new Map()
+        const context = { inventoryHistory: [], inventorySessionBoundary: 0, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const options = { trustedPlainContext: true }
+        const first = await evaluateSharedModulesAsync(initialSharedModules(), context, cache, undefined, options)
+        const samples: { stage: string, duration: number }[] = []
+        const original = globalThis.structuredClone
+        const clone = jest.spyOn(globalThis, 'structuredClone').mockImplementation((value: any) => {
+            const end = performance.now() + 15
+            while (performance.now() < end) {}
+            return original(value)
+        })
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let second: Awaited<ReturnType<typeof evaluateSharedModulesAsync>>
+        try { second = await evaluateSharedModulesAsync(initialSharedModules(), context, cache, undefined, { ...options, timing: (stage, duration) => samples.push({ stage, duration }) }) }
+        finally { clone.mockRestore() }
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(second).toEqual(first)
+        expect(samples.find(sample => sample.stage === 'module.cache.context-check')!.duration).toBeGreaterThanOrEqual(15)
+        expect(samples.map(sample => sample.stage)).toEqual(expect.arrayContaining(['module.cache.input-check', 'module.cache.key', 'module.cache.load', 'module.cache.hit']))
+    })
     it('lets a standalone calculation finish without an elapsed-time deadline', async () => {
         // ARRANGE
         const restoreWorker = installInventoryWorker()

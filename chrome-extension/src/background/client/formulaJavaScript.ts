@@ -2,6 +2,7 @@ import Interpreter from 'js-interpreter'
 import * as Babel from '@babel/standalone'
 import { StreamStateVariable } from '../../stream/data'
 import { interpreterLoadContext } from '../../stream/formulaParser'
+import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 
 const compiledSources = new Map<string, any>()
 const programSignatures = new Map<string, string>()
@@ -70,15 +71,52 @@ export function hasCacheableFormulaSyntax(code: string): boolean {
     } catch { return false }
 }
 
-function createInterpreter(code: string, context: Record<string, any>): Interpreter {
+const dynamicAccessCache = new Map<string, boolean>()
+function hasDynamicGlobalAccess(code: string): boolean {
+    const cached = dynamicAccessCache.get(code)
+    if (cached !== undefined) return cached
+    let dynamic = /\\u(?:[\da-fA-F]{4}|\{)/.test(code)
+    if (!dynamic) try {
+        Babel.transform(code, { code: false, parserOpts: { allowReturnOutsideFunction: true }, plugins: [() => ({ visitor: {
+            ThisExpression() { dynamic = true },
+            ReferencedIdentifier(path: any) { if (['window', 'self', 'globalThis', 'eval', 'Function', 'constructor'].includes(path.node.name)) dynamic = true },
+            MemberExpression(path: any) {
+                const property = path.node.property
+                if ((!path.node.computed && property?.name === 'constructor') || (path.node.computed && property?.value === 'constructor')) dynamic = true
+                if (path.node.computed && !['StringLiteral', 'NumericLiteral'].includes(property?.type) && code !== huntingLayout.formulaJavaScript) dynamic = true
+            }
+        } })] })
+    } catch { dynamic = true }
+    if (dynamicAccessCache.size >= 32) dynamicAccessCache.clear()
+    dynamicAccessCache.set(code, dynamic)
+    return dynamic
+}
+
+function createInterpreter(code: string, context: Record<string, any>, initialize?: (interpreter: any, globalObject: any) => void, timing?: (stage: string, duration: number) => void, dependencySource = code): Interpreter {
+    const record = (stage: string, duration: number) => { try { timing?.(stage, duration) } catch { /* Optional diagnostics. */ } }
+    const prepareStarted = performance.now()
     const program = getProgram(code)
+    record('program', performance.now() - prepareStarted)
     // Copying large stream values into every interpreter dominates refresh time.
     // Keep the entire context for code that can access globals dynamically.
-    const dynamicGlobals = /\b(?:this|window|self|globalThis|eval|Function|constructor)\b|\\u(?:[\da-fA-F]{4}|\{)/.test(code)
+    const selectionStarted = performance.now()
+    const dynamicGlobals = hasDynamicGlobalAccess(dependencySource)
     const inputs = dynamicGlobals ? context : Object.fromEntries(
-        Object.keys(context).filter(name => name && code.includes(name)).map(name => [name, context[name]])
+        Object.keys(context).filter(name => name && dependencySource.includes(name)).map(name => [name, context[name]])
     )
-    return new Interpreter(program, interpreterLoadContext(inputs))
+    record('selection', performance.now() - selectionStarted)
+    const creationStarted = performance.now()
+    let callbackTime = 0
+    const result = new Interpreter(program, (interpreter: any, globalObject: any) => {
+        const callbackStarted = performance.now()
+        const copyingStarted = performance.now()
+        try { interpreterLoadContext(inputs)(interpreter, globalObject) }
+        finally { record('copy', performance.now() - copyingStarted) }
+        try { initialize?.(interpreter, globalObject) }
+        finally { callbackTime = performance.now() - callbackStarted }
+    })
+    record('creation', Math.max(0, performance.now() - creationStarted - callbackTime))
+    return result
 }
 
 function getExports(interpreter: Interpreter, context: Record<string, any>): StreamStateVariable[] {
@@ -123,11 +161,43 @@ function hasLayoutReturn(code: string): boolean {
 }
 
 /** Layouts may explicitly return public values; shared modules retain their own export rules. */
-export function executeLayoutJavaScript(code: string, context: Record<string, any>, maxSteps?: number): StreamStateVariable[] {
-    if (!hasLayoutReturn(code)) return executeFormulaJavaScript(code, context, maxSteps)
-    const interpreter = createInterpreter(`var __layoutReturn = (function () {\n${code}\n}).call(this);`, context)
+const profiledLayouts = new Map<string, string>()
+function instrumentLayout(code: string): string {
+    const cached = profiledLayouts.get(code)
+    if (cached !== undefined) return cached
+    const { types: t, traverse, generator } = (Babel as any).packages
+    const ast = Babel.transform(code, { ast: true, code: false, parserOpts: { allowReturnOutsideFunction: true } }).ast as any
+    let index = 0
+    traverse.default(ast, { Function(path: any) {
+        const n = index++
+        if (!t.isBlockStatement(path.node.body)) path.node.body = t.blockStatement([t.returnStatement(path.node.body)])
+        const body = path.node.body.body
+        path.node.body.body = [t.expressionStatement(t.callExpression(t.identifier('__flowProfileEnter'), [t.numericLiteral(n)])),
+            t.tryStatement(t.blockStatement(body), null, t.blockStatement([t.expressionStatement(t.callExpression(t.identifier('__flowProfileExit'), [t.numericLiteral(n)]))]))]
+    } })
+    const result = generator.default(ast).code
+    if (profiledLayouts.size >= 32) profiledLayouts.clear()
+    profiledLayouts.set(code, result)
+    return result
+}
+
+export function executeLayoutJavaScript(code: string, context: Record<string, any>, maxSteps?: number, timing?: (stage: string, duration: number) => void, profileFunctions = true): StreamStateVariable[] {
+    const explicitReturn = hasLayoutReturn(code)
+    if (!explicitReturn && !timing) return executeFormulaJavaScript(code, context, maxSteps)
+    const stacks = new Map<number, number[]>()
+    const source = timing && profileFunctions ? instrumentLayout(code) : code
+    const setupStarted = performance.now()
+    const program = explicitReturn ? `var __layoutReturn = (function () {\n${source}\n}).call(this);` : source
+    const interpreter = createInterpreter(program, context, timing && profileFunctions ? (runtime, scope) => {
+        runtime.setProperty(scope, '__flowProfileEnter', runtime.createNativeFunction((id: number) => { const stack = stacks.get(id) ?? []; stack.push(performance.now()); stacks.set(id, stack) }))
+        runtime.setProperty(scope, '__flowProfileExit', runtime.createNativeFunction((id: number) => { const start = stacks.get(id)?.pop(); if (start !== undefined) try { timing(`function.${id}`, performance.now() - start) } catch { /* Optional diagnostics. */ } }))
+    } : undefined, timing, code)
+    try { timing?.('setup', performance.now() - setupStarted) } catch { /* Optional diagnostics. */ }
+    const executionStarted = performance.now()
     if (maxSteps === undefined) interpreter.run()
     else { let steps = 0; while (interpreter.step()) if (++steps > maxSteps) throw new Error('Execution limit exceeded') }
+    try { timing?.('execute', performance.now() - executionStarted) } catch { /* Optional diagnostics. */ }
+    if (!explicitReturn) return getExports(interpreter, context)
     const result = interpreter.globalScope.object.properties.__layoutReturn
     const value = result === undefined ? undefined : interpreter.pseudoToNative(result)
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Layout JavaScript must return an object of template variables.')

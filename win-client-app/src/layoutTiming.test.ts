@@ -48,6 +48,7 @@ describe('standalone layout timing', () => {
         const messages: string[] = [];
         const timing = new LayoutTiming(async message => { messages.push(message); }, 'main');
         timing.record('log.parse', 2); timing.record('log.parse', 8); timing.record('module.execute', 12);
+        timing.record('layout.2.function.4', 3); timing.record('builder.0', 5); timing.record('layout.2.copy', 7); timing.record('module.cache.context-check', 4);
         timing.record('private game content', 123); timing.record('log.parse', NaN);
         // ============================================================================
         // ACT
@@ -59,6 +60,10 @@ describe('standalone layout timing', () => {
         expect(messages).toHaveLength(1);
         expect(messages[0]).toContain('"log.parse":{"count":2,"meanMs":5,"maxMs":8}');
         expect(messages[0]).toContain('"module.execute":{"count":1,"meanMs":12,"maxMs":12}');
+        expect(messages[0]).toContain('"layout.2.function.4":{"count":1,"meanMs":3,"maxMs":3}');
+        expect(messages[0]).toContain('"builder.0":{"count":1,"meanMs":5,"maxMs":5}');
+        expect(messages[0]).toContain('"layout.2.copy":{"count":1,"meanMs":7,"maxMs":7}');
+        expect(messages[0]).toContain('"module.cache.context-check":{"count":1,"meanMs":4,"maxMs":4}');
         expect(messages[0]).not.toContain('private game content');
     });
     it('does not queue writes while the logger is blocked', async () => {

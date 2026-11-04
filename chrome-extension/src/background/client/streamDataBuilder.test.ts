@@ -11,8 +11,134 @@ import { DEFAULT_INVENTORY_CHANGES_MODULE } from '../../stream/defaultFormulaMod
 import { evaluateSharedModules } from './sharedFormulaModules'
 import { renderHtmlTemplate } from '../../stream/template'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
+import { serialize, deserialize } from 'v8'
 
 describe('stream data builder temporal refresh', () => {
+    test('reuses safe matching overlay calculations only within one refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0, formulaJavaScript: 'var result = 5;' } }, modules: [] } as any)
+        ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        builder.trustedPlainContext = true
+        await builder.registerOverlay('first', 'demo')
+        const calculate = jest.spyOn(builder as any, 'getLayoutVariables')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        const firstCount = calculate.mock.calls.length
+        await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        const secondCount = calculate.mock.calls.length
+        await builder.changeOverlayState('first', 'count', 1)
+        await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.renderData.layoutData.demo.result).toBe(5)
+        expect(first.renderData.layoutData['overlay:first'].result).toBe(5)
+        expect(firstCount).toBe(1)
+        expect(secondCount).toBe(2)
+        expect(calculate).toHaveBeenCalledTimes(4)
+        if (!originalClone) delete (globalThis as any).structuredClone
+    })
+
+    test('does not share dynamic layout calculations between matching overlays', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0, formulaJavaScript: 'return { result: Math.random() };' } }, modules: [] } as any)
+        ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        builder.trustedPlainContext = true
+        await builder.registerOverlay('first', 'demo')
+        const calculate = jest.spyOn(builder as any, 'getLayoutVariables')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calculate).toHaveBeenCalledTimes(2)
+    })
+    test('shares the bundled hunting calculation with an equivalent overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const api = new MockApiStorage()
+        const state = createInitialStreamState()
+        state.modules = [{ id: 'inventoryChanges', name: 'Inventory', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 0; var huntingDeltaWithMarkup = 0;' }]
+        api.loadStreamMock.mockResolvedValue(state)
+        ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+        const builder = new StreamDataBuilder(api)
+        const empty = { history: [] }
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [
+            { name: 'inventoryTime', value: 1 }, { name: 'loot', value: [] }, { name: 'inventorySessionSettings', value: { showMarkup: false } },
+            ...['damageInflicted', 'targetDodgedAttack', 'targetEvadedAttack', 'lootStats', 'killsStats'].map(name => ({ name, value: empty }))
+        ] as any })
+        await builder.updateState('stream')
+        builder.trustedPlainContext = true
+        await builder.registerOverlay('first', 'entropiaflow.hunt')
+        const calculate = jest.spyOn(builder as any, 'getLayoutVariables')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.hunt']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calculate).toHaveBeenCalledTimes(1)
+        expect(renderData.layoutData['overlay:first'].dps).toBe(renderData.layoutData['entropiaflow.hunt'].dps)
+        if (!originalClone) delete (globalThis as any).structuredClone
+    })
+    test('publishes the duration of the completed variable refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', htmlTemplate: '{{__layoutRefreshDurationMs}}', formulaJavaScript: 'return { value: 1 };' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'slow', getVariables: async () => { await new Promise(resolve => setTimeout(resolve, 20)); return [] } })
+        const samples: { stage: string, duration: number }[] = []
+        builder.timing = (stage, duration) => samples.push({ stage, duration })
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+        const duration = publish.mock.calls[0][0].layoutData.demo.__layoutRefreshDurationMs
+        const html = renderHtmlTemplate(huntLayout.htmlTemplate, { __layoutRefreshDurationMs: duration })
+        const unavailable = renderHtmlTemplate(huntLayout.htmlTemplate, {})
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(Number(duration)).toBeGreaterThanOrEqual(15)
+        expect(samples.find(sample => sample.stage === 'builder.0')!.duration).toBeGreaterThanOrEqual(15)
+        expect(duration).toMatch(/^\d+\.\d$/)
+        expect(html).toContain(`Variable refresh: ${duration} ms`)
+        expect(unavailable).toContain('Variable refresh: unavailable')
+    })
     test.each(['standalone', 'extension'])('sends actual Trader rows and updates through the %s client publication filter', async (mode) => {
         // ============================================================================
         // ARRANGE

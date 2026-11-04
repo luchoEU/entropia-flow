@@ -1,5 +1,5 @@
 # Stream Formula Module Specification
-**Status:** Shared formula modules and default inventory-change contract. | **Version:** 2.0.0 | **Last modified:** 2026-11-02
+**Status:** Shared formula modules and default inventory-change contract. | **Version:** 2.2.0 | **Last modified:** 2026-11-04
 
 ## User-defined formula modules
 
@@ -35,6 +35,11 @@ Send the initial view state without waiting for stream formulas. Request a fresh
 Reuse parsed JavaScript programs across evaluations, with a fresh interpreter for each execution. Load only referenced stream values when global access is statically apparent; retain the full context for dynamic global access. In first-party plain-data stream contexts, reuse an inventory module's results when its parsed program matches the bundled implementation and its inventory history, session boundary, session settings, markups, relevant globals, and locale are unchanged. Recalculate after any of those inputs change; callers without that trusted context evaluate it normally. A custom module is eligible for reuse only when its syntax and complete context can be verified as deterministic, ordinary data; otherwise evaluate it normally.
 
 For this bundled implementation, log-only history entries retain their positions in the cache key but their unread contents do not affect the result. Recompute when a change affects the position or contents of an inventory entry, or changes an entry between log-only and inventory data. Ordinary shared references and absent optional inputs do not prevent safe reuse; unsafe or unverified contexts remain ineligible.
+
+- Avoid copying unchanged data on trusted inventory-module cache hits. Fall back to validation when changes cannot be tracked safely.
+- Verify cache invalidation and fallback. Measure signed-in macOS cache-hit time before and after.
+- Reuse unchanged inventory comparisons when a new snapshot arrives. Recalculate affected results after history, baseline, exclusion, or markup changes; use the full calculation when reuse cannot be verified safely.
+- Verify incremental results match full calculations for sales, transfers, duplicate stacks, resets, and incomplete history. Measure signed-in macOS refresh performance.
 
 Bound asynchronous module evaluation by interpreter steps. Outside standalone mode, also bound it by elapsed time. Standalone calculations have no elapsed-time deadline and finish even when they exceed the responsiveness target; an interpreter step limit remains an execution error rather than a lateness deadline. A module that exceeds an applicable limit reports a clear module error and releases the calculation so unrelated modules and layouts can continue. Stopping or replacing a stream cancels its in-progress evaluation promptly; retries do not leave obsolete interpreters running or publish obsolete results. Preserve user-owned source and data. Do not reuse a custom module's result unless its complete inputs and dependencies are known to be unchanged.
 

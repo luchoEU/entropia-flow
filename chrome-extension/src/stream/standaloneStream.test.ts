@@ -11,8 +11,59 @@ import MockApiStorage from '../chrome/mockApiStorage'
 import type IStorageArea from '../chrome/IStorageArea'
 import { applyDelta } from './delta'
 import { renderHtmlTemplate } from './template'
+import { serialize, deserialize } from 'v8'
 
 describe('standalone stream publisher', () => {
+    it('tracks inventory, session, and item updates while reusing unchanged inventory results', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const values: Record<string, any> = {}
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const manager = new InventoryManager(new InventoryStorage(area))
+        const settings = new ViewSettings(area)
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        const stages: string[] = []
+        const stream = new StandaloneStream(api, manager, settings, () => '', async () => {}, undefined, stage => stages.push(stage))
+        await stream.initialize()
+        stream.setUsedLayouts(['entropiaflow.hunt'])
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick(0)
+        stages.length = 0
+        await stream.tick(1000)
+        const unchanged = [...stages]
+        stages.length = 0
+        await manager.onNew({ meta: { date: 1, total: '1' }, itemlist: [{ id: '1', n: 'Ore', q: '1', v: '1', c: 'CARRIED' }] } as any, 0)
+        await stream.tick(2000)
+        const inventoryChanged = [...stages]
+        stages.length = 0
+        await settings.setLast(1)
+        await stream.tick(3000)
+        const sessionChanged = [...stages]
+        stages.length = 0
+        await stream.refreshItems()
+        await stream.tick(4000)
+        const itemsChanged = [...stages]
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(unchanged).toContain('module.cache.tracked-hit')
+        expect(unchanged).not.toContain('module.cache.context-check')
+        for (const events of [inventoryChanged, sessionChanged, itemsChanged]) {
+            expect(events).toContain('module.cache.context-check')
+            expect(events).not.toContain('module.cache.tracked-hit')
+        }
+        if (!originalClone) delete (globalThis as any).structuredClone
+    })
     it('recalculates processed log data without waiting for the history notification debounce', async () => {
         // ARRANGE
         const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }

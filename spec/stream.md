@@ -1,5 +1,5 @@
 # Stream specification: inventory history and actions
-**Status:** Final contract for inventory history and stream actions. | **Version:** 4.1.0 | **Last modified:** 2026-11-02
+**Status:** Final contract for inventory history and stream actions. | **Version:** 4.2.0 | **Last modified:** 2026-11-04
 
 The Stream view shown across screens contains each starred layout once. Unstarred layouts, including the built-in default, do not appear there.
 
@@ -53,6 +53,7 @@ Actions must report success or failure and cause affected stream variables and f
 - Stream actions report errors and refresh affected values on success; presentation-only state does not alter domain data.
 - Game-log events target an update of their derived layout values on screen within 200 milliseconds of entering the standalone client. This is a measured responsiveness objective, not a guarantee when calculations take longer or a cancellation deadline. Finish each calculation already in progress; accumulate events received during it and calculate their combined effects together in a subsequent update rather than queueing a calculation for each event. Aim to batch events at roughly 200 ms intervals without losing effects or indefinitely postponing the latest state. Preserve the complete common, layout-local, and overlay data and existing formula semantics.
 - Measure elapsed time from an event entering the standalone client to the affected calculated value appearing in an overlay, using correlated events and an isolated representative hunting layout and game log. Correlate receipt, calculation, publication, and completion of the render that displays the corresponding value across processes; do not record game-log contents, account secrets, or personal data. Report calculation duration and end-to-end latency separately, including under a sustained event stream; verify the displayed values against the input events.
+- Measure variable refresh time by source, module, layout, and layout function. Break down cache checks and interpreter setup. Report counts and durations without variable values or personal data. Verify using the running macOS client's production functions and inputs.
 
 The bundled hunting layout requires a finite inventory snapshot timestamp before calculating inventory-based hunting totals. When the timestamp is missing or invalid, it displays an unavailable message and leaves those totals blank; independently computed damage per second remains available.
 

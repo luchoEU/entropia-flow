@@ -1,4 +1,4 @@
-const stages = new Set<string>(['log.received', 'log.parse', 'log.process', 'log.debounce', 'log.debounce-reset', 'log.notify', 'log.storage', 'log.to-rendered-snapshot', 'stream.calculate', 'stream.common', 'stream.modules', 'stream.delta', 'stream.publish', 'layout.calculate', 'module.cache.unavailable', 'module.cache.context', 'module.cache.inputs', 'module.cache.hit', 'module.cache.miss', 'module.cache.output-unavailable', 'module.error', 'module.setup', 'module.execute', 'module.yield', 'module.export', 'overlay.poll', 'overlay.poll-gap', 'overlay.receive', 'overlay.render']);
+const stages = new Set<string>(['log.received', 'log.parse', 'log.process', 'log.debounce', 'log.debounce-reset', 'log.notify', 'log.storage', 'log.to-rendered-snapshot', 'stream.calculate', 'stream.common', 'stream.modules', 'stream.delta', 'stream.publish', 'layout.calculate', 'layout.reuse', 'module.cache.unavailable', 'module.cache.context', 'module.cache.inputs', 'module.cache.hit', 'module.cache.miss', 'module.cache.output-unavailable', 'module.error', 'module.setup', 'module.execute', 'module.yield', 'module.export', 'overlay.poll', 'overlay.poll-gap', 'overlay.receive', 'overlay.render']);
 
 type LogTimingEvent = { id: number; receivedAt: number };
 class LogEventTiming {
@@ -39,7 +39,8 @@ class LayoutTiming {
     }
 
     record(stage: string, duration: number): void {
-        if (!stages.has(stage) || !Number.isFinite(duration) || duration < 0) return;
+        if (!stages.has(stage) && !/^(?:builder|temporal)\.\d{1,3}$|^module\.\d{1,3}\.total$|^module\.cache\.(?:custom-check|context-check|input-check|key|load|tracked-hit)$|^module\.comparison\.(?:hit|miss)$|^layout\.\d{1,3}\.(?:total|setup|program|selection|creation|copy|execute|function\.\d{1,4})$/.test(stage)) return;
+        if (!Number.isFinite(duration) || duration < 0) return;
         const sample = this.samples.get(stage) ?? { count: 0, total: 0, max: 0 };
         if (sample.count < 1000000) { sample.count++; sample.total += duration; }
         sample.max = Math.max(sample.max, duration);

@@ -1,0 +1,95 @@
+const hasInventoryTime = typeof inventoryTime === 'number' && isFinite(inventoryTime);
+function before(t) { return hasInventoryTime ? t.history.filter(x => x.time <= inventoryTime).map(x => x.value) : [] }
+function after(t) { return hasInventoryTime ? t.history.filter(x => x.time > inventoryTime).map(x => x.value) : [] }
+function sum(l) { return l.length === 0 ? 0 : l.reduce((a,b) => a+b) }
+function count(l) { return l.length }
+function average(l) { return sum(l) / count(l) }
+
+const now = new Date().getTime();
+function lastSeconds(t, seconds) { 
+  let last = 0;
+  let from = now - 1000;
+  const list = [];
+  for (const v of t.history) {
+    while (v.time <= from && seconds > 0) {
+      list.push(last);
+      last = 0;
+      from -= 1000;
+      seconds--;
+    }
+    if (seconds === 0) break;
+    last += v.value;
+  }
+  if (seconds > 0) list.push(last);
+  while (seconds > 1) { list.push(0); seconds--; }
+  return list
+}
+
+const beforeDmg     = sum(before(damageInflicted));
+const beforeMiss    = count(before(targetDodgedAttack)) + count(before(targetEvadedAttack));
+const beforeAttacks = beforeMiss + count(before(damageInflicted));
+const beforeLoot    = sum(before(lootStats));
+let huntingAvailable = hasInventoryTime && inventoryChanges.available === true && inventoryChanges.incomplete === false &&
+  typeof inventoryChanges.huntingDeltaNoMarkup === 'number' && isFinite(inventoryChanges.huntingDeltaNoMarkup) &&
+  typeof inventoryChanges.huntingDeltaWithMarkup === 'number' && isFinite(inventoryChanges.huntingDeltaWithMarkup);
+let huntingError = huntingAvailable ? '' : (!hasInventoryTime ? 'Inventory timestamp unavailable. Refresh inventory.' : inventoryChanges.available === false && inventoryChanges.error ? inventoryChanges.error :
+  inventoryChanges.incomplete ? 'Inventory history is incomplete.' : 'Inventory changes returned invalid hunting totals.');
+const huntingDelta = huntingAvailable ? Number(inventorySessionSettings.showMarkup ? inventoryChanges.huntingDeltaWithMarkup : inventoryChanges.huntingDeltaNoMarkup).toFixed(2) : '0.00';
+const beforeDecay   = beforeLoot - huntingDelta;
+
+const baseDPP_      = 2.8;
+const fixedDPP_     = 2.8;
+
+const missCost = beforeAttacks === 0 ? 0 : beforeDecay / beforeAttacks;
+const dmgCost  = fixedDPP_ ? 0.01 / fixedDPP_ : (beforeDmg === 0 ? 0.01 / baseDPP_ : (beforeDecay - missCost * beforeMiss) / beforeDmg);
+
+const afterMiss  = count(after(targetDodgedAttack)) + count(after(targetEvadedAttack));
+const afterDmg   = sum(after(damageInflicted));
+const afterDecay = afterMiss * missCost + afterDmg * dmgCost;
+const afterLoot  = sum(after(lootStats));
+
+const lastDmg = lastSeconds(damageInflicted, 10).filter(x => x > 0);
+
+const dmg   = beforeDmg + afterDmg;
+const totalCost = beforeDecay + afterDecay;
+const totalLoot = sum(loot.map(x => x.value));
+if (huntingAvailable && (!isFinite(totalCost) || !isFinite(totalLoot) || !isFinite(afterLoot) || !isFinite(dmg))) {
+  huntingAvailable = false;
+  huntingError = 'Hunting calculations contain invalid values.';
+}
+const decay_ = huntingAvailable ? totalCost.toFixed(2) : '';
+const loot_ = huntingAvailable ? totalLoot.toFixed(2) : '';
+
+const dpp      = huntingAvailable ? (fixedDPP_ || (dmg === 0 || parseFloat(decay_) === 0 ? baseDPP_ : dmg / (parseFloat(decay_)*100))).toFixed(2) : '';
+const dps      = (lastDmg.length === 0 ? 0 : average(lastDmg)).toFixed(1);
+const return_  = !huntingAvailable || parseFloat(decay_) === 0 ? '' : ((parseFloat(loot_) / parseFloat(decay_)) * 100).toFixed(2) + '%';
+
+const deltaNow_ = huntingDelta - afterDecay + afterLoot;
+const deltaNow  = huntingAvailable ? deltaNow_.toFixed(2) : '';
+const deltaBackColor1 = deltaNow_ > 0 ? 'green'  : (deltaNow_ < 0 ? 'red'  : 'black');
+const showLast = huntingAvailable && (huntingDelta !== '0.00' || parseFloat(decay_) !== 0);
+
+let lastKillDecay = '';
+let lastKillLoot = '';
+const lastKillTime = killsStats.history.length > 0 ? killsStats.history[0].time : 0;
+function curr(t) { return t.history.filter(x => x.time > lastKillTime).map(x => x.value) }
+const currKillMiss  = count(curr(targetDodgedAttack)) + count(curr(targetEvadedAttack));
+const currKillDmg   = sum(curr(damageInflicted));
+const isKilling = currKillMiss > 0 || currKillDmg > 0;
+
+if (huntingAvailable && isKilling && now - lastKillTime > 8000) {
+  lastKillDecay = (currKillMiss * missCost + currKillDmg * dmgCost).toFixed(2);
+} else if (huntingAvailable && lastKillTime > 0) {
+  var prevKillTime = killsStats.history.length > 1 ? killsStats.history[1].time : 0;
+  function on(t) { return t.history.filter(x => x.time <= lastKillTime + 1000 && x.time > prevKillTime + 1000).map(x => x.value) }
+  var lastKillLoot_  = sum(on(lootStats));
+  var lastKillMiss   = count(on(targetDodgedAttack)) + count(on(targetEvadedAttack));
+  var lastKillDmg    = sum(on(damageInflicted));
+  lastKillDecay = (lastKillMiss * missCost + lastKillDmg * dmgCost).toFixed(2);
+  lastKillLoot = lastKillLoot_.toFixed(2);
+}
+
+// Explicitly expose the values provided by this built-in layout.
+var __layoutValues = { hasInventoryTime, now, beforeDmg, beforeMiss, beforeAttacks, beforeLoot, huntingAvailable, huntingError, huntingDelta, beforeDecay, baseDPP_, fixedDPP_, missCost, dmgCost, afterMiss, afterDmg, afterDecay, afterLoot, lastDmg, dmg, totalCost, totalLoot, decay_, loot_, dpp, dps, return_, deltaNow_, deltaNow, deltaBackColor1, showLast, lastKillDecay, lastKillLoot, lastKillTime, currKillMiss, currKillDmg, isKilling, prevKillTime, lastKillLoot_, lastKillMiss, lastKillDmg };
+for (var __layoutKey in __layoutValues) { if (typeof __layoutValues[__layoutKey] === 'undefined') delete __layoutValues[__layoutKey]; }
+return __layoutValues;

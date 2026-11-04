@@ -12,6 +12,8 @@ class InventoryManager {
         this.storage = storage
     }
 
+    public getRevision(): number { return this.storage.getRevision() }
+
     public subscribeOnChanged(callback: (list: Array<Inventory>) => Promise<void>): void {
         this.listeners.push(callback);
     }
