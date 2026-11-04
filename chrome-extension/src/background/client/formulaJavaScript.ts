@@ -3,6 +3,9 @@ import * as Babel from '@babel/standalone'
 import { StreamStateVariable } from '../../stream/data'
 import { interpreterLoadContext } from '../../stream/formulaParser'
 import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
+import globalsLayout from '../../view/application/helpers/layout/globals.entropiaflow.layout.json'
+import skillsLayout from '../../view/application/helpers/layout/skills.entropiaflow.layout.json'
+import lootLayout from '../../view/application/helpers/layout/loot.entropiaflow.layout.json'
 
 const compiledSources = new Map<string, any>()
 const programSignatures = new Map<string, string>()
@@ -72,6 +75,9 @@ export function hasCacheableFormulaSyntax(code: string): boolean {
 }
 
 const dynamicAccessCache = new Map<string, boolean>()
+// These exact bundled sources use computed properties for data access, not to
+// discover globals. Modified and imported code retains the conservative fallback.
+const indexedBuiltinSources = new Set([huntingLayout.formulaJavaScript, globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript])
 function hasDynamicGlobalAccess(code: string): boolean {
     const cached = dynamicAccessCache.get(code)
     if (cached !== undefined) return cached
@@ -83,7 +89,7 @@ function hasDynamicGlobalAccess(code: string): boolean {
             MemberExpression(path: any) {
                 const property = path.node.property
                 if ((!path.node.computed && property?.name === 'constructor') || (path.node.computed && property?.value === 'constructor')) dynamic = true
-                if (path.node.computed && !['StringLiteral', 'NumericLiteral'].includes(property?.type) && code !== huntingLayout.formulaJavaScript) dynamic = true
+                if (path.node.computed && !['StringLiteral', 'NumericLiteral'].includes(property?.type) && !indexedBuiltinSources.has(code)) dynamic = true
             }
         } })] })
     } catch { dynamic = true }

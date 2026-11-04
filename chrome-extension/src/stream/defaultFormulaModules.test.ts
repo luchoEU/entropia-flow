@@ -1,7 +1,33 @@
-import { initialSharedModules } from './defaultFormulaModules'
+import { initialSharedModules, initializeTraderModule } from './defaultFormulaModules'
 import { LEGACY_INVENTORY_FORMULA } from './defaultInventoryFormula'
 
 describe('default shared modules', () => {
+    it('installs Trader once without replacing custom modules or restoring deleted modules', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const existing: any = { modules: [initialSharedModules()[0]] }
+        const empty: any = { modules: [] }
+        const custom: any = { modules: [{ id: 'traderInventory', source: 'custom' }] }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        initializeTraderModule(existing)
+        const installed = existing.modules.some((module: any) => module.id === 'traderInventory')
+        existing.modules = existing.modules.filter((module: any) => module.id !== 'traderInventory')
+        initializeTraderModule(existing)
+        initializeTraderModule(empty)
+        initializeTraderModule(custom)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initialSharedModules().map(module => module.id)).toContain('traderInventory')
+        expect(installed).toBe(true)
+        expect(existing.modules.map((module: any) => module.id)).not.toContain('traderInventory')
+        expect(empty.modules).toEqual([])
+        expect(custom.modules).toEqual([{ id: 'traderInventory', source: 'custom' }])
+        expect(existing.traderModuleInitialized).toBe(true)
+    })
     it('initializes an older installation but preserves edits and explicit deletion', () => {
         // ============================================================================
         // ARRANGE

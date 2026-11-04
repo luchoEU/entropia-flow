@@ -1,7 +1,7 @@
 import { ChromeMessagesClient } from "../../../chrome/chromeMessages"
 import { LOCAL_STORAGE, SYNC_STORAGE } from "../../../chrome/chromeStorageArea"
 import { PortHandler } from "../../../chrome/IPort"
-import { MSG_NAME_REQUEST_BLUEPRINT_LIST, MSG_NAME_REFRESH_VIEW, MSG_NAME_REGISTER_VIEW, MSG_NAME_REQUEST_NEW, MSG_NAME_REQUEST_SET_LAST, PORT_NAME_BACK_VIEW, MSG_NAME_SET_WEB_SOCKET_URL, MSG_NAME_RETRY_WEB_SOCKET, MSG_NAME_ACTION_VIEW, MSG_NAME_NOTIFICATION_VIEW, MSG_NAME_BLUEPRINT_LIST, MSG_NAME_STORAGE_CHANGED, MSG_NAME_SET_SHOWING_LAYOUT_ID, MSG_NAME_SET_SHOWING_MODULE_ID, MSG_NAME_REQUEST_CHANGE_MONITORING, MSG_NAME_CHANGE_LAYOUT_STATE, MSG_NAME_RESTORE_GAME_LOG, MSG_NAME_STREAM_ACTION_RESULT } from "../../../common/const"
+import { MSG_NAME_REQUEST_BLUEPRINT_LIST, MSG_NAME_REFRESH_VIEW, MSG_NAME_REGISTER_VIEW, MSG_NAME_REQUEST_NEW, MSG_NAME_REQUEST_SET_LAST, PORT_NAME_BACK_VIEW, MSG_NAME_SET_WEB_SOCKET_URL, MSG_NAME_RETRY_WEB_SOCKET, MSG_NAME_ACTION_VIEW, MSG_NAME_NOTIFICATION_VIEW, MSG_NAME_BLUEPRINT_LIST, MSG_NAME_STORAGE_CHANGED, MSG_NAME_SET_SHOWING_LAYOUT_ID, MSG_NAME_SET_SHOWING_MODULE_ID, MSG_NAME_REQUEST_CHANGE_MONITORING, MSG_NAME_CHANGE_LAYOUT_STATE, MSG_NAME_RESTORE_GAME_LOG, MSG_NAME_STREAM_ACTION_RESULT, MSG_NAME_TRADER_FAVORITE } from "../../../common/const"
 import { GameLogData } from "../../../background/client/gameLogData"
 import { traceId } from "../../../common/trace"
 
@@ -62,8 +62,8 @@ function retryWebSocket(url?: string) {
     return messagesClient.send(MSG_NAME_RETRY_WEB_SOCKET, url === undefined ? undefined : { url: url.trim() })
 }
 
-function changeLayoutState(keyOrUpdates: string | Record<string, any>, value?: any): boolean {
-    return messagesClient.send(MSG_NAME_CHANGE_LAYOUT_STATE, { key: keyOrUpdates, value })
+function changeLayoutState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string): boolean {
+    return messagesClient.send(MSG_NAME_CHANGE_LAYOUT_STATE, { key: keyOrUpdates, value, ...(layoutId ? { layoutId } : {}) })
 }
 
 function restoreGameLog(gameLog: GameLogData): boolean {
@@ -92,6 +92,10 @@ function requestSetLastConfirmed(addTag: boolean, last: number): Promise<void> {
     return requestConfirmed(MSG_NAME_REQUEST_SET_LAST, { tag: addTag ? { last: true } : undefined, last })
 }
 
+function saveTraderFavoriteConfirmed(name: string, favorite: boolean): Promise<void> {
+    return requestConfirmed(MSG_NAME_TRADER_FAVORITE, { name, favorite })
+}
+
 function restoreGameLogConfirmed(gameLog: GameLogData): Promise<void> {
     return requestConfirmed(MSG_NAME_RESTORE_GAME_LOG, { gameLog })
 }
@@ -114,6 +118,7 @@ export default {
     requestRefresh,
     requestSetLast,
     requestSetLastConfirmed,
+    saveTraderFavoriteConfirmed,
     restoreGameLogConfirmed,
     requestTimerOn,
     requestTimerOff,

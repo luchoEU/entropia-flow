@@ -3,6 +3,7 @@ import { applyDocumentTheme, buildClientTheme, decorateBundledLayout, paletteNot
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneStorage } from './standaloneStorage';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
+import { executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
 
 describe('client layout design system', () => {
     it('notifies each overlay when its background has no matching palette', async () => {
@@ -22,7 +23,8 @@ describe('client layout design system', () => {
         // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.refined'];
         const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-        const dom = new JSDOM(layout.htmlTemplate);
+        const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups: {} }).map(item => [item.name, item.value]));
+        const dom = new JSDOM(require('../../chrome-extension/node_modules/mustache').render(layout.htmlTemplate!, data));
         // ============================================================================
         // ACT
         // ============================================================================
@@ -31,9 +33,9 @@ describe('client layout design system', () => {
         // ASSERT
         // ============================================================================
         expect(doc.querySelectorAll('button.flow-button')).toHaveLength(3);
-        expect(doc.querySelectorAll('h1.flow-heading, h2.flow-heading')).toHaveLength(6);
-        expect(doc.querySelectorAll('label.flow-label')).toHaveLength(12);
-        expect(doc.querySelectorAll('[role="status"].flow-status')).toHaveLength(3);
+        expect(doc.querySelectorAll('h1.flow-heading, h2.flow-heading')).toHaveLength(2);
+        expect(doc.querySelectorAll('label.flow-label')).toHaveLength(4);
+        expect(doc.querySelectorAll('[role="status"].flow-status')).toHaveLength(1);
         expect(layout.cssTemplate).toContain('var(--color-surface');
         expect(layout.cssTemplate).toContain('var(--color-accent');
         dom.window.close();

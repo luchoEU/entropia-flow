@@ -7,7 +7,7 @@ import { toCamelCase } from '../common/css'
 import { captureRefinedCalculatorFocus, fitRefinedCalculatorViewport, restoreRefinedCalculatorFocus, setupRefinedCalculator } from './refinedCalculator'
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { getStableSelector, restoreScrollPositions, SavedScrollPosition } from './scroll'
-import { bindLayoutClick } from './layoutClick'
+import { bindLayoutClick, layoutStateRevision, pendingLayoutValue, resetPendingLayoutState } from './layoutClick'
 import { renderHunterItems } from './hunterItemsView'
 import { renderTraderAuction } from './traderAuctionView'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
@@ -50,6 +50,8 @@ let isRendering = false;
 let previousView: string | object | undefined;
 let previousRoot: HTMLElement | undefined;
 let chooserChildren: VNode[] | undefined;
+let viewGeneration = 0;
+const actionQueues = new Map<string, Promise<void>>();
 export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string }) => Promise<void>, liveMacResize = false, macContentBounds?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
@@ -98,18 +100,52 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             throw new Error('Failed to render stream!');
         }
         chooserChildren = single.viewId === 'entropiaflow.client.menu' ? vNode.children as VNode[] : undefined;
+        if (previousView !== view || previousRoot !== streamElement) { viewGeneration++; resetPendingLayoutState(streamElement); }
+        const actionGeneration = viewGeneration;
 
         restoreScrollPositions(streamElement, clientScrolls);
 
         // add click handlers
-        bindLayoutClick(streamElement, dispatchOnClick);
+        bindLayoutClick(streamElement, dispatchOnClick, (action, options) => {
+            const guardRevision = options?.guardState ? layoutStateRevision(streamElement!, options.guardState) : undefined;
+            const unitRevision = options?.unitState ? layoutStateRevision(streamElement!, options.unitState) : undefined;
+            const pendingUnit = options?.unitState ? pendingLayoutValue(streamElement!, options.unitState) : undefined;
+            if (typeof pendingUnit === 'string') action.unit = pendingUnit;
+            const report = (value: string) => dispatchOnClick('set-input:' + JSON.stringify({ key: 'streamActionError', value }));
+            const input = options?.valueState ? Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]')).find(element => element.dataset.stateInput === options.valueState) : undefined;
+            if (options?.valueState && action.value === undefined) action.value = input?.value ?? String(single.data[options.valueState] ?? '');
+            const run = action.type === 'refined-markup'
+                ? saveMarkup ? () => saveMarkup(action.name, action.value ?? '', action.unit ?? '') : undefined
+                : hunterAction ? () => hunterAction(action) : undefined;
+            if (!run) { report('This action is unavailable.'); return; }
+            const queueKey = `${action.type === 'favorite' || action.type === 'unfavorite' ? 'favorite' : action.type === 'include' || action.type === 'exclude' ? 'inclusion' : action.type}:${action.name}`;
+            const pending = (actionQueues.get(queueKey) ?? Promise.resolve()).catch(() => {}).then(run);
+            actionQueues.set(queueKey, pending);
+            void pending.then(() => {
+                if (viewGeneration !== actionGeneration) return;
+                if (options?.guardState && layoutStateRevision(streamElement!, options.guardState) !== guardRevision) return;
+                if (options?.guardState && options.unitState && layoutStateRevision(streamElement!, options.unitState) !== unitRevision) return;
+                if (options?.guardState && options.valueState) {
+                    const field = Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]')).find(element => element.dataset.stateInput === options.valueState);
+                    if (!field || field.value !== action.value) return;
+                }
+                const updates: Record<string, string | null> = { streamActionError: '' };
+                for (const key of options?.clearState?.split(',').map(part => part.trim()).filter(Boolean) ?? []) {
+                    const current = key === options?.valueState ? Array.from(streamElement!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]')).find(element => element.dataset.stateInput === key) : undefined;
+                    if (key === options?.valueState && (!current || current.value !== action.value)) continue;
+                    updates[key] = null;
+                }
+                if (Object.keys(updates).length > 1) dispatchOnClick('set-state:' + JSON.stringify(updates));
+                else report('');
+            }, error => { if (viewGeneration === actionGeneration) report(error instanceof Error ? error.message : String(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); });
+        });
 
         restoreLayoutSearch(streamElement, searchState);
         setupLayoutSearch(streamElement);
         const hunterRoot = streamElement.querySelector<HTMLElement>('[data-hunter-items]');
-        if (single.viewId === 'entropiaflow.hunter-items' && hunterRoot && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:hunterItemsState=${value}`));
+        if (hunterRoot && single.viewId && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:hunterItemsState=${value}`));
         const traderRoot = streamElement.querySelector<HTMLElement>('[data-trader-auction]');
-        if (single.viewId === 'entropiaflow.trader-auction' && traderRoot && hunterAction) renderTraderAuction(traderRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:traderAuctionState=${value}`));
+        if (traderRoot && single.viewId && hunterAction) renderTraderAuction(traderRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:traderAuctionState=${value}`));
         setupRefinedCalculator(streamElement, String(view), single.data.inventoryMarkups as any, saveMarkup);
         restoreRefinedCalculatorFocus(streamElement, calculatorFocus);
         previousView = view;

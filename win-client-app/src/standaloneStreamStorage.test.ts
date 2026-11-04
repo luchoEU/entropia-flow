@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
+import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -14,6 +15,30 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('installs the Trader module once and preserves its later deletion', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const prior = await storage.loadStream();
+        delete prior.traderModuleInitialized;
+        prior.modules = prior.modules!.filter(module => module.id !== 'traderInventory');
+        await area.set(STORAGE_VIEW_STREAM, prior);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const migrated = await storage.loadStream();
+        const installed = migrated.modules!.some(module => module.id === 'traderInventory');
+        migrated.modules = migrated.modules!.filter(module => module.id !== 'traderInventory');
+        await area.set(STORAGE_VIEW_STREAM, migrated);
+        const reloaded = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(installed).toBe(true);
+        expect(reloaded.modules!.some(module => module.id === 'traderInventory')).toBe(false);
+    });
     it('installs the design systems layout for new and existing streams without resetting layouts', async () => {
         // ============================================================================
         // ARRANGE
@@ -203,6 +228,25 @@ describe('standalone stream storage', () => {
         // ============================================================================
         await storage.applyLayoutResult('legacy-copy', { htmlTemplate: '<div>{{#variableRows}}{{name}}{{/variableRows}}</div>' });
         const saved = (await storage.loadStream()).layouts['legacy-copy'];
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.builtinDataSources).toEqual(['commonVariables']);
+        expect(saved.htmlTemplate).toContain('variableRows');
+    });
+
+    it('preserves the data dependency when editing a legacy Variables template', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        const source = (await storage.loadStream()).layouts['entropiaflow.variables'];
+        await storage.createLayout('old-variables', { ...source, htmlTemplate: LEGACY_VARIABLES_TEMPLATE, formulaJavaScript: undefined, name: 'Old copy', readonly: false });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.applyLayoutResult('old-variables', { htmlTemplate: '<div>{{#variableRows}}{{name}}{{/variableRows}}</div>' });
+        const saved = (await storage.loadStream()).layouts['old-variables'];
         // ============================================================================
         // ASSERT
         // ============================================================================

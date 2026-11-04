@@ -1,6 +1,5 @@
 import { createFavoritePlaceholder } from '../view/application/helpers/trader'
 import type { ItemData } from '../common/state'
-
 /** Compose the Trader auction view without changing its auction totals. */
 export function traderAuctionRows(auction: ItemData[], owned: ItemData[], favorites: string[], includeFavorites: boolean, filter: string): ItemData[] {
     const names = new Set(auction.map(item => item.n))

@@ -1,5 +1,5 @@
 # Client Trader Auction Layout Specification
-**Status:** Final contract for the client Trader auction and favorites layout. | **Version:** 1.1.1 | **Last modified:** 2026-11-03
+**Status:** Final contract for the client Trader auction and favorites layout. | **Version:** 1.2.0 | **Last modified:** 2026-11-04
 
 ## Contract
 
@@ -16,12 +16,20 @@ Auction rows come from inventory rows whose container is `AUCTION`; preserve sep
 
 Use the latest valid inventory snapshot and the active mode's saved Trader favorites. An empty inventory or an empty favorites list is valid data and displays an empty section. Propagate these inputs through the client rendering pipeline in both modes and update the overlay when either changes. A failure to load or process one input must not be silently presented as a generic inventory-or-favorites failure: identify the unavailable input or processing failure and offer an action appropriate to the current mode. Keep unrelated layouts usable when Trader data fails.
 
+## Data and layout ownership
+
+Follow the [stream variables contract](stream-variables.md). Expose inventory, Trader favorites and settings with availability and errors; the layout and its shared modules calculate and display the auction view.
+
+Preserve existing user edits. Older copies using the auction placeholder continue to work without rewriting their source. Favorites remain shared and presentation state remains independent per overlay. Unrelated layouts remain unaffected.
+
 ## Acceptance coverage
 
 - Verify both client modes with populated, empty, unavailable, expanded, collapsed, filtered, sorted, and updating data.
 - Verify auction totals remain unchanged by filtering and favorites, multiple auction rows remain separate, and owned and unowned favorite fallbacks match the extension.
 - Verify adding and removing favorites, action failures, independent overlays, and narrow sizes.
 - Exercise the complete data publication and client-render path in both modes with populated inventory, empty inputs, updates, and input or processing failures; verify the overlay shows the actual auction and favorite rows.
+- Verify newly created and existing Trader Auction clones, including edited copies with the auction view intact, render and update correctly with independent overlay state and shared favorite actions. Verify unrelated layouts and copies without the auction view are unaffected.
+- Verify raw inputs, calculations and layout-authored presentation. Test edits to cloned source, clone and export/import dependencies, and existing edited copies.
 
 ## Related specs
 

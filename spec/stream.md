@@ -1,11 +1,11 @@
 # Stream specification: inventory history and actions
-**Status:** Final contract for inventory history and stream actions. | **Version:** 4.2.0 | **Last modified:** 2026-11-04
+**Status:** Final contract for inventory history and stream actions. | **Version:** 4.3.0 | **Last modified:** 2026-11-04
 
 The Stream view shown across screens contains each starred layout once. Unstarred layouts, including the built-in default, do not appear there.
 
-Shared formula modules and their evaluation are specified in [Stream formula modules](stream-formula-module.md).
+Stream data and calculation ownership are specified in [Stream variables](stream-variables.md). Shared formula modules and their evaluation are specified in [Stream formula modules](stream-formula-module.md).
 
-The Variables layout and its editable clones receive a `variableRows` list of common stream variable names and display values when needed by their overview or overlay. Cloning preserves that data dependency without relying on the original layout ID. Live values update independently for each layout, and unrelated layouts and explicitly defined user fields retain their behavior. See the [layout specification](stream-layout.md#generated-overview) for overview and clone validation.
+The Variables layout and its editable clones receive raw common data as `streamVariables` and prepare display rows in layout JavaScript. Legacy Variables copies retain their `variableRows` input. Cloning preserves these dependencies without relying on the original layout ID. Live values update independently, and unrelated layouts and explicitly defined user fields retain their behavior. See the [layout specification](stream-layout.md#generated-overview) for validation.
 
 ## Standalone status variables
 

@@ -2,8 +2,9 @@ import { evaluateSharedModules, evaluateSharedModulesAsync } from './sharedFormu
 import { SharedFormulaModule } from '../../stream/data'
 import { initialSharedModules } from '../../stream/defaultFormulaModules'
 import { getDifference } from '../../view/application/helpers/diff'
-import { executeFormulaJavaScript, executeFormulaJavaScriptAsync } from './formulaJavaScript'
+import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, executeLayoutJavaScript } from './formulaJavaScript'
 import { DEFAULT_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
+import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 import { deserialize, serialize } from 'v8'
 import { Worker as NodeWorker } from 'worker_threads'
 import { GameLogVariablesBuilder } from './gameLogVariablesBuilder'
@@ -52,6 +53,62 @@ describe('shared formula modules', () => {
         if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, writable: true, value: (value: unknown) => deserialize(serialize(value)) })
     })
     afterAll(() => { if (!originalClone) delete (globalThis as any).structuredClone })
+    it('accelerates the unchanged Trader module and invalidates its cache on input changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = DEFAULT_TRADER_INVENTORY_MODULE
+        const context = { inventoryHistory: [{ itemlist: [{ id: 'a', n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }, { id: 'b', n: 'Oil', q: '2', v: '4.00', c: 'CARRIED' }] }], traderSource: { favorites: ['Oil'], options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [], container: [], value: -1 } }, traderItemMetadata: {} }
+        const cache = new Map(), stages: string[] = []
+        const options = { trustedPlainContext: true, timing: (stage: string) => stages.push(stage) }
+        const inputs = [context, { ...context, traderSource: { ...context.traderSource, favorites: ['Ore'] } }, { ...context, inventoryHistory: [{ itemlist: [] }] }, { ...context, traderItemMetadata: { Oil: { reserveAmount: '1' } } }, { ...context, inventoryHistory: [], inventorySourceError: 'missing' }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const results = []
+        for (const input of inputs) results.push(await evaluateSharedModulesAsync([module], input as any, cache, undefined, options))
+        stages.length = 0
+        const repeated = await evaluateSharedModulesAsync([module], inputs[inputs.length - 1] as any, cache, undefined, options)
+        const hit = [...stages]
+        stages.length = 0
+        const edited = { ...module, source: module.source + '\nvar changed = true;' }
+        const changed = await evaluateSharedModulesAsync([edited], context as any, cache, undefined, options)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        inputs.forEach((input, index) => expect(results[index]).toEqual(evaluateSharedModules([module], input as any)))
+        expect(repeated).toEqual(results[results.length - 1])
+        expect(hit).toContain('module.trader.cache.hit')
+        expect(stages).not.toContain('module.trader.native')
+        expect((changed.outputs.traderInventory as any).changed).toBe(true)
+    }, 30000)
+    it('accelerates without runtime code generation and preserves undefined output fields', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = DEFAULT_TRADER_INVENTORY_MODULE
+        const context = { inventoryHistory: [{ itemlist: [{ id: 'p', n: 'Product', q: '1', v: '4.00', c: 'CARRIED' }, { id: 'i', n: 'Ingredient', q: '1', v: '2.00', c: 'CARRIED' }] }], traderSource: { favorites: [], options: { reserve: false, auction: false, aggregateRefined: true }, hidden: { show: true, name: [], container: [], value: -1 } }, traderItemMetadata: { Product: { web: { item: { data: { value: { value: 1 } } }, usage: { data: { value: { refinings: [{ product: { name: 'Product' }, ingredients: [{ name: 'Ingredient' }] }] } } } } } } }
+        const expected = evaluateSharedModules([module], context as any)
+        const oldFunction = globalThis.Function
+        const stages: string[] = []
+        const cache = new Map()
+        try {
+            ;(globalThis as any).Function = () => { throw new Error('blocked by CSP') }
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const actual = await evaluateSharedModulesAsync([module], context as any, cache, undefined, { trustedPlainContext: true, timing: stage => stages.push(stage) })
+            const repeated = await evaluateSharedModulesAsync([module], context as any, cache, undefined, { trustedPlainContext: true, timing: stage => stages.push(stage) })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(stages).toContain('module.trader.native')
+            expect(stages).toContain('module.trader.cache.hit')
+            expect(actual).toEqual(expected)
+            expect(repeated).toEqual(expected)
+            expect(Object.prototype.hasOwnProperty.call((actual.outputs.traderInventory as any).owned[0], 'r')).toBe(true)
+        } finally { globalThis.Function = oldFunction }
+    }, 30000)
     it('reuses unchanged snapshot comparisons and matches a full calculation after changes', async () => {
         // ============================================================================
         // ARRANGE
@@ -402,7 +459,7 @@ describe('shared formula modules', () => {
         // ============================================================================
         expect(first.outputs.inventoryChanges).toHaveProperty('available', true)
         expect(shadowed.outputs).toEqual(expected.outputs)
-        expect(trace.mock.calls.filter(([event]) => event === 'start')).toHaveLength(2)
+        expect(trace.mock.calls.filter(([event, index]) => event === 'start' && index === 0)).toHaveLength(2)
     })
     it('does not inspect untrusted proxy contexts for inventory reuse', async () => {
         // ============================================================================
@@ -449,7 +506,7 @@ describe('shared formula modules', () => {
         // ============================================================================
         expect(afterFirst).toBeGreaterThan(0)
         expect(reads).toBeGreaterThan(afterFirst)
-        expect(trace.mock.calls.filter(([event]) => event === 'start')).toHaveLength(2)
+        expect(trace.mock.calls.filter(([event, index]) => event === 'start' && index === 0)).toHaveLength(2)
     })
     it('reuses deterministic custom calculations only while the complete context and source remain unchanged', async () => {
         // ============================================================================
@@ -681,6 +738,26 @@ describe('shared formula modules', () => {
         expect(dynamic).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'count', value: 1 })]))
         expect(escaped).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'count', value: 1 })]))
         expect(readHistory).toHaveBeenCalled()
+    })
+    it('does not load unrelated large inputs for built-in layouts with indexed access', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const globals = require('../../view/application/helpers/layout/globals.entropiaflow.layout.json')
+        const readUnused = jest.fn(() => [{ large: true }])
+        const context = { global: [{ player: 'Ada', name: 'Mob', value: 23, time: 1 }], raw: [], get unrelatedInventory() { return readUnused() } }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = executeLayoutJavaScript(globals.formulaJavaScript, context)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(readUnused).not.toHaveBeenCalled()
+        expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'list', value: [expect.objectContaining({ player: 'Ada', value: 23 })] })]))
+        expect(context.global).toEqual([{ player: 'Ada', name: 'Mob', value: 23, time: 1 }])
     })
     it('yields to browser events during a long calculation and preserves its result', async () => {
         // ============================================================================

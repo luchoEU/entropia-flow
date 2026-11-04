@@ -619,7 +619,7 @@ describe('standalone stream runtime', () => {
         await expect(failure).rejects.toThrow('valid markup');
         expect(saved.map['Force Nexus'].markup.value).toBe('123');
         expect((await api.loadItems() as any).map['Force Nexus'].markup.value).toBe('123');
-        expect(sent.some(delta => delta.commonData?.inventoryMarkups?.['Force Nexus']?.value === '123')).toBe(true);
+        expect(sent.some(delta => delta.layoutData?.['entropiaflow.refined']?.refinedFields?.some((field: any) => field.name === 'Force Nexus' && field.value === '123'))).toBe(true);
         await runtime.stop();
     });
 

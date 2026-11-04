@@ -15,6 +15,8 @@ import {
     MSG_NAME_REGISTER_CONTENT,
     MSG_NAME_REGISTER_VIEW,
     MSG_NAME_REQUEST_NEW,
+    MSG_NAME_TRADER_FAVORITE,
+    MSG_NAME_STREAM_ACTION_RESULT,
     PORT_NAME_BACK_CONTENT,
     PORT_NAME_BACK_VIEW,
     STORAGE_ALARM
@@ -100,6 +102,28 @@ describe('full', () => {
         tabStorage = new MockStorageArea()
         settingsStorage = new MockStorageArea()
         apiStorage = new MockApiStorage()
+    })
+
+    test('confirms favorite persistence and reports storage errors to the preview', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        await doWiring()
+        const save = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Storage failed'))
+        ;(apiStorage as any).saveTraderFavorite = save
+        const handler = viewPortManager.handlers[MSG_NAME_TRADER_FAVORITE]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const success = await handler({ name: 'Ore', favorite: true, requestId: 1 })
+        const failure = await handler({ name: 'Ore', favorite: false, requestId: 2 })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(save).toHaveBeenNthCalledWith(1, 'Ore', true)
+        expect(save).toHaveBeenNthCalledWith(2, 'Ore', false)
+        expect(success).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 1 })
+        expect(failure).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 2, error: 'Storage failed' })
     })
 
     test('registers the extension action before asynchronous startup', async () => {

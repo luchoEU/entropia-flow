@@ -1,6 +1,30 @@
-import { setupLayoutSearch } from './layoutSearch'
+import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 
 describe('layout search', () => {
+    it('preserves focused state input and selection during redraw', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = document.createElement('div')
+        document.body.append(root)
+        root.innerHTML = '<input data-state-input="filter" value="old">'
+        const input = root.querySelector('input')!
+        input.focus(); input.value = 'ore'; input.setSelectionRange(2, 2)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const saved = captureLayoutSearch(root)
+        root.innerHTML = '<input data-state-input="filter" value="old">'
+        restoreLayoutSearch(root, saved)
+        const restored = root.querySelector('input')!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored.value).toBe('ore')
+        expect(document.activeElement).toBe(restored)
+        expect(restored.selectionStart).toBe(2)
+        root.remove()
+    })
     it('filters rows and reapplies the query after redraw', () => {
         // ============================================================================
         // ARRANGE

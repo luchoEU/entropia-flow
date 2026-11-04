@@ -1,4 +1,103 @@
 import { renderHunterItems } from './hunterItemsView'
+import hunterLayout from '../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
+import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
+import { renderHtmlTemplate } from './template'
+import { bindLayoutClick } from './layoutClick'
+import MockApiStorage from '../chrome/mockApiStorage'
+import { StreamDataBuilder } from '../background/client/streamDataBuilder'
+import { createInitialStreamState } from './defaultLayouts'
+
+it('defines the Hunter view and calculations in its editable layout', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const data = { hunterExpanded: '1', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const calculated = Object.fromEntries(executeLayoutJavaScript((hunterLayout as any).formulaJavaScript, data as any).map(item => [item.name, item.value]))
+    const html = renderHtmlTemplate(hunterLayout.htmlTemplate, { ...data, ...calculated } as any)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(hunterLayout.htmlTemplate).not.toContain('data-hunter-items')
+    expect(html).toContain('Loot')
+    expect(html).toContain('3.00')
+})
+
+it('calculates independent filtering, tree groups, markup, and unavailable data', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const base = { hunterExpanded: '1', hunterTree: '1', hunterMu: '1', hunterFilter: 'o', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }, { key: 3, n: 'Hide', q: '1', v: '2', c: '' }] }, inventoryMarkups: { Loot: { value: '150', unit: '%' } }, inventorySessionSettings: { peds: [] } }
+    const calculate = (data: any) => Object.fromEntries(executeLayoutJavaScript((hunterLayout as any).formulaJavaScript, data).map(item => [item.name, item.value])) as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const view = calculate(base).hunterView
+    const other = calculate({ ...base, hunterFilter: 'hide' }).hunterView
+    const unavailable = calculate({ hunterItemsError: 'Cannot load module' }).hunterView
+    const malformed = calculate({ ...base, hunterItemsOutput: { ...base.hunterItemsOutput, auctionChanges: [{ historyIndex: 1, timestamp: 1, pedChange: 1, items: [{}] }] } }).hunterView
+    const resetDraft = calculate({ ...base, hunterEditName: 'Loot', hunterEditValue: null, hunterEditUnit: null }).hunterView
+    const html = renderHtmlTemplate(hunterLayout.htmlTemplate, { ...base, hunterView: view } as any)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(view.total).toBe('4.00')
+    expect(view.groups.map((group: any) => group.name)).toEqual(['Looted', 'Decayed'])
+    expect(view.rows.find((row: any) => row.n === 'Loot').total).toBe('4.50')
+    expect(html).toContain('Looted (1)')
+    expect(other.rows.map((row: any) => row.n)).toEqual(['Hide'])
+    expect(unavailable.error).toBe('Cannot load module')
+    expect(malformed.error).toContain('invalid outputs')
+    expect(resetDraft.rows.find((row: any) => row.n === 'Loot').draft).toBe('150')
+})
+
+it('exposes editable markup and inclusion controls as layout-authored stream actions', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const data = { hunterExpanded: '1', hunterMu: '1', hunterEditName: 'Loot; Oil', hunterEditValue: '125', hunterEditUnit: '%', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot; Oil', q: '2', v: '3', c: '' }] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    const output = Object.fromEntries(executeLayoutJavaScript((hunterLayout as any).formulaJavaScript, data).map(item => [item.name, item.value]))
+    const root = document.createElement('div')
+    root.innerHTML = renderHtmlTemplate(hunterLayout.htmlTemplate, { ...data, ...output } as any)
+    const action = jest.fn()
+    bindLayoutClick(root, jest.fn(), action)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    root.querySelector<HTMLButtonElement>('[aria-label="Save markup"]')!.click()
+    root.querySelector<HTMLButtonElement>('[aria-label="Exclude this item"]')!.click()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(action).toHaveBeenNthCalledWith(1, { type: 'markup', name: 'Loot; Oil', unit: '%' }, expect.objectContaining({ valueState: 'hunterEditValue' }))
+    expect(action).toHaveBeenNthCalledWith(2, { type: 'exclude', name: 'Loot; Oil' })
+})
+
+it('calculates the bundled Hunter definition from the configured shared module', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const stream = createInitialStreamState()
+    stream.modules = [{ id: 'hunterTest', name: 'Test', source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 3; var huntingDeltaWithMarkup = 4; var auctionChanges = []; var huntingDiff = [{key: 1, n: "Loot", q: "2", v: "3", c: ""}];', dependencies: [] }]
+    ;(stream as any).hunterModuleId = 'hunterTest'
+    api.loadStreamMock.mockResolvedValue(stream)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.hunter-items']))
+    const view = (renderData.layoutData['entropiaflow.hunter-items'] as any).hunterView
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(view.error).toBe('')
+    expect(view.total).toBe('3.00')
+    expect(view.rows[0].n).toBe('Loot')
+})
 
 it('filters and groups hunting rows and dispatches inclusion', async () => {
     // ============================================================================

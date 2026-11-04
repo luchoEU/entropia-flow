@@ -1,5 +1,6 @@
 import { savedToExportLayout, exportToSavedLayout, removeLegacyLayoutSpecifications, definitionOnly } from '../../chrome-extension/src/stream/data.convert';
 import type { StreamExportLayout, StreamSavedLayout } from '../../chrome-extension/src/stream/data';
+import { usesCommonVariables } from '../../chrome-extension/src/stream/data';
 import type { StreamStateIn } from '../../chrome-extension/src/view/application/state/stream';
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
@@ -12,6 +13,7 @@ import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
 import { getUsedVariablesInTemplate } from '../../chrome-extension/src/stream/templateVariables';
 import { validateFormulaJavaScript } from '../../chrome-extension/src/view/services/streamAgentService';
 import { DESIGN_LAYOUT_ID, designSystemLayout } from './menuLayout';
+import { initializeTraderModule } from '../../chrome-extension/src/stream/defaultFormulaModules';
 
 const FAVORITES_KEY = 'jotai-v1-favorites';
 
@@ -86,6 +88,7 @@ class StandaloneStreamStorage {
             const defaults = createInitialStreamState();
             defaults.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
             let changed = removeLegacyLayoutSpecifications(existing);
+            changed = initializeTraderModule(existing) || changed;
             if (existing.definitionVersion === 2) {
                 for (const collection of [existing.layouts, existing.trashLayouts]) {
                     for (const [id, layout] of Object.entries(collection ?? {}) as [string, StreamSavedLayout][]) {
@@ -110,9 +113,8 @@ class StandaloneStreamStorage {
             }
             // Legacy copies predate explicit data-source metadata. Preserve the
             // dependency when a later edit writes their loaded stream state.
-            const variablesTemplate = defaults.layouts['entropiaflow.variables'].htmlTemplate;
             for (const [id, layout] of Object.entries(existing.layouts) as [string, StreamSavedLayout][]) {
-                if (id !== 'entropiaflow.variables' && !layout.builtinDataSources && variablesTemplate && layout.htmlTemplate === variablesTemplate) {
+                if (id !== 'entropiaflow.variables' && !layout.builtinDataSources && usesCommonVariables(id, layout, defaults.layouts['entropiaflow.variables'])) {
                     layout.builtinDataSources = ['commonVariables'];
                 }
             }

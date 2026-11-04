@@ -51,6 +51,10 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
     const clickState = new Set<string>();
     if (layout.htmlTemplate && typeof document !== 'undefined') {
         const template = document.createElement('template'); template.innerHTML = layout.htmlTemplate;
+        for (const element of Array.from(template.content.querySelectorAll('input[data-state-input], textarea[data-state-input]'))) {
+            const key = element.getAttribute('data-state-input')?.trim() ?? '';
+            if (/^[A-Za-z_$][\w$]*$/.test(key)) clickState.add(key);
+        }
         for (const element of Array.from(template.content.querySelectorAll('[data-click]'))) {
             const action = element.getAttribute('data-click')?.trim() ?? '';
             if (!action.startsWith('set:')) continue;

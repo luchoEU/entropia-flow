@@ -16,6 +16,7 @@ import { updateHunterInclusion, updateHunterMarkup } from '../../stream/hunterIt
 import { compress } from '../../view/application/atoms/compressionUtils'
 import { removeLegacyLayoutSpecifications } from '../../stream/data.convert'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
+import { initializeTraderModule } from '../../stream/defaultFormulaModules'
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../stream/traderFavorites'
 
 /**
@@ -126,14 +127,15 @@ class AtomStorageBridge implements IApiStorage {
     const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (stream) {
       let changed = removeLegacyLayoutSpecifications(stream)
-      for (const id of ['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction']) {
+      changed = initializeTraderModule(stream) || changed
+      for (const id of ['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.refined']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true
       }
       if (stream.layouts?.[id]?.readonly) {
         const builtin = createInitialStreamState().layouts[id]
-        stream.layouts[id] = { ...stream.layouts[id], htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate }
+        stream.layouts[id] = { ...stream.layouts[id], htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies }
       }
       }
       if (changed) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)

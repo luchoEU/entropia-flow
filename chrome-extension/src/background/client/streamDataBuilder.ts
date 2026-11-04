@@ -390,6 +390,22 @@ class StreamDataBuilder {
         try { this.timing?.('stream.common', performance.now() - commonStarted) } catch { /* Diagnostics are optional. */ }
         this.trace('common', 'complete', 0)
         commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
+        commonData.traderItemMetadata = (this._builderState.items?.map ?? {}) as any;
+        const inventoryHistory = commonData.inventoryHistory;
+        if (!Array.isArray(inventoryHistory) || !inventoryHistory.some((entry: any) => entry && entry.log === undefined && Array.isArray(entry.itemlist))) {
+            commonData.inventorySourceError = this.apiStorage.traderSourceMode === 'standalone'
+                ? 'No inventory is available. Sign in and refresh inventory in client Settings.'
+                : 'No inventory is available. Connect the extension and refresh the items page.';
+        }
+        let trader: Awaited<ReturnType<NonNullable<IApiStorage['loadTraderState']>>>
+        const needsLegacyTrader = Object.values(layouts).some(layout => /\btraderAuction(?:Error|State)?\b|data-trader-auction/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')));
+        if (this.apiStorage.loadTraderState) {
+            try { trader = await this.apiStorage.loadTraderState() } catch { trader = undefined }
+            if (trader && Array.isArray(trader.favorites)) commonData.traderSource = trader as any;
+            else commonData.traderSourceError = this.apiStorage.traderSourceMode === 'extension'
+                ? 'Trader favorites are unavailable. Open the Trader dashboard in the extension and try again.'
+                : 'Trader favorites could not be loaded. Retry the client stream.';
+        }
         const modulesStarted = performance.now()
         let trackedInventoryRevision: string | undefined
         if (this.trustedPlainContext && this._trackedInventorySources) try { trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, this._trackedInventorySources()]) } catch { /* Use validation when tracking is unavailable. */ }
@@ -399,21 +415,14 @@ class StreamDataBuilder {
         const hunterModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
         commonData.hunterItemsOutput = moduleResults.outputs[hunterModuleId];
         commonData.hunterItemsError = moduleResults.errors[hunterModuleId] ?? '';
-        if (this.apiStorage.loadTraderState) {
+        if (this.apiStorage.loadTraderState && needsLegacyTrader) {
             const history = commonData.inventoryHistory
             const newest: any = Array.isArray(history) ? [...history].reverse().find((entry: any) => entry && entry.log === undefined && Array.isArray(entry.itemlist)) : undefined
             if (!newest) {
-                commonData.traderAuctionError = this.apiStorage.traderSourceMode === 'standalone'
-                    ? 'No inventory is available. Sign in and refresh inventory in client Settings.'
-                    : 'No inventory is available. Connect the extension and refresh the items page.'
+                commonData.traderAuctionError = commonData.inventorySourceError
             } else {
-                let trader: Awaited<ReturnType<NonNullable<IApiStorage['loadTraderState']>>>
-                try { trader = await this.apiStorage.loadTraderState() }
-                catch { trader = undefined }
                 if (!trader || !Array.isArray(trader.favorites)) {
-                    commonData.traderAuctionError = this.apiStorage.traderSourceMode === 'extension'
-                        ? 'Trader favorites are unavailable. Open the Trader dashboard in the extension and try again.'
-                        : 'Trader favorites could not be loaded. Retry the client stream.'
+                    commonData.traderAuctionError = commonData.traderSourceError
                 } else {
                     try {
                         const raw = newest.itemlist.map((item: any) => ({ data: item }))
@@ -454,7 +463,10 @@ class StreamDataBuilder {
             const backDark = getBackgroundSpec(layout.backgroundType)?.dark ?? false;
             const imageAssets = { ...sharedImages, ...Object.fromEntries((layout.images ?? []).map(v => [v.name, v.value])) };
             const namespaceConflict = sharedImageConflict || Object.prototype.hasOwnProperty.call(state, 'image');
-            const backComputed = computeFormulas({ ...commonData, img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
+            const needsRows = usesCommonVariables(definitionId, layout, layouts['entropiaflow.variables'])
+                && (showingLayoutId === id || id === validatingId || requestedLayouts?.has(definitionId) || this._builderState.usedLayouts?.includes(definitionId) || this._overviewLayouts.has(definitionId));
+            if (needsRows) rows ??= commonVariableRows(commonData);
+            const backComputed = computeFormulas({ ...commonData, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: commonData } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutStarted = performance.now()
@@ -485,12 +497,12 @@ class StreamDataBuilder {
             if (id.startsWith('overlay:')) { layoutObj.__backgroundType = layout.backgroundType; layoutObj.__definitionId = definitionId; }
             const layoutError = layoutVariables.find(variable => variable.name === '!error')?.value;
             if (layoutError) layoutObj.__layoutError = String(layoutError);
-            if (usesCommonVariables(definitionId, layout, layouts['entropiaflow.variables'])
-                && (showingLayoutId === id || this._builderState.usedLayouts?.includes(definitionId) || this._overviewLayouts.has(definitionId))
+            if (needsRows
                 && !Object.prototype.hasOwnProperty.call(layoutObj, 'variableRows')) {
                 rows ??= commonVariableRows(commonData);
                 layoutObj.variableRows = rows;
             }
+            if (needsRows && !Object.prototype.hasOwnProperty.call(layoutObj, 'streamVariables')) layoutObj.streamVariables = backComputed.streamVariables;
             const imageConflict = namespaceConflict || layoutVariables.some(v => v.name === 'image');
             layoutObj.img = imageAssets;
             if (!imageConflict) layoutObj.image = imageAssets;

@@ -30,6 +30,7 @@ import {
     MSG_NAME_CHANGE_LAYOUT_STATE,
     MSG_NAME_RESTORE_GAME_LOG,
     MSG_NAME_STREAM_ACTION_RESULT,
+    MSG_NAME_TRADER_FAVORITE,
     HTML_VIEW,
 } from '../common/const'
 import ContentTabManager from './content/contentTab'
@@ -341,8 +342,20 @@ async function wiring(
             if (m.url !== undefined) await viewSettings.setWebSocketUrl(url)
             await webSocketClient.start(url)
         },
-        [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any }) => {
-            await streamDataBuilder.changeState(m.key, m.value)
+        [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any, layoutId?: string }) => {
+            await streamDataBuilder.changeState(m.key, m.value, m.layoutId)
+        },
+        [MSG_NAME_TRADER_FAVORITE]: async (m: { name: string, favorite: boolean, requestId: number }) => {
+            try {
+                if (!apiStorage.saveTraderFavorite) throw new Error('Item favorites are unavailable')
+                if (typeof m.favorite !== 'boolean') throw new Error('Invalid favorite action')
+                await apiStorage.saveTraderFavorite(m.name, m.favorite)
+                await streamDataBuilder.updateState('jotai-v1-inventory-availableCriteria')
+                await streamDataBuilder.tick()
+                return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
+            } catch (error) {
+                return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, error: error instanceof Error ? error.message : String(error) }
+            }
         },
         [MSG_NAME_RESTORE_GAME_LOG]: async (m: { gameLog: any, requestId?: number }) => {
             try {

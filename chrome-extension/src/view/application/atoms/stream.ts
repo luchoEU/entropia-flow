@@ -2,11 +2,11 @@ import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
 import { StreamStateIn, StreamStateOut } from '../state/stream'
 import messages from '../../services/api/messages'
-import { StreamRenderData, StreamSavedLayoutSet, StreamStateVariablesSet, StreamExportLayout, StreamSavedLayout, StreamUserImageVariable } from '../../../stream/data'
+import { StreamRenderData, StreamSavedLayoutSet, StreamStateVariablesSet, StreamExportLayout, StreamSavedLayout, StreamUserImageVariable, usesCommonVariables } from '../../../stream/data'
 import { definitionOnly, exportToSavedLayout, removeLegacyLayoutSpecifications } from '../../../stream/data.convert'
 import { STORAGE_VIEW_STREAM } from '../../../common/const'
 import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
-import { initialSharedModules } from '../../../stream/defaultFormulaModules'
+import { initialSharedModules, initializeTraderModule } from '../../../stream/defaultFormulaModules'
 import { createInitialStreamState } from '../../../stream/defaultLayouts'
 import { favoritesAtom } from './role'
 import defaultLayout from '../helpers/layout/default.entropiaflow.layout.json'
@@ -44,6 +44,7 @@ const debouncedSaveStreamIn = (value: StreamStateIn) => {
 }
 
 function mergeBuiltinLayoutWithStoredData(builtin: StreamSavedLayout, stored: StreamSavedLayout): StreamSavedLayout {
+  if (stored.readonly === false) return stored
   return {
     ...builtin,
     stared: stored.stared,
@@ -106,7 +107,16 @@ export async function initializeStreamFromStorage(): Promise<void> {
     } catch { console.error('Failed to remove legacy layout history content.') }
     const storedState = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (storedState) {
-      if (removeLegacyLayoutSpecifications(storedState)) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, storedState)
+      const changed = removeLegacyLayoutSpecifications(storedState)
+      const installed = initializeTraderModule(storedState)
+      let inferred = false
+      for (const [id, layout] of Object.entries(storedState.layouts ?? {}) as [string, StreamSavedLayout][]) {
+        if (id !== 'entropiaflow.variables' && !layout.builtinDataSources && usesCommonVariables(id, layout, initialStateIn.layouts['entropiaflow.variables'])) {
+          layout.builtinDataSources = ['commonVariables']
+          inferred = true
+        }
+      }
+      if (changed || installed || inferred) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, storedState)
       // Re-apply current builtin layout definitions so changes to bundled JSONs
       // (e.g. new description/roles fields) take effect without clearing storage.
       // User data (background, stared flag, and state) is preserved.
@@ -272,7 +282,7 @@ export const cloneStreamLayoutAtom = atom(
             ...stateIn.layouts,
             [newLayoutId]: {
                 ...layout,
-                ...((layoutId === 'entropiaflow.variables' || (layout.htmlTemplate && layout.htmlTemplate === stateIn.layouts['entropiaflow.variables']?.htmlTemplate))
+                ...(usesCommonVariables(layoutId, layout, stateIn.layouts['entropiaflow.variables'])
                     ? { builtinDataSources: ['commonVariables' as const] } : {}),
                 name: newName,
                 lastModified: Date.now(),

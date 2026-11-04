@@ -1,5 +1,6 @@
 import { SharedFormulaModule } from './data'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from './defaultInventoryFormula'
+import { DEFAULT_TRADER_INVENTORY_MODULE } from './defaultTraderInventoryModule'
 
 export const DEFAULT_INVENTORY_CHANGES_HELP = [
     '# Inventory changes',
@@ -30,7 +31,7 @@ export const DEFAULT_INVENTORY_CHANGES_MODULE: SharedFormulaModule = {
 
 /** Initialize older installations once; an explicit empty list means modules were deleted. */
 export function initialSharedModules(modules?: SharedFormulaModule[]): SharedFormulaModule[] {
-    if (!modules) return [{ ...DEFAULT_INVENTORY_CHANGES_MODULE, dependencies: [] }]
+    if (!modules) return [{ ...DEFAULT_INVENTORY_CHANGES_MODULE, dependencies: [] }, { ...DEFAULT_TRADER_INVENTORY_MODULE, dependencies: [] }]
     const oldSource = `// Edit this module to change the shared inventory results.\n// The helper follows the History page's inventory comparison rules.\nvar output = inventorySessionChanges(inventoryHistory, inventorySessionBoundary, inventorySessionSettings, inventoryMarkups);`
     const previousHelp = DEFAULT_INVENTORY_CHANGES_HELP.replace(
         'Declare variables at the top level. Layouts and dependent modules can access them through this module ID.',
@@ -42,4 +43,13 @@ export function initialSharedModules(modules?: SharedFormulaModule[]): SharedFor
     )
     return modules.map(module => module.source === oldSource || module.source === LEGACY_INVENTORY_FORMULA ? { ...module, source: DEFAULT_INVENTORY_FORMULA,
         ...((module.help === oldHelp || module.help === previousHelp) ? { help: DEFAULT_INVENTORY_CHANGES_HELP } : {}) } : module)
+}
+
+/** Install the new default once without replacing user modules or undoing deletions. */
+export function initializeTraderModule(stream: { modules?: SharedFormulaModule[]; traderModuleInitialized?: boolean }): boolean {
+    if (stream.traderModuleInitialized) return false
+    if (stream.modules === undefined) stream.modules = initialSharedModules()
+    else if (stream.modules.length && !stream.modules.some(module => module.id === DEFAULT_TRADER_INVENTORY_MODULE.id)) stream.modules = [...stream.modules, { ...DEFAULT_TRADER_INVENTORY_MODULE, dependencies: [] }]
+    stream.traderModuleInitialized = true
+    return true
 }

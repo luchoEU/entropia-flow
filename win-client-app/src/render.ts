@@ -651,6 +651,20 @@ function changeState(keyOrUpdates: string | Record<string, any>, value?: any) {
 }
 
 function dispatchOnClick(action: string) {
+    if (action.startsWith('set-state:')) {
+        try {
+            const updates = JSON.parse(action.slice('set-state:'.length));
+            if (updates && typeof updates === 'object' && !Array.isArray(updates) && Object.values(updates).every(value => typeof value === 'string' || value === null)) changeState(updates);
+        } catch { /* Ignore malformed state actions. */ }
+        return;
+    }
+    if (action.startsWith('set-input:')) {
+        try {
+            const { key, value } = JSON.parse(action.slice('set-input:'.length));
+            if (typeof key === 'string' && key && typeof value === 'string') changeState(key, value);
+        } catch { /* Ignore malformed input actions. */ }
+        return;
+    }
     if (action.startsWith('set:')) {
         const remainder = action.slice(4);
         const parts = remainder.split(/[;&]/);

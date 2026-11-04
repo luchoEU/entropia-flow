@@ -23,6 +23,7 @@ function loadBuiltinLayout(layout: StreamExportLayout): StreamSavedLayout {
 function createInitialStreamState(): StreamStateIn {
     return {
         definitionVersion: 2,
+        traderModuleInitialized: true,
         modules: initialSharedModules(),
         advanced: false,
         defaultAuthor: undefined!,

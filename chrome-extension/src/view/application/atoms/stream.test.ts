@@ -1,6 +1,8 @@
 import { describe, expect, test } from '@jest/globals'
 import { createStore } from 'jotai'
-import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamVariablesAtom, pushStreamHistoryAtom, undoStreamLayoutAtom, redoStreamLayoutAtom, setStreamLayoutAuthorAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, setStreamResizeModeAtom } from './stream'
+import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamVariablesAtom, pushStreamHistoryAtom, undoStreamLayoutAtom, redoStreamLayoutAtom, setStreamLayoutAuthorAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, setStreamResizeModeAtom, cloneStreamLayoutAtom } from './stream'
+import { LEGACY_VARIABLES_TEMPLATE } from '../../../stream/data'
+import { savedToExportLayout, exportToSavedLayout } from '../../../stream/data.convert'
 import { favoritesAtom } from './role'
 
 describe('layout information history', () => {
@@ -28,6 +30,61 @@ describe('layout information history', () => {
 })
 
 describe('stream startup layout merge', () => {
+  test.each(['entropiaflow.inventory', 'entropiaflow.variables'])('clones and exports the editable %s definition', id => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const store = createStore()
+    const state = store.get(streamInAtom)
+    const original = state.layouts[id]
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    store.set(cloneStreamLayoutAtom, id, 'copy', 'Copy')
+    const copy = store.get(streamInAtom).layouts.copy
+    const imported = exportToSavedLayout(savedToExportLayout(copy))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(copy.readonly).toBe(false)
+    expect(imported.formulaJavaScript).toBe(original.formulaJavaScript)
+    expect(imported.htmlTemplate).toBe(original.htmlTemplate)
+    expect(imported.cssTemplate).toBe(original.cssTemplate)
+    expect(imported.dependencies).toEqual(original.dependencies)
+    if (id === 'entropiaflow.variables') expect(imported.builtinDataSources).toEqual(['commonVariables'])
+  })
+  test('preserves an explicitly editable definition at a built-in identifier', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builtin = { name: 'Built in', htmlTemplate: 'default', readonly: true } as any
+    const edited = { name: 'Mine', htmlTemplate: 'custom', readonly: false } as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = mergeBuiltinLayoutWithStoredData(builtin, edited)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual(edited)
+  })
+  test('clones a legacy Variables definition with its live data dependency', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const store = createStore()
+    const state = store.get(streamInAtom)
+    const old = { ...state.layouts['entropiaflow.variables'], readonly: false, htmlTemplate: LEGACY_VARIABLES_TEMPLATE, formulaJavaScript: undefined }
+    store.set(streamInAtom, { ...state, layouts: { ...state.layouts, old } })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    store.set(cloneStreamLayoutAtom, 'old', 'copy', 'Copy')
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(store.get(streamInAtom).layouts.copy.builtinDataSources).toEqual(['commonVariables'])
+  })
   test('preserves the star while using the current builtin definition', () => {
     // ============================================================================
     // ARRANGE

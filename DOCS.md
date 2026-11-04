@@ -28,6 +28,8 @@ Quick-reference index of all documentation files in the project.
 | [spec/actions.md](spec/actions.md) | Actions system spec: activity tracking and timeline display |
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
 | [spec/stream.md](spec/stream.md) | Inventory history stream data and stream actions |
+| [spec/stream-variables.md](spec/stream-variables.md) | Stream data, calculations, and layout presentation ownership |
+| [chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx](chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx) | Extension preview layout interaction coverage |
 | [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules and default inventory-change module |
 | [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
 | [spec/hunting-layout.md](spec/hunting-layout.md) | Hunting layout variable refresh duration |
@@ -37,6 +39,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/client-hunter-items.md](spec/client-hunter-items.md) | Client layout matching the Hunter Items section |
 | [spec/client-trader-auction.md](spec/client-trader-auction.md) | Client layout matching the Trader auction and favorites section |
+| [chrome-extension/src/stream/defaultTraderInventoryModule.ts](chrome-extension/src/stream/defaultTraderInventoryModule.ts) | Editable Trader inventory shared formula module |
 | [chrome-extension/src/stream/traderAuctionData.ts](chrome-extension/src/stream/traderAuctionData.ts) | Trader auction and favorite row composition and sorting |
 | [chrome-extension/src/stream/traderAuctionData.test.ts](chrome-extension/src/stream/traderAuctionData.test.ts) | Trader auction row composition and sorting coverage |
 | [chrome-extension/src/stream/traderAuctionView.ts](chrome-extension/src/stream/traderAuctionView.ts) | Client Trader auction and favorites presentation |
@@ -139,7 +142,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay and legacy specification |
 | [chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json) | Built-in inventory history overlay and legacy specification |
 | [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay and legacy specification |
-| [chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json) | Refined calculator overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json) | Refined calculator layout source and calculations |
 | [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |
 | [chrome-extension/src/stream/standaloneVariableTypes.test.ts](chrome-extension/src/stream/standaloneVariableTypes.test.ts) | Variable description privacy coverage |
 | [chrome-extension/src/stream/layoutOverview.ts](chrome-extension/src/stream/layoutOverview.ts) | Generated, sandboxed layout overview |
@@ -148,9 +151,10 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/types/prism.d.ts](win-client-app/types/prism.d.ts) | Client type declarations for syntax highlighting |
 | [chrome-extension/src/stream/templateVariables.ts](chrome-extension/src/stream/templateVariables.ts) | Mustache variable parsing independent of HTML sanitization |
 | [chrome-extension/src/stream/refinedCalculator.test.ts](chrome-extension/src/stream/refinedCalculator.test.ts) | Refined calculator defaults, validation, and persistence coverage |
+| [chrome-extension/src/stream/fixtures/refined-legacy.fixture.json](chrome-extension/src/stream/fixtures/refined-legacy.fixture.json) | Legacy refined calculator definition for compatibility tests |
 | [chrome-extension/src/stream/refinedMarkup.test.ts](chrome-extension/src/stream/refinedMarkup.test.ts) | Refined backend markup validation coverage |
 | [chrome-extension/src/stream/refinedMarkup.ts](chrome-extension/src/stream/refinedMarkup.ts) | Validation and backend update of refined material markups |
-| [chrome-extension/src/stream/refinedCalculator.ts](chrome-extension/src/stream/refinedCalculator.ts) | Refined calculator interaction, calculations, and local state |
+| [chrome-extension/src/stream/refinedCalculator.ts](chrome-extension/src/stream/refinedCalculator.ts) | Legacy refined calculator interaction and calculation compatibility |
 | [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
 | [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
 | [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts and state for both runtimes |

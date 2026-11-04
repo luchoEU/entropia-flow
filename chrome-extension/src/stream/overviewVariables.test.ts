@@ -456,6 +456,21 @@ describe('overview variables', () => {
         expect(rows.some(row => row.name === 'notState')).toBe(false)
     })
 
+    it('shows input state as local with the associated overlay value', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { htmlTemplate: '<input data-state-input="filter"><textarea data-state-input="notes"></textarea>' } as any
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const rows = overviewRows(layout, {}, [], { filter: 'ore' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'filter', source: 'local', value: 'ore' }), expect.objectContaining({ name: 'notes', source: 'local', value: 'Unavailable' })]))
+    })
+
     it('does not guess a click-state value when no overlay is associated', () => {
         // ============================================================================
         // ARRANGE

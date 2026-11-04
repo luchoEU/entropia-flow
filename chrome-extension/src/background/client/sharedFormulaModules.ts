@@ -1,10 +1,12 @@
 import { SharedFormulaModule, StreamRenderObject } from '../../stream/data'
 import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, hasCacheableFormulaSyntax, hasSameProgram, transpileFormulaJavaScript } from './formulaJavaScript'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
+import { calculateBundledTrader, DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 
 type ComparisonCache = { source: string; locale: string; entries: [string, unknown][] }
 export type SharedFormulaCache = Map<string, { key: string, value: any, trackedKey?: string }>
 const comparisonCaches = new WeakMap<SharedFormulaCache, Map<string, ComparisonCache>>()
+
 
 /** Run user source only inside the same bounded interpreter, isolated in a disposable worker. */
 async function executeModuleWorker(code: string, context: StreamRenderObject, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void }, optimizeInventory = false, comparisons?: [string, unknown][]): Promise<{ values: Record<string, unknown>; comparisons?: [string, unknown][] }> {
@@ -276,6 +278,32 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         if (!errors[id]) {
             try {
                 const context = { ...common, ...Object.fromEntries(module.dependencies.map(dep => [dep, outputs[dep]])) }
+                const traderDefault = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_TRADER_INVENTORY_MODULE.source &&
+                    !['available', 'error', 'auction', 'owned', 'favorites', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                if (traderDefault && measure('module.trader.validate', () => dataSnapshot(context, true)) !== undefined) {
+                    try {
+                        const input = (value: unknown) => value === undefined ? [false] : [true, value]
+                        const inputs = [context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError].map(input)
+                        // The cache key must distinguish missing properties from
+                        // explicitly undefined values in returned auction rows.
+                        const snapshot = cache ? dataSnapshot(inputs) : undefined
+                        const key = snapshot === undefined ? undefined : JSON.stringify(['trader', module.source, snapshot, Intl.Collator().resolvedOptions()])
+                        const cached = key === undefined ? undefined : cache?.get(id)
+                        if (cached && cached.key === key) {
+                            outputs[id] = structuredClone(cached.value)
+                            try { options.timing?.('module.trader.cache.hit', 0) } catch { /* Optional diagnostics. */ }
+                            visiting.pop(); done.add(id); return
+                        }
+                        const value = measure('module.trader.native', () => calculateBundledTrader(context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError))
+                        const saved = dataSnapshot(value, true)
+                        if (saved !== undefined) {
+                            outputs[id] = structuredClone(value) as StreamRenderObject
+                            if (cache && key !== undefined) cache.set(id, { key, value: structuredClone(value) })
+                            else cache?.delete(id)
+                            visiting.pop(); done.add(id); return
+                        }
+                    } catch { /* Malformed inputs or unsafe values use the interpreter. */ }
+                }
                 const defaultFormula = !!cache && options.trustedPlainContext === true && module.dependencies.length === 0 && hasSameProgram(module.source, DEFAULT_INVENTORY_FORMULA)
                 const globals = defaultFormula ? Object.fromEntries(inventoryGlobals.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]])) : undefined
                 let trackedKey: string | undefined

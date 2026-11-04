@@ -38,6 +38,7 @@ const MSG_NAME_RETRY_WEB_SOCKET = 'RetryWebSocket'
 const MSG_NAME_CHANGE_LAYOUT_STATE = 'ChangeLayoutState'
 const MSG_NAME_RESTORE_GAME_LOG = 'RestoreGameLog'
 const MSG_NAME_STREAM_ACTION_RESULT = 'StreamActionResult'
+const MSG_NAME_TRADER_FAVORITE = 'TraderFavorite'
 
 // Classes
 const CLASS_INFO = 'info'
@@ -137,6 +138,7 @@ export {
     MSG_NAME_CHANGE_LAYOUT_STATE,
     MSG_NAME_RESTORE_GAME_LOG,
     MSG_NAME_STREAM_ACTION_RESULT,
+    MSG_NAME_TRADER_FAVORITE,
     CLASS_INFO,
     CLASS_NEW_DATE,
     CLASS_ERROR,

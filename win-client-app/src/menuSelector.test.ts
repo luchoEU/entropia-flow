@@ -2,6 +2,251 @@ import { describe, expect, it } from 'bun:test';
 import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport } from './menuLayout';
 
 describe('layout menu rendering', () => {
+    it('does not clear a newer Hunter editor when an earlier save finishes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldAnimationFrame = globalThis.requestAnimationFrame, oldResizeObserver = (globalThis as any).ResizeObserver;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Hunter', backgroundType: 0, cssTemplate: '', htmlTemplate: '<input data-state-input="draft" value="125"><button id="save" data-stream-action="markup" data-action-name="A" data-action-value-state="draft" data-action-guard-state="editing" data-action-guard-value="A" data-action-clear-state="editing,draft">Save</button><button id="edit-b" data-state-key="editing" data-state-value="B">Edit B</button>' };
+            const dispatches: string[] = [];
+            let finish!: () => void;
+            const action = () => new Promise<void>(resolve => { finish = resolve; });
+            await (render as any)({ viewId: 'hunter-edit-race', data: { editing: 'A' }, layout }, (value: string) => dispatches.push(value), 1, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, undefined, action);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            document.querySelector<HTMLButtonElement>('#save')!.click();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            document.querySelector<HTMLButtonElement>('#edit-b')!.click();
+            finish();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(dispatches).toContain('set-input:' + JSON.stringify({ key: 'editing', value: 'B' }));
+            expect(dispatches.some(value => value.startsWith('set-state:') && JSON.parse(value.slice('set-state:'.length)).editing === null)).toBe(false);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldAnimationFrame;
+            (globalThis as any).ResizeObserver = oldResizeObserver;
+            dom.window.close();
+        }
+    });
+    it('uses a just-selected markup unit before the overlay refreshes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldAnimationFrame = globalThis.requestAnimationFrame, oldResizeObserver = (globalThis as any).ResizeObserver;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Hunter', backgroundType: 0, cssTemplate: '', htmlTemplate: '<button id="unit" data-state-key="unit" data-state-value="+">Unit</button><button id="save" data-stream-action="markup" data-action-name="Ore" data-action-unit="%" data-action-unit-state="unit">Save</button>' };
+            const actions: any[] = [];
+            await (render as any)({ viewId: 'hunter-unit-race', data: { unit: '%' }, layout }, () => {}, 1, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, undefined, async (action: any) => { actions.push(action); });
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            document.querySelector<HTMLButtonElement>('#unit')!.click();
+            document.querySelector<HTMLButtonElement>('#save')!.click();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(actions[0].unit).toBe('+');
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldAnimationFrame;
+            (globalThis as any).ResizeObserver = oldResizeObserver;
+            dom.window.close();
+        }
+    });
+    it('keeps the Hunter editor open if its draft changes while saving', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldAnimationFrame = globalThis.requestAnimationFrame, oldResizeObserver = (globalThis as any).ResizeObserver;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Hunter', backgroundType: 0, cssTemplate: '', htmlTemplate: '<input id="draft" data-state-input="draft" value="100"><button id="save" data-stream-action="markup" data-action-name="A" data-action-value-state="draft" data-action-guard-state="editing" data-action-clear-state="editing,draft">Save</button>' };
+            const dispatches: string[] = [];
+            let finish!: () => void;
+            const action = () => new Promise<void>(resolve => { finish = resolve; });
+            await (render as any)({ viewId: 'hunter-draft-race', data: { editing: 'A' }, layout }, (value: string) => dispatches.push(value), 1, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, undefined, action);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            document.querySelector<HTMLButtonElement>('#save')!.click();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const input = document.querySelector<HTMLInputElement>('#draft')!;
+            input.value = '120'; input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+            finish(); await new Promise(resolve => setTimeout(resolve, 0));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(dispatches.some(value => value.startsWith('set-state:') && JSON.parse(value.slice('set-state:'.length)).editing === null)).toBe(false);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldAnimationFrame;
+            (globalThis as any).ResizeObserver = oldResizeObserver;
+            dom.window.close();
+        }
+    });
+    it('serializes successive markup saves without clearing newer edits', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldAnimationFrame = globalThis.requestAnimationFrame;
+        const oldResizeObserver = (globalThis as any).ResizeObserver;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Draft', backgroundType: 0, cssTemplate: '', htmlTemplate: '<input id="markup" data-state-input="markupDraft" data-stream-change-action="refined-markup" data-action-name="Ore" data-action-unit="%" data-action-clear-state="markupDraft" value="100">' };
+            const values: string[] = [], dispatches: string[] = [], completions: (() => void)[] = [];
+            const saveMarkup = (_name: string, value: string) => { values.push(value); return new Promise<void>(resolve => completions.push(resolve)); };
+            await (render as any)({ viewId: 'successive-markup-test', data: {}, layout }, (value: string) => dispatches.push(value), 1, undefined, saveMarkup);
+            const input = document.querySelector<HTMLInputElement>('#markup')!;
+            const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            input.value = '123'; input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+            await flush();
+            input.value = '124'; input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+            input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+            await flush();
+            const beforeFirst = [...values];
+            completions[0](); await flush();
+            const afterFirst = [...values], afterFirstDispatch = [...dispatches];
+            completions[1](); await flush();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(beforeFirst).toEqual(['123']);
+            expect(afterFirst).toEqual(['123', '124']);
+            expect(afterFirstDispatch).toContain('set-input:' + JSON.stringify({ key: 'markupDraft', value: '124' }));
+            expect(afterFirstDispatch.some(value => value.startsWith('set-state:') && JSON.parse(value.slice('set-state:'.length)).markupDraft === null)).toBe(false);
+            expect(dispatches.some(value => value.startsWith('set-state:') && JSON.parse(value.slice('set-state:'.length)).markupDraft === null)).toBe(true);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldAnimationFrame;
+            (globalThis as any).ResizeObserver = oldResizeObserver;
+            dom.window.close();
+        }
+    });
+    it('routes authored favorite and markup actions and retains a newer draft while saving', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldAnimationFrame = globalThis.requestAnimationFrame;
+        const oldResizeObserver = (globalThis as any).ResizeObserver;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Actions', backgroundType: 0, cssTemplate: '', htmlTemplate: '<button id="good" data-stream-action="favorite" data-action-name="Oil; A &amp; B">Good</button><button id="bad" data-stream-action="favorite" data-action-name="bad &amp; item">Bad</button><input id="markup" data-state-input="markupDraft" data-stream-change-action="refined-markup" data-action-name="Ore" data-action-unit="%" data-action-clear-state="markupDraft" value="100">' };
+            const actions: any[] = [], dispatches: string[] = [], markups: any[] = [];
+            let finishSave!: () => void;
+            const saveMarkup = (name: string, value: string, unit: string) => { markups.push({ name, value, unit }); return new Promise<void>(resolve => { finishSave = resolve; }); };
+            const action = async (value: any) => { actions.push(value); if (value.name === 'bad & item') throw new Error('Favorite failed'); };
+            await (render as any)({ viewId: 'generic-action-test', data: {}, layout }, (value: string) => dispatches.push(value), 1, undefined, saveMarkup, undefined, undefined, undefined, undefined, false, undefined, undefined, action);
+            const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            document.querySelector<HTMLButtonElement>('#good')!.click();
+            await flush();
+            document.querySelector<HTMLButtonElement>('#bad')!.click();
+            await flush();
+            const input = document.querySelector<HTMLInputElement>('#markup')!;
+            input.value = '123'; input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+            await flush();
+            input.value = '124'; input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+            finishSave(); await flush();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(actions).toEqual([{ type: 'favorite', name: 'Oil; A & B' }, { type: 'favorite', name: 'bad & item' }]);
+            expect(markups).toEqual([{ name: 'Ore', value: '123', unit: '%' }]);
+            expect(dispatches).toContain('set-input:' + JSON.stringify({ key: 'streamActionError', value: '' }));
+            expect(dispatches).toContain('set-input:' + JSON.stringify({ key: 'streamActionError', value: 'Favorite failed' }));
+            expect(dispatches).toContain('set-input:' + JSON.stringify({ key: 'markupDraft', value: '124' }));
+            expect(dispatches.some(value => value.startsWith('set-state:') && JSON.parse(value.slice('set-state:'.length)).markupDraft === null)).toBe(false);
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldAnimationFrame;
+            (globalThis as any).ResizeObserver = oldResizeObserver;
+            dom.window.close();
+        }
+    });
+    it('renders the Trader Auction view in original and copied layouts', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = { name: 'Trader Auction', htmlTemplate: '<div data-trader-auction></div>', cssTemplate: '', backgroundType: 0 };
+            const data = { traderAuction: { auction: [{ n: 'Ore', q: '2', v: '12' }], owned: [], favorites: [] } };
+            const show = async (viewId: string, definition = layout) => (render as any)({ viewId, data, layout: definition }, () => {}, 1, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, undefined, async () => {});
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await show('entropiaflow.trader-auction');
+            const original = document.querySelector('[data-trader-auction]')?.textContent;
+            await show('existing-trader-copy');
+            const copy = document.querySelector('[data-trader-auction]')?.textContent;
+            await show('unrelated-layout', { ...layout, htmlTemplate: '<div>Other layout</div>' });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(original).toContain('Ore');
+            expect(copy).toContain('Ore');
+            expect(document.querySelector('.trader-auction')).toBeNull();
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
     it('updates the chooser viewport during resizing without replacing focused or scrolled content', () => {
         // ============================================================================
         // ARRANGE

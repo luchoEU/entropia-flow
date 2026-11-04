@@ -1,5 +1,5 @@
 # Client Hunter Items Layout Specification
-**Status:** Final contract for the client Hunter Items layout. | **Version:** 1.0.0 | **Last modified:** 2026-11-03
+**Status:** Final contract for the client Hunter Items layout. | **Version:** 1.1.0 | **Last modified:** 2026-11-04
 
 ## Contract
 
@@ -15,6 +15,8 @@ Provide a selectable, reflowing client layout associated with the Hunter role th
 | Inclusion | Offer exclude on included rows and include on excluded rows. Apply changes through stream actions and update from refreshed data. |
 
 Match the extension's compact card, header, table, filter, controls, and excluded-row presentation. The layout remains usable at narrow sizes with readable overflow, keyboard access, and visible focus. List is the initial view and tree groups initially expand. Display an actionable unavailable or error state for missing, invalid, or failed Hunter module output and report action failures without showing fabricated data or claiming success. Refresh on stream updates. The layout contains only the Items section.
+
+The layout owns the interface and layout-specific calculations, following the [stream variables contract](stream-variables.md). Existing copies that use the legacy Hunter placeholder remain usable without rewriting their source.
 
 ## Acceptance coverage
 

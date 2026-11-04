@@ -4,8 +4,100 @@ import { renderHtmlTemplate } from './template'
 import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
 import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
+import { usesCommonVariables } from './data'
 
 describe('default stream layouts', () => {
+    it('retains the common data dependency for exact legacy Variables copies', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const legacy = '<div class="variables" data-search-scope><div class="variables-header"><b>Variables</b><input type="search" placeholder="Search variables or values" aria-label="Search variables" data-search-input></div><div class="variables-list"><table><thead><tr><th>Variable</th><th>Value</th></tr></thead><tbody>{{#variableRows}}<tr data-search-row><td>{{name}}</td><td>{{value}}</td></tr>{{/variableRows}}</tbody></table></div></div>'
+        const current = createInitialStreamState().layouts['entropiaflow.variables']
+        const copy = { ...current, htmlTemplate: legacy, readonly: false }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const recognized = usesCommonVariables('old-copy', copy, current)
+        const unrelated = usesCommonVariables('custom', { ...copy, htmlTemplate: legacy + ' ' }, current)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(recognized).toBe(true)
+        expect(unrelated).toBe(false)
+    })
+    it.each([
+        ['entropiaflow.inventory', 'inventorySearch', 'items', [
+            { name: 'Iron', container: 'Storage', quantity: '12', value: '10.00' },
+            { name: 'Oil', container: 'Carried', quantity: '2', value: '3.00' },
+        ], 'filteredInventoryRows'],
+        ['entropiaflow.variables', 'variablesSearch', 'streamVariables', {
+            avatar: 'Trader', status: 'Ready',
+        }, 'filteredVariableRows'],
+    ])('filters %s with its layout JavaScript', (id, stateKey, inputKey, rows, outputKey) => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts[id as string]
+        const query = id === 'entropiaflow.inventory' ? ' STOR ' : ' TRAD '
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const computed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { [inputKey as string]: rows, [stateKey as string]: query }).map(v => [v.name, v.value]))
+        const html = renderHtmlTemplate(layout.htmlTemplate!, computed)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(computed[outputKey as string]).toHaveLength(1)
+        expect(html).toContain('data-state-input')
+        expect(html).not.toContain('data-search-scope')
+    })
+
+    it('preserves Inventory search across all displayed cells and independent state', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.inventory']
+        const items = [{ name: 'Iron', container: 'Storage', quantity: '12', value: '10.00' }, { name: 'Oil', container: 'Carried', quantity: '2', value: '3.00' }]
+        const search = (value: string, source = items) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { items: source, inventorySearch: value }).map(v => [v.name, v.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const byQuantity = search(' 12 ')
+        const byLocation = search('CARRIED')
+        const none = search('unknown')
+        const updated = search('iron', [...items, { name: 'Iron Ingot', container: 'Bag', quantity: '1', value: '2' }])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((byQuantity.filteredInventoryRows as any[]).map(row => row.name)).toEqual(['Iron'])
+        expect((byLocation.filteredInventoryRows as any[]).map(row => row.name)).toEqual(['Oil'])
+        expect(none.filteredInventoryRows).toEqual([])
+        expect((updated.filteredInventoryRows as any[]).map(row => row.name)).toEqual(['Iron', 'Iron Ingot'])
+        expect((none.inventoryRows as any[])).toHaveLength(2)
+    })
+
+    it('derives sorted Variables rows from raw values and filters them per overlay', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.variables']
+        const streamVariables = { zebra: 0, avatar: 'Trader', nested: { item: 'Ore' }, empty: null, flag: false }
+        const calculate = (variablesSearch: string) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { streamVariables, variablesSearch }).map(v => [v.name, v.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const all = calculate('')
+        const filtered = calculate(' ORE ')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(all.filteredVariableRows).toEqual([
+            { name: 'avatar', value: 'Trader' }, { name: 'empty', value: 'null' }, { name: 'flag', value: 'false' },
+            { name: 'nested', value: '{"item":"Ore"}' }, { name: 'zebra', value: '0' },
+        ])
+        expect(filtered.filteredVariableRows).toEqual([{ name: 'nested', value: '{"item":"Ore"}' }])
+        expect(calculate('missing').filteredVariableRows).toEqual([])
+    })
     it('uses the same text styling for both hunting refresh labels', () => {
         // ============================================================================
         // ARRANGE

@@ -5,11 +5,12 @@ import { parseHtmlToReact } from './domParser';
 
 const MIN_SIZE = 30
 
-const StreamViewDiv = ({ id, single: { data, layout }, size, scale }: {
+const StreamViewDiv = ({ id, single: { data, layout }, size, scale, uncontrolledInputs }: {
     id: string,
     single: StreamRenderSingle,
     size?: { width: number, height: number },
     scale?: number
+    uncontrolledInputs?: boolean
 }): JSX.Element => {
 
     const variables = data
@@ -26,7 +27,7 @@ const StreamViewDiv = ({ id, single: { data, layout }, size, scale }: {
 
     return <div id={id} style={containerStyle}>
         <div className={'layout-root'} style={contentStyle}>
-            {html ? parseHtmlToReact(html) : null}
+            {html ? parseHtmlToReact(html, uncontrolledInputs) : null}
         </div>
         { css && <style dangerouslySetInnerHTML={{ __html: css }} /> }
     </div>

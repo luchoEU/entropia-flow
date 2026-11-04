@@ -9,7 +9,6 @@ import React from 'react'
 import reactElementToVNode from './ReactToSnabb'
 import { parseHtmlToReact } from './domParser'
 import { renderHtmlTemplate, getUsedVariablesInTemplate } from './template'
-import hunterItems from '../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
 
 describe('React to Snabbdom conversion', () => {
     it('reproduces the non-string selector supplied by a multi-root layout', () => {
@@ -122,7 +121,7 @@ describe('React to Snabbdom conversion', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const template = hunterItems.htmlTemplate
+        const template = '<div class="hunter-items-root" data-hunter-items></div><span style="display:none">{{hunterItemsState}}{{hunterItemsOutput}}{{hunterItemsError}}{{inventoryMarkups}}{{inventorySessionSettings}}</span>'
         const data = { hunterItemsOutput: {}, hunterItemsError: '', hunterItemsState: '', inventoryMarkups: {}, inventorySessionSettings: {} }
         const parsed = parseHtmlToReact(renderHtmlTemplate(template, data))
         const vnode = reactElementToVNode(React.createElement('div', null, parsed))

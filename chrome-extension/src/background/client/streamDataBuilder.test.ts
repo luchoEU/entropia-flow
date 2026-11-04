@@ -139,6 +139,70 @@ describe('stream data builder temporal refresh', () => {
         expect(html).toContain(`Variable refresh: ${duration} ms`)
         expect(unavailable).toContain('Variable refresh: unavailable')
     })
+    test.each(['standalone', 'extension'])('exposes raw Trader settings to calculations in %s mode', async (mode) => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const trader = { favorites: ['Oil'], options: { reserve: true }, hidden: { name: ['Ore'] } }
+        ;(api as any).traderSourceMode = mode
+        ;(api as any).loadTraderState = async () => trader
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.commonData.traderSource).toEqual(trader)
+    })
+    test('exposes raw item metadata and the inventory availability error to modules', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        ;(api as any).traderSourceMode = 'standalone'
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        const metadata = { Ore: { reserveAmount: '1' } }
+        api.loadItemsMock.mockResolvedValue({ map: metadata } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.commonData.traderItemMetadata).toEqual(metadata)
+        expect(renderData.commonData.inventorySourceError).toContain('Sign in')
+    })
+    test('does not publish the legacy Trader view model for layouts that do not use it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [] }] as any }] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.commonData.traderAuction).toBeUndefined()
+        expect(renderData.commonData.traderSource).toBeDefined()
+    })
     test.each(['standalone', 'extension'])('sends actual Trader rows and updates through the %s client publication filter', async (mode) => {
         // ============================================================================
         // ARRANGE
@@ -149,13 +213,15 @@ describe('stream data builder temporal refresh', () => {
         ;(api as any).loadTraderState = async () => ({ favorites, options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [], container: [], value: -1 } })
         api.loadLastMock.mockResolvedValue({} as any)
         api.loadItemsMock.mockResolvedValue({ map: {} } as any)
-        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        const stream = createInitialStreamState()
+        stream.layouts.legacyTrader = { ...stream.layouts['entropiaflow.trader-auction'], htmlTemplate: '<div data-trader-auction></div>{{traderAuction}}{{traderAuctionError}}', formulaJavaScript: '', dependencies: [] }
+        api.loadStreamMock.mockResolvedValue(stream)
         const builder = new StreamDataBuilder(api)
         builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ id: '1', n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }] }] as any }] })
         const publish = jest.fn().mockResolvedValue(undefined)
         builder.sendClientData = publish
         await builder.updateState('stream')
-        builder.setUsedLayouts(['entropiaflow.trader-auction'])
+        builder.setUsedLayouts(['legacyTrader'])
         // ============================================================================
         // ACT
         // ============================================================================
@@ -188,7 +254,7 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(renderData.commonData.traderAuctionError).toContain('Sign in')
+        expect(renderData.commonData.inventorySourceError).toContain('Sign in')
     })
 
     test('distinguishes missing favorites from unavailable inventory', async () => {
@@ -210,8 +276,8 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(renderData.commonData.traderAuctionError).toContain('favorites')
-        expect(renderData.commonData.traderAuctionError).toContain('Trader dashboard')
+        expect(renderData.commonData.traderSourceError).toContain('favorites')
+        expect(renderData.commonData.traderSourceError).toContain('Trader dashboard')
     })
     test('publishes auction rows and enriched favorite candidates from the latest inventory', async () => {
         // ============================================================================
@@ -220,7 +286,7 @@ describe('stream data builder temporal refresh', () => {
         const api = new MockApiStorage()
         ;(api as any).loadTraderState = async () => ({ favorites: ['Ore'], options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [], container: [], value: -1 } })
         api.loadItemsMock.mockResolvedValue({ map: {} } as any)
-        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{traderAuction}}' } }, modules: [] } as any)
         const builder = new StreamDataBuilder(api)
         builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }, { n: 'Oil', q: '2', v: '3.00', c: 'CARRIED' }] }] as any }] })
         await builder.updateState('stream')
@@ -1195,6 +1261,27 @@ describe('bundled layout parameters', () => {
         expect(renderData.layoutData.unrelated.variableRows).toBeUndefined()
         expect(renderData.layoutData.custom.variableRows).toEqual([{ name: 'mine', value: 'custom' }])
         expect(updated.renderData.layoutData.legacyClone.variableRows).toEqual(expect.arrayContaining([{ name: 'example', value: 'updated' }]))
+    })
+
+    test('supplies Variables rows to layout JavaScript before calculation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { copy: { name: 'Copy', builtinDataSources: ['commonVariables'], formulaJavaScript: 'return { found: variableRows.filter(function(row) { return row.name === "example"; }).length, raw: streamVariables.example };' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: 'hello' }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['copy'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.copy.found).toBe(1)
+        expect(renderData.layoutData.copy.raw).toBe('hello')
     })
 
 })

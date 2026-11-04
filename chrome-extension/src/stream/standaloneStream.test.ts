@@ -405,6 +405,7 @@ describe('standalone stream publisher', () => {
         api.loadStreamMock.mockResolvedValue(state)
         const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '/logo.svg', async () => {})
         await stream.initialize()
+        stream.setOverviewLayouts(['entropiaflow.variables', 'copy'])
         // ============================================================================
         // ACT
         // ============================================================================
@@ -417,6 +418,8 @@ describe('standalone stream publisher', () => {
         expect(Array.isArray(source?.variableRows)).toBe(true)
         expect(clone?.variableRows).toEqual(source?.variableRows)
         expect(clone?.variableRows.length).toBeGreaterThan(0)
+        expect(source?.filteredVariableRows).toEqual(source?.variableRows)
+        expect(clone?.filteredVariableRows).toEqual(source?.filteredVariableRows)
     })
 
     it('keeps each overview local variables separate and supplies common metadata', async () => {

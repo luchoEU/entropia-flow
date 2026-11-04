@@ -3,7 +3,7 @@ import React from 'react';
 /**
  * Converts a native DOM node recursively into a React element tree
  */
-export function domToReact(node: Node, keyIndex = { value: 0 }): React.ReactNode {
+export function domToReact(node: Node, keyIndex = { value: 0 }, uncontrolledInputs = false): React.ReactNode {
     keyIndex.value++;
     const key = `el-${keyIndex.value}`;
 
@@ -40,6 +40,8 @@ export function domToReact(node: Node, keyIndex = { value: 0 }): React.ReactNode
                     }
                 });
                 props.style = styleObj;
+            } else if (name === 'value' && uncontrolledInputs && el.hasAttribute('data-state-input') && (tagName === 'input' || tagName === 'textarea')) {
+                props.defaultValue = value;
             } else if (name === 'class') {
                 props.className = value;
             } else if (name === 'tabindex') {
@@ -55,7 +57,7 @@ export function domToReact(node: Node, keyIndex = { value: 0 }): React.ReactNode
     // Convert children recursively
     const children: React.ReactNode[] = [];
     el.childNodes.forEach(child => {
-        const childNode = domToReact(child, keyIndex);
+        const childNode = domToReact(child, keyIndex, uncontrolledInputs);
         if (childNode !== null) {
             children.push(childNode);
         }
@@ -67,7 +69,7 @@ export function domToReact(node: Node, keyIndex = { value: 0 }): React.ReactNode
 /**
  * Parses an HTML string into a React element tree
  */
-export function parseHtmlToReact(htmlString: string): React.ReactNode {
+export function parseHtmlToReact(htmlString: string, uncontrolledInputs = false): React.ReactNode {
     try {
         const parser = new DOMParser();
         const doc = parser.parseFromString(htmlString, 'text/html');
@@ -75,7 +77,7 @@ export function parseHtmlToReact(htmlString: string): React.ReactNode {
         const keyIndex = { value: 0 };
         
         doc.body.childNodes.forEach(child => {
-            const childNode = domToReact(child, keyIndex);
+            const childNode = domToReact(child, keyIndex, uncontrolledInputs);
             if (childNode !== null) {
                 children.push(childNode);
             }

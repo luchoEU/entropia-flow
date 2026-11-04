@@ -7,6 +7,27 @@ import { LOCAL_STORAGE } from '../../chrome/chromeStorageArea'
 import storage from './atomStorageBridge'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
 
+it('persists the one-time Trader module upgrade', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = createInitialStreamState()
+    delete state.traderModuleInitialized
+    state.modules = state.modules!.filter(module => module.id !== 'traderInventory')
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
+    ;(LOCAL_STORAGE.set as jest.Mock).mockClear()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(loaded.modules!.some(module => module.id === 'traderInventory')).toBe(true)
+    expect(loaded.traderModuleInitialized).toBe(true)
+    expect(LOCAL_STORAGE.set).toHaveBeenCalledWith('stream', expect.objectContaining({ traderModuleInitialized: true }))
+})
+
 it('uses the current Hunter Items template for a saved read-only definition', async () => {
     // ============================================================================
     // ARRANGE

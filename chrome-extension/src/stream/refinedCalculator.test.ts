@@ -1,8 +1,150 @@
 import { calculateRefined, captureRefinedCalculatorFocus, fitRefinedCalculatorViewport, restoreRefinedCalculatorFocus, setupRefinedCalculator } from './refinedCalculator'
 import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
+import legacyRefined from './fixtures/refined-legacy.fixture.json'
+import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
+import { bindLayoutClick } from './layoutClick'
+import { captureLayoutSearch, restoreLayoutSearch } from './layoutSearch'
 
 describe('refined calculator', () => {
+    it('calculates and renders the built-in layout from its editable definition', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups }).map(item => [item.name, item.value]))
+        const html = renderHtmlTemplate(layout.htmlTemplate!, variables)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables.refinedResult).toMatchObject({ amount: '999959', profit: '0.14', cost: '118.38%' })
+        expect(html).toContain('999959')
+        expect(html).toContain('data-state-input')
+        expect(html).not.toContain('data-refined-calculator')
+    })
+
+    it.each([
+        ['Mind Essence', '120'], ['Light Mind Essence', '49'], ['Nutrio Bar', '49'],
+    ])('matches the existing calculator for %s', (recipe, value) => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const inventoryMarkups = {
+            'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 },
+            'Diluted Sweat': { value: '101', unit: '%', kValue: 10 }, Sweetstuff: { value: '110', unit: '%', kValue: 10 }, Fruit: { value: '6', unit: '/k', kValue: .01 },
+            'Mind Essence': { value: '120', unit: '%', kValue: .1 }, 'Light Mind Essence': { value: '110', unit: '%', kValue: .1 }, 'Nutrio Bar': { value: '150', unit: '%', kValue: 10 },
+        }
+        const markups = Object.fromEntries(Object.entries(inventoryMarkups).map(([name, item]) => [name, item.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups, refinedMaterial: recipe }).map(item => [item.name, item.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables.refinedResult).toEqual(calculateRefined(recipe, markups, value))
+        expect(variables.refinedTitle).toBe(recipe)
+    })
+
+    it('reports unavailable data and keeps an unsaved markup draft visible', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups: {}, refinedForceNexus: '102', streamActionError: 'Save failed' }).map(item => [item.name, item.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables.refinedResult).toMatchObject({ amount: '—', profit: '—' })
+        expect(variables.refinedError).toBe('Save failed')
+        expect(variables.refinedFields).toContainEqual(expect.objectContaining({ name: 'Force Nexus', value: '102', available: false }))
+    })
+
+    it('renders independent material, input and error state for editable copies', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const source = createInitialStreamState().layouts['entropiaflow.refined']
+        const copy = { ...source, name: 'My calculator', readonly: false }
+        const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
+        const calculate = (state: Record<string, string>) => Object.fromEntries(executeLayoutJavaScript(copy.formulaJavaScript!, { inventoryMarkups, ...state }).map(item => [item.name, item.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = calculate({ refinedValueMind: '80', refinedForceNexus: '105', streamActionError: 'Save failed' })
+        const second = calculate({ refinedValueMind: '120' })
+        const html = renderHtmlTemplate(copy.htmlTemplate!, first)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.refinedResult).not.toEqual(second.refinedResult)
+        expect(first.refinedFields).toContainEqual(expect.objectContaining({ name: 'Force Nexus', value: '105' }))
+        expect(second.refinedFields).toContainEqual(expect.objectContaining({ name: 'Force Nexus', value: '101' }))
+        expect(calculate({ refinedForceNexus: null as any }).refinedFields).toContainEqual(expect.objectContaining({ name: 'Force Nexus', value: '101' }))
+        expect(html).toContain('Save failed')
+        expect(html).toContain('data-stream-change-action="refined-markup"')
+        expect(html).toContain('data-state-input="refinedForceNexus"')
+    })
+
+    it('uses general input and markup actions from the authored template', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
+        const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups }).map(item => [item.name, item.value]))
+        const root = document.createElement('div')
+        root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, data)
+        const dispatch = jest.fn(), action = jest.fn()
+        bindLayoutClick(root, dispatch, action)
+        const input = root.querySelector<HTMLInputElement>('[data-state-input="refinedForceNexus"]')!
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        input.value = '105'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(dispatch).toHaveBeenCalledWith('set-input:' + JSON.stringify({ key: 'refinedForceNexus', value: '105' }))
+        expect(action).toHaveBeenCalledWith({ type: 'refined-markup', name: 'Force Nexus', value: '105', unit: '%' }, { valueState: 'refinedForceNexus', clearState: 'refinedForceNexus' })
+    })
+
+    it.each(['refinedForceNexus', 'refinedValueMind'])('retains the focused %s edit through a live update', key => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
+        const template = (data: any) => renderHtmlTemplate(layout.htmlTemplate!, Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, data).map(item => [item.name, item.value])))
+        const root = document.createElement('div')
+        document.body.append(root)
+        root.innerHTML = template({ inventoryMarkups })
+        const input = root.querySelector<HTMLInputElement>(`[data-state-input="${key}"]`)!
+        input.focus(); input.value = '12345'; input.setSelectionRange(1, 3, 'backward')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const saved = captureLayoutSearch(root)
+        root.innerHTML = template({ inventoryMarkups: { ...inventoryMarkups, 'Mind Essence': { value: '130', unit: '%', kValue: .1 } } })
+        restoreLayoutSearch(root, saved)
+        const restored = root.querySelector<HTMLInputElement>(`[data-state-input="${key}"]`)!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(document.activeElement).toBe(restored)
+        expect([restored.value, restored.selectionStart, restored.selectionEnd, restored.selectionDirection]).toEqual(['12345', 1, 3, 'backward'])
+        root.remove()
+    })
     it.each(['[data-refined-value="Mind Essence"]', '[data-refined-input="Force Nexus"]'])('preserves the focused edit and selection through a redraw: %s', selector => {
         // ============================================================================
         // ARRANGE
@@ -10,7 +152,7 @@ describe('refined calculator', () => {
         localStorage.clear()
         const root = document.createElement('div')
         document.body.appendChild(root)
-        const html = createInitialStreamState().layouts['entropiaflow.refined'].htmlTemplate!
+        const html = legacyRefined.htmlTemplate
         const backend = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
         root.innerHTML = renderHtmlTemplate(html, {})
         setupRefinedCalculator(root, 'focus-test', backend, async () => {})
@@ -141,7 +283,7 @@ describe('refined calculator', () => {
         // ARRANGE
         // ============================================================================
         localStorage.clear()
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = legacyRefined
         const root = document.createElement('div')
         root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, {})
         const backend = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
@@ -162,7 +304,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const layout = legacyRefined
         const root = document.createElement('div')
         root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, {})
         const backend = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }

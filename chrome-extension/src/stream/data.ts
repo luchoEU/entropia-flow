@@ -92,9 +92,13 @@ type StreamComputedLayoutDataSet = Record<string, StreamComputedLayoutData> // i
 type StreamRenderLayoutSet = Record<string, StreamRenderLayout> // id => layout
 type StreamSavedLayoutSet = Record<string, StreamSavedLayout> // id => layout
 
+/** Recognize unmodified Variables copies created before the editable filter. */
+export const LEGACY_VARIABLES_TEMPLATE = '<div class="variables" data-search-scope><div class="variables-header"><b>Variables</b><input type="search" placeholder="Search variables or values" aria-label="Search variables" data-search-input></div><div class="variables-list"><table><thead><tr><th>Variable</th><th>Value</th></tr></thead><tbody>{{#variableRows}}<tr data-search-row><td>{{name}}</td><td>{{value}}</td></tr>{{/variableRows}}</tbody></table></div></div>'
+
 export function usesCommonVariables(id: string, layout: StreamSavedLayout | undefined, source: StreamSavedLayout | undefined): boolean {
     if (!layout) return false
     return id === 'entropiaflow.variables' || !!layout.builtinDataSources?.includes('commonVariables')
+        || layout.htmlTemplate === LEGACY_VARIABLES_TEMPLATE
         || (!!source?.htmlTemplate && layout.htmlTemplate === source.htmlTemplate)
 }
 
