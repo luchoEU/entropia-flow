@@ -321,6 +321,28 @@ describe('overview variables', () => {
         expect(result.uncertain).toBe(true)
     })
 
+    it('reuses analysis for unchanged source and analyzes changed source independently', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const source = 'return { value: firstInput };'
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = overviewJavaScriptUsage(source)
+        const repeated = overviewJavaScriptUsage(source)
+        const changed = overviewJavaScriptUsage('return { value: secondInput };')
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(repeated).toBe(first)
+        expect(first.names.has('firstInput')).toBe(true)
+        expect(changed.names.has('secondInput')).toBe(true)
+        expect(changed.names.has('firstInput')).toBe(false)
+    })
+
     it('resolves nested JavaScript inputs and unavailable references', () => {
         // ============================================================================
         // ARRANGE

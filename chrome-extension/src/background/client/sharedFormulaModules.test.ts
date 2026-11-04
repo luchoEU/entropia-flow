@@ -739,6 +739,43 @@ describe('shared formula modules', () => {
         expect(escaped).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'count', value: 1 })]))
         expect(readHistory).toHaveBeenCalled()
     })
+    it('selects layout inputs by references rather than comments, strings, or shadowed names', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const unused = jest.fn(() => [{ large: true }])
+        const context = { input: 4, get inventoryHistory() { return unused() } }
+        const code = 'function helper(inventoryHistory) { return inventoryHistory; } // inventoryHistory\nconst text = "inventoryHistory"; return { result: input + helper(1) };'
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = executeLayoutJavaScript(code, context)
+        const changed = executeLayoutJavaScript('return { result: inventoryHistory.length };', context)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first).toEqual([{ name: 'result', value: 5 }])
+        expect(changed).toEqual([{ name: 'result', value: 1 }])
+        expect(unused).toHaveBeenCalledTimes(1)
+    })
+    it('preserves existing globals read and updated by legacy layouts', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const context = { counter: 4 }
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = executeLayoutJavaScript('counter = counter + 1;', context)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual(expect.arrayContaining([{ name: 'counter', value: 5 }]))
+    })
     it('does not load unrelated large inputs for built-in layouts with indexed access', () => {
         // ============================================================================
         // ARRANGE

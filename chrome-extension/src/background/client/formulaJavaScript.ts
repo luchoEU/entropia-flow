@@ -2,6 +2,7 @@ import Interpreter from 'js-interpreter'
 import * as Babel from '@babel/standalone'
 import { StreamStateVariable } from '../../stream/data'
 import { interpreterLoadContext } from '../../stream/formulaParser'
+import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage'
 import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import globalsLayout from '../../view/application/helpers/layout/globals.entropiaflow.layout.json'
 import skillsLayout from '../../view/application/helpers/layout/skills.entropiaflow.layout.json'
@@ -98,7 +99,7 @@ function hasDynamicGlobalAccess(code: string): boolean {
     return dynamic
 }
 
-function createInterpreter(code: string, context: Record<string, any>, initialize?: (interpreter: any, globalObject: any) => void, timing?: (stage: string, duration: number) => void, dependencySource = code): Interpreter {
+function createInterpreter(code: string, context: Record<string, any>, initialize?: (interpreter: any, globalObject: any) => void, timing?: (stage: string, duration: number) => void, dependencySource = code, explicitLayout = false): Interpreter {
     const record = (stage: string, duration: number) => { try { timing?.(stage, duration) } catch { /* Optional diagnostics. */ } }
     const prepareStarted = performance.now()
     const program = getProgram(code)
@@ -106,9 +107,11 @@ function createInterpreter(code: string, context: Record<string, any>, initializ
     // Copying large stream values into every interpreter dominates refresh time.
     // Keep the entire context for code that can access globals dynamically.
     const selectionStarted = performance.now()
-    const dynamicGlobals = hasDynamicGlobalAccess(dependencySource)
+    const usage = explicitLayout ? overviewJavaScriptUsage(dependencySource) : undefined
+    const dynamicGlobals = !!usage?.uncertain || hasDynamicGlobalAccess(dependencySource)
+    const roots = new Set([...(usage?.names ?? [])].map(name => name.split('.')[0]))
     const inputs = dynamicGlobals ? context : Object.fromEntries(
-        Object.keys(context).filter(name => name && dependencySource.includes(name)).map(name => [name, context[name]])
+        Object.keys(context).filter(name => usage ? roots.has(name) : name && dependencySource.includes(name)).map(name => [name, context[name]])
     )
     record('selection', performance.now() - selectionStarted)
     const creationStarted = performance.now()
@@ -197,7 +200,7 @@ export function executeLayoutJavaScript(code: string, context: Record<string, an
     const interpreter = createInterpreter(program, context, timing && profileFunctions ? (runtime, scope) => {
         runtime.setProperty(scope, '__flowProfileEnter', runtime.createNativeFunction((id: number) => { const stack = stacks.get(id) ?? []; stack.push(performance.now()); stacks.set(id, stack) }))
         runtime.setProperty(scope, '__flowProfileExit', runtime.createNativeFunction((id: number) => { const start = stacks.get(id)?.pop(); if (start !== undefined) try { timing(`function.${id}`, performance.now() - start) } catch { /* Optional diagnostics. */ } }))
-    } : undefined, timing, code)
+    } : undefined, timing, code, explicitReturn)
     try { timing?.('setup', performance.now() - setupStarted) } catch { /* Optional diagnostics. */ }
     const executionStarted = performance.now()
     if (maxSteps === undefined) interpreter.run()
