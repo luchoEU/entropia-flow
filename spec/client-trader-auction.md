@@ -1,5 +1,5 @@
 # Client Trader Auction Layout Specification
-**Status:** Final contract for the client Trader auction and favorites layout. | **Version:** 1.3.1 | **Last modified:** 2026-11-05
+**Status:** Final contract for the client Trader auction and favorites layout. | **Version:** 1.3.2 | **Last modified:** 2026-11-05
 
 ## Contract
 
@@ -21,6 +21,8 @@ Use the latest valid inventory snapshot and the active mode's saved Trader favor
 Follow the [stream variables contract](stream-variables.md). Expose inventory, Trader favorites and settings with availability and errors; the layout and its shared modules calculate and display the auction view.
 
 Preserve existing user edits. Older copies using the auction placeholder continue to work without rewriting their source. Favorites remain shared and presentation state remains independent per overlay. Unrelated layouts remain unaffected.
+
+- Favorite actions follow the shared [item action responsiveness contract](stream-layout.md#item-action-responsiveness), including correlated click-to-paint measurements.
 
 ## Acceptance coverage
 

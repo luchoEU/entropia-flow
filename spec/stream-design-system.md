@@ -1,11 +1,13 @@
 # Overlay Design System Specification
-**Status:** Contract for generated design-system overviews and their use by layouts. | **Version:** 3.0.0 | **Last modified:** 2026-11-03
+**Status:** Contract for generated design-system overviews and their use by layouts. | **Version:** 3.0.1 | **Last modified:** 2026-11-03
 
 ## Purpose and scope
 
 Overlay design systems are independent, shareable entities, separate from layouts and [shared formula modules](stream-formula-module.md). The selected design system applies across all Neutralino layout-style surfaces: built-in and user overlays, the layout menu, the design-system manager, and layout Definition/editor windows. Built-in layouts use its palette variables and shared component classes so switching systems visibly restyles them. About, Settings, and standard update windows retain their established Windows-style presentation. The [roles UI design system](extension-design-system.md) remains separate.
 
 Each overlay owns its background. The selected design system automatically selects the appropriate palette for each overlay from its background information; users do not select palettes manually. Definition windows associated with an overlay use its automatically selected palette; other editor and management surfaces use the system default. Changing a system or background refreshes the applicable visible surfaces without altering their content, histories, state, or other overlays’ backgrounds. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
+
+The standalone chooser includes **Design systems** as a built-in layout authored by Entropia Flow. It appears and opens through the same layout selection, search, role, favorite, navigation, and restoration behavior as other built-in layouts. Selecting it displays the design-system manager in that overlay; the chooser has no separate design-system shortcut. Its management behavior is specified in [Overlay design systems](stream-design-system.md). Opening or switching this layout preserves other overlays and existing design-system data. Verify selection, search, favorites, switching away and back, restoration, and independent overlays alongside the manager's actions.
 
 ## Design-system fields
 

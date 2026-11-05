@@ -33,6 +33,11 @@ Quick-reference index of all documentation files in the project.
 | [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules and default inventory-change module |
 | [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
 | [spec/hunting-layout.md](spec/hunting-layout.md) | Hunting layout calculation and presentation |
+| [spec/globals-layout.md](spec/globals-layout.md) | Globals layout action responsiveness |
+| [spec/inventory-layout.md](spec/inventory-layout.md) | Inventory layout filtering |
+| [spec/variables-layout.md](spec/variables-layout.md) | Variables layout filtering and cloning |
+| [spec/refined-layout.md](spec/refined-layout.md) | Refined calculator editing and refresh behavior |
+| [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Layout Definition built-in layout behavior |
 | [chrome-extension/src/stream/huntingFormula.test.ts](chrome-extension/src/stream/huntingFormula.test.ts) | Hunting calculation compatibility across history boundaries |
 | [chrome-extension/src/stream/fixtures/huntingFormula.reference.txt](chrome-extension/src/stream/fixtures/huntingFormula.reference.txt) | Reference hunting calculation for compatibility tests |
 | [spec/stream-design-system.md](spec/stream-design-system.md) | Shared overlay design systems, palettes, and background selection |

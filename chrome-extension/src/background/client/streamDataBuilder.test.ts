@@ -1155,6 +1155,56 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         expect(sendClientDataCalls).toBe(2)
     })
+    test('shows why projecting only an array length cannot supply its rows', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', htmlTemplate: '{{view.rows.length}}', formulaJavaScript: 'return { view: { rows: [{ n: "Ore" }] } };' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+        const rows = publish.mock.calls[0][0].layoutData.demo.view.rows
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toEqual({ length: 1 })
+        expect(Array.isArray(rows)).toBe(false)
+    })
+    test.each([false, true])('preserves referenced parent values with multiple layouts, reverse order %s', async reverse => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const formulaJavaScript = 'return { view: { rows: [{ n: "Ore" }, { n: "Oil" }], empty: [] } };'
+        const parent = { name: 'Parent', htmlTemplate: '{{#view.rows}}{{n}}{{/view.rows}}{{#view.empty}}{{n}}{{/view.empty}}', formulaJavaScript }
+        const child = { name: 'Child', htmlTemplate: '{{view.rows.length}}{{view.empty.length}}', formulaJavaScript }
+        const layouts = reverse ? { child, parent } : { parent, child }
+        api.loadStreamMock.mockResolvedValue({ layouts, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(Object.keys(layouts))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+        const published = publish.mock.calls[0][0].layoutData
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const id of ['parent', 'child']) {
+            expect(published[id].view.rows).toEqual([{ n: 'Ore' }, { n: 'Oil' }])
+            expect(published[id].view.empty).toEqual([])
+        }
+    })
 })
 
 describe('stream layout result validation', () => {

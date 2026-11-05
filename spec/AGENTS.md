@@ -19,6 +19,8 @@ Keep specifications brief and simple. Include only necessary information. State 
 
 Use tables and lists, not prose.
 
+- Keep `stream-layout.md` limited to behavior shared by layouts. Put information about particular layouts in their own specifications.
+
 ## Open Questions Workflow
 
 - Add a numbered **Open questions** section for unresolved decisions that affect implementation or acceptance. Keep questions specific and avoid duplicating them.

@@ -480,10 +480,11 @@ class StreamDataBuilder {
         const modulesStarted = performance.now()
         this.throwIfCancelled(signal)
         let trackedInventoryRevision: string | undefined
-        if (this.trustedPlainContext && this._trackedInventorySources) try { trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, this._trackedInventorySources()]) } catch { /* Use validation when tracking is unavailable. */ }
+        let trackedHistoryRevision: string | undefined
+        if (this.trustedPlainContext && this._trackedInventorySources) try { trackedHistoryRevision = this._trackedInventorySources(); trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, trackedHistoryRevision]) } catch { /* Use validation when tracking is unavailable. */ }
         const directCacheSafe = this.directEvaluation && !validatingId && !!requestedLayouts && Object.entries(layouts)
             .filter(([id]) => requestedLayouts.has(id)).every(([, layout]) => isAuditedDirectLayout(layout.formulaJavaScript))
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, directEvaluation: this.directEvaluation, directCacheSafe });
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
         const hunterModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
@@ -675,18 +676,21 @@ class StreamDataBuilder {
     }
 
     private async sendDataToClient(data: StreamRenderData) {
+        const wholeValue = Symbol('wholeValue');
         function buildKeyTree(used: Set<string>) {
-            const tree: any = {};
+            const tree: any = Object.create(null);
             for (const key of used) {
                 const parts = key.split('.');
                 let current = tree;
                 for (const part of parts) {
-                    current = current[part] ??= {};
+                    current = current[part] ??= Object.create(null);
                 }
+                current[wholeValue] = true;
             }
             return tree;
         }
         function filterObject(data: any, keyTree: any): any {
+            if (keyTree[wholeValue]) return data;
             if (typeof data !== 'object' || data === null) return data;
         
             return Object.fromEntries(

@@ -99,6 +99,38 @@ it('calculates the bundled Hunter definition from the configured shared module',
     expect(view.rows[0].n).toBe('Loot')
 })
 
+it.each([false, true])('publishes the complete Hunter rows and renders their actions in direct mode %s', async direct => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const stream = createInitialStreamState()
+    stream.modules = [{ id: 'hunterTest', name: 'Test', source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 3; var huntingDeltaWithMarkup = 4; var auctionChanges = []; var huntingDiff = [{key: 1, n: "Loot", q: "2", v: "3", c: ""}, {key: 2, n: "Ore", q: "1", v: "1", c: ""}];', dependencies: [] }]
+    ;(stream as any).hunterModuleId = 'hunterTest'
+    api.loadStreamMock.mockResolvedValue(stream)
+    const builder = new StreamDataBuilder(api)
+    builder.directEvaluation = direct
+    const publish = jest.fn().mockResolvedValue(undefined)
+    builder.sendClientData = publish
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['entropiaflow.hunter-items'])
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.tick()
+    const published = publish.mock.calls[0][0]
+    const view = published.layoutData['entropiaflow.hunter-items'].hunterView
+    const root = document.createElement('div')
+    root.innerHTML = renderHtmlTemplate(hunterLayout.htmlTemplate, { hunterView: { ...view, expanded: true } })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(view.rows).toEqual(expect.arrayContaining([expect.objectContaining({ n: 'Loot' }), expect.objectContaining({ n: 'Ore' })]))
+    expect(root.querySelectorAll('[data-stream-action="exclude"]')).toHaveLength(2)
+    expect(root.textContent).toContain('Loot')
+    expect(root.textContent).toContain('Ore')
+})
+
 it('filters and groups hunting rows and dispatches inclusion', async () => {
     // ============================================================================
     // ARRANGE

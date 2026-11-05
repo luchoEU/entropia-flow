@@ -1,5 +1,5 @@
 # Stream Formula Module Specification
-**Status:** Shared formula modules and default inventory-change contract. | **Version:** 2.4.0 | **Last modified:** 2026-11-04
+**Status:** Shared formula modules and default inventory-change contract. | **Version:** 2.4.1 | **Last modified:** 2026-11-05
 
 ## User-defined formula modules
 
@@ -16,6 +16,8 @@ Users can create, edit, and delete modules. Renaming an ID updates declared modu
 Provide an editable `traderInventory` module for the Trader Auction layout. Initialize it for new installations and once for existing installations with modules, without replacing a module with the same ID. Preserve an explicitly empty module list and do not restore a module the user later deletes. Report a missing dependency in layouts that require it.
 
 The unchanged bundled Trader source may use an equivalent native implementation and cache when inputs are verified as safe plain data. For tracked first-party inventory revisions, reuse a validated result without rescanning unchanged inventory; invalidate it when the inventory revision, Trader settings, metadata, errors, source, or locale changes. Edited source and unverifiable inputs use the normal module evaluator. Verify equivalent outputs, cache invalidation and fallback in both modes.
+
+For audited direct evaluation with tracked first-party inventory, reuse the inventory-history safety validation while its tracked source revision is unchanged, even when settings or other module inputs change. Validate those other inputs independently and recalculate their dependent results. Revalidate history when its source revision changes; unsafe, untracked, or unaudited inputs retain the normal validation and fallback behavior. Cover Trader and inventory-change actions, changed revisions, unsafe inputs, and native equivalence.
 
 Evaluate modules independently of the selected stream layout. A module receives common raw stream variables and the outputs of its declared dependencies. Expose its results under its ID, for example `inventoryChanges.deltaItems` and `inventoryChanges.auctionChanges`, to both layout formulas/templates and the Hunter dashboard. Namespaces prevent collisions with common variables and other modules. Treat changed top-level variables as module exports under the existing shared-module rules; the layout-specific return-object contract does not change module exports. List them using their module-qualified names in the shared stream. The layout and module editors share the Variables table. Each shared module output shows Source `module:<module ID>` (for example, `module:inventoryChanges`), including the selected module’s own exports shown by local name; layout-defined JavaScript variables use Source `local`. Sorting and filtering use the displayed source label. Preserve module-qualified names for shared outputs and the module editor’s existing prioritization of its own exports. Module outputs must support the arrays and objects needed for inventory differences. JavaScript formulas use stream variables and functions defined in their own source; no runtime helper functions are injected.
 
