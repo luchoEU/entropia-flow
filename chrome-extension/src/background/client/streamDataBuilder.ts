@@ -439,10 +439,25 @@ class StreamDataBuilder {
         this.trace('common', 'start', 0)
         const commonStarted = performance.now()
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
+        const sourceInputs: StreamRenderObject = {};
+        const streamVariableMetadata: Record<string, { source: string; description: string }> = {};
+        for (const [source, entries] of Object.entries(variables.single)) {
+            if (!source || source === 'formula' || source === 'layout') continue;
+            for (const entry of entries) {
+                if (entry.isImage || (typeof entry.value === 'string' && entry.value.startsWith('='))) continue;
+                if (!Object.prototype.hasOwnProperty.call(commonData, entry.name)) continue;
+                sourceInputs[entry.name] = commonData[entry.name];
+                streamVariableMetadata[entry.name] = { source, description: entry.description ?? '' };
+            }
+        }
         try { this.timing?.('stream.common', performance.now() - commonStarted) } catch { /* Diagnostics are optional. */ }
         this.trace('common', 'complete', 0)
         commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
         commonData.traderItemMetadata = (this._builderState.items?.map ?? {}) as any;
+        sourceInputs.hunterInventoryModuleId = commonData.hunterInventoryModuleId;
+        streamVariableMetadata.hunterInventoryModuleId = { source: 'settings', description: '' };
+        sourceInputs.traderItemMetadata = commonData.traderItemMetadata;
+        streamVariableMetadata.traderItemMetadata = { source: 'items', description: '' };
         const inventoryHistory = commonData.inventoryHistory;
         if (!Array.isArray(inventoryHistory) || !inventoryHistory.some((entry: any) => entry && entry.log === undefined && Array.isArray(entry.itemlist))) {
             commonData.inventorySourceError = this.apiStorage.traderSourceMode === 'standalone'
@@ -453,7 +468,11 @@ class StreamDataBuilder {
         const needsLegacyTrader = Object.values(layouts).some(layout => /\btraderAuction(?:Error|State)?\b|data-trader-auction/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')));
         if (this.apiStorage.loadTraderState) {
             try { trader = await this.apiStorage.loadTraderState() } catch { trader = undefined }
-            if (trader && Array.isArray(trader.favorites)) commonData.traderSource = trader as any;
+            if (trader && Array.isArray(trader.favorites)) {
+                commonData.traderSource = trader as any;
+                sourceInputs.traderSource = trader as any;
+                streamVariableMetadata.traderSource = { source: 'trader', description: '' };
+            }
             else commonData.traderSourceError = this.apiStorage.traderSourceMode === 'extension'
                 ? 'Trader favorites are unavailable. Open the Trader dashboard in the extension and try again.'
                 : 'Trader favorites could not be loaded. Retry the client stream.';
@@ -495,19 +514,6 @@ class StreamDataBuilder {
             ...(value && typeof value === 'object' && !Array.isArray(value)
                 ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested, moduleId: id })) : [])
         ]);
-        const streamVariableMetadata: Record<string, { source: string; description: string }> = {};
-        for (const [source, entries] of Object.entries(variables.single)) {
-            if (source === 'formula' || source === 'layout') continue;
-            for (const entry of entries) {
-                if (entry.isImage) continue;
-                const previous = streamVariableMetadata[entry.name];
-                streamVariableMetadata[entry.name] = { source: previous && previous.source !== source ? 'unknown' : source || 'unknown', description: previous && previous.source !== source ? '' : entry.description ?? '' };
-            }
-        }
-        for (const id of Object.keys(moduleResults.outputs)) {
-            const previous = streamVariableMetadata[id];
-            streamVariableMetadata[id] = { source: previous ? 'unknown' : `module:${id}`, description: '' };
-        }
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
         const refreshResults = new Map<string, { key: string; variables: StreamStateVariable[] }>()
         let rows: { name: string; value: string }[] | undefined
@@ -553,9 +559,9 @@ class StreamDataBuilder {
             const namespaceConflict = sharedImageConflict || Object.prototype.hasOwnProperty.call(state, 'image');
             const needsRows = usesCommonVariables(definitionId, layout, layouts['entropiaflow.variables'])
                 && (showingLayoutId === id || id === validatingId || requestedLayouts?.has(definitionId) || this._builderState.usedLayouts?.includes(definitionId) || this._overviewLayouts.has(definitionId));
-            if (needsRows) rows ??= commonVariableRows(commonData);
+            if (needsRows) rows ??= commonVariableRows(sourceInputs);
             const hasCatalog = !!layout.builtinDataSources?.includes('layoutCatalog')
-            const backComputed = computeFormulas({ ...commonData, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: commonData } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariableMetadata') ? { streamVariableMetadata } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
+            const backComputed = computeFormulas({ ...commonData, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: sourceInputs } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariableMetadata') ? { streamVariableMetadata } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutStarted = performance.now()

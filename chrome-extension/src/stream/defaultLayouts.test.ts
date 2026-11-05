@@ -7,6 +7,28 @@ import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
 
 describe('default stream layouts', () => {
+    it('sorts each displayed column in both directions', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.variables']
+        const streamVariables = { alpha: 2, beta: 'one' }
+        const streamVariableMetadata = { alpha: { source: 'z', description: 'later' }, beta: { source: 'a', description: 'earlier' } }
+        const calculate = (sort: string) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { streamVariables, streamVariableMetadata, variablesSort: sort }).map(v => [v.name, v.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const orders = Object.fromEntries(['source', 'name', 'value', 'schema', 'description'].map(key => [key, [calculate(key + ':asc'), calculate(key + ':desc')]]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const key of Object.keys(orders)) {
+            const [ascending, descending] = orders[key]
+            const values = (data: any) => data.filteredVariableRows.map((row: any) => row[key])
+            expect(values(ascending)).toEqual([...values(descending)].reverse())
+            expect(renderHtmlTemplate(layout.htmlTemplate!, ascending)).toContain('data-state-key="variablesSort"')
+        }
+    })
     it('keeps long value previews bounded while retaining the complete expanded value', () => {
         // ============================================================================
         // ARRANGE

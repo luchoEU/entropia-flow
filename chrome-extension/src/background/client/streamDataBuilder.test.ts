@@ -1680,6 +1680,28 @@ describe('bundled layout parameters', () => {
 })
 
  describe('variables overlay', () => {
+    test('keeps the source input and its producer when a module shares its name', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', author: 'test', lastModified: 0 } }, modules: [{ id: 'shared', name: 'Shared', source: 'var value = 7;', dependencies: [] }] } as any)
+        const builder = new StreamDataBuilder(api as IApiStorage)
+        builder.addBuilder({ getName: () => 'account', getVariables: async () => [{ name: 'shared', value: 'input' }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['entropiaflow.variables'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData()
+        const layout = result.renderData.layoutData['entropiaflow.variables']
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.streamVariables).toMatchObject({ shared: 'input' })
+        expect(layout.streamVariableMetadata).toMatchObject({ shared: { source: 'account', description: '' } })
+        expect(result.renderData.commonData.shared).toBe('input')
+    })
     test('provides shared source and description metadata for stream variables', async () => {
         // ============================================================================
         // ARRANGE
@@ -1699,7 +1721,7 @@ describe('bundled layout parameters', () => {
         // ============================================================================
         expect((result.renderData.layoutData['entropiaflow.variables'].streamVariableMetadata as any).avatar).toEqual({ source: 'account', description: 'Avatar name' })
     })
-    test('lists current stream values and shared module outputs', async () => {
+    test('lists source inputs without shared module outputs', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -1718,10 +1740,12 @@ describe('bundled layout parameters', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(result.renderData.layoutData['entropiaflow.variables'].variableRows).toEqual(expect.arrayContaining([
-            { name: 'example', value: 'hello' },
-            { name: 'shared', value: '{"value":7}' },
-        ]))
+        expect(result.renderData.layoutData['entropiaflow.variables'].variableRows).toEqual(expect.arrayContaining([{ name: 'example', value: 'hello' }]))
+        expect(result.renderData.layoutData['entropiaflow.variables'].variableRows).not.toEqual(expect.arrayContaining([{ name: 'shared', value: '{"value":7}' }]))
+        expect(result.renderData.layoutData['entropiaflow.variables'].streamVariables).toMatchObject({ example: 'hello' })
+        expect(result.renderData.layoutData['entropiaflow.variables'].streamVariables).not.toHaveProperty('shared')
+        expect(result.renderData.layoutData['entropiaflow.variables'].streamVariables).not.toHaveProperty('hunterItemsOutput')
+        expect(result.renderData.layoutData['entropiaflow.variables'].streamVariableMetadata).toMatchObject({ example: { source: 'test', description: '' } })
     })
     test('supplies live variables to cloned Variables layouts without replacing user values', async () => {
         // ============================================================================

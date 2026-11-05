@@ -5,7 +5,7 @@ The Stream view shown across screens contains each starred layout once. Unstarre
 
 Stream data and calculation ownership are specified in [Stream variables](stream-variables.md). Shared formula modules and their evaluation are specified in [Stream formula modules](stream-formula-module.md).
 
-The Variables layout and its editable clones receive raw common data as `streamVariables` and prepare display rows in layout JavaScript. Legacy Variables copies retain their `variableRows` input. Cloning preserves these dependencies without relying on the original layout ID. Live values update independently, and unrelated layouts and explicitly defined user fields retain their behavior. See the [layout specification](stream-layout.md#generated-overview) for validation.
+The Variables layout and its editable clones receive source inputs as `streamVariables` and prepare display rows in layout JavaScript. Shared module outputs and their aliases are excluded. Legacy Variables copies retain their `variableRows` input. Cloning preserves these dependencies without relying on the original layout ID. Live values update independently, and unrelated layouts and explicitly defined user fields retain their behavior. See the [layout specification](stream-layout.md#generated-overview) for validation.
 
 ## Standalone status variables
 

@@ -9,16 +9,18 @@
 - Apply these rules to bundled layouts and editable copies in both client modes. Definitions expose their source, variables and module dependencies; clones retain them and can be edited independently.
 - Preserve user-authored definitions and edits. Supported legacy layouts remain usable without silently rewriting their source.
 - `traderSource` supplies the active mode's saved Trader favorites, options and hidden criteria. `traderItemMetadata` supplies raw item metadata, and `inventorySourceError` and `traderSourceError` identify unavailable inputs. These inputs are available to shared modules and layouts independently of inventory availability.
-- The Variables layout receives common data as `streamVariables` and source and description metadata as `streamVariableMetadata`; legacy copies also retain `variableRows`. Do not replace user-defined values with these built-in inputs.
-- Variables shows Source, Name, Value, Schema, and Description. Leave unavailable descriptions empty, and show object schemas as `{ field: type }`. Search covers all displayed fields.
+- The Variables layout receives source inputs as `streamVariables` and source and description metadata as `streamVariableMetadata`; legacy copies also retain `variableRows`. Do not replace user-defined values with these built-in inputs.
+- Variables shows source inputs with Source, Name, Value, Schema, and Description. Exclude shared module outputs and their aliases. Each variable identifies its actual source. Leave unavailable descriptions empty, and show object schemas as `{ field: type }`. Search covers all displayed fields.
 - The Variables layout reflows to use the available overlay width and height when resized, with scrolling for overflow. Preserve the search and scroll position during updates and resizing.
 - Columns are resizable. Value and Schema show the beginning of their content on one line, with an ellipsis and expand button only when it overflows. Long content retains a readable beginning. Update overflow controls on resize. Expanded content fills the window; format JSON with indentation and syntax colors. Back restores the table, search, scroll position, and column widths. Each overlay has independent state.
+- Each column sorts the table in ascending or descending order. Keep the selected sort independent per overlay and preserve it during updates, search, and resizing.
 
 ## Acceptance coverage
 
 - Verify raw inputs and availability, module and layout calculations, layout-authored presentation, and actions in both client modes.
 - Verify independent overlay state, editable clones, export and import, and existing user-owned and legacy layouts.
 - Verify previews and overflow-dependent expansion for Value and Schema, formatted and syntax-highlighted JSON, and returning to the table during stream updates and resizing.
+- Verify sorting each column in both directions, the source of every displayed variable, and exclusion of shared module outputs and their aliases.
 
 ## Related specs
 
