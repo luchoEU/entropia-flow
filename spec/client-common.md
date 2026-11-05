@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.2.0 | **Last modified:** 2026-11-02
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.2.1 | **Last modified:** 2026-11-05
 
 ## Scope
 
@@ -13,6 +13,12 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Present standalone data through shared layouts and overlays. Use the same shared calculation, storage, and game-log behavior where applicable, with platform adapters for operating-system services. Preserve stored data through supported updates and report failures without claiming success.
 - Stream calculations remain available as layouts update. Record the cause of failures without credentials or live data, and allow retry.
 - Overlay windows display each complete stream snapshot, including removal of values no longer present.
+
+## Relay and game-log monitoring
+
+- Serialize all writes to each relay WebSocket connection, including broadcasts and direct messages, so simultaneous game-log and other traffic cannot interrupt message delivery or panic the sender. Connections operate independently; disconnection and replacement do not disrupt a newer connection using the same client ID.
+- A game-log watcher that exits unexpectedly reports an actionable error instead of reporting that it is running. It can be started again without restarting the application; stopping or replacing a watcher must not close or disable a newer watcher.
+- Cover concurrent direct and broadcast traffic to the same connection, connection replacement, and watcher failure and restart with automated regression tests. Verify sustained game-log updates alongside other relay traffic on Windows.
 
 ## Standalone stream readiness
 

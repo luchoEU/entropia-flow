@@ -297,6 +297,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/standaloneStreamRuntime.ts](win-client-app/src/standaloneStreamRuntime.ts) | Standalone stream lifecycle, layout management, and overlay command routing |
 | [win-client-app/src/standaloneStreamRuntime.test.ts](win-client-app/src/standaloneStreamRuntime.test.ts) | Stream publisher lifecycle, layout management, and local command routing tests |
 | [win-client-app/relay/logtarget.go](win-client-app/relay/logtarget.go) | Game-log destination selection by client mode |
+| [win-client-app/relay/relay_concurrency_test.go](win-client-app/relay/relay_concurrency_test.go) | Concurrent relay writes and game-log watcher recovery coverage |
 | [win-client-app/relay/logtarget_test.go](win-client-app/relay/logtarget_test.go) | Game-log mode routing coverage |
 | [win-client-app/relay/accountsession.go](win-client-app/relay/accountsession.go) | In-memory authenticated account request boundary |
 | [win-client-app/relay/accountsession_test.go](win-client-app/relay/accountsession_test.go) | Account request restriction and sign-out coverage |

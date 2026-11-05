@@ -20,7 +20,6 @@ type LogWatcher struct {
 	mutex        sync.Mutex
 	watcher      *fsnotify.Watcher
 	done         chan struct{}
-	lastPosition int64
 	lastErrorMsg string
 	logTarget    string
 }
@@ -60,14 +59,18 @@ func (lw *LogWatcher) handleSetPath(msg RelayMessage) {
 	payloadMap, ok := msg.Payload.(map[string]interface{})
 	if !ok {
 		log.Printf("[logwch] Invalid payload format for set-path.")
+		lw.mutex.Lock()
 		lw.lastErrorMsg = "Invalid payload format."
+		lw.mutex.Unlock()
 		lw.sendStatusUpdate("")
 		return
 	}
 	newPath, ok := payloadMap["filePath"].(string)
 	if !ok {
 		log.Printf("[logwch] 'filePath' missing or not a string in set-path payload.")
+		lw.mutex.Lock()
 		lw.lastErrorMsg = "'filePath' missing or not a string."
+		lw.mutex.Unlock()
 		lw.sendStatusUpdate("")
 		return
 	}
@@ -76,7 +79,9 @@ func (lw *LogWatcher) handleSetPath(msg RelayMessage) {
 	if _, err := os.Stat(newPath); os.IsNotExist(err) {
 		errorMsg := fmt.Sprintf("Validation failed. File does not exist at path: %s", newPath)
 		log.Println("[logwch]", errorMsg)
+		lw.mutex.Lock()
 		lw.lastErrorMsg = errorMsg
+		lw.mutex.Unlock()
 		lw.sendStatusUpdate("")
 		return
 	}
@@ -101,14 +106,13 @@ func (lw *LogWatcher) handleSetPath(msg RelayMessage) {
 // start uses the path from the ConfigService to begin watching.
 func (lw *LogWatcher) start() {
 	lw.mutex.Lock()
-	defer lw.mutex.Unlock()
+	defer func() { lw.mutex.Unlock(); lw.sendStatusUpdate("") }()
 
 	// Clear any previous error when attempting a new start.
 	lw.lastErrorMsg = ""
 
 	if lw.watcher != nil {
 		log.Println("[logwch] Received start command, but watcher is already running.")
-		lw.sendStatusUpdate("")
 		return
 	}
 
@@ -116,7 +120,6 @@ func (lw *LogWatcher) start() {
 	if filePath == "" {
 		log.Println("[logwch] Cannot start, file path is not configured.")
 		lw.lastErrorMsg = "File path is not configured."
-		lw.sendStatusUpdate("")
 		return
 	}
 
@@ -124,7 +127,6 @@ func (lw *LogWatcher) start() {
 	if err != nil {
 		lw.lastErrorMsg = "Log file not found or inaccessible."
 		log.Printf("[logwch] Cannot start watcher: %s (%v)", lw.lastErrorMsg, err)
-		lw.sendStatusUpdate("")
 		return
 	}
 
@@ -132,31 +134,29 @@ func (lw *LogWatcher) start() {
 	if err != nil {
 		log.Printf("[logwch] Failed to create new fsnotify watcher: %v", err)
 		lw.lastErrorMsg = "Failed to create watcher."
-		lw.sendStatusUpdate("")
 		return
 	}
 	if err := watcher.Add(filePath); err != nil {
 		log.Printf("[logwch] Failed to add file to watcher: %v", err)
 		watcher.Close()
 		lw.lastErrorMsg = "Failed to add file to watcher."
-		lw.sendStatusUpdate("")
 		return
 	}
 
 	lw.watcher = watcher
-	lw.lastPosition = fileInfo.Size()
 	lw.done = make(chan struct{})
 
 	// Start the watch loop in a goroutine, passing the file path to it.
-	go lw.watchLoop(filePath)
+	go lw.watchLoop(filePath, watcher, lw.done, fileInfo.Size())
 
 	log.Printf("[logwch] Started watching file: %s", filePath)
-	lw.sendStatusUpdate("")
 }
 
 // stop is the public handler for the "stop" command.
 func (lw *LogWatcher) stop() {
+	lw.mutex.Lock()
 	wasRunning := lw.watcher != nil
+	lw.mutex.Unlock()
 	lw._stop(true) // Use the private stop method and log the command receipt.
 	if wasRunning {
 		log.Println("[logwch] Stopped watching.")
@@ -187,6 +187,8 @@ func (lw *LogWatcher) _stop(logCommand bool) {
 // sendStatusUpdate constructs and sends a status message to the client.
 func (lw *LogWatcher) sendStatusUpdate(targetID string) {
 	filePath := lw.server.configService.Get().LogWatcherPath
+	lw.mutex.Lock()
+	defer lw.mutex.Unlock()
 	var statusString string
 
 	// Determine status string with user-friendly text and error checking.
@@ -224,38 +226,47 @@ func (lw *LogWatcher) sendStatusUpdate(targetID string) {
 }
 
 // watchLoop is the main event loop for an active watching session.
-func (lw *LogWatcher) watchLoop(filePath string) {
+func (lw *LogWatcher) watchLoop(filePath string, watcher *fsnotify.Watcher, done <-chan struct{}, position int64) {
 	defer func() {
+		failure := "Log watcher stopped unexpectedly. Reselect the log file in Settings to retry."
 		if r := recover(); r != nil {
 			log.Println("[logwch] Recovered from panic in watchLoop", r)
 		}
-		if lw.watcher != nil {
-			lw.watcher.Close()
+		watcher.Close()
+		lw.mutex.Lock()
+		unexpected := lw.watcher == watcher
+		if unexpected {
+			lw.watcher = nil
+			lw.done = nil
+			lw.lastErrorMsg = failure
+		}
+		lw.mutex.Unlock()
+		if unexpected {
+			lw.sendStatusUpdate("")
 		}
 	}()
 	for {
 		select {
-		case event, ok := <-lw.watcher.Events:
+		case event, ok := <-watcher.Events:
 			if !ok {
-				return // Channel was closed
+				return
 			}
 			if event.Op&fsnotify.Write == fsnotify.Write {
-				lw.processNewLines(filePath)
+				lw.processNewLines(filePath, &position)
 			}
-		case err, ok := <-lw.watcher.Errors:
+		case err, ok := <-watcher.Errors:
 			if !ok {
-				return // Channel was closed
+				return
 			}
 			log.Println("[logwch] Internal error:", err)
-		case <-lw.done:
-			// The stop() method closed the channel.
+		case <-done:
 			return
 		}
 	}
 }
 
 // processNewLines reads new content from the file and dispatches it.
-func (lw *LogWatcher) processNewLines(filePath string) {
+func (lw *LogWatcher) processNewLines(filePath string, position *int64) {
 	file, err := os.OpenFile(filePath, os.O_RDONLY, 0)
 	if err != nil {
 		log.Printf("[logwch] Error opening log file: %v", err)
@@ -263,7 +274,7 @@ func (lw *LogWatcher) processNewLines(filePath string) {
 	}
 	defer file.Close()
 
-	if _, err := file.Seek(lw.lastPosition, io.SeekStart); err != nil {
+	if _, err := file.Seek(*position, io.SeekStart); err != nil {
 		log.Printf("[logwch] Error seeking in log file: %v", err)
 		return
 	}
@@ -290,7 +301,7 @@ func (lw *LogWatcher) processNewLines(filePath string) {
 	// Update the position to the end of what was just read.
 	newPosition, err := file.Seek(0, io.SeekCurrent)
 	if err == nil {
-		lw.lastPosition = newPosition
+		*position = newPosition
 	} else {
 		log.Printf("[logwch] Error getting current position after reading: %v", err)
 	}

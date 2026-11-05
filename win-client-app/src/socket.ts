@@ -749,8 +749,12 @@ async function pollWindowMessages(): Promise<void> {
                         break;
                     case "set-settings":
                         const logPath = message.payload.logPath;
-                        if (logPath !== '' && _settingsData.log && _settingsData.log.path !== logPath) {
-                            sendMessageToRelay("set-path", { filePath: logPath }, 'logwatcher');
+                        if (logPath !== '' && _settingsData.log) {
+                            if (_settingsData.log.path !== logPath) {
+                                sendMessageToRelay("set-path", { filePath: logPath }, 'logwatcher');
+                            } else if (_settingsData.log.status.startsWith('Error')) {
+                                sendMessageToRelay("start", { mode: operatingMode }, 'logwatcher');
+                            }
                         }
                         const wsPort = parseInt(message.payload.wsPort);
                         if (!isNaN(wsPort) && _settingsData.ws && _settingsData.ws.port !== wsPort) {

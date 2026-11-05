@@ -20,6 +20,17 @@ type RelayMessage struct {
 }
 
 // Router handles the logic of forwarding messages.
+type relayClient struct {
+	conn       *websocket.Conn
+	writeMutex sync.Mutex
+}
+
+func (c *relayClient) write(messageType int, data []byte) error {
+	c.writeMutex.Lock()
+	defer c.writeMutex.Unlock()
+	return c.conn.WriteMessage(messageType, data)
+}
+
 type Router struct {
 	server *Server
 }
@@ -37,30 +48,32 @@ func (r *Router) Route(msg RelayMessage, rawMessage []byte, messageType int) {
 	}
 	log.Printf("[router] Routing message '%s' from '%s' to '%s'", msg.MessageType, msg.From, msg.To)
 
-	// Special handling for broadcasting to all clients.
 	if msg.To == "*ALL" {
 		r.server.mutex.Lock()
-		defer r.server.mutex.Unlock()
-		for id, conn := range r.server.clients {
-			msg.To = id
-			jsonMessage, err := json.Marshal(msg)
+		clients := make(map[string]*relayClient, len(r.server.clients))
+		for id, client := range r.server.clients {
+			clients[id] = client
+		}
+		r.server.mutex.Unlock()
+		for id, client := range clients {
+			copyMsg := msg
+			copyMsg.To = id
+			data, err := json.Marshal(copyMsg)
 			if err != nil {
 				log.Printf("[router] Error marshalling message for '%s': %v", id, err)
 				continue
 			}
-			if err := conn.WriteMessage(messageType, jsonMessage); err != nil {
+			if err := client.write(messageType, data); err != nil {
 				log.Printf("[router] Failed to broadcast to '%s': %v", id, err)
 			}
 		}
 		return
 	}
-
 	r.server.mutex.Lock()
-	recipientConn, isClient := r.server.clients[msg.To]
+	recipient, isClient := r.server.clients[msg.To]
 	r.server.mutex.Unlock()
-
 	if isClient {
-		if err := recipientConn.WriteMessage(messageType, rawMessage); err != nil {
+		if err := recipient.write(messageType, rawMessage); err != nil {
 			log.Printf("[router] Failed to send to '%s': %v", msg.To, err)
 		}
 		return
@@ -87,7 +100,7 @@ func (r *Router) RouteMessage(msg RelayMessage) {
 
 // Server holds the shared state for the application.
 type Server struct {
-	clients          map[string]*websocket.Conn
+	clients          map[string]*relayClient
 	internalHandlers map[string]func(RelayMessage)
 	router           *Router
 	configService    *ConfigService
@@ -97,7 +110,7 @@ type Server struct {
 // NewServer creates and returns a new Server instance.
 func NewServer(cs *ConfigService) *Server {
 	s := &Server{
-		clients:          make(map[string]*websocket.Conn),
+		clients:          make(map[string]*relayClient),
 		internalHandlers: make(map[string]func(RelayMessage)),
 		configService:    cs,
 	}
@@ -124,7 +137,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		conn.Close() // Ensure the connection is closed.
 		s.mutex.Lock()
-		if clientID != "" {
+		if clientID != "" && s.clients[clientID] != nil && s.clients[clientID].conn == conn {
 			delete(s.clients, clientID)
 			log.Printf("[server] Client '%s' disconnected. Cleaning up.", clientID)
 		}
@@ -145,12 +158,12 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		switch msg.MessageType {
 		case "identify":
 			s.mutex.Lock()
-			if oldConn, exists := s.clients[msg.From]; exists && oldConn != conn {
+			if oldConn, exists := s.clients[msg.From]; exists && oldConn.conn != conn {
 				log.Printf("[server] Client ID '%s' already in use. Disconnecting old client.", msg.From)
-				oldConn.Close()
+				oldConn.conn.Close()
 			}
 			clientID = msg.From
-			s.clients[clientID] = conn
+			s.clients[clientID] = &relayClient{conn: conn}
 			log.Printf("[server] Client '%s' connected and identified.", clientID)
 			s.mutex.Unlock()
 			s.sendStatusUpdate("*ALL")
