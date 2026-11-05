@@ -1,7 +1,8 @@
 import { sendMessageToMain } from './messages';
+import { itemActionError, itemActionResultKey } from '../../chrome-extension/src/stream/traderFavorites';
 export async function sendHunterItemAction(action: { type: string, name: string, value?: string, unit?: string }): Promise<void> {
     const requestId = crypto.randomUUID();
-    const key = `hunter-item-action-result-${requestId}`;
+    const key = itemActionResultKey(requestId);
     await sendMessageToMain('hunter-item-action-request', { requestId, action });
     const deadline = Date.now() + 10000;
     try {
@@ -14,5 +15,6 @@ export async function sendHunterItemAction(action: { type: string, name: string,
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         throw new Error('The backend did not confirm the item change.');
-    } finally { await Neutralino.storage.setData(key, null!).catch(() => {}); }
+    } catch (error) { throw new Error(itemActionError(error)); }
+    finally { await Neutralino.storage.setData(key, null!).catch(() => {}); }
 }

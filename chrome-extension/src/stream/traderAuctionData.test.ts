@@ -160,3 +160,43 @@ it.each(['standalone', 'extension'])('calculates the built-in and clone from liv
         expect(renderHtmlTemplate(traderLayout.htmlTemplate, { ...result.renderData.commonData, ...result.renderData.layoutData[id] })).toContain('Ore')
     }
 })
+
+it.each(['standalone', 'extension'])('restores favorites mode and renders unlisted favorites for an overlay in %s mode', async mode => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const stored: Record<string, any> = {}
+    ;(api as any).saveOverlay = async (id: string, value: any) => { stored[id] = JSON.parse(JSON.stringify(value)) }
+    ;(api as any).loadOverlay = async (id: string) => stored[id]
+    ;(api as any).traderSourceMode = mode
+    ;(api as any).loadTraderState = async () => ({ favorites: ['Oil', 'Missing'], options: {}, hidden: { show: true, name: [], container: [], value: -1 } })
+    api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+    api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+    const create = async () => {
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ id: '1', n: 'Oil', q: '3', v: '3.00', c: 'CARRIED' }] }] as any }] })
+        await builder.updateState('stream')
+        return builder
+    }
+    const first = await create()
+    await first.registerOverlay('one', 'entropiaflow.trader-auction')
+    await first.registerOverlay('two', 'entropiaflow.trader-auction')
+    await first.changeOverlayState('one', 'traderFavorites', 'true')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const restored = await create()
+    await restored.registerOverlay('one', 'entropiaflow.trader-auction')
+    await restored.registerOverlay('two', 'entropiaflow.trader-auction')
+    const data = await restored.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.trader-auction']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    const favoriteView = data.renderData.layoutData['overlay:one'].auctionView as any
+    const normalView = data.renderData.layoutData['overlay:two'].auctionView as any
+    expect(favoriteView.showFavorites).toBe(true)
+    expect(favoriteView.rows).toEqual(expect.arrayContaining([expect.objectContaining({ n: 'Oil', q: '3' }), expect.objectContaining({ n: 'Missing', q: '0' })]))
+    expect(normalView.showFavorites).toBe(false)
+    expect(normalView.rows).toEqual([])
+})

@@ -1,3 +1,4 @@
+import { itemActionError } from '../stream/traderFavorites'
 import IActionManager from '../chrome/IActionManager'
 import IAlarmManager from '../chrome/IAlarmManager'
 import IMessagesHub from '../chrome/IMessagesHub'
@@ -184,7 +185,7 @@ async function wiring(
                     await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)
                     await webSocketClient.send('hunter-item-action-result', { requestId })
                 } catch (error) {
-                    await webSocketClient.send('hunter-item-action-result', { requestId, error: error instanceof Error ? error.message : String(error) })
+                    await webSocketClient.send('hunter-item-action-result', { requestId, error: itemActionError(error) })
                 }
                 break
             }

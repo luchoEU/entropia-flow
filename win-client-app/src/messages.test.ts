@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { sendMessageToMain, sendOverviewRequest } from './messages';
+import { sendHunterItemAction } from './hunterItemActionBridge';
 
 describe('window message queue', () => {
     it('writes rapid actions in their original order', async () => {
@@ -49,6 +50,66 @@ describe('window message queue', () => {
             // ASSERT
             expect([...values.keys()]).toEqual(['overview-request-42']);
             expect(JSON.parse(values.get('overview-request-42')!).payload.id).toBe('second');
+        } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = originalOs; }
+    });
+
+    it('confirms a saved favorite using a valid Neutralino storage key', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const originalOs = (globalThis as any).NL_OS;
+        const records = new Map<string, string>();
+        let saved = false;
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { storage: {
+            setData: async (key: string, value: string | null) => {
+                if (!/^[a-zA-Z-_0-9]{1,50}$/.test(key)) throw { code: 'NE_ST_INVSTKY', message: 'Invalid storage key' };
+                if (key.startsWith('message-') && value) {
+                    const request = JSON.parse(value).payload;
+                    saved = request.action.name === 'Oil';
+                    records.set(`item-action-${request.requestId}`, JSON.stringify({ ok: true }));
+                } else if (value === null) records.delete(key);
+            },
+            getData: async (key: string) => {
+                if (!/^[a-zA-Z-_0-9]{1,50}$/.test(key)) throw { code: 'NE_ST_INVSTKY', message: 'Invalid storage key' };
+                if (!records.has(key)) throw { code: 'NE_ST_NOSTKEX' };
+                return records.get(key);
+            },
+        } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = sendHunterItemAction({ type: 'favorite', name: 'Oil' });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            await expect(result).resolves.toBeUndefined();
+            expect(saved).toBe(true);
+            expect(records.size).toBe(0);
+        } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = originalOs; }
+    });
+
+    it('reports native storage errors as readable messages', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const originalOs = (globalThis as any).NL_OS;
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { storage: { setData: async () => {}, getData: async () => { throw { code: 'NE_ST_STKEYWE', message: 'Storage unavailable' }; } } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = sendHunterItemAction({ type: 'favorite', name: 'Oil' });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const error = await result.catch(value => value);
+            expect(error).toBeInstanceOf(Error);
+            expect(error.message).toBe('Storage unavailable');
         } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = originalOs; }
     });
 

@@ -10,6 +10,7 @@ import { saveScrollPositions, restoreScrollPositions } from './scroll'
 import { bindLayoutClick, layoutStateRevision, pendingLayoutValue, resetPendingLayoutState, restoreReplacementFocus, observeLayoutOverflow } from './layoutClick'
 import { renderHunterItems } from './hunterItemsView'
 import { renderTraderAuction } from './traderAuctionView'
+import { itemActionError } from './traderFavorites'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
 
 const patch = init([
@@ -113,7 +114,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
                 }
                 if (Object.keys(updates).length > 1) dispatchOnClick('set-state:' + JSON.stringify(updates));
                 else report('');
-            }, error => { if (viewGeneration === actionGeneration) report(error instanceof Error ? error.message : String(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); });
+            }, error => { if (viewGeneration === actionGeneration) report(itemActionError(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); });
         });
 
         restoreLayoutSearch(streamElement, searchState);

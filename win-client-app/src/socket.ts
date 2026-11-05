@@ -1,4 +1,5 @@
 import { overlayFocusKey } from './overviewClone';
+import { itemActionError, itemActionResultKey } from '../../chrome-extension/src/stream/traderFavorites';
 import { WindowDataPublisher } from './windowDataPublisher';
 import { VoiceRequestOrder } from './voiceRequestOrder';
 import { RelayRecovery } from './relayRecovery';
@@ -256,7 +257,7 @@ async function connectWebSocket() {
             case 'hunter-item-action-result': {
                 const { requestId, error } = message.data ?? {};
                 if (typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
-                    void Neutralino.storage.setData(`hunter-item-action-result-${requestId}`, JSON.stringify(error ? { error } : { ok: true }));
+                    void Neutralino.storage.setData(itemActionResultKey(requestId), JSON.stringify(error ? { error } : { ok: true }));
                 break;
             }
             case 'refined-markup-result': {
@@ -420,12 +421,12 @@ async function pollWindowMessages(): Promise<void> {
                     case 'hunter-item-action-request': {
                         const { requestId, action } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
-                        const key = `hunter-item-action-result-${requestId}`;
+                        const key = itemActionResultKey(requestId);
                         if (operatingMode === 'standalone') {
                             try {
                                 if (!standaloneStream || !await standaloneStream.command('hunter-item-action', action)) throw new Error('Backend is unavailable');
                                 await Neutralino.storage.setData(key, JSON.stringify({ ok: true }));
-                            } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : String(error) })); }
+                            } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: itemActionError(error) })); }
                         } else if (ws?.readyState === WebSocket.OPEN) sendMessageToRelay('hunter-item-action', { requestId, action });
                         else await Neutralino.storage.setData(key, JSON.stringify({ error: 'Backend is not connected' }));
                         break;

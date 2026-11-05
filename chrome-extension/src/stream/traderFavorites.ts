@@ -9,3 +9,17 @@ export function changeTraderFavorite(current: { name: string[] }, name: string, 
 
 export const defaultTraderOptions = { reserve: false, auction: false, aggregateRefined: false }
 export const defaultTraderHidden = { show: false, name: [] as string[], container: [] as string[], value: -1 }
+
+/** Neutralino storage keys are limited to 50 characters. */
+export function itemActionResultKey(requestId: string): string { return `item-action-${requestId}` }
+
+/** Extract native and ordinary error messages without displaying object representations. */
+export function itemActionError(error: unknown): string {
+    if (typeof error === 'string' && error.trim()) return error
+    if (error && typeof error === 'object') {
+        const value = error as { message?: unknown; code?: unknown }
+        if (typeof value.message === 'string' && value.message.trim()) return value.message
+        if (typeof value.code === 'string' && value.code.trim()) return value.code
+    }
+    return 'The item change could not be completed.'
+}

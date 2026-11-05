@@ -180,7 +180,7 @@ describe('layout menu rendering', () => {
             const actions: any[] = [], dispatches: string[] = [], markups: any[] = [];
             let finishSave!: () => void;
             const saveMarkup = (name: string, value: string, unit: string) => { markups.push({ name, value, unit }); return new Promise<void>(resolve => { finishSave = resolve; }); };
-            const action = async (value: any) => { actions.push(value); if (value.name === 'bad & item') throw new Error('Favorite failed'); };
+            const action = async (value: any) => { actions.push(value); if (value.name === 'bad & item') throw { code: 'STORAGE', message: 'Favorite failed' }; };
             await (render as any)({ viewId: 'generic-action-test', data: {}, layout }, (value: string) => dispatches.push(value), 1, undefined, saveMarkup, undefined, undefined, undefined, undefined, false, undefined, undefined, action);
             const flush = () => new Promise(resolve => setTimeout(resolve, 0));
             // ============================================================================

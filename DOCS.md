@@ -44,7 +44,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/traderAuctionData.test.ts](chrome-extension/src/stream/traderAuctionData.test.ts) | Trader auction row composition and sorting coverage |
 | [chrome-extension/src/stream/traderAuctionView.ts](chrome-extension/src/stream/traderAuctionView.ts) | Client Trader auction and favorites presentation |
 | [chrome-extension/src/stream/traderAuctionView.test.ts](chrome-extension/src/stream/traderAuctionView.test.ts) | Trader auction presentation and interaction coverage |
-| [chrome-extension/src/stream/traderFavorites.ts](chrome-extension/src/stream/traderFavorites.ts) | Shared Trader item-favorite storage keys and updates |
+| [chrome-extension/src/stream/traderFavorites.ts](chrome-extension/src/stream/traderFavorites.ts) | Shared Trader item-favorite storage keys, updates, and action acknowledgments |
 | [chrome-extension/src/view/application/atoms/traderStorage.ts](chrome-extension/src/view/application/atoms/traderStorage.ts) | Trader preference synchronization with the background |
 | [chrome-extension/src/view/application/helpers/traderEnrichment.ts](chrome-extension/src/view/application/helpers/traderEnrichment.ts) | Shared Trader owned-item enrichment pipeline |
 | [chrome-extension/src/view/application/helpers/layout/trader-auction.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/trader-auction.entropiaflow.layout.json) | Built-in Trader auction layout definition |

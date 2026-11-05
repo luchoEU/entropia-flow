@@ -81,3 +81,40 @@ it('keeps overlay controls independent and reports favorite failures', async () 
     expect(first.querySelector('[role=alert]')?.textContent).toBe('Storage unavailable')
     expect(second.textContent).not.toContain('ON AUCTION + FAVORITES')
 })
+
+it('restores the saved favorites mode when data arrives after the first render', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    const source = { auction: [], owned: [], favorites: ['Missing'] }
+    renderTraderAuction(root, 'trader-late-state', { traderAuction: source }, async () => {})
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    renderTraderAuction(root, 'trader-late-state', { traderAuction: source, traderAuctionState: encodeURIComponent(JSON.stringify({ favorites: true })) }, async () => {})
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(root.textContent).toContain('ON AUCTION + FAVORITES')
+    expect(root.textContent).toContain('Missing')
+})
+
+it('restores each reopened overlay from its own saved mode', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const first = document.createElement('div'), reopened = document.createElement('div')
+    const data = { traderAuction: { auction: [], owned: [], favorites: ['Missing'] } }
+    renderTraderAuction(first, 'same-layout', data, async () => {})
+    first.querySelector<HTMLButtonElement>('[aria-label="Show auction items and favorites"]')!.click()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    renderTraderAuction(reopened, 'same-layout', data, async () => {})
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(reopened.textContent).not.toContain('Missing')
+    expect(reopened.querySelector('[aria-pressed]')?.getAttribute('aria-pressed')).toBe('false')
+})

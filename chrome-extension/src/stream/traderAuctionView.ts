@@ -1,8 +1,9 @@
 import { sortTraderAuctionRows, traderAuctionRows } from './traderAuctionData'
 import type { ItemData } from '../common/state'
+import { itemActionError } from './traderFavorites'
 
 type State = { expanded: boolean, favorites: boolean, filter: string, column: 'name' | 'quantity' | 'value', ascending: boolean, error: string }
-const states = new Map<string, State>()
+const states = new WeakMap<HTMLElement, Map<string, { state: State, initialized: boolean }>>()
 const button = (label: string, title: string, click: () => void) => {
     const element = document.createElement('button')
     element.textContent = label; element.title = title; element.setAttribute('aria-label', title); element.onclick = click
@@ -10,15 +11,21 @@ const button = (label: string, title: string, click: () => void) => {
 }
 
 export function renderTraderAuction(root: HTMLElement, identity: string, data: any, action: (action: { type: string, name: string }) => Promise<void>, persist?: (value: string) => void): void {
-    let state = states.get(identity)
-    if (!state) {
-        state = { expanded: true, favorites: false, filter: '', column: 'value', ascending: false, error: '' }
-        try { Object.assign(state, JSON.parse(decodeURIComponent(String(data.traderAuctionState ?? ''))), { error: '' }) } catch { /* No saved state. */ }
-        states.set(identity, state)
+    let views = states.get(root)
+    if (!views) { views = new Map(); states.set(root, views) }
+    let entry = views.get(identity)
+    if (!entry) {
+        entry = { state: { expanded: true, favorites: false, filter: '', column: 'value', ascending: false, error: '' }, initialized: false }
+        views.set(identity, entry)
     }
-    const st = state
+    const current = entry
+    const st = current.state
+    if (!current.initialized && typeof data.traderAuctionState === 'string') {
+        try { Object.assign(st, JSON.parse(decodeURIComponent(data.traderAuctionState)), { error: '' }) } catch { /* Ignore invalid saved state. */ }
+        current.initialized = true
+    }
     const focus = document.activeElement instanceof HTMLInputElement && document.activeElement.dataset.key === 'trader-filter' ? document.activeElement.selectionStart : undefined
-    const redraw = () => { persist?.(encodeURIComponent(JSON.stringify({ ...st, error: '' }))); renderTraderAuction(root, identity, data, action, persist) }
+    const redraw = () => { current.initialized = true; persist?.(encodeURIComponent(JSON.stringify({ ...st, error: '' }))); renderTraderAuction(root, identity, data, action, persist) }
     root.replaceChildren()
     const card = document.createElement('div'); card.className = 'trader-auction'; root.append(card)
     const source = data.traderAuction
@@ -52,7 +59,7 @@ export function renderTraderAuction(root: HTMLElement, identity: string, data: a
                 const cell = row.insertCell(), favorite = favorites.includes(item.n)
                 cell.className = 'trader-favorite-column'
                 cell.append(button(favorite ? '★' : '☆', favorite ? 'Remove from favorites' : 'Add to favorites', () => {
-                    void action({ type: favorite ? 'unfavorite' : 'favorite', name: item.n }).then(() => { st.error = ''; redraw() }, error => { st.error = error instanceof Error ? error.message : String(error); redraw() })
+                    void action({ type: favorite ? 'unfavorite' : 'favorite', name: item.n }).then(() => { st.error = ''; redraw() }, error => { st.error = itemActionError(error); redraw() })
                 }))
                 if (auctionNames.has(item.n)) { const badge = document.createElement('span'); badge.className = 'trader-badge'; badge.textContent = 'AUC'; badge.title = 'On auction'; cell.append(badge) }
             }
