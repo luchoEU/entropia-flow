@@ -768,6 +768,40 @@ describe('stream data builder temporal refresh', () => {
         expect(publish.mock.calls[0][0].commonData.traderAuction).toMatchObject({ auction: [{ n: 'Ore' }], favorites: ['Oil'] })
         expect(publish.mock.calls[1][0].commonData.traderAuction.favorites).toEqual(['Ore'])
     })
+    test.each(['standalone', 'extension'])('publishes updated owned inventory inputs to layout calculations in %s mode', async (mode) => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        let trader = { favorites: ['Ore'], options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [] as string[], container: [] as string[], value: -1 } }
+        let metadata = { Ore: { reserveAmount: '1', notes: 'first', markup: { value: '110', unit: '%' } } }
+        ;(api as any).traderSourceMode = mode
+        ;(api as any).loadTraderState = async () => trader
+        api.loadItemsMock.mockImplementation(async () => ({ map: metadata } as any))
+        const stream = createInitialStreamState()
+        stream.layouts.demo = { ...stream.layouts['entropiaflow.trader-auction'], htmlTemplate: '{{view}}', formulaJavaScript: 'return { view: { items: traderInventory.owned, options: traderSource.options, hidden: traderSource.hidden, item: traderItemMetadata.Ore } };' }
+        api.loadStreamMock.mockResolvedValue(stream)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ id: '1', n: 'Ore', q: '2', v: '2.00', c: 'CARRIED' }] }] as any }] })
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['demo'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+        trader = { ...trader, options: { ...trader.options, reserve: true }, hidden: { ...trader.hidden, show: true, name: ['Ore'] } }
+        metadata = { Ore: { reserveAmount: '1', notes: 'updated', markup: { value: '120', unit: '%' } } }
+        await builder.updateState('jotai-v1-inventory-filterOptions')
+        await builder.updateState('items')
+        await builder.tick()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(publish.mock.calls[0][0].layoutData.demo.view).toMatchObject({ items: [{ n: 'Ore', v: '2.00' }], options: { reserve: false }, item: { notes: 'first' } })
+        expect(publish.mock.calls[1][0].layoutData.demo.view).toMatchObject({ items: [{ n: 'Ore', v: '1.00' }], options: { reserve: true }, hidden: { show: true, name: ['Ore'] }, item: { notes: 'updated', markup: { value: '120' } } })
+    })
     test('publishes a specific inventory error when no snapshot is available', async () => {
         // ============================================================================
         // ARRANGE
@@ -1910,4 +1944,56 @@ describe('bundled layout parameters', () => {
         expect(renderData.layoutData.copy.raw).toBe('hello')
     })
 
+})
+
+test.each(['standalone', 'extension'])('reuses unchanged inventory calculations after Trader changes in %s mode', async mode => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    try {
+        const api = new MockApiStorage()
+        ;(api as any).traderSourceMode = mode
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [] })
+        let trader = { favorites: [] as string[], options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [] as string[], container: [] as string[], value: -1 } }
+        ;(api as any).loadTraderState = async () => trader
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        const stream = createInitialStreamState()
+        api.loadStreamMock.mockResolvedValue(stream)
+        let revision = 'history-1'
+        let history = [{ meta: { date: 1 }, itemlist: [{ id: 'one', n: 'Ore', q: '1', v: '2.00', c: 'CARRIED' }] }]
+        const builder = new StreamDataBuilder(api)
+        builder.directEvaluation = true
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }, { name: 'inventorySessionBoundary', value: 0 }, { name: 'inventorySessionSettings', value: {} }, { name: 'inventoryMarkups', value: {} }] })
+        builder.trustedPlainContext = true
+        builder.trackInventorySources(() => revision)
+        const stages: string[] = []
+        builder.timing = stage => stages.push(stage)
+        await builder.updateState('stream')
+        const requested = new Set(['entropiaflow.trader-owned-items'])
+        await builder.getVariablesAndData(undefined, undefined, requested)
+        stages.length = 0
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        trader = { ...trader, hidden: { ...trader.hidden, name: ['Ore'] } }
+        await builder.updateState('jotai-v1-inventory-hideCriteria')
+        const changed = await builder.getVariablesAndData(undefined, undefined, requested)
+        const changedStages = [...stages]
+        stages.length = 0
+        revision = 'history-2'
+        history = [{ meta: { date: 2 }, itemlist: [{ id: 'two', n: 'Oil', q: '1', v: '3.00', c: 'CARRIED' }] }]
+        const updated = await builder.getVariablesAndData(undefined, undefined, requested)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(changedStages.filter(stage => stage === 'module.direct.cache.hit')).toHaveLength(1)
+        expect((changed.renderData.commonData.traderInventory as any).owned).toEqual([])
+        expect((changed.renderData.layoutData['entropiaflow.trader-owned-items'].ownedView as any).count).toBe(0)
+        expect(stages).not.toContain('module.direct.cache.hit')
+        expect((updated.renderData.commonData.traderInventory as any).owned).toEqual([expect.objectContaining({ n: 'Oil' })])
+    } finally {
+        if (!originalClone) delete (globalThis as any).structuredClone
+    }
 })

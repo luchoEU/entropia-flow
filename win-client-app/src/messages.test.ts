@@ -91,6 +91,36 @@ describe('window message queue', () => {
         } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = originalOs; }
     });
 
+    it('returns the saved hidden criterion from an ordered Trader refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const originalOs = (globalThis as any).NL_OS;
+        const records = new Map<string, string>();
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { storage: {
+            setData: async (key: string, value: string | null) => {
+                if (key.startsWith('message-') && value) {
+                    const request = JSON.parse(value).payload;
+                    records.set(`item-action-${request.requestId}`, JSON.stringify({ ok: true, hidden: true }));
+                } else if (value === null) records.delete(key);
+            },
+            getData: async (key: string) => { if (!records.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return records.get(key); },
+        } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await sendHunterItemAction({ type: 'trader-refresh', name: 'Oil' });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result).toEqual({ hidden: true });
+            expect(records.size).toBe(0);
+        } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = originalOs; }
+    });
+
     it('reports native storage errors as readable messages', async () => {
         // ============================================================================
         // ARRANGE

@@ -83,6 +83,10 @@ else {
     }
     for (var k = 0; k < owned.length; k++) {
         var row: any = owned[k], base = row.n.split(' ← ')[0], meta = metadata[base];
+        var hiddenByName = hiddenNames.indexOf(row.n) >= 0;
+        var hiddenByContainer = hiddenContainers.indexOf(row.c) >= 0;
+        var hiddenByValue = Number(row.v) <= Number(hidden.value);
+        row.hidden = { name: hiddenByName, container: hiddenByContainer, value: hiddenByValue, any: hiddenByName || hiddenByContainer || hiddenByValue };
         if (options.reserve && meta && meta.reserveAmount) {
             var reserve = parseFloat(meta.reserveAmount);
             if (!isNaN(reserve)) {
@@ -189,6 +193,10 @@ else {
     }
     for (var k = 0; k < owned.length; k++) {
         var row = owned[k], base = row.n.split(' ← ')[0], meta = metadata[base];
+        var hiddenByName = hiddenNames.indexOf(row.n) >= 0;
+        var hiddenByContainer = hiddenContainers.indexOf(row.c) >= 0;
+        var hiddenByValue = Number(row.v) <= Number(hidden.value);
+        row.hidden = { name: hiddenByName, container: hiddenByContainer, value: hiddenByValue, any: hiddenByName || hiddenByContainer || hiddenByValue };
         if (options.reserve && meta && meta.reserveAmount) {
             var reserve = parseFloat(meta.reserveAmount);
             if (!isNaN(reserve)) {
@@ -214,6 +222,13 @@ var error = __trader.error;
 var auction = __trader.auction;
 var owned = __trader.owned;
 var favorites = __trader.favorites;`
+
+// Exact previous default used to upgrade unedited installations while preserving custom source.
+export const LEGACY_TRADER_FORMULA_SOURCE = TRADER_FORMULA_SOURCE.replace(`        var hiddenByName = hiddenNames.indexOf(row.n) >= 0;
+        var hiddenByContainer = hiddenContainers.indexOf(row.c) >= 0;
+        var hiddenByValue = Number(row.v) <= Number(hidden.value);
+        row.hidden = { name: hiddenByName, container: hiddenByContainer, value: hiddenByValue, any: hiddenByName || hiddenByContainer || hiddenByValue };
+        if (options.reserve && meta && meta.reserveAmount) {`, `        if (options.reserve && meta && meta.reserveAmount) {`)
 
 export const DEFAULT_TRADER_INVENTORY_MODULE: SharedFormulaModule = {
     id: 'traderInventory', name: 'Trader inventory', description: 'Auction and enriched owned inventory', dependencies: [],

@@ -7,12 +7,13 @@ import skillsLayout from '../../view/application/helpers/layout/skills.entropiaf
 import lootLayout from '../../view/application/helpers/layout/loot.entropiaflow.layout.json'
 import hunterItemsLayout from '../../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
 import traderAuctionLayout from '../../view/application/helpers/layout/trader-auction.entropiaflow.layout.json'
+import traderOwnedLayout from '../../view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json'
 import inventoryLayout from '../../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import variablesLayout from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import refinedLayout from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
 
 type NativeOptions = { signal?: AbortSignal; timeoutMs?: number }
-const auditedBuiltinLayouts = [huntingLayout.formulaJavaScript, globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript]
+const auditedBuiltinLayouts = [huntingLayout.formulaJavaScript, globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, traderOwnedLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript]
 export function isAuditedDirectLayout(code?: string): boolean { return !code?.trim() || auditedBuiltinLayouts.includes(code) }
 const modulePrograms = new Map<string, { wrapped: string; names: string[] } | null>()
 

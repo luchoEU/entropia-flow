@@ -7,13 +7,16 @@ import { setupRefinedCalculator } from "../../../stream/refinedCalculator"
 import { bindLayoutClick, layoutStateRevision, pendingLayoutValue, resetPendingLayoutState, LayoutStreamAction } from '../../../stream/layoutClick'
 import { renderHunterItems } from '../../../stream/hunterItemsView'
 import { renderTraderAuction } from '../../../stream/traderAuctionView'
+import { setupOwnedVirtual } from '../../../stream/ownedVirtual'
+import { OwnedPending } from '../../../stream/ownedPending'
+import { startItemActionTiming, paintItemActionTiming } from '../../../stream/itemActionTiming'
 import messagesApi from '../../services/api/messages'
 import StreamViewDiv from "../../../stream/StreamViewDiv"
 import useBackground from "../hooks/UseBackground"
 import { executeStreamClickAction } from "../../application/helpers/streamClick"
 import { Component, traceError } from "../../../common/trace"
 
-const previewActionQueues = new Map<string, Promise<void>>();
+const previewActionQueues = new Map<string, Promise<unknown>>();
 
 const StreamViewLayout = ({ id, layoutId, single, scale }: {
     id: string
@@ -24,7 +27,13 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
     const shadowRootRef = useRef<HTMLDivElement>(null);
 
     const [shadowReady, setShadowReady] = useState(false);
+    const [ownedVirtualRevision, setOwnedVirtualRevision] = useState(0);
     const [size, setSize] = useState<StreamRenderSize | undefined>();
+    const owned = useRef(new OwnedPending());
+    const ownedLayout = useRef(layoutId);
+    if (ownedLayout.current !== layoutId) { owned.current.clear(); ownedLayout.current = layoutId; }
+    const projection = owned.current.project(single);
+    const displaySingle = projection.single;
 
 
     // Attach shadow root
@@ -45,6 +54,7 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
         if (!root || !shadow) return;
         if (previousLayout.current !== layoutId) { resetPendingLayoutState(root); previousLayout.current = layoutId; }
         const generation = current.current.generation;
+        for (const timing of projection.confirmed) paintItemActionTiming(timing, 'confirmed-paint');
         root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]').forEach(input => {
             if (shadow.activeElement !== input && input.value !== input.defaultValue) input.value = input.defaultValue;
         });
@@ -58,6 +68,8 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
             } else if (action.type === 'markup' || action.type === 'refined-markup') {
                 const result = await getDefaultStore().set(streamActionAtom, { type: 'markup', name: action.name, value: action.value ?? '', unit: action.unit as '%' | '+' | '/k' });
                 if ('error' in result) throw new Error(result.error);
+            } else if (action.type.startsWith('trader-')) {
+                return await messagesApi.saveTraderActionConfirmed(action);
             } else throw new Error('This action is unavailable.');
         };
         bindLayoutClick(root, send, (action, options) => {
@@ -67,10 +79,16 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
             if (typeof pendingUnit === 'string') action.unit = pendingUnit;
             const input = options?.valueState ? Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]')).find(element => element.dataset.stateInput === options.valueState) : undefined;
             if (options?.valueState && action.value === undefined) action.value = input?.value ?? String(current.current.single.data[options.valueState] ?? '');
+            const optimistic = action.type === 'trader-hide-name' && (action.value === 'true' || action.value === 'false') && !!(current.current.single.data as any).ownedView;
+            const timing = optimistic ? startItemActionTiming() : undefined;
+            if (timing) action.timing = timing;
+            const intent = optimistic ? owned.current.begin(action.name, action.value === 'true', timing) : undefined;
+            if (intent !== undefined) { setOwnedVirtualRevision(value => value + 1); paintItemActionTiming(timing, 'pending-paint'); }
             const queueKey = `${action.type === 'favorite' || action.type === 'unfavorite' ? 'favorite' : action.type === 'include' || action.type === 'exclude' ? 'inclusion' : action.type}:${action.name}`;
             const pending = (previewActionQueues.get(queueKey) ?? Promise.resolve()).catch(() => {}).then(() => runAction(action));
             previewActionQueues.set(queueKey, pending);
             void pending.then(() => {
+                if (intent !== undefined) { if (!owned.current.finish(action.name, intent, true)) return; setOwnedVirtualRevision(value => value + 1); }
                 if (current.current.generation !== generation || !root.isConnected) return;
                 if (options?.guardState && layoutStateRevision(root, options.guardState) !== guardRevision) return;
                 if (options?.guardState && options.unitState && layoutStateRevision(root, options.unitState) !== unitRevision) return;
@@ -86,15 +104,17 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
                 }
                 send('set-state:' + JSON.stringify(updates));
             }, error => {
+                if (intent !== undefined) { const unknown = /did not confirm|timed out|timeout/i.test(error instanceof Error ? error.message : String(error)); if (!owned.current.finish(action.name, intent, false, unknown)) return; setOwnedVirtualRevision(value => value + 1); if (unknown) void runAction({ type: 'trader-refresh', name: action.name }).then(result => { const hidden = (result as unknown as { hidden?: unknown })?.hidden; if (typeof hidden === 'boolean') { owned.current.resolve(action.name, intent, hidden); setOwnedVirtualRevision(value => value + 1); } }).catch(() => {}); }
                 if (current.current.generation === generation && root.isConnected) send('set-input:' + JSON.stringify({ key: 'streamActionError', value: error instanceof Error ? error.message : String(error) }));
             }).finally(() => { if (previewActionQueues.get(queueKey) === pending) previewActionQueues.delete(queueKey); });
         });
         const hunterRoot = root.querySelector<HTMLElement>('[data-hunter-items]');
-        if (hunterRoot) renderHunterItems(hunterRoot, layoutId, single.data, runAction, value => send(`set:hunterItemsState=${value}`));
+        if (hunterRoot) renderHunterItems(hunterRoot, layoutId, single.data, async action => { await runAction(action) }, value => send(`set:hunterItemsState=${value}`));
         const traderRoot = root.querySelector<HTMLElement>('[data-trader-auction]');
-        if (traderRoot) renderTraderAuction(traderRoot, layoutId, single.data, runAction, value => send(`set:traderAuctionState=${value}`));
-        return () => { root.onclick = null; root.oninput = null; root.onchange = null; };
-    }, [id, layoutId, shadowReady, single]);
+        if (traderRoot) renderTraderAuction(traderRoot, layoutId, single.data, async action => { await runAction(action) }, value => send(`set:traderAuctionState=${value}`));
+        const cleanupOwnedVirtual = setupOwnedVirtual(root, id, displaySingle, () => setOwnedVirtualRevision(value => value + 1));
+        return () => { cleanupOwnedVirtual(); root.onclick = null; root.oninput = null; root.onchange = null; };
+    }, [id, layoutId, shadowReady, single, ownedVirtualRevision]);
 
     useLayoutEffect(() => {
         const root = shadowRootRef.current?.shadowRoot;
@@ -132,7 +152,7 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
         return <div>Layout not found</div>;
     }
 
-    const children = <StreamViewDiv id={id} size={size} single={{ ...single, data: single.data }} scale={scale} uncontrolledInputs />
+    const children = <StreamViewDiv id={id} size={size} single={displaySingle} scale={scale} uncontrolledInputs />
 
     return (
         <div {...(!size && { style: { visibility: 'hidden' }})} ref={shadowRootRef}>

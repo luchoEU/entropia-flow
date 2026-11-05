@@ -36,7 +36,7 @@ ${scope}::-webkit-scrollbar-thumb:hover, ${scope} *::-webkit-scrollbar-thumb:hov
     return `${scope}{${variables}}\n${scrollbars}\n${theme.css}`;
 }
 
-const bundledIds = new Set(['entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']);
+const bundledIds = new Set(['entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']);
 const bundledSkin = `
 .layout-root .root, .layout-root .skill-container, .layout-root .inventory, .layout-root .variables, .layout-root .loot-container, .layout-root .loot-toggles { color: var(--color-text, inherit); }
 .layout-root .skill-container { border-color: var(--color-border, #53657b); }

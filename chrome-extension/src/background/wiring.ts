@@ -1,3 +1,4 @@
+import { markItemActionTiming, type ItemActionTiming } from '../stream/itemActionTiming'
 import { itemActionError } from '../stream/traderFavorites'
 import { OverlayCommandQueue } from '../stream/overlayCommandQueue'
 import IActionManager from '../chrome/IActionManager'
@@ -33,6 +34,7 @@ import {
     MSG_NAME_RESTORE_GAME_LOG,
     MSG_NAME_STREAM_ACTION_RESULT,
     MSG_NAME_TRADER_FAVORITE,
+    MSG_NAME_TRADER_ACTION,
     HTML_VIEW,
 } from '../common/const'
 import ContentTabManager from './content/contentTab'
@@ -170,6 +172,7 @@ async function wiring(
                 const { requestId, action } = msg.data ?? {}
                 if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
                 try {
+                    markItemActionTiming(action?.timing, 'queue-start')
                     if (action?.type === 'markup') {
                         if (!apiStorage.saveHunterMarkup) throw new Error('Markup saving is unavailable')
                         await apiStorage.saveHunterMarkup(action.name, action.value, action.unit)
@@ -182,11 +185,19 @@ async function wiring(
                         if (!apiStorage.saveTraderFavorite) throw new Error('Item favorites are unavailable')
                         await apiStorage.saveTraderFavorite(action.name, action.type === 'favorite')
                         await streamDataBuilder.updateState('jotai-v1-inventory-availableCriteria')
+                    } else if (typeof action?.type === 'string' && action.type.startsWith('trader-')) {
+                        if (!apiStorage.saveTraderAction) throw new Error('Trader actions are unavailable')
+                        await apiStorage.saveTraderAction(action)
+                        markItemActionTiming(action.timing, 'refresh-start')
+                        await streamDataBuilder.updateState(action.type === 'trader-reserve' || action.type === 'trader-notes' ? STORAGE_VIEW_ITEMS : 'jotai-v1-inventory-filterOptions')
                     } else throw new Error('Invalid Hunter item action')
-                    await streamDataBuilder.tick()
+                    const published = await streamDataBuilder.tick()
+                    if (published) markItemActionTiming(action?.timing, 'publication')
                     await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)
-                    await webSocketClient.send('hunter-item-action-result', { requestId })
+                    const hidden = action?.type === 'trader-refresh' && typeof action.name === 'string' && apiStorage.loadTraderState ? (await apiStorage.loadTraderState())?.hidden?.name?.includes(action.name) : undefined
+                    await webSocketClient.send('hunter-item-action-result', { requestId, ...(typeof hidden === 'boolean' ? { hidden } : {}) })
                 } catch (error) {
+                    markItemActionTiming(action?.timing, 'failed')
                     await webSocketClient.send('hunter-item-action-result', { requestId, error: itemActionError(error) })
                 }
                 break
@@ -362,6 +373,24 @@ async function wiring(
         },
         [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any, layoutId?: string }) => {
             await streamDataBuilder.changeState(m.key, m.value, m.layoutId)
+        },
+        [MSG_NAME_TRADER_ACTION]: async (m: { action: { type: string, name?: string, value?: string, timing?: ItemActionTiming }, requestId: number }) => {
+            try {
+                if (!apiStorage.saveTraderAction) throw new Error('Trader actions are unavailable')
+                markItemActionTiming(m.action.timing, 'delivery')
+                markItemActionTiming(m.action.timing, 'queue-start')
+                await apiStorage.saveTraderAction(m.action)
+                markItemActionTiming(m.action.timing, 'refresh-start')
+                await streamDataBuilder.updateState(m.action.type === 'trader-reserve' || m.action.type === 'trader-notes' ? STORAGE_VIEW_ITEMS : 'jotai-v1-inventory-filterOptions')
+                const published = await streamDataBuilder.tick()
+                if (published) markItemActionTiming(m.action.timing, 'publication')
+                await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(m.action)}`)
+                const hidden = m.action.type === 'trader-refresh' && typeof m.action.name === 'string' && apiStorage.loadTraderState ? (await apiStorage.loadTraderState())?.hidden?.name?.includes(m.action.name) : undefined
+                return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, ...(typeof hidden === 'boolean' ? { hidden } : {}) }
+            } catch (error) {
+                markItemActionTiming(m.action.timing, 'failed')
+                return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, error: itemActionError(error) }
+            }
         },
         [MSG_NAME_TRADER_FAVORITE]: async (m: { name: string, favorite: boolean, requestId: number }) => {
             try {

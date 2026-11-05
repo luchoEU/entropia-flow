@@ -1,5 +1,5 @@
 # Stream Variables Specification
-**Status:** Final contract for stream data and layout calculation ownership. | **Version:** 1.0.0 | **Last modified:** 2026-11-04
+**Status:** Final contract for stream data and layout calculation ownership. | **Version:** 1.1.0 | **Last modified:** 2026-11-05
 
 ## Contract
 
@@ -9,6 +9,7 @@
 - Apply these rules to bundled layouts and editable copies in both client modes. Definitions expose their source, variables and module dependencies; clones retain them and can be edited independently.
 - Preserve user-authored definitions and edits. Supported legacy layouts remain usable without silently rewriting their source.
 - `traderSource` supplies the active mode's saved Trader favorites, options and hidden criteria. `traderItemMetadata` supplies raw item metadata, and `inventorySourceError` and `traderSourceError` identify unavailable inputs. These inputs are available to shared modules and layouts independently of inventory availability.
+- The bundled `traderInventory` module exposes each owned row's `hidden` flags (`name`, `container`, `value`, and `any`), computed after aggregation and before reserve deductions.
 - The Variables layout receives source inputs as `streamVariables` and source and description metadata as `streamVariableMetadata`; legacy copies also retain `variableRows`. Do not replace user-defined values with these built-in inputs.
 - Variables shows source inputs with Source, Name, Value, Schema, and Description. Exclude shared module outputs and their aliases. Each variable identifies its actual source. Leave unavailable descriptions empty, and show object schemas as `{ field: type }`. Search covers all displayed fields.
 - The Variables layout reflows to use the available overlay width and height when resized, with scrolling for overflow. Preserve the search and scroll position during updates and resizing.

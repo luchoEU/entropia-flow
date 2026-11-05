@@ -1,6 +1,7 @@
+import { markItemActionTiming, type ItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { sendMessageToMain } from './messages';
 import { itemActionError, itemActionResultKey } from '../../chrome-extension/src/stream/traderFavorites';
-export async function sendHunterItemAction(action: { type: string, name: string, value?: string, unit?: string }): Promise<void> {
+export async function sendHunterItemAction(action: { type: string, name: string, value?: string, unit?: string, timing?: ItemActionTiming }): Promise<{ hidden: boolean } | void> {
     const requestId = crypto.randomUUID();
     const key = itemActionResultKey(requestId);
     await sendMessageToMain('hunter-item-action-request', { requestId, action });
@@ -8,9 +9,9 @@ export async function sendHunterItemAction(action: { type: string, name: string,
     try {
         while (Date.now() < deadline) {
             try {
-                const reply = JSON.parse(await Neutralino.storage.getData(key)) as { error?: string };
-                if (reply.error) throw new Error(reply.error);
-                return;
+                const reply = JSON.parse(await Neutralino.storage.getData(key)) as { error?: string; hidden?: boolean };
+                if (reply.error) { markItemActionTiming(action.timing, 'failed'); throw new Error(reply.error); }
+                return typeof reply.hidden === 'boolean' ? { hidden: reply.hidden } : undefined;
             } catch (error) { if ((error as { code?: string })?.code !== 'NE_ST_NOSTKEX') throw error; }
             await new Promise(resolve => setTimeout(resolve, 100));
         }

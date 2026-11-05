@@ -1,5 +1,6 @@
 import { initialSharedModules, initializeTraderModule } from './defaultFormulaModules'
 import { LEGACY_INVENTORY_FORMULA } from './defaultInventoryFormula'
+import { LEGACY_TRADER_FORMULA_SOURCE } from './defaultTraderInventoryModule'
 
 describe('default shared modules', () => {
     it('installs Trader once without replacing custom modules or restoring deleted modules', () => {
@@ -27,6 +28,22 @@ describe('default shared modules', () => {
         expect(empty.modules).toEqual([])
         expect(custom.modules).toEqual([{ id: 'traderInventory', source: 'custom' }])
         expect(existing.traderModuleInitialized).toBe(true)
+    })
+    it('upgrades only an unedited Trader inventory module', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = { ...initialSharedModules()[1], source: LEGACY_TRADER_FORMULA_SOURCE }
+        const edited = { ...original, source: LEGACY_TRADER_FORMULA_SOURCE + '\n// user edit' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const [migrated, preserved] = initialSharedModules([original, edited])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(migrated.source).toContain('row.hidden =')
+        expect(preserved).toEqual(edited)
     })
     it('initializes an older installation but preserves edits and explicit deletion', () => {
         // ============================================================================

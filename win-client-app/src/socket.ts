@@ -1,3 +1,4 @@
+import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { overlayFocusKey } from './overviewClone';
 import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
 import { itemActionError, itemActionResultKey } from '../../chrome-extension/src/stream/traderFavorites';
@@ -278,9 +279,9 @@ async function connectWebSocket() {
                 void pollWindowMessages();
                 break;
             case 'hunter-item-action-result': {
-                const { requestId, error } = message.data ?? {};
+                const { requestId, error, hidden } = message.data ?? {};
                 if (typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
-                    void Neutralino.storage.setData(itemActionResultKey(requestId), JSON.stringify(error ? { error } : { ok: true }));
+                    void Neutralino.storage.setData(itemActionResultKey(requestId), JSON.stringify(error ? { error } : { ok: true, ...(typeof hidden === 'boolean' ? { hidden } : {}) }));
                 break;
             }
             case 'refined-markup-result': {
@@ -481,12 +482,15 @@ async function pollWindowMessages(): Promise<void> {
                         break;
                     case 'hunter-item-action-request': {
                         const { requestId, action } = message.payload ?? {};
+                        markItemActionTiming(action?.timing, 'delivery');
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         const key = itemActionResultKey(requestId);
                         if (operatingMode === 'standalone') {
                             try {
+                                markItemActionTiming(action?.timing, 'queue-start');
                                 if (!standaloneStream || !await standaloneStream.command('hunter-item-action', action)) throw new Error('Backend is unavailable');
-                                await Neutralino.storage.setData(key, JSON.stringify({ ok: true }));
+                                const hidden = action.type === 'trader-refresh' ? await standaloneStream.traderHidden(action.name) : undefined;
+                                await Neutralino.storage.setData(key, JSON.stringify({ ok: true, ...(hidden !== undefined ? { hidden } : {}) }));
                             } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: itemActionError(error) })); }
                         } else if (ws?.readyState === WebSocket.OPEN) sendMessageToRelay('hunter-item-action', { requestId, action });
                         else await Neutralino.storage.setData(key, JSON.stringify({ error: 'Backend is not connected' }));

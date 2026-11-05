@@ -1,13 +1,13 @@
 import { ChromeMessagesClient } from "../../../chrome/chromeMessages"
 import { LOCAL_STORAGE, SYNC_STORAGE } from "../../../chrome/chromeStorageArea"
 import { PortHandler } from "../../../chrome/IPort"
-import { MSG_NAME_REQUEST_BLUEPRINT_LIST, MSG_NAME_REFRESH_VIEW, MSG_NAME_REGISTER_VIEW, MSG_NAME_REQUEST_NEW, MSG_NAME_REQUEST_SET_LAST, PORT_NAME_BACK_VIEW, MSG_NAME_SET_WEB_SOCKET_URL, MSG_NAME_RETRY_WEB_SOCKET, MSG_NAME_ACTION_VIEW, MSG_NAME_NOTIFICATION_VIEW, MSG_NAME_BLUEPRINT_LIST, MSG_NAME_STORAGE_CHANGED, MSG_NAME_SET_SHOWING_LAYOUT_ID, MSG_NAME_SET_SHOWING_MODULE_ID, MSG_NAME_REQUEST_CHANGE_MONITORING, MSG_NAME_CHANGE_LAYOUT_STATE, MSG_NAME_RESTORE_GAME_LOG, MSG_NAME_STREAM_ACTION_RESULT, MSG_NAME_TRADER_FAVORITE } from "../../../common/const"
+import { MSG_NAME_REQUEST_BLUEPRINT_LIST, MSG_NAME_REFRESH_VIEW, MSG_NAME_REGISTER_VIEW, MSG_NAME_REQUEST_NEW, MSG_NAME_REQUEST_SET_LAST, PORT_NAME_BACK_VIEW, MSG_NAME_SET_WEB_SOCKET_URL, MSG_NAME_RETRY_WEB_SOCKET, MSG_NAME_ACTION_VIEW, MSG_NAME_NOTIFICATION_VIEW, MSG_NAME_BLUEPRINT_LIST, MSG_NAME_STORAGE_CHANGED, MSG_NAME_SET_SHOWING_LAYOUT_ID, MSG_NAME_SET_SHOWING_MODULE_ID, MSG_NAME_REQUEST_CHANGE_MONITORING, MSG_NAME_CHANGE_LAYOUT_STATE, MSG_NAME_RESTORE_GAME_LOG, MSG_NAME_STREAM_ACTION_RESULT, MSG_NAME_TRADER_FAVORITE, MSG_NAME_TRADER_ACTION } from "../../../common/const"
 import { GameLogData } from "../../../background/client/gameLogData"
 import { traceId } from "../../../common/trace"
 
 let messagesClient: ChromeMessagesClient
 let nextActionRequestId = 0
-const pendingActions = new Map<number, (error?: string) => void>()
+const pendingActions = new Map<number, (error?: string, hidden?: boolean) => void>()
 
 function initMessageClient(refreshViewHandler: PortHandler, dispatchHandler: PortHandler, notificationHandler: PortHandler, blueprintListHandler: PortHandler) {
     messagesClient = new ChromeMessagesClient(
@@ -18,7 +18,7 @@ function initMessageClient(refreshViewHandler: PortHandler, dispatchHandler: Por
             [MSG_NAME_NOTIFICATION_VIEW]: notificationHandler,
             [MSG_NAME_BLUEPRINT_LIST]: blueprintListHandler,
             [MSG_NAME_STREAM_ACTION_RESULT]: async (message: any) => {
-                pendingActions.get(message.requestId)?.(message.error)
+                pendingActions.get(message.requestId)?.(message.error, message.hidden)
             }
         }
     )
@@ -71,14 +71,14 @@ function restoreGameLog(gameLog: GameLogData): boolean {
 }
 
 
-function requestConfirmed(name: string, data: object): Promise<void> {
+function requestConfirmed<T = void>(name: string, data: object): Promise<T> {
     return new Promise((resolve, reject) => {
         const requestId = ++nextActionRequestId
         const timer = setTimeout(() => { pendingActions.delete(requestId); reject(new Error('The background did not confirm the action')) }, 10000)
-        pendingActions.set(requestId, error => {
+        pendingActions.set(requestId, (error, hidden) => {
             clearTimeout(timer)
             pendingActions.delete(requestId)
-            if (error) reject(new Error(error)); else resolve()
+            if (error) reject(new Error(error)); else resolve((typeof hidden === 'boolean' ? { hidden } : undefined) as T)
         })
         if (!messagesClient?.sendConnected(name, { ...data, requestId })) {
             clearTimeout(timer)
@@ -94,6 +94,10 @@ function requestSetLastConfirmed(addTag: boolean, last: number): Promise<void> {
 
 function saveTraderFavoriteConfirmed(name: string, favorite: boolean): Promise<void> {
     return requestConfirmed(MSG_NAME_TRADER_FAVORITE, { name, favorite })
+}
+
+function saveTraderActionConfirmed(action: { type: string, name: string, value?: string }): Promise<{ hidden?: boolean } | undefined> {
+    return requestConfirmed(MSG_NAME_TRADER_ACTION, { action })
 }
 
 function restoreGameLogConfirmed(gameLog: GameLogData): Promise<void> {
@@ -119,6 +123,7 @@ export default {
     requestSetLast,
     requestSetLastConfirmed,
     saveTraderFavoriteConfirmed,
+    saveTraderActionConfirmed,
     restoreGameLogConfirmed,
     requestTimerOn,
     requestTimerOff,

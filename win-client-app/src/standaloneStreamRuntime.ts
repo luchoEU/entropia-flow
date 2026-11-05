@@ -1,3 +1,4 @@
+import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import type { OverviewVariable } from '../../chrome-extension/src/stream/overviewVariables';
 import { readClientSettings } from './clientSettings';
 import { writeDebug, clearConversationDebug } from './layoutDebug';
@@ -240,6 +241,7 @@ class StandaloneStreamRuntime {
                 if (payload.type === 'markup') { await this.api.saveHunterMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); }
                 else if (payload.type === 'include' || payload.type === 'exclude') { await this.api.saveHunterInclusion(payload.name, payload.type === 'include'); await this.publisher.refreshLast(); }
                 else if (payload.type === 'favorite' || payload.type === 'unfavorite') { await this.api.saveTraderFavorite(payload.name, payload.type === 'favorite'); if (!this.publisher.refreshTrader) throw new Error('Item favorites are unavailable'); await this.publisher.refreshTrader(); }
+                else if (typeof payload.type === 'string' && payload.type.startsWith('trader-')) { await this.api.saveTraderAction(payload); markItemActionTiming(payload.timing, 'refresh-start'); if (payload.type === 'trader-reserve' || payload.type === 'trader-notes') await this.publisher.refreshItems(); else { if (!this.publisher.refreshTrader) throw new Error('Trader settings are unavailable'); await this.publisher.refreshTrader(); } }
                 else throw new Error('Invalid Hunter item action');
                 break;
             case 'refined-markup': await this.api.saveRefinedMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); break;
@@ -356,8 +358,14 @@ class StandaloneStreamRuntime {
             default: return false;
         }
         if (['create-layout', 'import-layout', 'clone-layout', 'delete-layout', 'restore-layout', 'permanently-delete-layout'].includes(type)) await this.refreshDesignStyles();
-        await this.tick(true);
+        await this.tick(true, false, false, type === 'hunter-item-action' ? payload?.timing : undefined);
         return true;
+    }
+
+    async traderHidden(name: string): Promise<boolean> {
+        if (!name || typeof name !== 'string') throw new Error('Item name is required');
+        const state = await this.api.loadTraderState();
+        return state.hidden.name.includes(name);
     }
 
     async describeVariables(layoutId: string): Promise<string> {
@@ -417,7 +425,7 @@ class StandaloneStreamRuntime {
         await this.logCalculation;
     }
 
-    private async tick(waitForPending = false, propagateFailure = false, acceptFirstPublication = false): Promise<void> {
+    private async tick(waitForPending = false, propagateFailure = false, acceptFirstPublication = false, itemTiming?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming): Promise<void> {
         if (waitForPending) {
             while (this.tickPending) {
                 try { await this.tickPending; }
@@ -431,7 +439,7 @@ class StandaloneStreamRuntime {
         this.calculationEvents = this.logTiming.beginCalculation();
         const pending = (async () => {
             const calculated = await publisher.tick();
-            if (calculated) { this.logTiming.published(this.calculationEvents); this.calculationEvents = []; }
+            if (calculated) { markItemActionTiming(itemTiming, 'publication'); this.logTiming.published(this.calculationEvents); this.calculationEvents = []; }
         })();
         this.tickPending = pending;
         try { await pending; }

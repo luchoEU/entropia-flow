@@ -10,6 +10,9 @@ import { saveScrollPositions, restoreScrollPositions } from './scroll'
 import { bindLayoutClick, layoutStateRevision, pendingLayoutValue, resetPendingLayoutState, restoreReplacementFocus, observeLayoutOverflow } from './layoutClick'
 import { renderHunterItems } from './hunterItemsView'
 import { renderTraderAuction } from './traderAuctionView'
+import { setupOwnedVirtual } from './ownedVirtual'
+import { OwnedPending } from './ownedPending'
+import { startItemActionTiming, paintItemActionTiming } from './itemActionTiming'
 import { itemActionError } from './traderFavorites'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
 
@@ -26,8 +29,11 @@ let previousView: string | object | undefined;
 let previousRoot: HTMLElement | undefined;
 let chooserChildren: VNode[] | undefined;
 let viewGeneration = 0;
-const actionQueues = new Map<string, Promise<void>>();
-export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string }) => Promise<void>, liveMacResize = false, macContentBounds?: StreamRenderSize): Promise<StreamRenderSize | null> {
+const actionQueues = new Map<string, Promise<unknown>>();
+const ownedPending = new OwnedPending();
+let lastOwnedSingle: StreamRenderSingle | undefined;
+let lastOwnedView: string | object | undefined;
+export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string, timing?: import('./itemActionTiming').ItemActionTiming }) => Promise<void | { hidden?: boolean }>, liveMacResize = false, macContentBounds?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
     }
@@ -42,6 +48,10 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         // render
         let streamElement: HTMLElement | null = document.getElementById(STREAM_ID);
         const view = single.viewId ?? single.layout;
+        if (lastOwnedView !== view) { ownedPending.clear(); lastOwnedView = view; }
+        lastOwnedSingle = single;
+        const projected = ownedPending.project(single);
+        const displaySingle = projected.single;
         const focused = streamElement?.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
         const scrollPositions = streamElement && previousRoot === streamElement && previousView === view
             ? saveScrollPositions(streamElement) : [];
@@ -49,7 +59,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             ? captureLayoutSearch(streamElement) : [];
         const calculatorFocus = streamElement && previousRoot === streamElement && previousView === view
             ? captureRefinedCalculatorFocus(streamElement) : undefined;
-        const vNode: VNode | null = reactElementToVNode(StreamViewDiv({ id: STREAM_ID, size: undefined, single, scale }));
+        const vNode: VNode | null = reactElementToVNode(StreamViewDiv({ id: STREAM_ID, size: undefined, single: displaySingle, scale }));
         if (!streamElement || !vNode) {
             throw new Error('Failed to render stream!');
         }
@@ -82,6 +92,15 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         if (previousView !== view || previousRoot !== streamElement) { viewGeneration++; resetPendingLayoutState(streamElement); }
         const actionGeneration = viewGeneration;
 
+        for (const timing of projected.confirmed) paintItemActionTiming(timing, 'confirmed-paint');
+        const redrawOwned = (timing?: ReturnType<typeof startItemActionTiming>) => {
+            const redraw = () => {
+                if (lastOwnedView !== view || !lastOwnedSingle) return;
+                if (isRendering) { requestAnimationFrame(redraw); return; }
+                void render(lastOwnedSingle, dispatchOnClick, scale, minSize, saveMarkup, userSize, previousSize, nextLayout, previousRequest, fitViewport, macSelectionBounds, stableMacZoom, hunterAction, liveMacResize, macContentBounds).then(() => paintItemActionTiming(timing, 'pending-paint'));
+            };
+            requestAnimationFrame(redraw);
+        };
         // add click handlers
         bindLayoutClick(streamElement, dispatchOnClick, (action, options) => {
             const guardRevision = options?.guardState ? layoutStateRevision(streamElement!, options.guardState) : undefined;
@@ -95,10 +114,16 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
                 ? saveMarkup ? () => saveMarkup(action.name, action.value ?? '', action.unit ?? '') : undefined
                 : hunterAction ? () => hunterAction(action) : undefined;
             if (!run) { report('This action is unavailable.'); return; }
+            const optimistic = action.type === 'trader-hide-name' && (action.value === 'true' || action.value === 'false') && !!(single.data as any).ownedView;
+            const timing = optimistic ? startItemActionTiming() : undefined;
+            if (timing) action.timing = timing;
+            const intent = optimistic ? ownedPending.begin(action.name, action.value === 'true', timing) : undefined;
+            if (intent !== undefined) redrawOwned(timing);
             const queueKey = `${action.type === 'favorite' || action.type === 'unfavorite' ? 'favorite' : action.type === 'include' || action.type === 'exclude' ? 'inclusion' : action.type}:${action.name}`;
             const pending = (actionQueues.get(queueKey) ?? Promise.resolve()).catch(() => {}).then(run);
             actionQueues.set(queueKey, pending);
             void pending.then(() => {
+                if (intent !== undefined) { if (!ownedPending.finish(action.name, intent, true)) return; redrawOwned(); }
                 if (viewGeneration !== actionGeneration) return;
                 if (options?.guardState && layoutStateRevision(streamElement!, options.guardState) !== guardRevision) return;
                 if (options?.guardState && options.unitState && layoutStateRevision(streamElement!, options.unitState) !== unitRevision) return;
@@ -114,7 +139,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
                 }
                 if (Object.keys(updates).length > 1) dispatchOnClick('set-state:' + JSON.stringify(updates));
                 else report('');
-            }, error => { if (viewGeneration === actionGeneration) report(itemActionError(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); });
+            }, error => { if (intent !== undefined) { const unknown = /did not confirm|timed out|timeout/i.test(itemActionError(error)); if (!ownedPending.finish(action.name, intent, false, unknown)) return; redrawOwned(); if (unknown && hunterAction) void hunterAction({ type: 'trader-refresh', name: action.name }).then(result => { const hidden = (result as unknown as { hidden?: unknown })?.hidden; if (typeof hidden === 'boolean') { ownedPending.resolve(action.name, intent, hidden); redrawOwned(); } }).catch(() => {}); } if (viewGeneration === actionGeneration) report(itemActionError(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); });
         });
 
         restoreLayoutSearch(streamElement, searchState);
@@ -122,9 +147,9 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         observeLayoutOverflow(streamElement);
         if (previousRoot === streamElement && previousView === view) restoreReplacementFocus(streamElement, focused);
         const hunterRoot = streamElement.querySelector<HTMLElement>('[data-hunter-items]');
-        if (hunterRoot && single.viewId && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:hunterItemsState=${value}`));
+        if (hunterRoot && single.viewId && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, async action => { await hunterAction(action) }, value => dispatchOnClick(`set:hunterItemsState=${value}`));
         const traderRoot = streamElement.querySelector<HTMLElement>('[data-trader-auction]');
-        if (traderRoot && single.viewId && hunterAction) renderTraderAuction(traderRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:traderAuctionState=${value}`));
+        if (traderRoot && single.viewId && hunterAction) renderTraderAuction(traderRoot, single.viewId, single.data, async action => { await hunterAction(action) }, value => dispatchOnClick(`set:traderAuctionState=${value}`));
         setupRefinedCalculator(streamElement, String(view), single.data.inventoryMarkups as any, saveMarkup);
         restoreRefinedCalculatorFocus(streamElement, calculatorFocus);
         previousView = view;
@@ -157,6 +182,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             streamElement.style.height = `${size.height}px`;
         }
         restoreScrollPositions(streamElement, scrollPositions);
+        setupOwnedVirtual(streamElement, STREAM_ID, displaySingle);
         // Keep the fitted layout visible while background resources load.
         await loadBackground(single.layout.backgroundType, streamElement, streamElement)
         return size;

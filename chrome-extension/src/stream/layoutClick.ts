@@ -1,5 +1,7 @@
+import type { ItemActionTiming } from './itemActionTiming'
+
 /** Bind one delegated handler so nested actions and repeated renders dispatch once. */
-export type LayoutStreamAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean }
+export type LayoutStreamAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean; timing?: ItemActionTiming }
 
 type ActionOptions = { valueState?: string; unitState?: string; guardState?: string; clearState?: string }
 const pending = new WeakMap<HTMLElement, Map<string, unknown>>()

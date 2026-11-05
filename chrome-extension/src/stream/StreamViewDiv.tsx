@@ -2,10 +2,11 @@ import React, { JSX } from 'react';
 import { StreamRenderSingle } from './data';
 import { renderHtmlTemplate, renderCssTemplate } from './template';
 import { parseHtmlToReact } from './domParser';
+import { prepareOwnedVirtual } from './ownedVirtual';
 
 const MIN_SIZE = 30
 
-const StreamViewDiv = ({ id, single: { data, layout }, size, scale, uncontrolledInputs }: {
+const StreamViewDiv = ({ id, single, size, scale, uncontrolledInputs }: {
     id: string,
     single: StreamRenderSingle,
     size?: { width: number, height: number },
@@ -13,6 +14,7 @@ const StreamViewDiv = ({ id, single: { data, layout }, size, scale, uncontrolled
     uncontrolledInputs?: boolean
 }): JSX.Element => {
 
+    const { data, layout } = prepareOwnedVirtual(id, single);
     const variables = data
     const html = layout.htmlTemplate && renderHtmlTemplate(layout.htmlTemplate, variables);
     const css = layout.cssTemplate && renderCssTemplate(layout.cssTemplate, variables);

@@ -16,6 +16,7 @@ import {
     MSG_NAME_REGISTER_VIEW,
     MSG_NAME_REQUEST_NEW,
     MSG_NAME_TRADER_FAVORITE,
+    MSG_NAME_TRADER_ACTION,
     MSG_NAME_STREAM_ACTION_RESULT,
     PORT_NAME_BACK_CONTENT,
     PORT_NAME_BACK_VIEW,
@@ -102,6 +103,46 @@ describe('full', () => {
         tabStorage = new MockStorageArea()
         settingsStorage = new MockStorageArea()
         apiStorage = new MockApiStorage()
+    })
+
+    test('confirms Trader actions and reports failed saves to the preview', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        await doWiring()
+        const save = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Save failed'))
+        ;(apiStorage as any).saveTraderAction = save
+        const handler = viewPortManager.handlers[MSG_NAME_TRADER_ACTION]
+        const action = { type: 'trader-option', name: 'reserve', value: 'true' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const success = await handler({ action, requestId: 1 })
+        const failure = await handler({ action, requestId: 2 })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(save).toHaveBeenCalledWith(action)
+        expect(success).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 1 })
+        expect(failure).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 2, error: 'Save failed' })
+    })
+
+    test('returns the saved name criterion after a Trader refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        await doWiring()
+        ;(apiStorage as any).saveTraderAction = jest.fn().mockResolvedValue(undefined)
+        ;(apiStorage as any).loadTraderState = jest.fn().mockResolvedValue({ favorites: [], options: {}, hidden: { name: ['Ore'] } })
+        const handler = viewPortManager.handlers[MSG_NAME_TRADER_ACTION]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await handler({ action: { type: 'trader-refresh', name: 'Ore' }, requestId: 5 })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 5, hidden: true })
     })
 
     test('confirms favorite persistence and reports storage errors to the preview', async () => {

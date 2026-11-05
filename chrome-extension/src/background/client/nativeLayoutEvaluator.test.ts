@@ -1,10 +1,11 @@
-import { nativeLayoutInputs, prepareNativeModule, tryEvaluateNativeLayout, tryEvaluateNativeModule } from './nativeLayoutEvaluator'
+import { isAuditedDirectLayout, nativeLayoutInputs, prepareNativeModule, tryEvaluateNativeLayout, tryEvaluateNativeModule } from './nativeLayoutEvaluator'
 import hunt from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import globals from '../../view/application/helpers/layout/globals.entropiaflow.layout.json'
 import skills from '../../view/application/helpers/layout/skills.entropiaflow.layout.json'
 import loot from '../../view/application/helpers/layout/loot.entropiaflow.layout.json'
 import hunterItems from '../../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
 import traderAuction from '../../view/application/helpers/layout/trader-auction.entropiaflow.layout.json'
+import traderOwned from '../../view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json'
 import inventory from '../../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import variables from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import refined from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
@@ -327,4 +328,31 @@ describe('restricted native layout evaluation', () => {
             Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: originalClone })
         }
     })
+})
+
+
+it('audits only the unchanged Trader Owned Items formula and leaves its shared inputs untouched', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const context = {
+        traderInventory: { available: true, owned: [{ n: 'Ore', q: '2', v: '4.00', c: 'CARRIED', hidden: { name: false, any: false } }], auction: [], favorites: ['Ore', 'Missing'] },
+        traderSource: { options: { reserve: true }, hidden: { name: [], container: [], value: -1 } },
+        traderItemMetadata: { Ore: { markup: { value: '110', unit: '%' }, notes: 'Keep' } },
+        ownedFavorites: '1', ownedTree: '1', ownedMu: '1',
+    }
+    const before = JSON.parse(JSON.stringify(context))
+    const freeze = (value: any): void => { if (!value || typeof value !== 'object' || Object.isFrozen(value)) return; Object.values(value).forEach(freeze); Object.freeze(value) }
+    freeze(context)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const output = new Function(...Object.keys(context), '"use strict";\n' + traderOwned.formulaJavaScript)(...Object.values(context))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(isAuditedDirectLayout(traderOwned.formulaJavaScript)).toBe(true)
+    expect(isAuditedDirectLayout(traderOwned.formulaJavaScript + '\ntraderInventory.owned.pop();')).toBe(false)
+    expect(context).toEqual(before)
+    expect(output.ownedView.rows.map((row: any) => row.n)).toEqual(expect.arrayContaining(['Ore', 'Missing']))
 })

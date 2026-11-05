@@ -1,3 +1,4 @@
+import { markItemActionTiming } from '../../stream/itemActionTiming'
 import { SYNC_STORAGE, LOCAL_STORAGE } from '../../chrome/chromeStorageArea'
 import { IApiStorage } from './streamDataBuilder'
 import { LastRequiredState } from '../../view/application/state/last'
@@ -14,9 +15,11 @@ import { refinedInitialMap } from '../../view/application/helpers/items'
 import { updateRefinedMarkup } from '../../stream/refinedMarkup'
 import { updateHunterInclusion, updateHunterMarkup } from '../../stream/hunterItemActions'
 import { compress } from '../../view/application/atoms/compressionUtils'
+import { mergeDeep } from '../../common/merge'
 import { removeLegacyLayoutSpecifications } from '../../stream/data.convert'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
 import { initializeTraderModule } from '../../stream/defaultFormulaModules'
+import { TraderItemAction, updateTraderPreference, updateTraderItem } from '../../stream/traderItemActions'
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../stream/traderFavorites'
 
 /**
@@ -49,6 +52,32 @@ class AtomStorageBridge implements IApiStorage {
       const current = await LOCAL_STORAGE.get(TRADER_FAVORITES_KEY)
       if (!current) throw new Error('Open the Trader dashboard to make favorites available')
       await LOCAL_STORAGE.set(TRADER_FAVORITES_KEY, changeTraderFavorite(current, name, favorite))
+    })
+    this.markupWrites = write.catch(() => {})
+    return write
+  }
+
+  async saveTraderAction(action: TraderItemAction): Promise<void> {
+    const write = this.markupWrites.then(async () => {
+      if (action.type === 'trader-refresh') return
+      markItemActionTiming(action.timing, 'save-start')
+      if (action.type === 'trader-reserve' || action.type === 'trader-notes') {
+        const previous = await SYNC_STORAGE.get(STORAGE_VIEW_ITEMS)
+        const current = this._uncompress(previous) ?? { map: JSON.parse(JSON.stringify(refinedInitialMap)) }
+        const next = updateTraderItem(current, action)
+        const cached = await LOCAL_STORAGE.get(STORAGE_VIEW_ITEMS)
+        const name = action.name!
+        await SYNC_STORAGE.set(STORAGE_VIEW_ITEMS, compress(next))
+        try {
+          await LOCAL_STORAGE.set(STORAGE_VIEW_ITEMS, { ...cached, map: { ...cached?.map, [name]: { ...cached?.map?.[name], ...next.map[name], web: cached?.map?.[name]?.web } } })
+        } catch (error) { await SYNC_STORAGE.set(STORAGE_VIEW_ITEMS, previous); throw error }
+      } else {
+        const options = await LOCAL_STORAGE.get(TRADER_OPTIONS_KEY)
+        const hidden = await LOCAL_STORAGE.get(TRADER_HIDDEN_KEY)
+        const next = updateTraderPreference(action, options, hidden)
+        await LOCAL_STORAGE.set(next.key === 'options' ? TRADER_OPTIONS_KEY : TRADER_HIDDEN_KEY, next.value)
+      }
+      markItemActionTiming(action.timing, 'save-end')
     })
     this.markupWrites = write.catch(() => {})
     return write
@@ -119,8 +148,10 @@ class AtomStorageBridge implements IApiStorage {
   }
 
   async loadItems(): Promise<ItemsState> {
-    const compressedState = await SYNC_STORAGE.get(STORAGE_VIEW_ITEMS)
-    return this._uncompress(compressedState) ?? { map: JSON.parse(JSON.stringify(refinedInitialMap)) }
+    const [compressedState, cache] = await Promise.all([SYNC_STORAGE.get(STORAGE_VIEW_ITEMS), LOCAL_STORAGE.get(STORAGE_VIEW_ITEMS)])
+    const main = this._uncompress(compressedState)
+    const webCache = Object.fromEntries(Object.entries(cache?.map ?? {}).map(([name, item]: [string, any]) => [name, { web: item?.web }]))
+    return { ...main, map: mergeDeep(refinedInitialMap, webCache, main?.map ?? {}) }
   }
 
   async loadStream(): Promise<StreamStateIn> {
@@ -128,7 +159,7 @@ class AtomStorageBridge implements IApiStorage {
     if (stream) {
       let changed = removeLegacyLayoutSpecifications(stream)
       changed = initializeTraderModule(stream) || changed
-      for (const id of ['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.refined']) {
+      for (const id of ['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.refined']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true

@@ -1,3 +1,4 @@
+import { updateTraderItem } from '../../../stream/traderItemActions'
 import { atom } from 'jotai'
 import { advanceCrafterSessionsAtom } from './crafterDetail'
 import { receiveCrafterCatalogAtom } from './crafter'
@@ -111,6 +112,9 @@ export const initializeAppAtom = atom(
             if (action.type === 'markup') {
               const items = get(itemsMapAtom)
               set(itemsMapAtom, updateHunterMarkup({ map: items }, action.name, action.value, action.unit).map as typeof items)
+            } else if (action.type === 'trader-reserve' || action.type === 'trader-notes') {
+              const items = get(itemsMapAtom)
+              set(itemsMapAtom, updateTraderItem({ map: items }, action).map as typeof items)
             } else if (action.type === 'include' || action.type === 'exclude') {
               set(lastPersistedAtom, updateHunterInclusion(get(lastPersistedAtom), action.name, action.type === 'include'))
             }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
+import { StreamDataBuilder } from '../../chrome-extension/src/background/client/streamDataBuilder';
+import { LEGACY_TRADER_FORMULA_SOURCE } from '../../chrome-extension/src/stream/defaultTraderInventoryModule';
 import { STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
@@ -17,6 +19,28 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('upgrades the unedited saved Trader formula through the standalone builder load path', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const state = await storage.loadStream();
+        state.modules!.find(module => module.id === 'traderInventory')!.source = LEGACY_TRADER_FORMULA_SOURCE;
+        await area.set(STORAGE_VIEW_STREAM, state);
+        const builder = new StreamDataBuilder(storage);
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ n: 'Ore', q: '1', v: '1', c: 'CARRIED' }] }] as any }] });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.updateState('stream');
+        const result = await builder.getVariablesAndData();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((result.renderData.commonData.traderInventory as any).owned[0].hidden).toEqual({ name: false, container: false, value: false, any: false });
+        expect((await storage.loadStream()).modules!.find(module => module.id === 'traderInventory')!.source).toBe(LEGACY_TRADER_FORMULA_SOURCE);
+    });
     it('updates the saved read-only Variables layout to its bundled reflow mode', async () => {
         // ============================================================================
         // ARRANGE
@@ -199,6 +223,56 @@ describe('standalone stream storage', () => {
         expect(await storage.loadFavorites()).toEqual({ trader: ['layout'] });
         await expect(storage.saveTraderFavorite('', true)).rejects.toThrow();
     });
+    it('waits for an earlier Trader save before refreshing its state', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const set = area.set;
+        let release!: () => void;
+        let started!: () => void;
+        const entered = new Promise<void>(resolve => { started = resolve; });
+        const blocked = new Promise<void>(resolve => { release = resolve; });
+        area.set = async (name, value) => { if (name === 'jotai-v1-inventory-hideCriteria') { started(); await blocked; } await set(name, value); };
+        const storage = new StandaloneStreamStorage(area);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const save = storage.saveTraderAction({ type: 'trader-hide-name', name: 'Ore', value: 'true' });
+        await entered;
+        let refreshed = false;
+        const refresh = storage.saveTraderAction({ type: 'trader-refresh' }).then(() => { refreshed = true; });
+        await Promise.resolve();
+        const beforeSave = refreshed;
+        release();
+        await Promise.all([save, refresh]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeSave).toBe(false);
+        expect(refreshed).toBe(true);
+        expect((await storage.loadTraderState()).hidden.name).toContain('Ore');
+    });
+    it('persists Trader options, hidden criteria, reserve and notes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.saveTraderAction({ type: 'trader-option', name: 'reserve', value: 'true' });
+        await storage.saveTraderAction({ type: 'trader-hide-name', name: 'Ore', value: 'true' });
+        await storage.saveTraderAction({ type: 'trader-reserve', name: 'Ore', value: '3' });
+        await storage.saveTraderAction({ type: 'trader-notes', name: 'Ore', value: 'Sell later' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((await storage.loadTraderState()).options.reserve).toBe(true);
+        expect((await storage.loadTraderState()).hidden.name).toEqual(['Ore']);
+        expect((await storage.loadItems()).map.Ore).toMatchObject({ reserveAmount: '3', notes: 'Sell later' });
+        await expect(storage.saveTraderAction({ type: 'trader-reserve', name: 'Ore', value: '-3' })).rejects.toThrow();
+    });
     it('persists a layout resize mode across cloning and export', async () => {
         // ARRANGE
         const storage = new StandaloneStreamStorage(makeStorage());
@@ -255,7 +329,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(13);
+        expect(Object.keys(initial.layouts)).toHaveLength(14);
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
     });

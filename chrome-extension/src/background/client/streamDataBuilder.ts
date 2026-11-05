@@ -56,6 +56,7 @@ interface IApiStorage {
     loadLast(): Promise<LastRequiredState>
     loadItems(): Promise<ItemsState>
     loadTraderState?(): Promise<{ favorites: string[], options: any, hidden: any } | undefined>
+    saveTraderAction?(action: import('../../stream/traderItemActions').TraderItemAction): Promise<void>
     saveTraderFavorite?(name: string, favorite: boolean): Promise<void>
     saveRefinedMarkup?(name: string, value: string, unit: string): Promise<void>
     saveHunterInclusion?(name: string, included: boolean): Promise<void>

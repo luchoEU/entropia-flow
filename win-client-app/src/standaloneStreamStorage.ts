@@ -1,3 +1,4 @@
+import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { savedToExportLayout, exportToSavedLayout, removeLegacyLayoutSpecifications, definitionOnly } from '../../chrome-extension/src/stream/data.convert';
 import type { StreamExportLayout, StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import { usesCommonVariables } from '../../chrome-extension/src/stream/data';
@@ -7,6 +8,7 @@ import { createInitialStreamState } from '../../chrome-extension/src/stream/defa
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
 import { updateHunterInclusion, updateHunterMarkup } from '../../chrome-extension/src/stream/hunterItemActions';
+import { TraderItemAction, updateTraderPreference, updateTraderItem } from '../../chrome-extension/src/stream/traderItemActions';
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../chrome-extension/src/stream/traderFavorites';
 import { validateCss, validateNoAutoplay } from './overlayValidation';
 import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
@@ -35,6 +37,23 @@ class StandaloneStreamStorage {
         await this.mutate(async () => {
             const current = await this.area.get(TRADER_FAVORITES_KEY) ?? { name: [] };
             await this.area.set(TRADER_FAVORITES_KEY, changeTraderFavorite(current, name, favorite));
+        });
+    }
+
+    async saveTraderAction(action: TraderItemAction): Promise<void> {
+        await this.mutate(async () => {
+            if (action.type === 'trader-refresh') return;
+            markItemActionTiming(action.timing, 'save-start');
+            if (action.type === 'trader-reserve' || action.type === 'trader-notes') {
+                const current = await this.loadItems();
+                await this.area.set(STORAGE_VIEW_ITEMS, updateTraderItem(current, action));
+            } else {
+                const options = await this.area.get(TRADER_OPTIONS_KEY);
+                const hidden = await this.area.get(TRADER_HIDDEN_KEY);
+                const next = updateTraderPreference(action, options, hidden);
+                await this.area.set(next.key === 'options' ? TRADER_OPTIONS_KEY : TRADER_HIDDEN_KEY, next.value);
+            }
+            markItemActionTiming(action.timing, 'save-end');
         });
     }
 
@@ -121,7 +140,7 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = replacement.builtinDataSources;
                 }
             }
-            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
+            for (const id of ['entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

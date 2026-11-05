@@ -1,6 +1,6 @@
 import { SharedFormulaModule } from './data'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from './defaultInventoryFormula'
-import { DEFAULT_TRADER_INVENTORY_MODULE } from './defaultTraderInventoryModule'
+import { DEFAULT_TRADER_INVENTORY_MODULE, LEGACY_TRADER_FORMULA_SOURCE } from './defaultTraderInventoryModule'
 
 export const DEFAULT_INVENTORY_CHANGES_HELP = [
     '# Inventory changes',
@@ -41,7 +41,9 @@ export function initialSharedModules(modules?: SharedFormulaModule[]): SharedFor
         'The JavaScript source defines all inventory comparison logic and uses the common stream variables.',
         'The `inventoryUpdateComparisons(inventoryHistory, inventorySessionBoundary)` helper returns per-update hunting rows, auction entries, and an incomplete-history flag.'
     )
-    return modules.map(module => module.source === oldSource || module.source === LEGACY_INVENTORY_FORMULA ? { ...module, source: DEFAULT_INVENTORY_FORMULA,
+    return modules.map(module => module.id === 'traderInventory' && module.source === LEGACY_TRADER_FORMULA_SOURCE
+        ? { ...module, source: DEFAULT_TRADER_INVENTORY_MODULE.source }
+        : module.source === oldSource || module.source === LEGACY_INVENTORY_FORMULA ? { ...module, source: DEFAULT_INVENTORY_FORMULA,
         ...((module.help === oldHelp || module.help === previousHelp) ? { help: DEFAULT_INVENTORY_CHANGES_HELP } : {}) } : module)
 }
 

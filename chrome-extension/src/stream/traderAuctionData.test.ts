@@ -46,7 +46,7 @@ it('matches Trader owned-item enrichment for hidden auctions, duplicates, reserv
     ] as ItemData[]
     const metadata = { Product: { reserveAmount: '1', web: { item: { data: { value: { value: 1 } } }, usage: { data: { value: { refinings: [{ product: { name: 'Product' }, ingredients: [{ name: 'Ingredient' }] }] } } } } } }
     const settings = { options: { reserve: true, auction: true, aggregateRefined: true }, hidden: { show: false, name: [], container: ['AUCTION'], value: -1 }, favorites: [] }
-    const expected = sortOwnedItems(computeEnrichedItems(items.map(data => ({ data })) as any, settings.options, metadata as any, null, undefined, settings.hidden, false), { mode: 'standard', sortType: SORT_VALUE_DESCENDING }, metadata as any).map(item => item.data)
+    const expected = sortOwnedItems(computeEnrichedItems(items.map(data => ({ data })) as any, settings.options, metadata as any, null, undefined, settings.hidden, false), { mode: 'standard', sortType: SORT_VALUE_DESCENDING }, metadata as any).map(item => ({ ...item.data, hidden: item.c.hidden }))
     // ============================================================================
     // ACT
     // ============================================================================
@@ -62,7 +62,7 @@ it('matches Trader owned-item enrichment for hidden auctions, duplicates, reserv
         { reserve: true, auction: false, aggregateRefined: true },
     ]) {
         const source = { ...settings, options, hidden: { show: true, name: [], container: [], value: -1 } }
-        const reference = sortOwnedItems(computeEnrichedItems(items.map(data => ({ data })) as any, source.options, metadata as any, null, undefined, source.hidden, false), { mode: 'standard', sortType: SORT_VALUE_DESCENDING }, metadata as any).map(item => item.data)
+        const reference = sortOwnedItems(computeEnrichedItems(items.map(data => ({ data })) as any, source.options, metadata as any, null, undefined, source.hidden, false), { mode: 'standard', sortType: SORT_VALUE_DESCENDING }, metadata as any).map(item => ({ ...item.data, hidden: item.c.hidden }))
         const actual = evaluateSharedModules([DEFAULT_TRADER_INVENTORY_MODULE], { inventoryHistory: [{ itemlist: items }], traderSource: source, traderItemMetadata: metadata } as any)
         expect(actual.errors).toEqual({})
         expect((actual.outputs.traderInventory as any).owned).toEqual(reference)

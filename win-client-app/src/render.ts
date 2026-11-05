@@ -67,7 +67,7 @@ const layoutActions = createLayoutManagementActions({
     isActive: () => _layoutId === actionLayout,
     setBusy: busy => { if (busy) actionLayout = _layoutId; if (_layoutId === actionLayout) changeState('layoutActionBusy', busy ? '1' : ''); },
 });
-async function dispatchStreamAction(action: LayoutManagementAction): Promise<void> {
+async function dispatchStreamAction(action: LayoutManagementAction): Promise<any> {
     if (!handlesLayoutManagementAction(action.type)) return sendHunterItemAction(action);
     await layoutActions.execute(action, overlayOriginPid);
 }

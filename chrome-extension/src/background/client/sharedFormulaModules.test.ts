@@ -236,6 +236,23 @@ describe('shared formula modules', () => {
         expect(actual).toEqual(expected)
         expect(stages).toContain('module.trader.native')
     })
+    it('preserves hidden criteria evaluated after aggregation and before reserve', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const metadata = { Product: { reserveAmount: '5', web: { item: { data: { value: { value: 1 } } }, usage: { data: { value: { refinings: [{ product: { name: 'Product' }, ingredients: [{ name: 'Ingredient' }] }] } } } } } }
+        const input = { inventoryHistory: [{ itemlist: [{ id: '1', n: 'Product', q: '4', v: '4.00', c: 'CARRIED' }, { id: '2', n: 'Ingredient', q: '2', v: '2.00', c: 'CARRIED' }] }], traderSource: { favorites: [], options: { reserve: true, aggregateRefined: true }, hidden: { show: true, name: [], container: ['OTHER'], value: 5 } }, traderItemMetadata: metadata }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const interpreted = evaluateSharedModules([DEFAULT_TRADER_INVENTORY_MODULE], input as any)
+        const native = await evaluateSharedModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], input as any, new Map(), undefined, { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, trackedInventoryRevision: 'rev-1' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(native).toEqual(interpreted)
+        expect((native.outputs.traderInventory as any).owned).toEqual([expect.objectContaining({ n: 'Product ← Ingredient', v: '1.00', hidden: { name: false, container: false, value: false, any: false } })])
+    })
     it.each([
         { inventoryHistory: [], traderSource: { favorites: [], options: {}, hidden: {} }, traderItemMetadata: {}, inventorySourceError: 'Inventory unavailable' },
         { inventoryHistory: [{ itemlist: [] }], traderSource: null, traderItemMetadata: {}, traderSourceError: 'Favorites unavailable' },

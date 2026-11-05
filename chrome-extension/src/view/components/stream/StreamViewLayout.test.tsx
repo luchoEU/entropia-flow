@@ -5,7 +5,7 @@ import messages from '../../services/api/messages'
 import { getDefaultStore } from 'jotai'
 
 jest.mock('../hooks/UseBackground', () => () => {})
-jest.mock('../../services/api/messages', () => ({ __esModule: true, default: { changeLayoutState: jest.fn(() => true), saveTraderFavoriteConfirmed: jest.fn().mockResolvedValue(undefined) } }))
+jest.mock('../../services/api/messages', () => ({ __esModule: true, default: { changeLayoutState: jest.fn(() => true), saveTraderFavoriteConfirmed: jest.fn().mockResolvedValue(undefined), saveTraderActionConfirmed: jest.fn().mockResolvedValue(undefined) } }))
 
 it('routes preview inputs, literal state and favorite actions to their layout', async () => {
     // ============================================================================
@@ -101,4 +101,67 @@ it('uses a new unit immediately and leaves a later editor open when an earlier s
     expect(set).toHaveBeenCalledWith(expect.anything(), { type: 'markup', name: 'A', value: '', unit: '+' })
     expect(messages.changeLayoutState).not.toHaveBeenCalledWith(expect.objectContaining({ editing: null }), undefined, 'copy')
     set.mockRestore()
+})
+
+it('reconciles the virtual table after preview scrolling and a data update', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { createInitialStreamState } = await import('../../../stream/defaultLayouts')
+    const layout = createInitialStreamState().layouts['entropiaflow.trader-owned-items']
+    const rows = Array.from({ length: 200 }, (_, i) => ({ n: `Item ${i}`, c: 'Storage', q: '1', v: '1', base: `Item ${i}`, hideLabel: 'Hide this item', hideSymbol: '✕', hideNext: 'true' }))
+    const data = (items: typeof rows) => ({ ownedView: { rows: items, groups: [], count: items.length, total: '0.00', expanded: true, tree: false } })
+    const callbacks: FrameRequestCallback[] = []
+    const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(fn => { callbacks.push(fn); return callbacks.length })
+    const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return 300 } })
+    const component = (items: typeof rows) => <div style={{ overflowY: 'auto', height: 300 }}><StreamViewLayout id="virtual-preview" layoutId="copy" single={{ layout, data: data(items) } as any} /></div>
+    const { container, rerender } = render(component(rows)), scroller = container.firstElementChild as HTMLElement
+    const shadow = scroller.firstElementChild!.shadowRoot!, body = shadow.querySelector('tbody')!
+    scroller.getBoundingClientRect = () => ({ top: 0 } as DOMRect)
+    body.getBoundingClientRect = () => ({ top: -scroller.scrollTop } as DOMRect)
+    if (callbacks.length) { const { act } = await import('@testing-library/react'); act(() => callbacks.shift()!(0)) }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { act } = await import('@testing-library/react')
+    scroller.scrollTop = 3500; fireEvent.scroll(scroller)
+    if (callbacks.length) act(() => callbacks.shift()!(0))
+    rerender(component(rows.slice(0, 40)))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(shadow.textContent).toContain('(40 items)')
+    expect(shadow.querySelectorAll('[data-owned-virtual-key]').length).toBeLessThan(60)
+    raf.mockRestore(); if (originalHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalHeight)
+})
+
+
+it('projects a hide immediately in the originating preview and rolls back a rejected save', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { createInitialStreamState } = await import('../../../stream/defaultLayouts')
+    const layout = createInitialStreamState().layouts['entropiaflow.trader-owned-items']
+    let reject!: (error: Error) => void
+    ;(messages.saveTraderActionConfirmed as jest.Mock).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
+    const item = { n: 'Ore', c: 'Storage', q: '1', v: '2.00', hidden: { name: false, container: false, value: false, any: false } }
+    const row = { ...item, hidden: false, base: 'Ore', selectNext: 'Ore', hideLabel: 'Hide this item', hideSymbol: '✕', hideNext: 'true' }
+    const data = { traderSource: { hidden: { name: [], show: false } }, traderInventory: { owned: [item] }, traderItemMetadata: {}, ownedView: { rows: [row], groups: [], count: 1, total: '2.00', expanded: true, tree: false } }
+    const { container } = render(<StreamViewLayout id="pending-preview" layoutId="copy" single={{ layout, data } as any} />)
+    const shadow = container.firstElementChild!.shadowRoot!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    fireEvent.click(shadow.querySelector('[data-stream-action="trader-hide-name"]')!)
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalled())
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(shadow.textContent).toContain('Saving')
+    expect(shadow.textContent).not.toContain('Ore')
+    const { act } = await import('@testing-library/react')
+    await act(async () => { reject(new Error('Save failed')) })
+    await waitFor(() => expect(shadow.textContent).toContain('Ore'))
+    await waitFor(() => expect(messages.changeLayoutState).toHaveBeenCalledWith({ streamActionError: 'Save failed' }, undefined, 'copy'))
 })

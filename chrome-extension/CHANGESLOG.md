@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show client retry progress and connection errors in all role dashboards, including feedback when the background retry request cannot be delivered.
 
 ### Added
+- Add a Trader Owned Items client layout with filtering, grouping, item details, and shared Trader controls.
 - Add count tracking to `GameLogSkill` to count how many times a skill has been gained
 
 ## Version 0.6.1 - 2025-09-25
