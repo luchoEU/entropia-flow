@@ -18,7 +18,7 @@ class StandaloneStatusVariablesBuilder implements StreamVariablesBuilder {
 
     async getVariables(_state: StreamBuilderState): Promise<StreamStateVariable[]> {
         const account = this.account
-        const avatar = ['signed-out', 'signing-in', 'sign-in-required'].includes(account.status) ? '' : account.avatar ?? ''
+        const avatar = account.avatar ?? ''
         const message = standaloneStatusMessage(account, this.now())
         return [
             { name: 'message', value: message, description: 'status message' },

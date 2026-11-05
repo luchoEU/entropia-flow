@@ -176,8 +176,8 @@ async function retryStandaloneStream(): Promise<void> {
         const attempt = streamStartup.begin('Loading account settings');
         try { await standaloneAccount?.initialize(); }
         catch (error) { console.error('Account settings could not load', error); if (generation === streamGeneration) streamFailed('Loading account settings failed'); return; }
-        if (generation !== streamGeneration || exiting) return;
         accountInitialized = true;
+        if (generation !== streamGeneration || exiting) return;
         streamStartup.finish(attempt);
     }
     await setStandaloneStream(...streamArguments);

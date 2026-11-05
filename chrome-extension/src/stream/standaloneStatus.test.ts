@@ -35,14 +35,14 @@ describe('standalone status variables', () => {
         expect((await values(source)).message).toContain('paused')
     })
 
-    it('clears identity on sign-out, sign-in and expired sessions', async () => {
+    it('retains the saved avatar without a refresh countdown when signed out', async () => {
         // ARRANGE
         const source = new StandaloneStatusVariablesBuilder(() => 0)
         // ACT / ASSERT
         for (const status of ['signed-out', 'signing-in', 'sign-in-required']) {
             source.setAccount({ status, avatar: 'Old Avatar', monitoring: true, nextRefreshAt: 10000 })
             const value = await values(source)
-            expect(value.avatar).toBe('')
+            expect(value.avatar).toBe('Old Avatar')
             expect(value.message).not.toContain('Next refresh')
         }
     })

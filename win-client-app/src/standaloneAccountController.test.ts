@@ -13,7 +13,71 @@ function fixture() {
 }
 
 describe('standalone account controller', () => {
-    it('clears the active avatar before replacing the stream on sign-out', async () => {
+    it('retains the last successful avatar after a cancelled sign-in and restores a later avatar', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const f = fixture();
+        let result: string | undefined = 'First Avatar';
+        const worker = { start: async () => {}, stop: async () => {}, request: fetch, signIn: async () => result
+            ? { status: 'connected' as const, avatar: result } : { status: 'signed-out' as const } };
+        const backend = { loadInventory: async () => [], getInventoryManager: () => ({}), start: async () => {}, stop: async () => {}, setInterval: async () => {}, requestRefresh: async () => {} };
+        const create = () => new StandaloneAccountController({ settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend,
+            setStream: async avatar => { f.streams.push(avatar); }, onState: state => f.states.push(state) });
+        const controller = create();
+        await controller.initialize();
+        await controller.signIn();
+        result = undefined;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await controller.signIn();
+        const afterCancellation = f.states.at(-1);
+        result = 'Second Avatar';
+        await controller.signIn();
+        await controller.signOut();
+        await create().initialize();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(afterCancellation).toMatchObject({ status: 'signed-out', avatar: 'First Avatar' });
+        expect(f.settings.get('lastAvatar')).toBe('Second Avatar');
+        expect(f.states.at(-1)).toMatchObject({ status: 'signed-out', avatar: 'Second Avatar' });
+        expect(f.streams.at(-1)).toBe('Second Avatar');
+    });
+    it('restores the last verified avatar and its local data after restart without starting monitoring', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const f = fixture();
+        const manager = {};
+        let starts = 0;
+        const worker = { start: async () => {}, stop: async () => {}, signIn: async () => ({ status: 'connected' as const, avatar: 'Full Avatar Name' }), request: fetch };
+        const backend = { loadInventory: async () => [], getInventoryManager: () => manager, start: async () => { starts++; }, stop: async () => {}, setInterval: async () => {}, requestRefresh: async () => {} };
+        const create = () => new StandaloneAccountController({ settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend,
+            setStream: async (avatar, value) => { f.streams.push([avatar, value]); }, onState: state => f.states.push(state) });
+        const first = create();
+        await first.initialize();
+        await first.signIn();
+        await first.stop();
+        f.streams.length = 0;
+        starts = 0;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await create().initialize();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(f.streams).toEqual([['Full Avatar Name', manager]]);
+        expect(f.states.at(-1)).toMatchObject({ status: 'signed-out', avatar: 'Full Avatar Name' });
+        expect(starts).toBe(0);
+    });
+    it('retains the saved avatar and stream on sign-out', async () => {
         // ARRANGE
         const f = fixture();
         const observed: string[] = [];
@@ -29,7 +93,7 @@ describe('standalone account controller', () => {
         // ACT
         await controller.signOut();
         // ASSERT
-        expect(observed.indexOf('state:signed-out:none')).toBeLessThan(observed.indexOf('stream:none'));
+        expect(observed).toEqual(['state:signed-out:Full Avatar']);
     });
 
     it('clears account state while sign-out waits for a slow backend to stop', async () => {
@@ -50,7 +114,7 @@ describe('standalone account controller', () => {
         await signingOut;
         // ASSERT
         expect(during.status).toBe('signed-out');
-        expect(during.avatar).toBeUndefined();
+        expect(during.avatar).toBe('Full Avatar');
         expect(during.nextRefreshAt).toBeUndefined();
     });
     it('starts the backend only after a verified login and selects its inventory manager', async () => {
@@ -85,7 +149,7 @@ describe('standalone account controller', () => {
         // ASSERT
         // ============================================================================
         expect(started).toBe(60);
-        expect(f.streams).toEqual([['Full Avatar Name', manager, viewSettings], [undefined, undefined, undefined]]);
+        expect(f.streams).toEqual([['Full Avatar Name', manager, viewSettings]]);
         expect(f.states.some(state => state.avatar === 'Full Avatar Name')).toBe(true);
         expect(f.states.at(-1).status).toBe('signed-out');
         expect(stopped).toBe(1);
@@ -185,7 +249,7 @@ describe('standalone account controller', () => {
         // ASSERT
         // ============================================================================
         expect(stopped).toBe(true);
-        expect(f.streams.at(-1)).toEqual([undefined, undefined]);
+        expect(f.streams.at(-1)?.[0]).toBe('Full Avatar Name');
         expect(f.states.at(-1).status).toBe('signed-out');
     });
 });
