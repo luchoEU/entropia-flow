@@ -1,6 +1,6 @@
 import type { Inventory } from '../../chrome-extension/src/common/state';
 import type IAlarmManager from '../../chrome-extension/src/chrome/IAlarmManager';
-import { AFTER_MANUAL_WAIT_SECONDS, NORMAL_WAIT_SECONDS as MIN_REFRESH_SECONDS, STRING_PLEASE_LOG_IN } from '../../chrome-extension/src/common/const';
+import { AFTER_MANUAL_WAIT_SECONDS, ERROR_425, NORMAL_WAIT_SECONDS as MIN_REFRESH_SECONDS, STRING_NOT_READY, STRING_PLEASE_LOG_IN } from '../../chrome-extension/src/common/const';
 
 type RefreshStatus = 'paused' | 'waiting' | 'refreshing' | 'connected' | 'error' | 'sign-in-required';
 
@@ -124,6 +124,10 @@ class StandaloneRefresh {
                 if (message === STRING_PLEASE_LOG_IN) {
                     this.running = false;
                     this.report('sign-in-required', message);
+                    return;
+                }
+                if (message === STRING_NOT_READY || message === ERROR_425) {
+                    this.report('error', message);
                     return;
                 }
                 this.nextAllowed = this.deps.now() + Math.max(this.intervalSeconds, inventory.waitSeconds ?? 0, manual ? AFTER_MANUAL_WAIT_SECONDS : 0) * 1000;

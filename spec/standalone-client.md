@@ -103,6 +103,8 @@ Do not assume session cookies alone are sufficient: verify the actual login, ini
 
 Persist the monitoring state and chosen interval. After a successful sign-in, start the initial inventory refresh immediately when no saved or in-memory wait applies; otherwise honor the existing deadline. The interval control must respect the extension's existing minimum wait and longer backoffs for rate limits or access blocks. Pausing stops automatic inventory refreshes; resuming follows those same timing rules. Settings show a live countdown only when a real next refresh is scheduled, including a retry after a temporary failure; hide it while paused, refreshing, signed out, authentication is required, or scheduling has failed.
 
+Use RefreshManager's inventory error handling and messages in standalone mode, including its retry decisions. Preserve standalone session and scheduling safeguards. Verify errors and recovery in both modes.
+
 Restrict persisted session data to the local user. Keep native application privileges and the authenticated account page separated; expose only the narrow communication needed for account monitoring. Credential and session handling follows the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials).
 
 ### Remembered sign-in credentials

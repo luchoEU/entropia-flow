@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { StandaloneRefresh } from './standaloneRefresh';
 import { StandaloneAlarm } from './standaloneAlarm';
-import { STRING_PLEASE_LOG_IN } from '../../chrome-extension/src/common/const';
+import { ERROR_425, STRING_PLEASE_LOG_IN } from '../../chrome-extension/src/common/const';
 import type { Inventory } from '../../chrome-extension/src/common/state';
 
 function fixture(initialDeadline: number | undefined = 60_000) {
@@ -177,6 +177,26 @@ describe('standalone inventory refresh', () => {
         // ASSERT
         // ============================================================================
         expect(events.at(-1)).toEqual({ status: 'sign-in-required', next: undefined });
+        await refresh.stop();
+    });
+
+    it('retains the access-blocked error without scheduling another refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const f = fixture(0);
+        const refresh = f.make(async () => ({ log: { class: 'error', message: ERROR_425 }, meta: { date: 1 }, waitSeconds: 31536000 }));
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await refresh.start(60);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(f.statuses.at(-1)).toBe('error');
+        expect(f.scheduled).toHaveLength(0);
         await refresh.stop();
     });
 

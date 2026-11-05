@@ -228,7 +228,7 @@ describe('default stream layouts', () => {
         expect(filtered.filteredVariableRows).toEqual([expect.objectContaining({ name: 'nested', value: '{"item":"Ore"}' })])
         expect(calculate('missing').filteredVariableRows).toEqual([])
     })
-    it('uses the same text styling for both hunting refresh labels', () => {
+    it('shows the status without variable refresh duration', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -246,9 +246,9 @@ describe('default stream layouts', () => {
         // ASSERT
         // ============================================================================
         expect(countdown?.textContent).toContain('Next refresh')
-        expect(duration?.textContent).toContain('Variable refresh')
-        expect(layout.cssTemplate).toContain('.message, .variable-refresh { font-size: 10px; }')
-        expect(layout.cssTemplate).toContain('.message, .variable-refresh { text-align: center; width: 100%; }')
+        expect(duration).toBeNull()
+        expect(layout.cssTemplate).toContain('.message { font-size: 10px; }')
+        expect(layout.cssTemplate).toContain('.message { text-align: center; width: 100%; }')
     })
     it('copies only referenced layout inputs and retains dynamic global access', () => {
         // ============================================================================

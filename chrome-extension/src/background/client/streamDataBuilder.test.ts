@@ -604,8 +604,6 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         await builder.tick()
         const duration = publish.mock.calls[0][0].layoutData.demo.__layoutRefreshDurationMs
-        const html = renderHtmlTemplate(huntLayout.htmlTemplate, { __layoutRefreshDurationMs: duration })
-        const unavailable = renderHtmlTemplate(huntLayout.htmlTemplate, {})
 
         // ============================================================================
         // ASSERT
@@ -613,8 +611,6 @@ describe('stream data builder temporal refresh', () => {
         expect(Number(duration)).toBeGreaterThanOrEqual(15)
         expect(samples.find(sample => sample.stage === 'builder.0')!.duration).toBeGreaterThanOrEqual(15)
         expect(duration).toMatch(/^\d+\.\d$/)
-        expect(html).toContain(`Variable refresh: ${duration} ms`)
-        expect(unavailable).toContain('Variable refresh: unavailable')
     })
     test.each(['standalone', 'extension'])('exposes raw Trader settings to calculations in %s mode', async (mode) => {
         // ============================================================================

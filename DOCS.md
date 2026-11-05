@@ -32,7 +32,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx](chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx) | Extension preview layout interaction coverage |
 | [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules and default inventory-change module |
 | [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
-| [spec/hunting-layout.md](spec/hunting-layout.md) | Hunting layout variable refresh duration |
+| [spec/hunting-layout.md](spec/hunting-layout.md) | Hunting layout calculation and presentation |
 | [chrome-extension/src/stream/huntingFormula.test.ts](chrome-extension/src/stream/huntingFormula.test.ts) | Hunting calculation compatibility across history boundaries |
 | [chrome-extension/src/stream/fixtures/huntingFormula.reference.txt](chrome-extension/src/stream/fixtures/huntingFormula.reference.txt) | Reference hunting calculation for compatibility tests |
 | [spec/stream-design-system.md](spec/stream-design-system.md) | Shared overlay design systems, palettes, and background selection |

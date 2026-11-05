@@ -1,13 +1,9 @@
 # Hunting Layout Specification
-**Status:** Final contract for hunting layout calculation and refresh duration. | **Version:** 3.1.2 | **Last modified:** 2026-11-04
+**Status:** Final contract for hunting layout calculation and presentation. | **Version:** 3.1.3 | **Last modified:** 2026-11-05
 
 ## Contract
 
-- Show how long the most recent hunting layout variable refresh took, in milliseconds, on all supported platforms.
-- Center the variable refresh duration and use the same text size as the next refresh countdown.
-- Update the duration after each completed variable refresh, even when the values are unchanged. Presentation-only updates do not change it.
-- Show an unavailable state until the first variable refresh completes.
-- Verify the duration reflects the completed refresh and works independently of inventory sign-in and refreshes.
+- Build the centered inventory status message from primitive inputs in the layout or a shared module, using RefreshManager's wording. Show a live countdown when scheduled and useful status or error text otherwise. Do not show variable refresh duration.
 - Aggregate hunting histories without repeated full scans. Preserve all calculated values, unavailable states, and last-kill and DPS behavior.
 - Compare results across representative and boundary cases and measure signed-in macOS performance.
 
