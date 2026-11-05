@@ -1,3 +1,5 @@
+const isRecord = (value: unknown): value is Record<string, any> => value !== null && typeof value === 'object' && !Array.isArray(value);
+
 function getDelta<T extends object>(source: T | undefined, final: T): Partial<T> {
     if (source === undefined)
         return final;
@@ -7,7 +9,7 @@ function getDelta<T extends object>(source: T | undefined, final: T): Partial<T>
         Object.entries(src).forEach(([k, v]) => {
             if (end[k] === undefined) {
                 res[k] = null;
-            } else if (!Array.isArray(v) && typeof v === 'object') {
+            } else if (isRecord(v) && isRecord(end[k])) {
                 const obj = f(v, end[k]);
                 if (obj !== undefined)
                     res[k] = obj;
@@ -32,7 +34,7 @@ function applyDelta<T extends object>(source: T | undefined, delta: Partial<T>):
         Object.entries(dif).forEach(([k, v]) => {
             if (v === null)
                 delete res[k]
-            else if (res[k] === undefined || Array.isArray(v) || typeof v !== 'object')
+            else if (!isRecord(res[k]) || !isRecord(v))
                 res[k] = v
             else if (src[k] !== v) {
                 res[k] = f(src[k], v)

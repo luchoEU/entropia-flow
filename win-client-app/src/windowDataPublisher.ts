@@ -1,6 +1,11 @@
 import { STORE_VER } from './const';
 import { interpolate } from './utils';
 
+/** Stream publications are complete snapshots; nested values absent from one are gone. */
+function receiveStreamSnapshot<T extends object>(current: T, snapshot: Partial<T>): T {
+    return { ...current, ...snapshot };
+}
+
 /** Publish each channel's data and version in order, without blocking other channels. */
 class WindowDataPublisher {
     private readonly pending = new Map<string, Promise<void>>();
@@ -17,4 +22,4 @@ class WindowDataPublisher {
         return current;
     }
 }
-export { WindowDataPublisher };
+export { WindowDataPublisher, receiveStreamSnapshot };

@@ -4,6 +4,27 @@ export type LayoutStreamAction = { type: string; name: string; value?: string; u
 type ActionOptions = { valueState?: string; unitState?: string; guardState?: string; clearState?: string }
 const pending = new WeakMap<HTMLElement, Map<string, unknown>>()
 const revisions = new WeakMap<HTMLElement, Map<string, number>>()
+const overflowObservers = new WeakMap<HTMLElement, ResizeObserver>()
+
+/** Layouts can opt any single-line preview into overflow-dependent controls. */
+export function updateLayoutOverflow(root: HTMLElement): void {
+    root.querySelectorAll<HTMLElement>('[data-overflow-control]').forEach(container => {
+        const text = container.querySelector<HTMLElement>('[data-overflow-text]')
+        const button = container.querySelector<HTMLElement>('[data-overflow-button]')
+        if (!text || !button) return
+        button.hidden = true
+        button.hidden = container.dataset.overflowTruncated !== 'true' && text.scrollWidth <= text.clientWidth
+    })
+}
+
+export function observeLayoutOverflow(root: HTMLElement): void {
+    overflowObservers.get(root)?.disconnect()
+    updateLayoutOverflow(root)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => updateLayoutOverflow(root))
+    root.querySelectorAll<HTMLElement>('[data-overflow-control]').forEach(element => observer.observe(element))
+    overflowObservers.set(root, observer)
+}
 
 function remember(root: HTMLElement, key: string, value: unknown): void {
     let state = pending.get(root); if (!state) { state = new Map(); pending.set(root, state) }

@@ -1,7 +1,27 @@
 import { describe, expect, it } from 'bun:test';
-import { WindowDataPublisher } from './windowDataPublisher';
+import { WindowDataPublisher, receiveStreamSnapshot } from './windowDataPublisher';
+import { applyDelta } from '../../chrome-extension/src/stream/delta';
 
 describe('window data publication', () => {
+    it('replaces previous layout data when a complete snapshot clears a value', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const expanded = { layoutData: { window: { expandedValue: { value: 'full' }, search: 'ore' } } };
+        const back = { layoutData: { window: { search: 'ore' } } };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const incorrectlyMerged = applyDelta(expanded, back);
+        const received = receiveStreamSnapshot(expanded, back);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(incorrectlyMerged.layoutData.window.expandedValue).toEqual({ value: 'full' });
+        expect(received.layoutData).toEqual(back.layoutData);
+    });
     it('reproduces how overlapping startup writes can replace real layouts with an old empty stream', async () => {
         // ============================================================================
         // ARRANGE

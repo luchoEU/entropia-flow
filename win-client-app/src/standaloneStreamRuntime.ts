@@ -12,6 +12,19 @@ import { recordLayoutTiming, LogEventTiming, type LogTimingEvent } from './layou
 import type { CountdownState } from './accountRefreshCountdown';
 type StandaloneAccountStatus = CountdownState & { message?: string };
 
+/** Classify failures without persisting arbitrary error messages or user data. */
+function streamFailureDiagnostic(error: unknown): string {
+    const name = error instanceof Error && ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError'].includes(error.name) ? error.name : 'Error';
+    const message = error instanceof Error ? error.message : '';
+    const cause = /circular|cyclic/i.test(message) ? 'circular data'
+        : /maximum call stack|recursion|stack overflow/i.test(message) ? 'stack overflow'
+        : /quota|storage full/i.test(message) ? 'storage limit'
+        : /out of memory|allocation failed/i.test(message) ? 'memory limit'
+        : /clone|serializ/i.test(message) ? 'data serialization'
+        : 'unclassified';
+    return `${name}: ${cause}`;
+}
+
 interface StreamPublisher {
     initialize(): Promise<void>;
     setAccountState?(state: StandaloneAccountStatus): void;
@@ -91,7 +104,7 @@ class StandaloneStreamRuntime {
         private readonly generateDesign?: GenerateDesign,
         private readonly viewSettings?: unknown,
         private readonly onStage?: (stage: string) => void,
-        private readonly onFailure?: (stage: string) => void,
+        private readonly onFailure?: (stage: string, diagnostic?: string) => void,
         private readonly onOperation?: (stage: string, event: string, index: number) => void,
         private readonly answerLayoutQuestion?: (id: string, layout: StreamSavedLayout, question: string, signal: AbortSignal) => Promise<string>,
     ) {}
@@ -414,7 +427,7 @@ class StandaloneStreamRuntime {
         })();
         this.tickPending = pending;
         try { await pending; }
-        catch (error) { if (!this.active) return; console.error('Standalone stream update failed', error); if (propagateFailure) throw error; this.onFailure?.('Stream calculation failed'); }
+        catch (error) { if (!this.active) return; console.error('Standalone stream update failed', error); if (propagateFailure) throw error; this.onFailure?.('Stream calculation failed', streamFailureDiagnostic(error)); }
         finally { if (this.tickPending === pending) this.tickPending = undefined; }
     }
 
@@ -438,4 +451,4 @@ class StandaloneStreamRuntime {
     }
 }
 
-export { StandaloneStreamRuntime, loadStreamLibrary };
+export { StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic };

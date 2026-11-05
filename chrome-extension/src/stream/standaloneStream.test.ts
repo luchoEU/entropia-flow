@@ -392,6 +392,45 @@ describe('standalone stream publisher', () => {
         expect(sent[0].layouts['entropiaflow.default']).toBeDefined()
         expect(sent[0].favorites.hunter).toEqual(['entropiaflow.default'])
     })
+    it('continues publishing when a Variables overlay refreshes and expands a value', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+        let latest: any
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '/logo.svg', async delta => { latest = applyDelta(latest, delta) })
+        await stream.initialize()
+        await stream.registerOverlay('variables-window', 'entropiaflow.variables')
+        stream.setUsedLayouts(['entropiaflow.variables'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        await stream.changeOverlayState('variables-window', 'variablesSearch', 'avatar')
+        await stream.tick()
+        await stream.changeOverlayState('variables-window', 'variablesExpanded', 'v:avatar')
+        await stream.tick()
+        const expanded = latest.layoutData['overlay:variables-window']
+        const template = createInitialStreamState().layouts['entropiaflow.variables'].htmlTemplate!
+        const expandedHtml = renderHtmlTemplate(template, expanded)
+        await stream.changeOverlayState('variables-window', 'variablesExpanded', '')
+        await stream.tick()
+        const collapsedHtml = renderHtmlTemplate(template, latest.layoutData['overlay:variables-window'])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(latest.layoutData['overlay:variables-window'].__definitionId).toBe('entropiaflow.variables')
+        expect(stream.overviewData('entropiaflow.variables', 'variables-window')).toBeDefined()
+        expect(expandedHtml).toContain('>Back</button>')
+        expect(collapsedHtml).toContain('Search variables')
+        expect(collapsedHtml).not.toContain('>Back</button>')
+    })
+
     it('provides live Variables rows to a cloned overview without opening its overlay', async () => {
         // ============================================================================
         // ARRANGE
@@ -419,7 +458,7 @@ describe('standalone stream publisher', () => {
         expect(clone?.variableRows).toEqual(source?.variableRows)
         expect(clone?.variableRows.length).toBeGreaterThan(0)
         expect(source?.filteredVariableRows.map(({ name, value }: any) => ({ name, value }))).toEqual(source?.variableRows)
-        expect(source?.filteredVariableRows.every((row: any) => row.source && row.schema && row.description)).toBe(true)
+        expect(source?.filteredVariableRows.every((row: any) => row.source && row.schema && typeof row.description === 'string')).toBe(true)
         expect(clone?.filteredVariableRows).toEqual(source?.filteredVariableRows)
     })
 

@@ -1,6 +1,44 @@
 import { getDelta, applyDelta } from "./delta"
 
 describe('formula parser', () => {
+    test('handles the Variables layout expanded value across stream updates', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const closed = { layoutData: { variables: { expandedValue: null, count: 1 } } }
+        const updated = { layoutData: { variables: { expandedValue: null, count: 2 } } }
+        const open = { layoutData: { variables: { expandedValue: { name: 'sample', value: 'full' }, count: 2 } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const refresh = getDelta(closed, updated)
+        const expand = getDelta(updated, open)
+        const collapse = getDelta(open, updated)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(refresh).toEqual({ layoutData: { variables: { count: 2 } } })
+        expect(applyDelta(updated, expand)).toEqual(open)
+        expect(collapse).toEqual({ layoutData: { variables: { expandedValue: null } } })
+    })
+    test('replaces values when their structured type changes', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = { value: { previous: 1 } } as any
+        const array = { value: ['new'] } as any
+        const nested = { value: { next: { count: 2 } } } as any
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const asArray = applyDelta(original, getDelta(original, array))
+        const asObject = applyDelta({ value: null } as any, getDelta({ value: null } as any, nested))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(asArray).toEqual(array)
+        expect(asObject).toEqual(nested)
+    })
     test('basic', async () => {
         expect(getDelta({t: 1}, {t: 2})).toEqual({t: 2})
     })

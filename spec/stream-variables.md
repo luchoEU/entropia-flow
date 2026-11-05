@@ -10,14 +10,15 @@
 - Preserve user-authored definitions and edits. Supported legacy layouts remain usable without silently rewriting their source.
 - `traderSource` supplies the active mode's saved Trader favorites, options and hidden criteria. `traderItemMetadata` supplies raw item metadata, and `inventorySourceError` and `traderSourceError` identify unavailable inputs. These inputs are available to shared modules and layouts independently of inventory availability.
 - The Variables layout receives common data as `streamVariables` and source and description metadata as `streamVariableMetadata`; legacy copies also retain `variableRows`. Do not replace user-defined values with these built-in inputs.
-- The Variables layout shows Source, Name, Value, Schema, and Description for each variable. Schema describes the variable's type or structure; identify unavailable metadata rather than inventing it. Search applies to the displayed fields.
+- Variables shows Source, Name, Value, Schema, and Description. Leave unavailable descriptions empty, and show object schemas as `{ field: type }`. Search covers all displayed fields.
 - The Variables layout reflows to use the available overlay width and height when resized, with scrolling for overflow. Preserve the search and scroll position during updates and resizing.
-- Columns are resizable. Values appear on one line with an ellipsis when they overflow and provide an expand button that displays the complete value using the full overlay window, with a way to return to the table. Keep column widths and the selected value independent per overlay.
+- Columns are resizable. Value and Schema show the beginning of their content on one line, with an ellipsis and expand button only when it overflows. Long content retains a readable beginning. Update overflow controls on resize. Expanded content fills the window; format JSON with indentation and syntax colors. Back restores the table, search, scroll position, and column widths. Each overlay has independent state.
 
 ## Acceptance coverage
 
 - Verify raw inputs and availability, module and layout calculations, layout-authored presentation, and actions in both client modes.
 - Verify independent overlay state, editable clones, export and import, and existing user-owned and legacy layouts.
+- Verify previews and overflow-dependent expansion for Value and Schema, formatted and syntax-highlighted JSON, and returning to the table during stream updates and resizing.
 
 ## Related specs
 

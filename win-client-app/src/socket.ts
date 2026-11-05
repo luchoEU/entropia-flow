@@ -15,7 +15,7 @@ import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { createDesignGenerator } from './standaloneDesignGemini';
 import { createLayoutGenerator, answerLayoutQuestion } from './standaloneLayoutGemini';
-import { StandaloneStreamRuntime, loadStreamLibrary } from './standaloneStreamRuntime';
+import { StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
 import { dispatchMacMenuCommand, macSession, selectWindowMessages, validMenuSession, validOverviewRequest } from './macMenu';
@@ -92,7 +92,8 @@ const streamStartup = new StreamStartup((stage, failed) => {
     }
 });
 
-function streamFailed(stage: string): void {
+function streamFailed(stage: string, diagnostic?: string): void {
+    if (diagnostic) void Neutralino.debug.log(`Standalone stream failure cause: ${diagnostic}`).catch(() => {});
     flushStreamOperations();
     streamStartup.dispose();
     ++streamGeneration;
@@ -143,7 +144,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         },
         viewSettings,
         stage => { if (generation === streamGeneration) streamStartup.stage(attempt, stage, stage !== 'Calculating and publishing stream data'); },
-        stage => { if (generation === streamGeneration) streamFailed(stage); },
+        (stage, diagnostic) => { if (generation === streamGeneration) streamFailed(stage, diagnostic); },
         (stage, event, index) => { if (generation === streamGeneration) recordStreamOperation(stage, event, index); },
         async (layoutId, layout, question, signal) => {
             const settings = await readClientSettings();
@@ -158,7 +159,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
     try { await stream.start(); }
     catch (error) {
         console.error('Standalone stream could not start', error);
-        if (generation === streamGeneration) streamFailed(`${_settingsData.streamStage ?? 'Stream initialization'} failed`);
+        if (generation === streamGeneration) streamFailed(`${_settingsData.streamStage ?? 'Stream initialization'} failed`, streamFailureDiagnostic(error));
         return;
     }
     if (exiting || generation !== streamGeneration) { await stream.stop(); return; }

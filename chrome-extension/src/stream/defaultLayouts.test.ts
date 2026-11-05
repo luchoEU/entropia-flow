@@ -7,6 +7,56 @@ import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
 
 describe('default stream layouts', () => {
+    it('keeps long value previews bounded while retaining the complete expanded value', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.variables']
+        const long = 'initial value '.repeat(10000)
+        const calculate = (expanded: string) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { streamVariables: { item: long }, variablesExpanded: expanded }).map(v => [v.name, v.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const row = (calculate('').filteredVariableRows as any[])[0]
+        const expanded = calculate('v:item').expandedValue as any
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(row.valuePreview.length).toBeLessThan(1000)
+        expect(row.valuePreview).toMatch(/^initial value /)
+        expect(row.valueTruncated).toBe(true)
+        expect(expanded.value).toBe(long)
+    })
+    it('shows object schemas and expands formatted, colored content', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.variables']
+        const source = { sample: { count: 3, label: '<ore>' }, jsonText: '{"count":3}', incomplete: '{unfinished', large: { text: 'a'.repeat(1500) } }
+        const calculate = (state: string) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { streamVariables: source, variablesExpanded: state }).map(v => [v.name, v.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const table = calculate('')
+        const value = renderHtmlTemplate(layout.htmlTemplate!, calculate('v:sample'))
+        const schemaView = renderHtmlTemplate(layout.htmlTemplate!, calculate('s:sample'))
+        const jsonText = renderHtmlTemplate(layout.htmlTemplate!, calculate('v:jsonText'))
+        const incomplete = renderHtmlTemplate(layout.htmlTemplate!, calculate('v:incomplete'))
+        const large = renderHtmlTemplate(layout.htmlTemplate!, calculate('v:large'))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((table.filteredVariableRows as any[]).find(row => row.name === 'sample')).toMatchObject({ schema: '{ count: number, label: string }', description: '' })
+        expect(value).toContain('&lt;ore&gt;')
+        expect(value).toContain('json-string')
+        expect(value).toContain('\n  ')
+        expect(schemaView).toContain('count')
+        expect(schemaView).toContain('number')
+        expect(schemaView).toContain('json-key')
+        expect(jsonText).toContain('\n  ')
+        expect(incomplete).toContain('{unfinished')
+        expect(large).toContain('a'.repeat(1500))
+    })
     it('displays a selected complete value in a full-window view', () => {
         // ============================================================================
         // ARRANGE

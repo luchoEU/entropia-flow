@@ -5,7 +5,7 @@ import { createInitialStreamState } from '../../chrome-extension/src/stream/defa
 import { executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
 
 const puppeteer = require('../../chrome-extension/node_modules/puppeteer');
-const bundle = resolve(import.meta.dir, '../resources/stream/clientStream.js');
+const bundle = resolve(import.meta.dir, '../../chrome-extension/dist.win/clientStream.js');
 let available = false;
 try { available = existsSync(puppeteer.executablePath()) && existsSync(bundle); } catch { /* Browser is optional. */ }
 
@@ -23,13 +23,17 @@ describe('layout scrolling', () => {
                 : { status: 200, contentType: 'text/html', body: '<div id="stream"></div><script src="/clientStream.js"></script>' }));
             await page.goto('http://layout.test/');
             const layout = createInitialStreamState().layouts['entropiaflow.variables'];
-            const value = 'A long value\nwith another line';
-            const calculate = (state: Record<string, string>) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { streamVariables: { sample: value }, ...state }).map(item => [item.name, item.value]));
+            const value = 'A long value with another line '.repeat(30);
+            const calculate = (state: Record<string, string>) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { streamVariables: { sample: value, short: 'ok', details: { longFieldName: 1, anotherField: 'ore' } }, ...state }).map(item => [item.name, item.value]));
             const data = calculate({});
             await page.evaluate(async ({ layout, data }: any) => {
                 (window as any).actions = [];
                 await (window as any).ClientStream.render({ viewId: 'variables', layout, data }, (action: string) => (window as any).actions.push(action), 1, { width: 1, height: 1 }, undefined, { width: 900, height: 600 });
             }, { layout, data });
+            await page.waitForFunction(() => !(document.querySelector('[aria-label="Expand value of sample"]') as HTMLButtonElement).hidden);
+            const preview = await page.$eval('[aria-label="Expand value of sample"]', (button: HTMLElement) => { const node = button.parentElement!.querySelector<HTMLElement>('[data-overflow-text]')!; return { width: node.clientWidth, text: node.textContent }; });
+            const shortInfo = await page.$eval('[aria-label="Expand value of short"]', (node: HTMLButtonElement) => { const t = node.parentElement!.querySelector<HTMLElement>('[data-overflow-text]')!; return { hidden: node.hidden, width: t.clientWidth, scroll: t.scrollWidth }; });
+            const schemaVisible = await page.$eval('[aria-label="Expand schema of details"]', (node: HTMLButtonElement) => !node.hidden);
             // ============================================================================
             // ACT
             // ============================================================================
@@ -54,6 +58,10 @@ describe('layout scrolling', () => {
             // ============================================================================
             expect(actions.some((action: string) => action.startsWith('set-input:') && JSON.parse(action.slice(10)).key === 'variablesWidthValue')).toBe(true);
             expect(restoredWidth).toBeGreaterThan(originalWidth + 30);
+            expect(preview.width).toBeGreaterThan(10);
+            expect(preview.text).toStartWith('A long value');
+            expect(shortInfo).toMatchObject({ hidden: true });
+            expect(schemaVisible).toBe(true);
             expect(actions).toContain('set-input:' + JSON.stringify({ key: 'variablesExpanded', value: 'v:sample' }));
             expect(await page.$eval('.variables-expanded pre', (node: Element) => node.textContent)).toBe(value);
             expect(await page.$('[data-state-key="variablesExpanded"]')).not.toBeNull();

@@ -11,6 +11,27 @@ mock.module('../../chrome-extension/src/stream/backgroundGetLogo', () => ({ getL
 const { createStandaloneStream } = await import('../../chrome-extension/src/stream/standaloneStream');
 
 describe('standalone stream runtime', () => {
+    it('reports a sanitized cause when a later calculation fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let calls = 0;
+        const failures: unknown[][] = [];
+        const publisher = { initialize: async () => {}, tick: async () => { if (++calls > 1) throw new TypeError('Converting circular structure to JSON: private value'); return true; } };
+        const api = { loadStream: async () => ({ layouts: {} }) } as any;
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api, {} as any, async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, (...args) => failures.push(args));
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await (runtime as any).tick();
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(failures).toEqual([['Stream calculation failed', 'TypeError: circular data']]);
+        expect(JSON.stringify(failures)).not.toContain('private value');
+    });
     it('finishes an in-flight calculation and combines events into one subsequent calculation', async () => {
         // ARRANGE
         let release!: () => void;

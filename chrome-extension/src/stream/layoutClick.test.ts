@@ -1,4 +1,33 @@
-import { bindLayoutClick, restoreReplacementFocus } from './layoutClick'
+import { bindLayoutClick, restoreReplacementFocus, updateLayoutOverflow } from './layoutClick'
+
+it('shows an overflow control only when its text does not fit', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<div data-overflow-control><span data-overflow-text>Some content</span><button data-overflow-button hidden>Expand</button></div>'
+    const text = root.querySelector<HTMLElement>('[data-overflow-text]')!
+    const button = root.querySelector<HTMLButtonElement>('button')!
+    let available = 80
+    Object.defineProperty(text, 'clientWidth', { get: () => available })
+    Object.defineProperty(text, 'scrollWidth', { get: () => 100 })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    updateLayoutOverflow(root)
+    const overflowing = !button.hidden
+    available = 120
+    updateLayoutOverflow(root)
+    const fits = button.hidden
+    root.firstElementChild!.setAttribute('data-overflow-truncated', 'true')
+    updateLayoutOverflow(root)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(overflowing).toBe(true)
+    expect(fits).toBe(true)
+    expect(button.hidden).toBe(false)
+})
 
 it('resizes a column with the keyboard and stores the width as overlay state', () => {
     // ============================================================================

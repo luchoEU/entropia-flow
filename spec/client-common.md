@@ -11,6 +11,8 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Show account state and appropriate sign-in, sign-out, refresh, pause, and retry controls. Confirm authentication and identify the full avatar name before selecting account-specific data. Isolate each avatar's inventory and history; do not select an account using a partial name.
 - Refresh inventory and balance through the verified account session using shared parsing, scheduling, rate-limit, and backoff behavior. Preserve the last valid snapshot on transient failure or unexpected data; report stale, missing, or expired state rather than presenting it as a current empty inventory. Sign-out stops authenticated monitoring and clears the account session while retaining local inventory and settings unless explicitly cleared.
 - Present standalone data through shared layouts and overlays. Use the same shared calculation, storage, and game-log behavior where applicable, with platform adapters for operating-system services. Preserve stored data through supported updates and report failures without claiming success.
+- Stream calculations remain available as layouts update. Record the cause of failures without credentials or live data, and allow retry.
+- Overlay windows display each complete stream snapshot, including removal of values no longer present.
 
 ## Standalone stream readiness
 

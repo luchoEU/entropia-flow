@@ -26,6 +26,7 @@ import { closeEditorWindow } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
+import { receiveStreamSnapshot } from './windowDataPublisher';
 
 /// Menu ///
 
@@ -648,8 +649,8 @@ function _reRenderMenu() {
     render({ layoutId: isDesignManagerLayout(_layoutId) ? _layoutId : MENU_LAYOUT_ID, minimized: _minimized })
 }
 
-function receive(delta: any) {
-    _lastData = applyDelta(_lastData, delta);
+function receive(delta: any, snapshot = false) {
+    _lastData = snapshot ? receiveStreamSnapshot(_lastData, delta) : applyDelta(_lastData, delta);
     if (!_lastData.layoutData) _lastData.layoutData = {};
     const instance = overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId);
     if (instance?.__backgroundType === _desiredBackgrounds.get(_layoutId)) _desiredBackgrounds.delete(_layoutId);
@@ -984,8 +985,8 @@ function streamChanged(payload: any) {
         void renderWaiting();
         return;
     }
-    if (payload.layouts) _lastData.layouts = replaceRemoteLayouts(_lastData.layouts, payload.layouts);
-    receive(payload);
+    if (payload.layouts) payload = { ...payload, layouts: replaceRemoteLayouts(_lastData.layouts, payload.layouts) };
+    receive(payload, true);
     if (payload.layouts) {
         const previous = _layoutId;
         _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);

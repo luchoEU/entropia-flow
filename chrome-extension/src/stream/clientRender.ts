@@ -7,7 +7,7 @@ import { toCamelCase } from '../common/css'
 import { captureRefinedCalculatorFocus, fitRefinedCalculatorViewport, restoreRefinedCalculatorFocus, setupRefinedCalculator } from './refinedCalculator'
 import { captureLayoutSearch, restoreLayoutSearch, setupLayoutSearch } from './layoutSearch'
 import { saveScrollPositions, restoreScrollPositions } from './scroll'
-import { bindLayoutClick, layoutStateRevision, pendingLayoutValue, resetPendingLayoutState, restoreReplacementFocus } from './layoutClick'
+import { bindLayoutClick, layoutStateRevision, pendingLayoutValue, resetPendingLayoutState, restoreReplacementFocus, observeLayoutOverflow } from './layoutClick'
 import { renderHunterItems } from './hunterItemsView'
 import { renderTraderAuction } from './traderAuctionView'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
@@ -118,6 +118,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
 
         restoreLayoutSearch(streamElement, searchState);
         setupLayoutSearch(streamElement);
+        observeLayoutOverflow(streamElement);
         if (previousRoot === streamElement && previousView === view) restoreReplacementFocus(streamElement, focused);
         const hunterRoot = streamElement.querySelector<HTMLElement>('[data-hunter-items]');
         if (hunterRoot && single.viewId && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, hunterAction, value => dispatchOnClick(`set:hunterItemsState=${value}`));
