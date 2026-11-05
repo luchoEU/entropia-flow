@@ -2,7 +2,7 @@
 
 const PREFIX_LAYOUT_ID = 'entropiaflow.client.';
 const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
-const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, ...['default', 'hunt', 'loot', 'globals', 'skills', 'inventory', 'variables', 'refined', 'history', 'design-systems'].map(id => `entropiaflow.${id}`)]);
+const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, ...['default', 'hunt', 'loot', 'globals', 'skills', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds'].map(id => `entropiaflow.${id}`)]);
 
 export const MENU_LAYOUT_ID = PREFIX_LAYOUT_ID + 'menu';
 export const DESIGN_LAYOUT_ID = 'entropiaflow.design-systems';

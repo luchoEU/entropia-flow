@@ -38,9 +38,16 @@ Quick-reference index of all documentation files in the project.
 | [spec/variables-layout.md](spec/variables-layout.md) | Variables layout filtering and cloning |
 | [spec/refined-layout.md](spec/refined-layout.md) | Refined calculator editing and refresh behavior |
 | [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Layout Definition built-in layout behavior |
+| [spec/backgrounds-layout.md](spec/backgrounds-layout.md) | Backgrounds built-in layout behavior |
+| [chrome-extension/src/stream/backgroundsLayout.ts](chrome-extension/src/stream/backgroundsLayout.ts) | Built-in Backgrounds layout definition |
+| [chrome-extension/src/stream/background.test.ts](chrome-extension/src/stream/background.test.ts) | Overlay and nested background preview rendering coverage |
+| [win-client-app/src/backgroundsLayout.ts](win-client-app/src/backgroundsLayout.ts) | Background preview and overlay selection controls |
+| [win-client-app/src/backgroundsLayout.test.ts](win-client-app/src/backgroundsLayout.test.ts) | Background layout installation and overlay targeting coverage |
 | [chrome-extension/src/stream/huntingFormula.test.ts](chrome-extension/src/stream/huntingFormula.test.ts) | Hunting calculation compatibility across history boundaries |
 | [chrome-extension/src/stream/fixtures/huntingFormula.reference.txt](chrome-extension/src/stream/fixtures/huntingFormula.reference.txt) | Reference hunting calculation for compatibility tests |
 | [spec/stream-design-system.md](spec/stream-design-system.md) | Shared overlay design systems, palettes, and background selection |
+| [win-client-app/src/backgroundFavorites.ts](win-client-app/src/backgroundFavorites.ts) | Shared background favorite persistence and change observation |
+| [win-client-app/src/backgroundFavorites.test.ts](win-client-app/src/backgroundFavorites.test.ts) | Background favorite persistence and ordering coverage |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/client-hunter-items.md](spec/client-hunter-items.md) | Client layout matching the Hunter Items section |
 | [spec/client-trader-auction.md](spec/client-trader-auction.md) | Client layout matching the Trader auction and favorites section |

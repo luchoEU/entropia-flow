@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
-import { setupWindowBackgroundControls } from "./windowBackgroundControls";
+import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
 
 function createMockElement() {
     const listeners = new Map<string, ((event?: any) => void)[]>();
@@ -37,6 +37,29 @@ describe('window background controls', () => {
         // ============================================================================
         expect(icon).toContain('width="128" height="128" viewBox="0 0 128 128"');
         expect(scale * strokeWidth).toBeCloseTo(13, 5);
+    });
+
+    it('hides the next background control only for one favorite', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const button = { hidden: false } as HTMLElement;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        updateBackgroundControlVisibility(button, [1]);
+        const oneFavorite = button.hidden;
+        updateBackgroundControlVisibility(button, []);
+        const noFavorites = button.hidden;
+        updateBackgroundControlVisibility(button, [1, 3]);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(oneFavorite).toBe(true);
+        expect(noFavorites).toBe(false);
+        expect(button.hidden).toBe(false);
     });
 
     it('should invoke the next background action when clicked', () => {

@@ -1,8 +1,31 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { focusOverviewFromToolbar, overviewControlState, openCurrentOverview, overviewOpenMessage } from './overviewControl';
+import { focusOverviewFromToolbar, overviewControlState, openCurrentOverview, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 
 describe('overlay overview control', () => {
+    it('opens the chooser for the clicked overlay and stops the drag event', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const events: Record<string, EventListenerOrEventListenerObject> = {};
+        const button = { addEventListener: (type: string, listener: EventListenerOrEventListenerObject) => { events[type] = listener; } } as unknown as HTMLElement;
+        const overlays = ['hunter', 'trader'];
+        let stopped = false;
+        setupLayoutChooserControl(button, () => { overlays[0] = 'chooser'; });
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        (events.pointerdown as EventListener)({ stopPropagation: () => { stopped = true; } } as unknown as Event);
+        (events.click as EventListener)({ stopPropagation: () => {} } as unknown as Event);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stopped).toBe(true);
+        expect(overlays).toEqual(['chooser', 'trader']);
+    });
+
     it('keeps the overview icon outline and facial details at their specified sizes', () => {
         // ============================================================================
         // ARRANGE

@@ -1,5 +1,5 @@
 # Overlay Design System Specification
-**Status:** Contract for generated design-system overviews and their use by layouts. | **Version:** 3.0.1 | **Last modified:** 2026-11-03
+**Status:** Contract for generated design-system overviews and their use by layouts. | **Version:** 3.1.0 | **Last modified:** 2026-11-05
 
 ## Purpose and scope
 
@@ -8,6 +8,12 @@ Overlay design systems are independent, shareable entities, separate from layout
 Each overlay owns its background. The selected design system automatically selects the appropriate palette for each overlay from its background information; users do not select palettes manually. Definition windows associated with an overlay use its automatically selected palette; other editor and management surfaces use the system default. Changing a system or background refreshes the applicable visible surfaces without altering their content, histories, state, or other overlays’ backgrounds. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
 
 The standalone chooser includes **Design systems** as a built-in layout authored by Entropia Flow. It appears and opens through the same layout selection, search, role, favorite, navigation, and restoration behavior as other built-in layouts. Selecting it displays the design-system manager in that overlay; the chooser has no separate design-system shortcut. Its management behavior is specified in [Overlay design systems](stream-design-system.md). Opening or switching this layout preserves other overlays and existing design-system data. Verify selection, search, favorites, switching away and back, restoration, and independent overlays alongside the manager's actions.
+
+## Background selection
+
+- Background favorites persist across sessions and are shared across overlays. Changing a favorite does not change an overlay's current background.
+- **Next background** cycles through favorites in catalog order, or all backgrounds when none are favorited. Wrap at the end; if the current background is outside the cycle, select its first entry. Hide the button when exactly one background is favorited.
+- Verify favorite persistence, cycling and button visibility with zero, one, and multiple favorites, and independent open overlays in both desktop client modes.
 
 ## Design-system fields
 

@@ -650,6 +650,42 @@ describe('layout menu rendering', () => {
         }
     });
 
+    it('preserves the mounted background browser through redraws', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>', { url: 'http://localhost' });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement', 'localStorage'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const view = { viewId: 'entropiaflow.backgrounds', data: {}, layout: { htmlTemplate: '<section data-background-browser><p>Loading</p></section>', cssTemplate: '' } } as any;
+            await render(view, () => {});
+            const root = document.querySelector('[data-background-browser]')!;
+            root.innerHTML = '<select><option>First</option><option>Second</option></select><div class="background-grid"></div>';
+            const select = root.querySelector('select')!;
+            select.value = 'Second';
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await render(view, () => {});
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(document.querySelector('select')).toBe(select);
+            expect(select.value).toBe('Second');
+            expect(document.querySelector('.background-grid')).not.toBeNull();
+        } finally {
+            for (const [name, value] of previous) { if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
+
     it('preserves calculator editing through redraws without focusing a different layout', async () => {
         // ============================================================================
         // ARRANGE
@@ -788,7 +824,7 @@ describe('layout menu rendering', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(results).toEqual(Array(12).fill(true));
+            expect(results).toEqual(Array(13).fill(true));
         } finally {
             for (const name of names) { const value = previous.get(name); if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
             globalThis.requestAnimationFrame = previousAnimationFrame;

@@ -30,6 +30,23 @@ describe('window background state', () => {
         expect(fromUnknown).toBe(0);
     });
 
+    it('cycles favorites in catalog order and falls back to all backgrounds', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const favorites = [7, 1, 3];
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const results = [nextBackgroundType(1, favorites), nextBackgroundType(7, favorites), nextBackgroundType(2, favorites), nextBackgroundType(1, [])];
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results).toEqual([3, 1, 1, 2]);
+    });
+
     it('should keep a pending background change when stale state is received', () => {
         // ============================================================================
         // ARRANGE

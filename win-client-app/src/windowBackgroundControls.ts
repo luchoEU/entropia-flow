@@ -8,6 +8,11 @@ function setupWindowBackgroundControls(
     });
 }
 
+function updateBackgroundControlVisibility(backgroundButton: HTMLElement | null, favorites: readonly number[]): void {
+    if (backgroundButton) backgroundButton.hidden = favorites.length === 1;
+}
+
 export {
+    updateBackgroundControlVisibility,
     setupWindowBackgroundControls,
 };

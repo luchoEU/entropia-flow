@@ -1,9 +1,11 @@
+import { BACKGROUNDS_LAYOUT_ID, mountBackgroundsLayout } from './backgroundsLayout';
+import { watchBackgroundFavorites } from './backgroundFavorites';
 import { sendHunterItemAction } from './hunterItemActionBridge';
 import { saveRefinedMarkup } from './refinedMarkupBridge';
 import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
 import { buildClientTheme, paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
-import { render as clientRender, applyDelta } from "clientStream";
+import { render as clientRender, applyDelta, loadBackground } from "clientStream";
 import { liveStatusData } from './accountRefreshCountdown';
 import type { StandaloneAccountStatus } from '../../chrome-extension/src/stream/accountRefreshCountdown';
 import { StreamRenderSingle } from "../resources/stream/stream/data";
@@ -17,14 +19,14 @@ import { WindowData } from "./windows";
 import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, startManagementSession } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
-import { setupWindowBackgroundControls } from "./windowBackgroundControls";
+import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
 import { nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
 import { recordLayoutTiming } from './layoutTiming';
 import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, type OverlayGeometry } from './overlayLifecycle';
-import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage } from './overviewControl';
+import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
 import { receiveStreamSnapshot } from './windowDataPublisher';
 import { requestOverlayGeometry, requestOverlayInstance } from './overlayInstanceBridge';
@@ -566,6 +568,8 @@ const nextButton = document.getElementById('entropia-flow-client-next');
 const overviewButton = document.getElementById('entropia-flow-client-overview') as HTMLButtonElement | null;
 const backgroundButton = document.getElementById('entropia-flow-client-background');
 const closeButton = document.getElementById('entropia-flow-client-close');
+let backgroundFavorites: number[] = [];
+let stopBackgroundFavoritesWatch: (() => void) | undefined;
 let displayedLayoutId = '';
 let overviewOpening = false;
 
@@ -595,6 +599,12 @@ function _setupButtons() {
             menuPopup.style.display = 'block';
             setTimeout(() => { menuPopup.style.display = 'none' }, 3000);
         }
+    });
+
+    setupLayoutChooserControl(document.getElementById('entropia-flow-client-layout'), () => {
+        if (_availability.waiting || _layoutId === MENU_LAYOUT_ID) return;
+        setManaging(false, false);
+        selectLayout(MENU_LAYOUT_ID);
     });
 
     nextButton?.addEventListener('click', (e) => {
@@ -627,7 +637,7 @@ function _setupButtons() {
         if (layout) {
             const instance = overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId);
             const current = _desiredBackgrounds.get(_layoutId) ?? (typeof instance?.__backgroundType === 'number' ? instance.__backgroundType : layout.backgroundType);
-            const next = nextBackgroundType(current);
+            const next = nextBackgroundType(current, backgroundFavorites);
             _desiredBackgrounds.set(_layoutId, next);
             const layoutId = _layoutId;
             setTimeout(() => { if (_desiredBackgrounds.get(layoutId) === next) _desiredBackgrounds.delete(layoutId); }, 5000);
@@ -849,6 +859,10 @@ async function renderNow(s: RenderRequest) {
     const macBounds = NL_OS === 'Darwin' && !s.minimized && (nextSizing?.macSelection || ((layout.resizeMode ?? 'scale') === 'scale' && userSize)) ? await selectionScreenSize() : undefined;
     const selectionBounds = nextSizing?.macSelection ? macBounds ?? null : undefined;
     let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, dispatchStreamAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
+    if (size && !s.minimized && s.layoutId === BACKGROUNDS_LAYOUT_ID) {
+        const container = document.querySelector<HTMLElement>('[data-background-browser]');
+        if (container && !container.querySelector('.background-grid')) mountBackgroundsLayout(container, _lastData.layouts, loadBackground);
+    }
     if (size && pendingOverlayOpen && s.layoutId === _layoutId && layoutData && Object.entries(pendingOverlayOpen.state).every(([key, value]) => layoutData[key] === value)) {
         const request = pendingOverlayOpen.request; pendingOverlayOpen = undefined;
         void Neutralino.storage.setData(editorOpenResultKey(request), JSON.stringify({ ok: true }));
@@ -1213,6 +1227,11 @@ window.addEventListener('focus', () => { void sendMessageToMain('overlay-focused
 
 document.addEventListener("DOMContentLoaded", async function () {
     _setupButtons();
+    stopBackgroundFavoritesWatch = watchBackgroundFavorites(favorites => {
+        backgroundFavorites = favorites;
+        updateBackgroundControlVisibility(backgroundButton, favorites);
+    }, error => console.error('Could not load background favorites', error));
+    window.addEventListener('beforeunload', () => stopBackgroundFavoritesWatch?.(), { once: true });
     const cloneSwitchTimer = setInterval(() => { void pollCloneSwitch(); void pollOverlayFocus(); }, 250);
     window.addEventListener('beforeunload', () => clearInterval(cloneSwitchTimer), { once: true });
     

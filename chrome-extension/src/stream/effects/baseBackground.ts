@@ -62,7 +62,7 @@ class AnimatedBackground extends BaseBackground {
 
     public override cleanUp(): void {
         super.cleanUp();
-        const canvas = this.container.querySelector('canvas');
+        const canvas = this.container.querySelector(':scope > canvas');
         if (canvas)
             this.container.removeChild(canvas);
     }

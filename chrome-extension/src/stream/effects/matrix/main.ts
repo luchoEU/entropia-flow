@@ -46,7 +46,7 @@ class MatrixBackground extends AnimatedBackground {
             this.positions[i] = Math.floor(m) * state.fontSize;
         }
 
-        const canvas = this.container.querySelector("canvas") as HTMLCanvasElement;
+        const canvas = this.container.querySelector(":scope > canvas") as HTMLCanvasElement;
         canvas.width = this.width;
         canvas.height = this.height;
 
@@ -76,7 +76,7 @@ class MatrixBackground extends AnimatedBackground {
     public override render(delta?: number) {
         if (!this.positions) return // onContainerResize not called yet
 
-        const canvas = this.container.querySelector("canvas") as HTMLCanvasElement;
+        const canvas = this.container.querySelector(":scope > canvas") as HTMLCanvasElement;
         const ctx = canvas.getContext("2d");
 
         if (delta === undefined) {

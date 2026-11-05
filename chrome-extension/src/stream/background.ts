@@ -39,9 +39,11 @@ let instances: { [id: string]: IBackground } = { }
 let animating: boolean
 
 function animate(delta: number) {
-    instances = Object.fromEntries(Object.entries(instances).filter(([,v]) => v.container.isConnected))
+    for (const [id, instance] of Object.entries(instances)) {
+        if (!instance.container.isConnected) { instance.cleanUp(); delete instances[id]; }
+    }
     const animated = Object.values(instances).filter(i => i.isAnimated)
-    const toRender = animated.filter(i => i.container.querySelector('canvas'))
+    const toRender = animated.filter(i => i.container.querySelector(':scope > canvas'))
     toRender.forEach(i => i.render(delta));
     if (animated.length > 0)
         window.requestAnimationFrame(animate);
@@ -72,7 +74,7 @@ async function loadBackground(type: BackgroundType | undefined, container: HTMLE
     }
     
     // Prevent re-creating if canvas already exists from a previous background
-    if (type === undefined || container.querySelector('canvas')) {
+    if (type === undefined || container.querySelector(':scope > canvas')) {
         return;
     }
 
@@ -90,7 +92,7 @@ async function loadBackground(type: BackgroundType | undefined, container: HTMLE
         if (i && i.container == oldContainer) {
             i.container = container;
         }
-        const canvas = oldContainer.querySelector('canvas');
+        const canvas = oldContainer.querySelector(':scope > canvas');
         if (canvas) {
             container.append(canvas);
             // We moved the canvas, but we still need to create the new logic controller
@@ -106,6 +108,7 @@ async function loadBackground(type: BackgroundType | undefined, container: HTMLE
         const backgroundModule = await importer();
         
         // 3. Get the class from the 'default' export of the module
+        if (!container.isConnected) return;
         const BackgroundClass = backgroundModule.default;
         
         // 4. Create the new instance

@@ -98,6 +98,9 @@ body {
     height: 10px;
 }
 #entropia-flow-client-layout {
+    border: 0;
+    cursor: pointer;
+    font-family: inherit;
     font-size: 10px;
     white-space: nowrap;
     overflow: hidden;
@@ -172,3 +175,7 @@ body {
     --neu-non-draggable-region: true;
     cursor: pointer;
 }
+
+#entropia-flow-client-layout:focus-visible { outline: 2px solid black; outline-offset: 1px; }
+
+#entropia-flow-client-nav #entropia-flow-client-background[hidden] { display: none !important; }

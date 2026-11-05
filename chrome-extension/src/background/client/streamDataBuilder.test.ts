@@ -884,6 +884,41 @@ describe('stream data builder temporal refresh', () => {
         expect(result.renderData.layoutData['overlay:second'].doubled).toBe(2)
         expect(saveOverlay).toHaveBeenLastCalledWith('first', expect.objectContaining({ definitionId: 'demo', state: { count: 4 } }))
     })
+    test('switches one overlay definition while preserving state and background after restoration', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { first: { name: 'First' }, second: { name: 'Second' } }, modules: [] } as any)
+        const saved = new Map<string, any>([
+            ['one', { definitionId: 'first', state: { count: 4 }, backgroundType: 3 }],
+            ['two', { definitionId: 'first', state: { count: 8 }, backgroundType: 1 }],
+        ])
+        ;(api as any).loadOverlay = async (id: string) => saved.get(id)
+        ;(api as any).saveOverlay = async (id: string, value: any) => { saved.set(id, JSON.parse(JSON.stringify(value))) }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.registerOverlay('one', 'first')
+        await builder.registerOverlay('two', 'first')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.registerOverlay('one', 'second')
+        const restored = new StreamDataBuilder(api)
+        await restored.updateState('stream')
+        await restored.registerOverlay('one', 'second')
+        await restored.registerOverlay('two', 'first')
+        const result = await restored.getVariablesAndData(undefined, undefined, new Set(['first', 'second']))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.get('one')).toEqual({ definitionId: 'second', state: { count: 4 }, backgroundType: 3 })
+        expect(saved.get('two')).toEqual({ definitionId: 'first', state: { count: 8 }, backgroundType: 1 })
+        expect(result.renderData.layoutData['overlay:one']).toMatchObject({ count: 4, __backgroundType: 3, __definitionId: 'second' })
+        expect(result.renderData.layoutData['overlay:two']).toMatchObject({ count: 8, __backgroundType: 1, __definitionId: 'first' })
+    })
     test('restores an overlay independently of later definition writes', async () => {
         // ARRANGE
         const api = new MockApiStorage()

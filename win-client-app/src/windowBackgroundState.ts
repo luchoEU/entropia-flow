@@ -6,12 +6,11 @@ function overlayDataForLayout(data: Record<string, any> | undefined, overlayId: 
     return instance?.__definitionId === layoutId ? instance : undefined;
 }
 
-function nextBackgroundType(currentType?: number): number {
-    const index = BACKGROUND_CYCLE_ORDER.indexOf(currentType ?? -1);
-    if (index === -1) {
-        return BACKGROUND_CYCLE_ORDER[0];
-    }
-    return BACKGROUND_CYCLE_ORDER[(index + 1) % BACKGROUND_CYCLE_ORDER.length];
+function nextBackgroundType(currentType?: number, favorites: readonly number[] = []): number {
+    const selected = BACKGROUND_CYCLE_ORDER.filter(type => favorites.includes(type));
+    const order = selected.length ? selected : BACKGROUND_CYCLE_ORDER;
+    const index = order.indexOf(currentType ?? -1);
+    return order[(index + 1) % order.length];
 }
 
 function setPendingBackgroundType(layoutId: string, backgroundType: number): void {

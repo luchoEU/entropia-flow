@@ -21,3 +21,9 @@ export function focusOverviewFromToolbar(event: Pick<KeyboardEvent, 'key' | 'shi
     event.preventDefault();
     button.focus();
 }
+
+/** The chooser changes the current overlay rather than opening another window. */
+export function setupLayoutChooserControl(button: Pick<HTMLElement, 'addEventListener'> | null, choose: () => void): void {
+    button?.addEventListener('pointerdown', event => event.stopPropagation());
+    button?.addEventListener('click', event => { event.stopPropagation(); choose(); });
+}

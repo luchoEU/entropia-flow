@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 7.6.3 | **Last modified:** 2026-11-05
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 7.7.0 | **Last modified:** 2026-11-05
 
 ## Purpose
 
@@ -118,6 +118,8 @@ In the client Definition, every editable layout offers an action to assign the s
 The Definition provides **Clone** and **Export** for both editable and built-in layouts, and **Move to trash** for editable layouts. Built-in layouts cannot be edited or moved to trash. When an editable layout is moved to trash, close its initiating Definition after deletion is confirmed and switch any overlays displaying it to the layout chooser. Other overlays retain their current layouts. Report failures and retain the original view and selection when trashing does not succeed. Provide accessible labels, keyboard access, focus, and clear error feedback for these controls.
 
 The Definition’s **Overlay** button focuses an already-open overlay displaying that layout, or opens an overlay for it if none exists. If several overlays display it, prefer the Definition’s associated overlay; otherwise focus the most recently active matching overlay. Report failures without claiming that an overlay opened or received focus.
+
+An open overlay provides access to the layout chooser to select its layout. Preserve its state and background and leave other overlays unchanged. Verify selection and restoration with multiple open overlays.
 
 Each overlay has an agent button immediately before **Use next layout**, using the android-head icon below. It opens chat for an editable layout and the Definition for a read-only layout. Its accessible name and tooltip describe its current action. Opening it does not change the selection or affect other overlays. Chat links to the same layout's Definition; read-only chat has no editing or voice controls. Report opening errors. Hide or disable the button when no layout is available, and disable it or explain when its action is unsupported. Provide keyboard activation, visible focus, and the same styling and hover behavior as neighboring controls.
 

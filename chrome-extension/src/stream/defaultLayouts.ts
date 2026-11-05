@@ -1,3 +1,4 @@
+import { BACKGROUNDS_LAYOUT_ID, backgroundsSystemLayout } from './backgroundsLayout'
 import type { StreamExportLayout, StreamSavedLayout } from './data'
 import { exportToSavedLayout } from './data.convert'
 import { initialSharedModules } from './defaultFormulaModules'
@@ -30,6 +31,7 @@ function createInitialStreamState(): StreamStateIn {
         defaultAuthor: undefined!,
         view: [],
         layouts: {
+            [BACKGROUNDS_LAYOUT_ID]: backgroundsSystemLayout(),
             'entropiaflow.default': loadBuiltinLayout(defaultLayout),
             'entropiaflow.hunt': loadBuiltinLayout(huntLayout),
             'entropiaflow.hunter-items': loadBuiltinLayout(hunterItemsLayout as StreamExportLayout),
