@@ -7,6 +7,44 @@ import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
 
 describe('default stream layouts', () => {
+    it('displays a selected complete value in a full-window view', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.variables']
+        const context = { streamVariables: { longValue: 'first\nsecond' }, variablesExpanded: 'v:longValue', variablesWidthValue: '320' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(v => [v.name, v.value]))
+        const html = renderHtmlTemplate(layout.htmlTemplate!, data)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(html).toContain('first\nsecond')
+        expect(html).toContain('data-state-key="variablesExpanded"')
+        expect(html).toContain('Back')
+        expect(data.variablesWidthValue).toBe(320)
+    })
+    it('keeps column widths and expanded values independent per overlay', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.variables']
+        const source = { alpha: 'A', beta: 'B' }
+        const calculate = (state: Record<string, unknown>) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { streamVariables: source, ...state }).map(v => [v.name, v.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = calculate({ variablesExpanded: 'v:alpha', variablesWidthValue: '320' })
+        const second = calculate({ variablesExpanded: 'v:beta', variablesWidthValue: '180' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.expandedValue).toMatchObject({ name: 'alpha', value: 'A' })
+        expect(second.expandedValue).toMatchObject({ name: 'beta', value: 'B' })
+        expect([first.variablesWidthValue, second.variablesWidthValue]).toEqual([320, 180])
+    })
     it('shows variable metadata in a reflowing five-column layout', () => {
         // ============================================================================
         // ARRANGE
@@ -22,7 +60,8 @@ describe('default stream layouts', () => {
         // ASSERT
         // ============================================================================
         expect(layout.resizeMode).toBe('reflow')
-        expect(html).toContain('<th>Source</th><th>Name</th><th>Value</th><th>Schema</th><th>Description</th>')
+        const container = document.createElement('div'); container.innerHTML = html
+        expect(Array.from(container.querySelectorAll('th')).map(th => th.textContent)).toEqual(['Source', 'Name', 'Value', 'Schema', 'Description'])
         expect(data.filteredVariableRows).toEqual([expect.objectContaining({ source: 'account', name: 'avatar', value: 'Trader', schema: 'string', description: 'Avatar name' })])
         expect(layout.cssTemplate).not.toMatch(/width:\s*580px|max-height:\s*400px/)
     })

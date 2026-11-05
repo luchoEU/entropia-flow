@@ -13,6 +13,23 @@ import { executeLayoutJavaScript } from './formulaJavaScript'
 import { serialize, deserialize } from 'v8'
 
 describe('restricted native layout evaluation', () => {
+    it('accepts a Variables layout before optional column and expansion state exists', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const context = { streamVariables: { example: 7 } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const inputs = nativeLayoutInputs(variables.formulaJavaScript, context)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(inputs).toBeDefined()
+        const native = new Function(...Object.keys(inputs!), variables.formulaJavaScript)(...Object.values(inputs!))
+        const interpreted = Object.fromEntries(executeLayoutJavaScript(variables.formulaJavaScript, context).map(item => [item.name, item.value]))
+        expect(native).toEqual(interpreted)
+    })
     it('prepares bounded module declarations and rejects programs with unbounded or ambiguous behavior', () => {
         // ============================================================================
         // ARRANGE
@@ -141,7 +158,7 @@ describe('restricted native layout evaluation', () => {
             [hunterItems.formulaJavaScript, { hunterExpanded: '1', hunterTree: '1', hunterMu: '1', hunterFilter: 'o', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }] }, inventoryMarkups: { Loot: { value: '150', unit: '%' } }, inventorySessionSettings: { peds: [] } }],
             [traderAuction.formulaJavaScript, { traderFavorites: 'true', traderInventory: { available: true, auction: [{ n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }], owned: [], favorites: ['Ore', 'Missing'] } }],
             [inventory.formulaJavaScript, { items: [{ name: 'Iron', container: 'Storage', quantity: 12, value: 1.2 }], inventorySearch: 'ir' }],
-            [variables.formulaJavaScript, { streamVariables: { example: 7, other: 'hello' }, streamVariableMetadata: {}, variablesSearch: 'example' }],
+            [variables.formulaJavaScript, { streamVariables: { example: 7, other: 'hello' }, streamVariableMetadata: {}, variablesSearch: 'example', variablesWidthSource: undefined, variablesWidthName: undefined, variablesWidthValue: undefined, variablesWidthSchema: undefined, variablesWidthDescription: undefined, variablesExpanded: undefined }],
             [refined.formulaJavaScript, { inventoryMarkups: {} }],
         ]
 

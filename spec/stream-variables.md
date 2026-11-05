@@ -12,6 +12,7 @@
 - The Variables layout receives common data as `streamVariables` and source and description metadata as `streamVariableMetadata`; legacy copies also retain `variableRows`. Do not replace user-defined values with these built-in inputs.
 - The Variables layout shows Source, Name, Value, Schema, and Description for each variable. Schema describes the variable's type or structure; identify unavailable metadata rather than inventing it. Search applies to the displayed fields.
 - The Variables layout reflows to use the available overlay width and height when resized, with scrolling for overflow. Preserve the search and scroll position during updates and resizing.
+- Columns are resizable. Values appear on one line with an ellipsis when they overflow and provide an expand button that displays the complete value using the full overlay window, with a way to return to the table. Keep column widths and the selected value independent per overlay.
 
 ## Acceptance coverage
 

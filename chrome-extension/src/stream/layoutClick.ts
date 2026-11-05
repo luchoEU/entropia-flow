@@ -26,6 +26,38 @@ export function restoreReplacementFocus(root: HTMLElement, previous: HTMLElement
 }
 
 export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) => void, action?: (action: LayoutStreamAction, options?: ActionOptions) => void): void {
+    const resizeColumn = (handle: HTMLElement, width: number, save: boolean) => {
+        const key = handle.dataset.columnResize
+        const header = handle.closest<HTMLElement>('th')
+        if (!key || !/^[A-Za-z_$][\w$]*$/.test(key) || !header || !Number.isFinite(width)) return
+        const value = String(Math.max(48, Math.min(1200, Math.round(width))))
+        header.style.width = `${value}px`
+        handle.setAttribute('aria-valuenow', value)
+        if (save) { remember(root, key, value); dispatch('set-input:' + JSON.stringify({ key, value })) }
+    }
+    root.onpointerdown = event => {
+        const handle = (event.target as Element).closest<HTMLElement>('[data-column-resize]')
+        if (!handle || !root.contains(handle) || event.button !== 0) return
+        const header = handle.closest<HTMLElement>('th')
+        if (!header) return
+        event.preventDefault(); event.stopPropagation()
+        const key = handle.dataset.columnResize
+        const pointer = event.pointerId, start = event.clientX, width = header.getBoundingClientRect().width
+        let last = width
+        try { handle.setPointerCapture(pointer) } catch { /* Pointer capture may not be available. */ }
+        const currentHandle = () => Array.from(root.querySelectorAll<HTMLElement>('[data-column-resize]')).find(element => element.dataset.columnResize === key)
+        const move = (next: PointerEvent) => {
+            if (next.pointerId !== pointer) return
+            last = width + next.clientX - start
+            const current = currentHandle(); if (current) resizeColumn(current, last, false)
+        }
+        const finish = (next: PointerEvent) => {
+            if (next.pointerId !== pointer) return
+            window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', finish); window.removeEventListener('pointercancel', finish)
+            const current = currentHandle(); if (current) resizeColumn(current, last, true)
+        }
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', finish); window.addEventListener('pointercancel', finish)
+    }
     const invoke = (element: HTMLElement, type: string, value?: string) => {
         if (!action) return
         const { actionName, actionValue, actionUnit, actionValueState, actionUnitState, actionGuardState, actionClearState, actionCloseOnSuccess } = element.dataset
@@ -69,6 +101,12 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         if (input.dataset.streamChangeAction) invoke(input, input.dataset.streamChangeAction, input.value)
     }
     root.onkeydown = event => {
+        const handle = (event.target as Element).closest<HTMLElement>('[data-column-resize]')
+        if (handle && root.contains(handle) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            const header = handle.closest<HTMLElement>('th')
+            if (header) { event.preventDefault(); event.stopPropagation(); resizeColumn(handle, header.getBoundingClientRect().width + (event.key === 'ArrowRight' ? 20 : -20), true) }
+            return
+        }
         const input = event.target
         if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
         const control = event.key === 'Enter' && !(input instanceof HTMLTextAreaElement) ? input.dataset.enterControl

@@ -1,5 +1,53 @@
 import { bindLayoutClick, restoreReplacementFocus } from './layoutClick'
 
+it('resizes a column with the keyboard and stores the width as overlay state', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<table><thead><tr><th><button data-column-resize="columnWidth" aria-label="Resize column"></button></th></tr></thead></table>'
+    const header = root.querySelector('th')!
+    jest.spyOn(header, 'getBoundingClientRect').mockReturnValue({ width: 120 } as DOMRect)
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    root.querySelector('button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(dispatch).toHaveBeenCalledWith('set-input:' + JSON.stringify({ key: 'columnWidth', value: '140' }))
+})
+
+it('previews a drag and saves the column width only when the drag ends', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<table><thead><tr><th><button data-column-resize="columnWidth"></button></th></tr></thead></table>'
+    const header = root.querySelector('th')!, handle = root.querySelector('button')!
+    jest.spyOn(header, 'getBoundingClientRect').mockReturnValue({ width: 120 } as DOMRect)
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    const pointer = (type: string, x: number) => { const event = new MouseEvent(type, { clientX: x, bubbles: true, cancelable: true }); Object.defineProperty(event, 'pointerId', { value: 7 }); return event }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const down = pointer('pointerdown', 100)
+    Object.defineProperty(down, 'target', { value: handle })
+    root.onpointerdown!(down as PointerEvent)
+    window.dispatchEvent(pointer('pointermove', 160))
+    const beforeRelease = dispatch.mock.calls.length
+    window.dispatchEvent(pointer('pointerup', 160))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(beforeRelease).toBe(0)
+    expect(header.style.width).toBe('180px')
+    expect(dispatch).toHaveBeenCalledWith('set-input:' + JSON.stringify({ key: 'columnWidth', value: '180' }))
+})
+
 it('activates only the input\'s declared controls for Enter and Escape', () => {
     // ============================================================================
     // ARRANGE
