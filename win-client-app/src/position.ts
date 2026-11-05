@@ -65,7 +65,7 @@ async function keepWindowOnScreen(updateSnap = true) {
         if (observesViewport) _screenResizeGeneration++;
         const generation = _screenResizeGeneration;
         if (observesViewport) _screenResizing = true;
-        try { await Neutralino.window.setSize({ width, height }); }
+        try { await resizeContentWindow({ width, height }, epoch); }
         finally {
             if (observesViewport) setTimeout(() => {
                 if (generation !== _screenResizeGeneration) return;
@@ -140,6 +140,12 @@ function isNativeUserResize(): boolean { return _nativeUserResize; }
 
 async function resizeContentWindow(size: ViewportSize, epoch: number): Promise<void> {
     const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+    const handler = mac && typeof window !== 'undefined'
+        ? (window as any).webkit?.messageHandlers?.flowResizeFromTopLeft : undefined;
+    if (handler) {
+        if (epoch === _resizeEpoch) handler.postMessage(size);
+        return;
+    }
     const original = mac ? await Neutralino.window.getPosition() : undefined;
     if (epoch !== _resizeEpoch) return;
     await Neutralino.window.setSize(size);

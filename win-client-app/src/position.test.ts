@@ -69,6 +69,37 @@ describe('window content sizing', () => {
     const originalOS = (globalThis as any).NL_OS;
     afterEach(() => { (globalThis as any).Neutralino = originalNeutralino; (globalThis as any).window = originalWindow; (globalThis as any).NL_OS = originalOS; });
 
+    it('resizes a Mac overlay without a temporary position change', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize } = await import('./position');
+        const positions = [{ x: 150, y: 120 }];
+        const viewport: any = { innerWidth: 300, innerHeight: 200 };
+        viewport.webkit = { messageHandlers: { flowResizeFromTopLeft: { postMessage: (size: { width: number; height: number }) => {
+            viewport.innerWidth = size.width; viewport.innerHeight = size.height; positions.push({ ...positions.at(-1)! });
+        } } } };
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).window = viewport;
+        (globalThis as any).Neutralino = { window: {
+            getPosition: async () => positions.at(-1),
+            getSize: async () => ({ width: viewport.innerWidth, height: viewport.innerHeight }),
+            setSize: async (size: { width: number; height: number }) => { viewport.innerWidth = size.width; viewport.innerHeight = size.height; positions.push({ x: 400, y: 300 }); },
+            move: async (x: number, y: number) => { positions.push({ x, y }); },
+        } };
+        restoreUserContentSize();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await setContentSize({ width: 400, height: 250 }, false, true);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(positions).toEqual([{ x: 150, y: 120 }, { x: 150, y: 120 }]);
+        expect([viewport.innerWidth, viewport.innerHeight]).toEqual([400, 250]);
+    });
+
     it('preserves the Mac overlay position when a content resize recenters the native window', async () => {
         // ============================================================================
         // ARRANGE
