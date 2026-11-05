@@ -1,7 +1,149 @@
 import { describe, expect, it } from 'bun:test';
-import { excludeClosed, OverlayWrites, PendingOverlayLaunches, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry } from './overlayLifecycle';
+import { chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 describe('overlay restoration', () => {
+    it('keeps the previous committed snapshot when geometry publication fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const oldId = '00000000-0000-4000-8000-000000000001';
+        const newId = '00000000-0000-4000-8000-000000000002';
+        const oldGeometry = { x: 1, y: 2, width: 300, height: 200 };
+        const newGeometry = { x: 20, y: 30, width: 400, height: 250 };
+        const staged = new Map([[oldId, { mode: 'old' }]]);
+        let published: RememberedOverlayGeometry = { geometry: oldGeometry, snapshotId: oldId };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const write = publishRememberedOverlayGeometry(newGeometry, newId,
+            async id => { staged.set(id, { mode: 'new' }); },
+            async () => { throw new Error('geometry storage failed'); });
+        const outcome = await Promise.allSettled([write]);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(outcome[0].status).toBe('rejected');
+        expect(published).toEqual({ geometry: oldGeometry, snapshotId: oldId });
+        expect(staged.get(published.snapshotId)).toEqual({ mode: 'old' });
+        expect(staged.get(newId)).toEqual({ mode: 'new' });
+    });
+
+    it('publishes geometry only after backend staging succeeds', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const snapshotId = '00000000-0000-4000-8000-000000000003';
+        const geometry = { x: 0, y: 0, width: 300, height: 200 };
+        const events: string[] = [];
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await publishRememberedOverlayGeometry(geometry, snapshotId,
+            async () => { events.push('stage'); },
+            async record => { events.push(`publish:${record.snapshotId}`); });
+        const failure = publishRememberedOverlayGeometry(geometry, snapshotId,
+            async () => { throw new Error('state storage failed'); },
+            async () => { events.push('unexpected publish'); });
+        const outcome = await Promise.allSettled([failure]);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(events).toEqual(['stage', `publish:${snapshotId}`]);
+        expect(outcome[0].status).toBe('rejected');
+    });
+    it('creates stable and distinct Neutralino-compatible geometry keys', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layoutId = 'my.layout/with characters and spaces';
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const key = await rememberedOverlayGeometryKey(layoutId);
+        const same = await rememberedOverlayGeometryKey(layoutId);
+        const other = await rememberedOverlayGeometryKey(`${layoutId}-other`);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(key).toMatch(/^[a-zA-Z-_0-9]{1,50}$/);
+        expect(key).toBe(same);
+        expect(key).not.toBe(other);
+    });
+    it('uses the chooser position and copies the open overlay size independently', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const chooser = { x: 40, y: 60 };
+        const open = { x: 100, y: 200, width: 500, height: 300, userSize: { width: 480, height: 280 }, layoutZoom: 1.5 };
+        const remembered = { x: 800, y: 900, width: 200, height: 100 };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const selected = chooseOverlayGeometry(chooser, open, remembered);
+        if (selected?.geometry.userSize) selected.geometry.userSize.width = 400;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(selected).toEqual({ source: 'open', geometry: { x: 40, y: 60, width: 500, height: 300, userSize: { width: 400, height: 280 }, layoutZoom: 1.5 } });
+        expect(open.userSize.width).toBe(480);
+    });
+
+    it('restores remembered position and size only when no copy is open', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const remembered = { x: -100, y: 120, width: 450, height: 300 };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const selected = chooseOverlayGeometry({ x: 10, y: 20 }, undefined, remembered);
+        const firstUse = chooseOverlayGeometry({ x: 10, y: 20 }, undefined, undefined);
+        const invalid = chooseOverlayGeometry({ x: 10, y: 20 }, undefined, { ...remembered, width: 0 });
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(selected?.source).toBe('remembered');
+        expect(selected?.geometry).toEqual({ ...remembered, userSize: undefined });
+        expect(firstUse).toBeUndefined();
+        expect(invalid).toBeUndefined();
+    });
+
+    it('serializes close saves in request order and continues after a failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const queue = new SerializedOverlayCloses();
+        const events: string[] = [];
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = queue.run(async () => { events.push('first-start'); await gate; events.push('first-end'); throw new Error('save failed'); });
+        const second = queue.run(async () => { events.push('second'); });
+        await Promise.resolve();
+        const whileBlocked = [...events];
+        release();
+        const results = await Promise.allSettled([first, second]);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(whileBlocked).toEqual(['first-start']);
+        expect(events).toEqual(['first-start', 'first-end', 'second']);
+        expect(results.map(result => result.status)).toEqual(['rejected', 'fulfilled']);
+    });
     it('restores position after sizing even when the platform recenters on resize', async () => {
         // ============================================================================
         // ARRANGE

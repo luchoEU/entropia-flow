@@ -10,9 +10,9 @@ import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
 import { sendMessageToMain } from "./messages";
-import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice } from "./position";
+import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice, keepWindowOnScreen } from "./position";
 import { copyTextToClipboard, interpolate } from "./utils";
-import { STORE_INIT, STORE_WINDOW } from "./const";
+import { STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
 import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, startManagementSession } from "./menuLayout";
 import { Mouse } from "./mouse";
@@ -23,10 +23,11 @@ import { recordLayoutTiming } from './layoutTiming';
 import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow } from './clientPlatform';
-import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry } from './overlayLifecycle';
+import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, type OverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
 import { receiveStreamSnapshot } from './windowDataPublisher';
+import { requestOverlayGeometry, requestOverlayInstance } from './overlayInstanceBridge';
 
 /// Menu ///
 
@@ -1001,10 +1002,31 @@ let _storeIntervalId: number = 0;
 let _resizeSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let _storeReady = false;
 let _closing = false;
+let _freshChooser = true;
+let _openingLayout = false;
+async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
+    const chooserPosition = await Neutralino.window.getPosition();
+    const prepared = await requestOverlayGeometry<{ source: 'open' | 'remembered' | 'new'; sourceOverlayId?: string; snapshotId?: string; geometry?: OverlayGeometry }>('prepare', { layoutId, pid: Number(NL_PID), chooserPosition });
+    await requestOverlayInstance('initialize-overlay', { overlayId: _overlayId, layoutId, sourceOverlayId: prepared?.sourceOverlayId, snapshotId: prepared?.snapshotId });
+    const geometry = prepared?.geometry;
+    if (geometry) {
+        restoreUserContentSize(geometry.userSize);
+        _restoredLayoutZoom = NL_OS === 'Darwin' && geometry.layoutZoom && geometry.layoutZoom > 0
+            ? { layoutId, zoom: geometry.layoutZoom, size: geometry.userSize ?? { width: geometry.width, height: geometry.height } } : undefined;
+        await restoreOverlayGeometry(geometry, Neutralino.window);
+        await keepWindowOnScreen(false);
+    }
+    return !!geometry;
+}
 async function closeOverlay(removeSavedData: boolean): Promise<void> {
     if (_closing) return;
     _closing = true;
     try {
+        if (removeSavedData && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) {
+            await overlayWrites.save();
+            const geometry = JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, NL_PID))) as WindowData;
+            await requestOverlayGeometry('remember', { layoutId: _layoutId, pid: Number(NL_PID), overlayId: _overlayId, geometry });
+        }
         if (NL_OS !== 'Darwin') {
             await overlayWrites.close(removeSavedData);
             if (removeSavedData) await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
@@ -1020,7 +1042,11 @@ async function closeOverlay(removeSavedData: boolean): Promise<void> {
                 await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
             }
         }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
-    } catch (error) { _closing = false; throw error; }
+    } catch (error) {
+        _closing = false;
+        void Neutralino.os.showMessageBox('Could not close layout', String(error));
+        throw error;
+    }
 }
 async function persistWindowData() {
     const pos = await Neutralino.window.getPosition();
@@ -1091,16 +1117,34 @@ async function setInitData(initData: WindowData) {
     _restoredLayoutZoom = NL_OS === 'Darwin' && Number.isFinite(initData.layoutZoom) && initData.layoutZoom! > 0 && restoredSize.width > 0 && restoredSize.height > 0
         ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
     _layoutId = initData.layoutId;
-    await initializeOverlayContext(initData);
+    _freshChooser = _layoutId === MENU_LAYOUT_ID;
     _minimized = initData.minimized;
     await restoreOverlayGeometry(initData, Neutralino.window);
+    if (!initData.overlayId && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) await prepareLayoutOpening(_layoutId);
+    await initializeOverlayContext(initData);
     if (_storeReady) await storeWindowData();
     if (!_availability.waiting) {
         await render({ layoutId: _layoutId, minimized: _minimized });
     }
 }
 
-function selectLayout(layoutId: string) {
+async function selectLayout(layoutId: string) {
+    if (_openingLayout) return;
+    if (_freshChooser && !layoutId.startsWith(PREFIX_LAYOUT_ID)) {
+        _openingLayout = true;
+        let restored: boolean;
+        try { restored = await prepareLayoutOpening(layoutId); }
+        catch (error) { await Neutralino.os.showMessageBox('Could not open layout', String(error)); return; }
+        finally { _openingLayout = false; }
+        _freshChooser = false;
+        _nextLayoutSizing = !restored && NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
+            ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }
+            : undefined;
+        _layoutId = layoutId;
+        await storeWindowData();
+        await render({ layoutId: _layoutId, minimized: _minimized });
+        return;
+    }
     _nextLayoutSizing = NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
         ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }
         : undefined;
@@ -1132,7 +1176,7 @@ async function pollCloneSwitch(): Promise<void> {
         if (decision === 'pending' && Date.now() < request.deadline) return;
         await Neutralino.storage.setData(key, null!);
         if (decision === 'select') {
-            selectLayout(request.id);
+            await selectLayout(request.id);
             await Neutralino.storage.setData(editorOpenResultKey(request.requestId), JSON.stringify({ ok: true }));
         } else {
             const error = decision === 'changed' ? 'The associated overlay changed layouts before the copy was selected.' : 'The copy did not become available in the associated overlay.';
@@ -1172,26 +1216,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const cloneSwitchTimer = setInterval(() => { void pollCloneSwitch(); void pollOverlayFocus(); }, 250);
     window.addEventListener('beforeunload', () => clearInterval(cloneSwitchTimer), { once: true });
     
-    // Load initialization data
-    const initKey = interpolate(STORE_INIT, NL_PID);
-    let initData: WindowData;
-    try {
-        initData = JSON.parse(await Neutralino.storage.getData(initKey));
-    } catch {
-        initData = { layoutId: MENU_LAYOUT_ID, minimized: false, x: 0, y: 0, width: 0, height: 0, time: Date.now() };
-    }
-    const { layoutId, minimized, x, y, width, height } = initData;
-    _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
-    restoreUserContentSize(initData.userSize);
-    const restoredSize = initData.userSize ?? { width: initData.width, height: initData.height };
-    _restoredLayoutZoom = NL_OS === 'Darwin' && Number.isFinite(initData.layoutZoom) && initData.layoutZoom! > 0 && restoredSize.width > 0 && restoredSize.height > 0
-        ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
-    _layoutId = layoutId;
-    await initializeOverlayContext(initData);
-    _minimized = minimized;
-    await restoreOverlayGeometry({ x, y, width, height }, Neutralino.window);
-    await Neutralino.storage.setData(initKey, null!);
-    storeWindowData();
+    await storeWindowData();
 
     if (_availability.waiting) await renderWaiting();
 });

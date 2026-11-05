@@ -7,9 +7,10 @@ import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
-import { excludeClosed, launchRestoredOverlays, PendingOverlayLaunches, requestOverlaySaves, selectRestoredWindows, type OverlaySnapshot } from './overlayLifecycle';
+import { chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 const overlaySnapshotKey = 'overlay-session';
+const rememberedOverlayOperations = new SerializedOverlayCloses();
 
 const usedLayouts = new WindowLayoutRegistry(ids => sendMessageToRelay('used-layouts', ids), overlays => { for (const overlay of overlays) sendMessageToRelay('register-overlay', overlay); });
 let _gcIntervalId: ReturnType<typeof setInterval>;
@@ -42,6 +43,48 @@ function layoutClosed(pid: number) { usedLayouts.remove(pid); }
 function overlayFocused(pid: number) { usedLayouts.markFocused(pid); }
 function findOverlayForLayout(id: string, preferred?: number): number | undefined { return usedLayouts.find(id, preferred); }
 function overlayForOrigin(pid: number, layoutId: string): string | undefined { return usedLayouts.overlayFor(pid, layoutId); }
+
+/** Select a live source or the last closed geometry before initializing a chooser. */
+function prepareOverlayOpening(layoutId: string, chooserPid: number, chooserPosition: { x: number; y: number }): Promise<{ source: 'open' | 'remembered' | 'new'; sourceOverlayId?: string; snapshotId?: string; geometry?: OverlayGeometry }> {
+    return rememberedOverlayOperations.run(async () => {
+        const active = usedLayouts.mostRecentlyOpened(layoutId, chooserPid);
+        if (active) {
+            const timedOut = await requestOverlaySaves([String(active.pid)], crypto.randomUUID(), {
+                read: async key => { try { return await Neutralino.storage.getData(key); } catch { return undefined; } },
+                write: (key, value) => Neutralino.storage.setData(key, value),
+                remove: key => Neutralino.storage.setData(key, null!),
+                now: Date.now,
+                sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+            });
+            if (timedOut.length) throw new Error('Could not read the open overlay position. Please try again.');
+            if (usedLayouts.overlayFor(active.pid, layoutId) !== active.overlayId) throw new Error('The open overlay changed while it was being copied. Please try again.');
+            const live = JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, String(active.pid)))) as WindowData;
+            if (live.overlayId !== active.overlayId || live.layoutId !== layoutId) throw new Error('The open overlay changed while it was being copied. Please try again.');
+            const selected = chooseOverlayGeometry(chooserPosition, live, undefined);
+            if (!selected) throw new Error('The open overlay has invalid geometry. Please try again.');
+            return { source: 'open', sourceOverlayId: active.overlayId, geometry: selected.geometry };
+        }
+        let raw: string;
+        try { raw = await Neutralino.storage.getData(await rememberedOverlayGeometryKey(layoutId)); }
+        catch (error) {
+            if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return { source: 'new' };
+            throw error;
+        }
+        const remembered = JSON.parse(raw) as RememberedOverlayGeometry;
+        if (!remembered || typeof remembered.snapshotId !== 'string' || !/^[a-f0-9-]{36}$/.test(remembered.snapshotId) || !remembered.geometry) throw new Error('The remembered overlay is invalid.');
+        const selected = chooseOverlayGeometry(chooserPosition, undefined, remembered.geometry);
+        if (!selected) throw new Error('The remembered overlay has invalid geometry.');
+        return { source: 'remembered', geometry: selected.geometry, snapshotId: remembered.snapshotId };
+    });
+}
+
+/** Coordinate backend and geometry persistence in close-request order. */
+function rememberOverlayGeometry(layoutId: string, geometry: OverlayGeometry, commit: (snapshotId: string) => Promise<void>): Promise<void> {
+    return rememberedOverlayOperations.run(async () => {
+        await publishRememberedOverlayGeometry(geometry, crypto.randomUUID(), commit,
+            async record => Neutralino.storage.setData(await rememberedOverlayGeometryKey(layoutId), JSON.stringify(record)));
+    });
+}
 
 async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string, initialData?: WindowData) {
     const clientSettings = savedSettings ?? await readClientSettings();
@@ -192,6 +235,8 @@ export {
     overlayFocused,
     findOverlayForLayout,
     overlayForOrigin,
+    prepareOverlayOpening,
+    rememberOverlayGeometry,
     layoutChanged,
     layoutClosed,
     withInspectorEnabled,

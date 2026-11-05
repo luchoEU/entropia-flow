@@ -16,6 +16,66 @@ import * as nativeLayoutEvaluator from './nativeLayoutEvaluator'
 import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 const { definitionSystemLayout } = require('../../../../win-client-app/src/definitionLayout')
 
+describe('remembered overlay instances', () => {
+    test('copies active state independently and restores the last closed copy', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo' } }, modules: [] } as any)
+        const firstSnapshot = '11111111-1111-1111-1111-111111111111'
+        const secondSnapshot = '22222222-2222-2222-2222-222222222222'
+        const saved = new Map<string, any>([[`remembered:demo:${firstSnapshot}`, { definitionId: 'demo', state: {}, backgroundType: 1 }]])
+        ;(api as any).loadOverlay = async (id: string) => saved.get(id)
+        ;(api as any).saveOverlay = async (id: string, value: any) => { saved.set(id, structuredClone(value)) }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.initializeOverlay('first', 'demo', undefined, firstSnapshot)
+        await builder.changeOverlayState('first', { mode: 'one', nested: { value: 1 } })
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.initializeOverlay('second', 'demo', 'first')
+        await builder.changeOverlayState('first', 'mode', 'changed')
+        await builder.rememberOverlay('first', 'demo', '33333333-3333-3333-3333-333333333333')
+        await builder.rememberOverlay('second', 'demo', secondSnapshot)
+        builder.unregisterOverlay('first')
+        builder.unregisterOverlay('second')
+        const restarted = new StreamDataBuilder(api)
+        await restarted.updateState('stream')
+        await restarted.initializeOverlay('third', 'demo', undefined, secondSnapshot)
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.get('third')).toEqual({ definitionId: 'demo', state: { mode: 'one', nested: { value: 1 } }, backgroundType: 1 })
+        expect(saved.get('first').state.mode).toBe('changed')
+        if (!originalClone) delete (globalThis as any).structuredClone
+    })
+
+    test('rejects an unavailable source and reports persistence failures', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo' } }, modules: [] } as any)
+        ;(api as any).loadOverlay = async () => undefined
+        ;(api as any).saveOverlay = async () => { throw new Error('storage unavailable') }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT / ASSERT
+        // ============================================================================
+        await expect(builder.initializeOverlay('copy', 'demo', 'missing')).rejects.toThrow('Source overlay is unavailable')
+        await expect(builder.initializeOverlay('copy', 'demo')).rejects.toThrow('storage unavailable')
+        await expect(builder.initializeOverlay('copy', 'demo', undefined, '11111111-1111-1111-1111-111111111111')).rejects.toThrow('Remembered overlay is unavailable')
+    })
+})
+
 describe('stream data builder temporal refresh', () => {
     test('provides generic layout catalog and subscribed snapshots to any layout', async () => {
         // ============================================================================

@@ -27,7 +27,17 @@ A definition has an internal identifier that is not presented to users. Its save
 | `stared` | boolean, optional | Saved starred flag; spelling follows the existing model. |
 | Role favorites | per-role flags, optional | Favorite status for the definition in each role. |
 
-An overlay has an internal identifier, a definition reference, independent current state, position, size, and background choice. Identifiers are not user-facing. Window restoration records identify overlays rather than treating a definition as an instance. Definition and overlay changes persist independently; changing one overlay does not change another using the same definition. A newly created overlay begins with empty state and the standard default background. Editing a shared definition updates all overlays referencing it without resetting their independent state, background, or geometry.
+An overlay has an internal identifier, a definition reference, independent current state, position, size, and background choice. Identifiers are not user-facing. Window restoration records identify overlays rather than treating a definition as an instance. Definition and overlay changes persist independently; changing one overlay does not change another using the same definition. Editing a shared definition updates all overlays referencing it without resetting their independent state, background, or geometry.
+
+When opening a layout in a new overlay or selecting it in a fresh chooser:
+
+- If another overlay displaying the layout is open, copy the current state, background, and size of the most recently opened such overlay. Keep the new overlay at the layout chooser's position, adjusting only as needed to keep it accessible on an available screen. The copies are independent after opening.
+- Otherwise, restore the state, background, position, and size saved from the last individually closed overlay displaying that layout, adjusting geometry only as needed to keep it accessible. If there is no saved copy, use empty state, the standard default background, and normal initial geometry.
+- Each individually closed overlay replaces the remembered copy for its layout with its final state, background, position, and size. Closing an overlay does not alter remaining open copies. Client-wide exit preserves open overlays for session restoration and does not count as individually closing them.
+
+Persist the remembered copy across client restarts. Finish pending state, background, and geometry updates before recording a close; report a failure if the final copy cannot be saved. Do not silently replace a newer remembered close with an older asynchronous write. Preserve session restoration and exclude remembered instance data from layout definition exports. Test first use, reopening, multiple independent copies and close order, copying an open overlay, restart, screen-boundary adjustment, concurrent writes, and save failures on both desktop platforms.
+
+Initialization from a fresh chooser follows these rules in preference to the layout-switch sizing rules below. Switching layouts within an existing overlay, including **Use next layout**, retains the existing layout-switch behavior.
 
 ## Data and rendering
 

@@ -1,4 +1,5 @@
 import { itemActionError } from '../stream/traderFavorites'
+import { OverlayCommandQueue } from '../stream/overlayCommandQueue'
 import IActionManager from '../chrome/IActionManager'
 import IAlarmManager from '../chrome/IAlarmManager'
 import IMessagesHub from '../chrome/IMessagesHub'
@@ -154,7 +155,8 @@ async function wiring(
         await viewStateManager.setList(list)
     }
     await refreshManager.setContentTab(contentTabManager)
-    webSocketClient.onMessage = async msg => {
+    const overlayCommandQueue = new OverlayCommandQueue()
+    const handleClientMessage = async (msg: any) => {
         switch (msg.type) {
             case "version":
                 viewStateManager.setClientVersion(msg.data)
@@ -222,6 +224,20 @@ async function wiring(
             case "register-overlay":
                 if (typeof msg.data?.overlayId === 'string' && typeof msg.data?.layoutId === 'string') await streamDataBuilder.registerOverlay(msg.data.overlayId, msg.data.layoutId)
                 break;
+            case "initialize-overlay":
+            case "remember-overlay": {
+                const { requestId, overlayId, layoutId, sourceOverlayId, snapshotId } = msg.data ?? {}
+                if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
+                try {
+                    if (typeof overlayId !== 'string' || typeof layoutId !== 'string' || (sourceOverlayId !== undefined && typeof sourceOverlayId !== 'string') || (snapshotId !== undefined && (typeof snapshotId !== 'string' || !/^[a-f0-9-]{36}$/.test(snapshotId))) || (msg.type === 'remember-overlay' && !snapshotId)) throw new Error('Invalid overlay request')
+                    if (msg.type === 'initialize-overlay') await streamDataBuilder.initializeOverlay(overlayId, layoutId, sourceOverlayId, snapshotId)
+                    else await streamDataBuilder.rememberOverlay(overlayId, layoutId, snapshotId)
+                    await webSocketClient.send('overlay-instance-result', { requestId })
+                } catch (error) {
+                    await webSocketClient.send('overlay-instance-result', { requestId, error: error instanceof Error ? error.message : String(error) })
+                }
+                break
+            }
             case "unregister-overlay":
                 if (typeof msg.data?.overlayId === 'string') streamDataBuilder.unregisterOverlay(msg.data.overlayId)
                 break;
@@ -254,6 +270,7 @@ async function wiring(
             }
         }
     }
+    webSocketClient.onMessage = msg => overlayCommandQueue.run(msg.type, () => handleClientMessage(msg))
     webSocketClient.onStateChanged = async (state) => {
         await viewStateManager.setClientState(state)
         await refreshManager.onWebSocketStateChanged(state.code === WebSocketStateCode.connected)

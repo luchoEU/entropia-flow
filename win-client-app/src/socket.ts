@@ -1,4 +1,5 @@
 import { overlayFocusKey } from './overviewClone';
+import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
 import { itemActionError, itemActionResultKey } from '../../chrome-extension/src/stream/traderFavorites';
 import { WindowDataPublisher } from './windowDataPublisher';
 import { VoiceRequestOrder } from './voiceRequestOrder';
@@ -7,7 +8,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { identifyWindow, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows } from './windows';
+import { identifyWindow, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -34,6 +35,28 @@ const relayRecovery = new RelayRecovery();
 let exiting = false;
 let operatingMode: OperatingMode = 'extension';
 let standaloneStream: StandaloneStreamRuntime | undefined;
+const pendingOverlayBackend = new Map<string, { resolve(): void; reject(error: Error): void }>();
+const standaloneOverlayCommands = new OverlayCommandQueue();
+
+async function requestOverlayBackend(action: 'initialize-overlay' | 'remember-overlay', payload: { overlayId: string; layoutId: string; sourceOverlayId?: string; snapshotId?: string }): Promise<void> {
+    if (operatingMode === 'standalone') {
+        await standaloneOverlayCommands.run(action, async () => {
+            if (!standaloneStream || !await standaloneStream.command(action, payload)) throw new Error('Overlay backend is unavailable.');
+        });
+        return;
+    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The extension is disconnected.');
+    const requestId = crypto.randomUUID();
+    await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => { pendingOverlayBackend.delete(requestId); reject(new Error('The extension did not confirm the overlay operation.')); }, 10000);
+        pendingOverlayBackend.set(requestId, {
+            resolve: () => { clearTimeout(timer); resolve(); },
+            reject: error => { clearTimeout(timer); reject(error); },
+        });
+        try { sendMessageToRelay(action, { ...payload, requestId }); }
+        catch (error) { pendingOverlayBackend.delete(requestId); clearTimeout(timer); reject(error); }
+    });
+}
 let standaloneAccount: StandaloneAccountController | undefined;
 let streamGeneration = 0;
 
@@ -266,6 +289,15 @@ async function connectWebSocket() {
                     void Neutralino.storage.setData(`refined-markup-result-${requestId}`, JSON.stringify(error ? { error } : { ok: true }));
                 break;
             }
+            case 'overlay-instance-result': {
+                const { requestId, error } = message.data ?? {};
+                if (typeof requestId !== 'string') break;
+                const pending = pendingOverlayBackend.get(requestId);
+                if (!pending) break;
+                pendingOverlayBackend.delete(requestId);
+                if (error) pending.reject(new Error(String(error))); else pending.resolve();
+                break;
+            }
             case "version":
                 sendMessageToRelay("version", clientVersion); // reply with client version
                 sendUsedLayouts();
@@ -372,10 +404,10 @@ async function connectWebSocket() {
 // This is the "sender" part of the loop
 function sendMessageToRelay(type: string, payload: any, to = "chrome-extension") {
     if (!allowRelayDestination(operatingMode, to)) {
-        void (async () => {
+        void standaloneOverlayCommands.run(type, async () => {
             const handled = await standaloneStream?.command(type, payload);
             if ((type === 'dispatch' || type === 'change-state' || type === 'set-background') && !handled) throw new Error('Standalone stream is unavailable');
-        })().catch(error => {
+        }).catch(error => {
             console.error('Standalone stream action failed', error);
             const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
             if (type.includes('design')) void new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems')).setNotice(message);
@@ -415,6 +447,35 @@ async function pollWindowMessages(): Promise<void> {
             const message = parseAndLogMessage(messageJson, 'window');
             if (message.to === clientId) {
                 switch (message.type) {
+                    case 'overlay-instance-request': {
+                        const { requestId, action, overlayId, layoutId, sourceOverlayId, snapshotId } = message.payload ?? {};
+                        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        const key = `oi-r-${requestId.replace(/-/g, '')}`;
+                        try {
+                            if (action !== 'initialize-overlay' || typeof overlayId !== 'string' || !overlayId || typeof layoutId !== 'string' || !layoutId || (sourceOverlayId !== undefined && typeof sourceOverlayId !== 'string') || (snapshotId !== undefined && (typeof snapshotId !== 'string' || !/^[a-f0-9-]{36}$/.test(snapshotId)))) throw new Error('Invalid overlay request.');
+                            await requestOverlayBackend(action, { overlayId, layoutId, sourceOverlayId, snapshotId });
+                            await Neutralino.storage.setData(key, JSON.stringify({ ok: true }));
+                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); }
+                        break;
+                    }
+                    case 'overlay-geometry-request': {
+                        const { requestId, action, layoutId, pid, chooserPosition, geometry, overlayId } = message.payload ?? {};
+                        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        const key = `og-r-${requestId.replace(/-/g, '')}`;
+                        try {
+                            if (typeof layoutId !== 'string' || !layoutId || !Number.isSafeInteger(pid) || pid <= 0) throw new Error('Invalid overlay request.');
+                            let result: unknown;
+                            if (action === 'prepare') {
+                                if (!chooserPosition || !Number.isFinite(chooserPosition.x) || !Number.isFinite(chooserPosition.y)) throw new Error('Invalid chooser position.');
+                                result = await prepareOverlayOpening(layoutId, pid, chooserPosition);
+                            } else if (action === 'remember') {
+                                if (!geometry || typeof overlayId !== 'string' || !overlayId || overlayForOrigin(pid, layoutId) !== overlayId) throw new Error('The overlay is unavailable.');
+                                await rememberOverlayGeometry(layoutId, geometry, snapshotId => requestOverlayBackend('remember-overlay', { overlayId, layoutId, snapshotId }));
+                            } else throw new Error('Invalid overlay request.');
+                            await Neutralino.storage.setData(key, JSON.stringify({ ok: true, result }));
+                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); }
+                        break;
+                    }
                     case 'mac-menu-command':
                         if (validMenuSession(message.payload?.session, macSession())) await dispatchMacMenuCommand(NL_OS, message.payload?.command, Tray.command);
                         break;

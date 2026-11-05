@@ -208,6 +208,41 @@ class StreamDataBuilder {
 
     public unregisterOverlay(id: string): void { this._activeOverlays.delete(id); this._isDirty = true; }
 
+    /** Initialize a newly opened instance from an active instance or the last closed copy. */
+    public initializeOverlay(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void> {
+        return this.mutateOverlay(async () => {
+            if (!id || !this._builderState.layouts?.[definitionId] || !this.apiStorage.saveOverlay || !this.apiStorage.loadOverlay) throw new Error('Overlay definition is unavailable');
+            let source: OverlayInstance | undefined;
+            if (sourceId) {
+                source = this._overlayInstances[sourceId];
+                if (!this._activeOverlays.has(sourceId) || !source || source.definitionId !== definitionId) throw new Error('Source overlay is unavailable');
+            } else if (snapshotId) {
+                if (!/^[a-f0-9-]{36}$/.test(snapshotId)) throw new Error('Invalid overlay snapshot');
+                source = await this.apiStorage.loadOverlay(`remembered:${definitionId}:${snapshotId}`);
+                if (!source || source.definitionId !== definitionId) throw new Error('Remembered overlay is unavailable');
+            }
+            const overlay: OverlayInstance = source
+                ? { definitionId, state: structuredClone(source.state), backgroundType: source.backgroundType }
+                : { definitionId, state: {}, backgroundType: 0 };
+            await this.apiStorage.saveOverlay(id, overlay);
+            this._overlayInstances[id] = overlay;
+            this._activeOverlays.add(id);
+            this._isDirty = true;
+        });
+    }
+
+    /** Serialize remembered copies with state writes, in close request order. */
+    public rememberOverlay(id: string, definitionId: string, snapshotId: string): Promise<void> {
+        return this.mutateOverlay(async () => {
+            if (typeof snapshotId !== 'string' || !/^[a-f0-9-]{36}$/.test(snapshotId)) throw new Error('Invalid overlay snapshot');
+            const overlay = this._overlayInstances[id] ?? await this.apiStorage.loadOverlay?.(id);
+            if (!overlay || overlay.definitionId !== definitionId || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable');
+            const key = `remembered:${definitionId}:${snapshotId}`;
+            if (await this.apiStorage.loadOverlay?.(key)) throw new Error('Overlay snapshot already exists');
+            await this.apiStorage.saveOverlay(key, structuredClone(overlay));
+        });
+    }
+
     public setOverlayBackground(id: string, backgroundType: number, settings?: SettingsState): Promise<void> {
         return this.mutateOverlay(async () => {
             const current = this._overlayInstances[id];

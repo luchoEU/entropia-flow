@@ -45,6 +45,8 @@ interface StreamPublisher {
     setBackground(layoutId: string, backgroundType: number): Promise<void>;
     changeState(layoutId: string, key: string, value: unknown): Promise<void>;
     registerOverlay?(id: string, definitionId: string): Promise<void>;
+    initializeOverlay?(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void>;
+    rememberOverlay?(id: string, definitionId: string, snapshotId: string): Promise<void>;
     unregisterOverlay?(id: string): void;
     changeOverlayState?(id: string, key: string, value: unknown): Promise<void>;
     setOverlayBackground?(id: string, background: number): Promise<void>;
@@ -220,6 +222,12 @@ class StandaloneStreamRuntime {
             case 'register-overlay':
                 if (!this.publisher.registerOverlay) throw new Error('Overlay registration is unavailable');
                 await this.publisher.registerOverlay(payload.overlayId, payload.layoutId); break;
+            case 'initialize-overlay':
+                if (!this.publisher.initializeOverlay) throw new Error('Overlay initialization is unavailable');
+                await this.publisher.initializeOverlay(payload.overlayId, payload.layoutId, payload.sourceOverlayId, payload.snapshotId); break;
+            case 'remember-overlay':
+                if (!this.publisher.rememberOverlay) throw new Error('Overlay persistence is unavailable');
+                await this.publisher.rememberOverlay(payload.overlayId, payload.layoutId, payload.snapshotId); break;
             case 'toggle-favorite': await this.publisher.toggleFavorite(payload.role, payload.layoutId); break;
             case 'set-background':
                 if (typeof payload.overlayId === 'string') {

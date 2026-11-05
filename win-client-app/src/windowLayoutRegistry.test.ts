@@ -70,4 +70,32 @@ describe('restored overlay layouts', () => {
         expect(registry.overlayFor(999, 'layout')).toBeUndefined();
     });
 
+    it('chooses the most recently opened matching overlay independently of focus', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const registry = new WindowLayoutRegistry(() => {});
+        registry.set(1, 'layout', 'first');
+        registry.set(2, 'layout', 'second');
+        registry.set(3, 'layout', 'chooser');
+        registry.markFocused(1);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const selected = registry.mostRecentlyOpened('layout', 3);
+        registry.set(1, 'layout', 'first');
+        const afterUpdate = registry.mostRecentlyOpened('layout', 3);
+        registry.remove(2);
+        const afterClose = registry.mostRecentlyOpened('layout', 3);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(selected).toEqual({ pid: 2, overlayId: 'second' });
+        expect(afterUpdate).toEqual(selected);
+        expect(afterClose).toEqual({ pid: 1, overlayId: 'first' });
+        expect(registry.mostRecentlyOpened('missing')).toBeUndefined();
+    });
+
 });

@@ -61,7 +61,8 @@ const initInterval = setInterval(async () => {
         clearInterval(initInterval);
         if (d.length > 0) {
             const initData: WindowData = JSON.parse(d);
-            setInitData(initData);
+            try { await setInitData(initData); }
+            catch (error) { await Neutralino.os.showMessageBox('Could not open layout', String(error)); }
         }
     } catch {} // wait until it is there
 }, 100);

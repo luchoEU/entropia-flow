@@ -60,6 +60,9 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/hunterItemsView.test.ts](chrome-extension/src/stream/hunterItemsView.test.ts) | Hunter Items overlay interaction tests |
 | [chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json) | Built-in Hunter Items layout definition |
 | [win-client-app/src/hunterItemActionBridge.ts](win-client-app/src/hunterItemActionBridge.ts) | Acknowledged client Hunter item actions |
+| [win-client-app/src/overlayInstanceBridge.ts](win-client-app/src/overlayInstanceBridge.ts) | Acknowledged overlay instance and geometry operations |
+| [win-client-app/src/overlayInstanceBridge.test.ts](win-client-app/src/overlayInstanceBridge.test.ts) | Overlay operation acknowledgement tests |
+| [chrome-extension/src/stream/overlayCommandQueue.ts](chrome-extension/src/stream/overlayCommandQueue.ts) | Ordered processing for overlay commands |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |

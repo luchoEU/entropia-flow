@@ -5,6 +5,66 @@ export const overlayClosedKey = (pid: string) => `overlay-closed-${pid}`;
 export function validOverlayGeometry(x: number, y: number, width: number, height: number): boolean {
     return [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0;
 }
+
+export interface OverlayGeometry {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    userSize?: { width: number; height: number };
+    layoutZoom?: number;
+}
+
+/** Stable per-layout key within Neutralino's 50-character key limit. */
+export async function rememberedOverlayGeometryKey(layoutId: string): Promise<string> {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(layoutId));
+    return `overlay-remembered-${Array.from(new Uint8Array(bytes).slice(0, 15), byte => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export interface RememberedOverlayGeometry {
+    geometry: OverlayGeometry;
+    snapshotId: string;
+}
+
+/** Stage backend state before publishing the geometry and its matching snapshot ID. */
+export async function publishRememberedOverlayGeometry(
+    geometry: OverlayGeometry,
+    snapshotId: string,
+    stage: (snapshotId: string) => Promise<void>,
+    publish: (record: RememberedOverlayGeometry) => Promise<void>,
+): Promise<void> {
+    if (!validOverlayGeometry(geometry.x, geometry.y, geometry.width, geometry.height)) throw new Error('The overlay position or size is invalid.');
+    if (!/^[a-f0-9-]{36}$/.test(snapshotId)) throw new Error('Invalid remembered overlay snapshot.');
+    await stage(snapshotId);
+    await publish({ geometry, snapshotId });
+}
+
+/** An open copy supplies size, while the chooser supplies its own position. */
+export function chooseOverlayGeometry(
+    chooser: { x: number; y: number },
+    open: OverlayGeometry | undefined,
+    remembered: OverlayGeometry | undefined,
+): { source: 'open' | 'remembered'; geometry: OverlayGeometry } | undefined {
+    const source = open ?? remembered;
+    if (!source) return undefined;
+    const position = open ? chooser : source;
+    if (!validOverlayGeometry(position.x, position.y, source.width, source.height)) return undefined;
+    return {
+        source: open ? 'open' : 'remembered',
+        geometry: { ...source, x: position.x, y: position.y, userSize: source.userSize && { ...source.userSize } },
+    };
+}
+
+/** Serialize close persistence in the main client, including after a failed save. */
+export class SerializedOverlayCloses {
+    private pending: Promise<void> = Promise.resolve();
+    run<T>(operation: () => Promise<T>): Promise<T> {
+        const result = this.pending.then(operation);
+        this.pending = result.then(() => {}, () => {});
+        return result;
+    }
+}
+
 export async function restoreOverlayGeometry(geometry: { x: number; y: number; width: number; height: number }, api: { setSize(size: { width: number; height: number }): Promise<unknown>; move(x: number, y: number): Promise<unknown> }): Promise<void> {
     if (!validOverlayGeometry(geometry.x, geometry.y, geometry.width, geometry.height)) return;
     await api.setSize({ width: geometry.width, height: geometry.height });

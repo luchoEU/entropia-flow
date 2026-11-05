@@ -310,6 +310,50 @@ describe('full', () => {
     })
 
     describe('client', () => {
+        test('finishes a state update before remembering the overlay when messages overlap', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            const originalClone = globalThis.structuredClone
+            globalThis.structuredClone = ((value: any) => JSON.parse(JSON.stringify(value))) as typeof structuredClone
+            const overlays: Record<string, any> = {}
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).loadOverlay = jest.fn(async (id: string) => overlays[id])
+            ;(apiStorage as any).saveOverlay = jest.fn(async (id: string, overlay: any) => { overlays[id] = structuredClone(overlay) })
+            await doWiring()
+            await webSocketClient.onMessage({ type: 'register-overlay', data: { layoutId: 'one', overlayId: 'first' } })
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const update = webSocketClient.onMessage({ type: 'change-state', data: { layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' } })
+            const remember = webSocketClient.onMessage({ type: 'remember-overlay', data: { requestId, layoutId: 'one', overlayId: 'first', snapshotId: requestId } })
+            await Promise.all([update, remember])
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(overlays[`remembered:one:${requestId}`].state).toEqual({ mode: 'mine' })
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('overlay-instance-result', { requestId })
+            globalThis.structuredClone = originalClone
+        })
+        test('acknowledges overlay initialization failures', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).loadOverlay = jest.fn().mockResolvedValue(undefined)
+            ;(apiStorage as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+            await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'initialize-overlay', data: { requestId, layoutId: 'one', overlayId: 'new', sourceOverlayId: 'missing' } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('overlay-instance-result', { requestId, error: 'Source overlay is unavailable' })
+        })
         test('reports an overlay persistence failure to the client', async () => {
             // ARRANGE
             apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
