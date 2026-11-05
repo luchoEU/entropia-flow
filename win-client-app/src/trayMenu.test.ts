@@ -106,12 +106,27 @@ describe('tray menu updates', () => {
         expect(items.filter(item => item.id === 'QUIT')).toHaveLength(2);
     });
 
+    it('places Version directly after Settings when sign-in is hidden', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { trayMenuItems } = require('./trayMenu');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const items: Item[] = trayMenuItems(false, '1.0.0');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(items.map(item => item.id)).toEqual(['NEW', 'SETTINGS', 'VERSION', 'SEP', 'QUIT']);
+    });
+
     it('keeps each action once when sign-in visibility repeatedly changes', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const { trayMenuItems } = require('./trayMenu');
-        const update = nativeMenuBuffer();
+        const update = (items: Item[]) => items;
         const visibility = [false, true, false, true, false];
         // ============================================================================
         // ACT

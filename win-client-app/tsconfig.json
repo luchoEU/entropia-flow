@@ -10,7 +10,7 @@
     "skipLibCheck": true,
     "outDir": "dist",
     "rootDir": "..",
-    "types": ["./resources/js/neutralino.d.ts"],
+    "types": ["./types/neutralino-legacy.d.ts"],
     "baseUrl": ".",
     "paths": {
         "clientStream": ["resources/stream/stream/clientEntry.d.ts"]
