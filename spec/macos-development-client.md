@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.7.2 | **Last modified:** 2026-11-05
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.7.3 | **Last modified:** 2026-11-05
 
 ## Purpose and scope
 
@@ -44,6 +44,7 @@ The client is a local development build for the current Mac. Public distribution
 ## Window sizing
 
 - Automatic updates and resizing must not make overlays visibly jump. Preserve screen constraints and user-driven movement.
+- Users can drag new and restored overlays between monitors, including borderless windows, without snapping back during the gesture. Preserve layout interaction and apply screen size constraints on the destination monitor.
 - Verify the Hunting layout stays in place during updates and resizing. Add regression tests and preserve Windows behavior.
 - Resizing the layout overview from its bottom-right corner keeps its top-left corner fixed, subject to screen and minimum-size constraints. Test resizing at different positions and near screen boundaries, while preserving double-click behavior.
 - Every visible Mac client window, including overlays, settings, layout management, editors, conversations, and account sign-in, has a complete outer frame no wider or taller than the screen it occupies. This applies when opening or restoring a window, during user or content-driven resizing, and when a window moves to another screen or screen dimensions change.

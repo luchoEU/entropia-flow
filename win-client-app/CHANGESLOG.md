@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Match the white application icon exactly to the black Flow logo, including its separated bands and heartbeat.
 
 ### Fixed
+- Let Mac overlays move between monitors without screen corrections interrupting a drag.
 - Open the layout Definition directly from the overlay agent button for read-only layouts.
 - Keep Mac development data outside Documents and make overlay windows individually inspectable.
 - Show current layout variable values and a single title in the generated overview.

@@ -8,6 +8,12 @@ interface OneScreen {
 }
 
 let _screens: OneScreen[] = [];
+let _overlayDragging = false;
+let _dragRevision = 0;
+function setOverlayDragging(dragging: boolean): void {
+    if (_overlayDragging !== dragging) _dragRevision++;
+    _overlayDragging = dragging;
+}
 let _screenConstraint: { original: ViewportSize; applied: ViewportSize } | undefined;
 function screensChanged(screens: OneScreen[]) {
     _screens = screens;
@@ -30,6 +36,9 @@ let _snap = {
     bottom: false,
 }
 async function keepWindowOnScreen(updateSnap = true) {
+    const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+    if (mac && _overlayDragging) return;
+    const dragRevision = _dragRevision;
     if (!_screens?.find || _screens.length === 0) {
         console.log('No screens information');
         return;
@@ -38,12 +47,12 @@ async function keepWindowOnScreen(updateSnap = true) {
     const epoch = _resizeEpoch;
     const windowSize = await Neutralino.window.getSize();
     const windowPos = await Neutralino.window.getPosition();
-    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && (_nativeUserResize || epoch !== _resizeEpoch)) return;
+    if (mac && (_nativeUserResize || _overlayDragging || dragRevision !== _dragRevision || epoch !== _resizeEpoch)) return;
 
     let x = windowPos.x;
     let y = windowPos.y;
 
-    const isMac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+    const isMac = mac;
     const overlap = (screen: OneScreen) => Math.max(0, Math.min(x + windowSize.width!, screen.x + screen.width) - Math.max(x, screen.x)) *
         Math.max(0, Math.min(y + windowSize.height!, screen.y + screen.height) - Math.max(y, screen.y));
     let targetScreen = isMac
@@ -74,7 +83,7 @@ async function keepWindowOnScreen(updateSnap = true) {
             }, 200);
         }
     }
-    if (epoch !== _resizeEpoch) return;
+    if (epoch !== _resizeEpoch || (mac && (_overlayDragging || dragRevision !== _dragRevision))) return;
     const maxX = targetScreen.x + targetScreen.width - width;
     const maxY = targetScreen.y + targetScreen.height - height;
 
@@ -234,5 +243,6 @@ export {
     acceptNativeSizeChoice,
     nativeResizeChanged,
     restoreUserContentSize,
+    setOverlayDragging,
     keepWindowOnScreen
 }

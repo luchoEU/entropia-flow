@@ -10,6 +10,39 @@ describe('window position screen bounds', () => {
         (globalThis as any).NL_OS = originalOS;
     });
 
+    it('allows a Mac overlay to cross a screen boundary during a drag', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setOverlayDragging, keepWindowOnScreen } = await import('./position');
+        const moves: Array<{ x: number; y: number }> = [];
+        let position = { x: 300, y: 100 };
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).Neutralino = { window: {
+            getSize: async () => ({ width: 400, height: 300 }),
+            getPosition: async () => ({ ...position }),
+            move: async (x: number, y: number) => { moves.push({ x, y }); position = { x, y }; },
+        } };
+        screensChanged([{ x: 0, y: 0, width: 800, height: 600 }, { x: 800, y: 0, width: 800, height: 600 }]);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        setOverlayDragging(true);
+        position = { x: 650, y: 100 };
+        await keepWindowOnScreen(false);
+        const duringDrag = { ...position };
+        position = { x: 900, y: 100 };
+        setOverlayDragging(false);
+        await keepWindowOnScreen(false);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(duringDrag).toEqual({ x: 650, y: 100 });
+        expect(position).toEqual({ x: 900, y: 100 });
+        expect(moves).toEqual([]);
+    });
+
     it('shrinks an oversized Mac overlay to the screen containing most of its frame', async () => {
         // ============================================================================
         // ARRANGE

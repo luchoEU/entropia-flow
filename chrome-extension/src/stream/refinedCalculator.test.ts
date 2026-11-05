@@ -7,6 +7,75 @@ import { bindLayoutClick } from './layoutClick'
 import { captureLayoutSearch, restoreLayoutSearch } from './layoutSearch'
 
 describe('refined calculator', () => {
+    it.each([
+        ['Mind Essence', 'refinedForceNexus', 'Force Nexus', '105', '120'],
+        ['Mind Essence', 'refinedVibrantSweat', 'Vibrant Sweat', '2', '120'],
+        ['Mind Essence', 'refinedMind', 'Mind Essence', '130', '120'],
+        ['Light Mind Essence', 'refinedForceNexus', 'Force Nexus', '105', '49'],
+        ['Light Mind Essence', 'refinedDilutedSweat', 'Diluted Sweat', '105', '49'],
+        ['Light Mind Essence', 'refinedLight', 'Light Mind Essence', '130', '49'],
+        ['Nutrio Bar', 'refinedSweetstuff', 'Sweetstuff', '120', '49'],
+        ['Nutrio Bar', 'refinedFruit', 'Fruit', '7', '49'],
+        ['Nutrio Bar', 'refinedNutrio', 'Nutrio Bar', '160', '49'],
+    ])('calculates %s using the current %s draft', (recipe, key, name, draft, value) => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const inventoryMarkups = {
+            'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 },
+            'Diluted Sweat': { value: '101', unit: '%', kValue: 10 }, Sweetstuff: { value: '110', unit: '%', kValue: 10 }, Fruit: { value: '6', unit: '/k', kValue: .01 },
+            'Mind Essence': { value: '120', unit: '%', kValue: .1 }, 'Light Mind Essence': { value: '110', unit: '%', kValue: .1 }, 'Nutrio Bar': { value: '150', unit: '%', kValue: 10 },
+        }
+        const expectedMarkups = { ...Object.fromEntries(Object.entries(inventoryMarkups).map(([item, markup]) => [item, markup.value])), [name]: draft }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups, refinedMaterial: recipe, [key]: draft }).map(item => [item.name, item.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables.refinedResult).toEqual(calculateRefined(recipe, expectedMarkups, value))
+    })
+
+    it.each([['Mind Essence', 'refinedValueMind'], ['Light Mind Essence', 'refinedValueLight'], ['Nutrio Bar', 'refinedValueNutrio']])('updates %s results while editing the value', (recipe, key) => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const inventoryMarkups = {
+            'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 },
+            'Diluted Sweat': { value: '101', unit: '%', kValue: 10 }, Sweetstuff: { value: '110', unit: '%', kValue: 10 }, Fruit: { value: '6', unit: '/k', kValue: .01 },
+            'Mind Essence': { value: '120', unit: '%', kValue: .1 }, 'Light Mind Essence': { value: '110', unit: '%', kValue: .1 }, 'Nutrio Bar': { value: '150', unit: '%', kValue: 10 },
+        }
+        const markups = Object.fromEntries(Object.entries(inventoryMarkups).map(([name, item]) => [name, item.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const results = ['8', '80'].map(value => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups, refinedMaterial: recipe, [key]: value }).map(item => [item.name, item.value])).refinedResult)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results).toEqual(['8', '80'].map(value => calculateRefined(recipe, markups, value)))
+    })
+
+    it('validates the markup draft while editing', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.refined']
+        const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups, refinedForceNexus: '' }).map(item => [item.name, item.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables.refinedResult).toMatchObject({ amount: '—', profit: '—' })
+        expect(variables.refinedError).toContain('Enter finite numbers')
+    })
+
     it('calculates and renders the built-in layout from its editable definition', () => {
         // ============================================================================
         // ARRANGE

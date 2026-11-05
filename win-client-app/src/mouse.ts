@@ -1,4 +1,4 @@
-import { keepWindowOnScreen } from "./position";
+import { keepWindowOnScreen, setOverlayDragging } from "./position";
 
 // The whole hover area is draggable, except for a 5px exclusion margin around
 // the window edges. The margin serves two purposes:
@@ -76,6 +76,7 @@ function cancelActiveDrag() {
     }
     _isDragging = false;
     _capturedPointerId = null;
+    setOverlayDragging(false);
     runPendingReset();
     saveFinishedMove();
 }
@@ -111,6 +112,7 @@ const Mouse = {
             }
             _isDragging = true;
             _capturedPointerId = e.pointerId;
+            setOverlayDragging(true);
         });
 
         setDraggableRegion();
@@ -126,6 +128,7 @@ const Mouse = {
             if (!_isDragging) return;
             _isDragging = false;
             _capturedPointerId = null;
+            setOverlayDragging(false);
             runPendingReset();
             saveFinishedMove();
         };

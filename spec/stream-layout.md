@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 7.6.0 | **Last modified:** 2026-11-04
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 7.6.1 | **Last modified:** 2026-11-05
 
 ## Purpose
 
@@ -142,6 +142,8 @@ The layout editing model receives the current definition and can understand and 
 Layout-local search fields retain their query, focus, and caret when the same overlay redraws, without transferring that state to another layout or window.
 
 In the refined calculator, an editable value or markup field retains focus, its current edit, and its caret or selection when the same overlay redraws. Continuous typing remains possible during incoming data updates. Do not move focus back after the user has deliberately focused another control, changed layouts, or closed the overlay; do not transfer editing state between overlays. Preserve existing markup save, validation, and error behavior. Verify value and markup edits across repeated redraws, selection and caret positions, focus changes, layout changes, and independent overlays, including on the Mac client; cover redraw behavior with automated tests.
+
+- Update refined calculator results as the user types in any value or markup field. Preserve validation, markup saving, and independent overlay state.
 
 **Layout Definition** is a built-in layout in the chooser, using the same data, JavaScript, templates, interactions, menus, and navigation as other layouts. Its variables are visible in its Definition like any other layout's variables. Opening it from another layout selects that layout's definition. When opened from the chooser without a target, it visibly offers a list of layouts to inspect; selecting one displays its definition. Show an actionable error if the content cannot load. Each overlay has its own target and state and follows its design-system palette.
 
