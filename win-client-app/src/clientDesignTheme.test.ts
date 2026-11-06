@@ -4,8 +4,29 @@ import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneStorage } from './standaloneStorage';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
 import { executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
+import { prepareOwnedVirtual } from '../../chrome-extension/src/stream/ownedVirtual';
 
 describe('client layout design system', () => {
+    it('keeps virtualization active after decorating the built-in owned items layout', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const id = 'entropiaflow.trader-owned-items';
+        const layout = decorateBundledLayout(id, createInitialStreamState().layouts[id]);
+        const rows = Array.from({ length: 500 }, (_, i) => ({ n: `item ${i}`, c: 'storage' }));
+        const groups = [{ name: 'storage', rows }];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const prepared = [false, true].map(tree => prepareOwnedVirtual(`styled-${tree}`, { layout, data: { ownedView: { rows, groups, tree } }, viewId: id } as any));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.htmlTemplate).toContain('class="trader-owned flow-text"');
+        for (const result of prepared) expect(result.layout.htmlTemplate).toContain('data-owned-virtual-body');
+        expect((prepared[0].data.ownedView as any).rows.length).toBeLessThan(60);
+        expect((prepared[1].data.ownedView as any).groups[0].rows.length).toBeLessThan(60);
+    });
     it('notifies each overlay when its background has no matching palette', async () => {
         // ARRANGE
         const manager = new OverlayDesignSystems({ get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} } as any);

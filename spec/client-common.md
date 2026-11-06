@@ -17,8 +17,18 @@ This specification defines behavior common to both desktop clients. The [Windows
 ## Relay and game-log monitoring
 
 - Serialize all writes to each relay WebSocket connection, including broadcasts and direct messages, so simultaneous game-log and other traffic cannot interrupt message delivery or panic the sender. Connections operate independently; disconnection and replacement do not disrupt a newer connection using the same client ID.
+- Validate the authenticated sender and routing envelope while forwarding the message payload as raw JSON, without decoding and re-encoding its contents. Preserve message order, target restrictions, size limits, and the original payload for direct and broadcast delivery.
+- Send overlay commands and stream updates directly through the local relay, without waiting for shared-storage writes or polling when connected. Support both client modes on macOS and Windows, preserving independent overlays and shared item data.
+- Authenticate a separate local channel with an ephemeral session secret delivered through an OS-protected local mechanism. Bind connections to their identities, restrict the channel to local connections and bound message sizes. Never put the secret in URLs, command-line arguments, logs or stream data. Keep the existing extension relay compatible.
+- Keep updates ordered and commands from being applied twice. On reconnect or a missed update, restore the overlay from a complete current snapshot. Fall back to storage safely if the direct connection is unavailable, and report failures or unknown outcomes. Keep credentials and account secrets out of relay traffic and diagnostics.
+- In standalone mode, update overlay state in memory and calculate immediately; save it in the background. Save changes in order, keep overlays independent, and send the current state when an overlay reconnects.
+- Report failed saves and retain or retry unsaved state. On close or normal exit, finish or invalidate pending saves so an old save cannot restore a closed overlay or overwrite newer state. Diagnostics distinguish an in-memory update from a completed save.
+- Use a stream instance identifier and sequence number to reject stale or missing updates. Deduplicate command IDs within the main-client session; after a restart, reconcile unknown outcomes instead of repeating commands blindly. Maintain recovery snapshots outside the connected overlay's response path.
+- Test multiple overlays, ordering, reconnects, missed or duplicate messages, fallback, failures, and stream replacement. Measure request delivery, publication, and click-to-visible time against the Mac client baseline.
+- Test delayed and failed saves, rapid changes, reconnects, independent overlays, and closing or exiting with saves pending. A delayed save must not delay the markup editor.
 - A game-log watcher that exits unexpectedly reports an actionable error instead of reporting that it is running. It can be started again without restarting the application; stopping or replacing a watcher must not close or disable a newer watcher.
 - Cover concurrent direct and broadcast traffic to the same connection, connection replacement, and watcher failure and restart with automated regression tests. Verify sustained game-log updates alongside other relay traffic on Windows.
+- Verify that raw payloads survive direct and broadcast forwarding, including large snapshots, special values and invalid routing, and measure relay processing against the prior JSON conversion.
 
 ## Standalone stream readiness
 

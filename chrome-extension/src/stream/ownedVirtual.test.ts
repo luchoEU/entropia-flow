@@ -1,4 +1,4 @@
-import { prepareOwnedVirtual, setupOwnedVirtual } from './ownedVirtual'
+import { ownedVirtualTemplate, prepareOwnedVirtual, setupOwnedVirtual } from './ownedVirtual'
 import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
 
@@ -29,6 +29,47 @@ test('renders a bounded window while retaining full totals', () => {
     expect(root.querySelectorAll('[data-owned-virtual-key]').length).toBeLessThan(60)
     expect(root.querySelector('.owned-virtual-spacer')).not.toBeNull()
     expect(single.data.ownedView.rows).toHaveLength(2365)
+})
+
+test('virtualizes the styled Owned Items layout in list and tree views', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const singles = [makeSingle(2365), makeSingle(2365, { ownedTree: '1' })]
+    for (const single of singles) single.layout = { ...single.layout, htmlTemplate: single.layout.htmlTemplate.replace('class="trader-owned"', 'class="trader-owned flow-text"') }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const roots = singles.map((single, index) => {
+        const prepared = prepareOwnedVirtual(`styled-${index}`, single)
+        const root = document.createElement('div')
+        root.innerHTML = renderHtmlTemplate(prepared.layout.htmlTemplate!, prepared.data)
+        return root
+    })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    for (const root of roots) {
+        expect(root.querySelector('.trader-owned.flow-text')).not.toBeNull()
+        expect(root.querySelector('[data-owned-virtual-body]')).not.toBeNull()
+        expect(root.querySelectorAll('[data-owned-virtual-key]').length).toBeGreaterThan(0)
+        expect(root.querySelectorAll('[data-owned-virtual-key]').length).toBeLessThan(60)
+    }
+})
+
+test('does not recognize an unrelated class containing the owned class name', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const template = layout.htmlTemplate!.replace('class="trader-owned"', 'class="not-trader-owned"')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = ownedVirtualTemplate(template)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBeUndefined()
 })
 
 test('windows tree groups and renders the end of the list on scroll', () => {

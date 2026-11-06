@@ -12,7 +12,7 @@ const gap = '{{#_virtualGap}}<tr aria-hidden="true" class="owned-virtual-spacer"
 
 /** Recognize the standard editable Owned Items table without altering its saved source. */
 export function ownedVirtualTemplate(template: string | undefined): string | undefined {
-    if (!template || !template.includes('class="trader-owned"') || !template.includes('{{#ownedView.rows}}') || !template.includes('{{#ownedView.groups}}')) return undefined
+    if (!template || !/<section\b[^>]*\bclass\s*=\s*(["'])([^"']*)\1/i.exec(template)?.[2].split(/\s+/).includes('trader-owned') || !template.includes('{{#ownedView.rows}}') || !template.includes('{{#ownedView.groups}}')) return undefined
     const groupStart = '{{#ownedView.groups}}<tr class="group">'
     const groupEnd = '</button></td></tr>{{^closed}}{{#rows}}'
     if (!template.includes(groupStart) || !template.includes(groupEnd)) return undefined

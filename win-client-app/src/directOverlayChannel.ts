@@ -1,0 +1,220 @@
+import { markItemActionTiming, markMarkupEditorTransport, markDirectTransportTiming, markRelayUpdateTiming, type ItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
+
+type Credentials = { port: number; token: string };
+type Snapshot = { epoch: string; sequence: number; snapshot: Record<string, unknown>; subscriptionId?: string };
+type Pending = { resolve(): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> };
+
+/** Read the protected relay bootstrap afresh after every disconnect. */
+export async function readDirectRelayCredentials(): Promise<Credentials> {
+    let port = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? 16522 : 6522;
+    try { const stored = Number(await Neutralino.storage.getData('wsPort')); if (Number.isInteger(stored) && stored > 0 && stored <= 65535) port = stored; } catch { /* Use the default port. */ }
+    const root = NL_OS === 'Darwin' ? `${NL_PATH.replace(/\/+$/, '')}/state` : `${(await Neutralino.os.getEnv('APPDATA')).replace(/[\\/]+$/, '')}\\EntropiaFlow`;
+    const separator = NL_OS === 'Darwin' ? '/' : '\\';
+    const token = (await Neutralino.filesystem.readFile(`${root}${separator}direct-relay${separator}${port}.token`)).trim();
+    if (!/^[a-f0-9]{64}$/i.test(token)) throw new Error('Direct relay credentials are unavailable');
+    return { port, token };
+}
+
+/** One authenticated overlay connection. A sent command is never retried through storage. */
+export class DirectOverlayChannel {
+    private socket?: WebSocket;
+    private retry?: ReturnType<typeof setTimeout>;
+    private stopped = true;
+    private generation = 0;
+    private authenticated = false;
+    private synced = false;
+    private uncertain = false;
+    private transition = false;
+    private transitionFence?: Promise<void>;
+    private transitionGeneration = 0;
+    private transitionTimer?: ReturnType<typeof setTimeout>;
+    private readonly transitionWaiters: Array<() => void> = [];
+    private clientId = '';
+    private subscriptionId = '';
+    private subscriptionSent = false;
+    private epoch?: string;
+    private sequence = -1;
+    private readonly retiredEpochs = new Set<string>();
+    private readonly pending = new Map<string, Pending>();
+    private editorTiming?: { trace: ItemActionTiming; overlayId: string; field: string };
+    private readonly matchedTimings = new Map<string, ItemActionTiming>();
+    constructor(private readonly credentials: () => Promise<Credentials>, private readonly connect: (url: string) => WebSocket,
+        private readonly onSnapshot: (value: Record<string, unknown>) => void, private readonly uuid: () => string = () => crypto.randomUUID(),
+        private readonly beforeSubscribe: () => Promise<void> = async () => {},
+        private readonly readAuthority: () => Promise<string> = () => Neutralino.storage.getData('direct-current-epoch')) {}
+
+    get ready(): boolean { return this.synced && this.authenticated && this.socket?.readyState === 1; }
+    get transitioning(): boolean { return this.transition; }
+    get outcomeUnknown(): boolean { return this.uncertain; }
+    waitForTransition(): Promise<void> { return this.transition ? new Promise(resolve => this.transitionWaiters.push(resolve)) : Promise.resolve(); }
+    /** A storage-only command must be drained by main before subsequent direct commands. */
+    resynchronizeAfter(fence: Promise<void>): void {
+        const socket = this.socket;
+        if (!this.ready || !socket) return;
+        this.synced = false;
+        this.subscribe(socket, fence);
+    }
+    /** Only the current main session may replace a directly received snapshot. */
+    async acceptsStorageSnapshot(value: string | null, snapshot: any): Promise<boolean> {
+        if (this.ready) return false;
+        let authority: string | undefined;
+        try { authority = await this.readAuthority(); }
+        catch (error) {
+            if ((error as { code?: string })?.code !== 'NE_ST_NOSTKEX') return false;
+        }
+        if (this.ready) return false;
+        const epoch = snapshot?.__directEpoch, sequence = snapshot?.__directSequence;
+        // Old clients have no epoch marker; allow them only before this overlay
+        // has seen a direct session and while no current main session is announced.
+        if (epoch === undefined && sequence === undefined) return !authority && this.sequence < 0;
+        const version = Number(value);
+        if (typeof authority !== 'string' || !authority || epoch !== authority || value === null || !Number.isSafeInteger(version) || !Number.isSafeInteger(sequence) || version !== sequence || sequence < 0) return false;
+        // Re-read after the snapshot so a main restart during the read cannot
+        // cause the previous session's data to be adopted.
+        try { if (await this.readAuthority() !== authority) return false; } catch { return false; }
+        if (this.ready || this.retiredEpochs.has(epoch) || (this.epoch === epoch && sequence < this.sequence)) return false;
+        if (this.epoch && this.epoch !== epoch) { this.retiredEpochs.add(this.epoch); if (this.retiredEpochs.size > 16) this.retiredEpochs.delete(this.retiredEpochs.values().next().value!); }
+        this.epoch = epoch; this.sequence = sequence;
+        return true;
+    }
+    start(): void { if (!this.stopped) return; this.stopped = false; void this.open(++this.generation); }
+    stop(): void { this.stopped = true; ++this.generation; if (this.retry) clearTimeout(this.retry); this.retry = undefined; this.socket?.close(); this.disconnect(); }
+
+    /** Undefined means nothing was sent and the caller may safely use storage. */
+    send(type: string, payload: unknown, to: string): Promise<void> | undefined {
+        if (!this.ready || !this.socket) return this.uncertain ? Promise.reject(new Error('A previous direct command has an unknown outcome. Reconnect before making another change.')) : undefined;
+        const id = this.uuid();
+        const action = payload as any;
+        if (type === 'change-state' && action?.timing && typeof action.overlayId === 'string' && typeof action.key?.ownedEditField === 'string') {
+            this.editorTiming = { trace: action.timing, overlayId: action.overlayId, field: action.key.ownedEditField };
+            markMarkupEditorTransport(action.timing);
+            markItemActionTiming(action.timing, 'direct-send');
+        }
+        return new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => { this.pending.delete(id); this.uncertain = true; this.synced = false; this.socket?.close(); reject(new Error('The direct command outcome is unknown.')); }, 20000);
+            this.pending.set(id, { resolve, reject, timer });
+            try { this.socket!.send(JSON.stringify({ type: 'overlay-command', to: 'main', data: { id, type, payload, to } })); }
+            catch { clearTimeout(timer); this.pending.delete(id); this.uncertain = true; this.synced = false; this.socket?.close(); reject(new Error('The direct command outcome is unknown.')); }
+        });
+    }
+
+    private async open(generation: number): Promise<void> {
+        try {
+            const credentials = await this.credentials();
+            if (this.stopped || generation !== this.generation) return;
+            const socket = this.connect(`ws://127.0.0.1:${credentials.port}/overlay`);
+            this.socket = socket;
+            this.clientId = `overlay-${this.uuid()}`;
+            socket.onopen = () => { try { socket.send(JSON.stringify({ type: 'auth', token: credentials.token, clientId: this.clientId })); } catch { socket.close(); } };
+            socket.onmessage = event => this.receive(socket, event.data);
+            socket.onerror = () => socket.close();
+            socket.onclose = () => { if (this.socket !== socket) return; this.disconnect(); this.schedule(); };
+        } catch { if (generation === this.generation) this.schedule(); }
+    }
+    private schedule(): void { if (!this.stopped && !this.retry) this.retry = setTimeout(() => { this.retry = undefined; void this.open(this.generation); }, 1000); }
+    private disconnect(): void {
+        this.socket = undefined; this.authenticated = false; this.synced = false;
+        this.matchedTimings.clear();
+        this.endTransition();
+        if (this.pending.size) this.uncertain = true;
+        for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The direct command outcome is unknown.')); }
+        this.pending.clear();
+    }
+    private receive(socket: WebSocket, raw: unknown): void {
+        if (this.socket !== socket || socket.readyState !== 1 || typeof raw !== 'string') return;
+        const arrival = Date.now(), parseStart = performance.now();
+        let message: any; try { message = JSON.parse(raw); } catch { return; }
+        const parseDuration = performance.now() - parseStart;
+        if (!this.authenticated) {
+            if (message?.type !== 'authenticated' || message.clientId !== this.clientId) return;
+            this.authenticated = true;
+            this.subscribe(socket);
+            return;
+        }
+        if (message?.from === 'relay' && message.type === 'direct-update-timing') {
+            const trace = this.matchedTimings.get(message.data?.id);
+            if (trace) { this.matchedTimings.delete(trace.id); markRelayUpdateTiming(trace, message.data); }
+            return;
+        }
+        if (message?.from !== 'main') return;
+        if (message.type === 'main-disconnected' || message.type === 'direct-unavailable') {
+            if (this.pending.size) this.uncertain = true;
+            for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The direct command outcome is unknown.')); }
+            this.pending.clear(); this.synced = false; this.endTransition(); return;
+        }
+        if (message.type === 'main-available') {
+            if (this.pending.size) this.uncertain = true;
+            for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The direct command outcome is unknown.')); }
+            this.pending.clear(); this.synced = false; this.subscribe(socket); return;
+        }
+        if (message.type === 'overlay-command-result') {
+            const result = message.data, pending = this.pending.get(result?.id);
+            if (!pending || typeof result.ok !== 'boolean') return;
+            this.pending.delete(result.id); clearTimeout(pending.timer);
+            if (result.ok) pending.resolve(); else {
+                if (result.unknown === true) { this.uncertain = true; this.synced = false; socket.close(); }
+                pending.reject(new Error(typeof result.error === 'string' ? result.error : 'The direct command failed.'));
+            }
+            return;
+        }
+        if (message.type !== 'stream-snapshot') return;
+        const value = message.data as Snapshot;
+        if (!value || typeof value.epoch !== 'string' || !value.epoch || !Number.isSafeInteger(value.sequence) || value.sequence < 0 || !value.snapshot || typeof value.snapshot !== 'object' || Array.isArray(value.snapshot)) return;
+        if (this.synced && this.epoch && value.epoch !== this.epoch) {
+            if (this.retiredEpochs.has(value.epoch)) return;
+            if (this.pending.size) this.uncertain = true;
+            for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The direct command outcome is unknown.')); }
+            this.pending.clear(); this.synced = false; this.subscribe(socket); return;
+        }
+        if (!this.synced && (!this.subscriptionSent || value.subscriptionId !== this.subscriptionId)) return;
+        if (this.retiredEpochs.has(value.epoch) || (this.epoch === value.epoch && (value.sequence < this.sequence || (this.synced && value.sequence === this.sequence)))) return;
+        if (this.epoch && this.epoch !== value.epoch) { this.retiredEpochs.add(this.epoch); if (this.retiredEpochs.size > 16) this.retiredEpochs.delete(this.retiredEpochs.values().next().value!); }
+        this.epoch = value.epoch; this.sequence = value.sequence;
+        const matching = this.editorTiming && message.diagnostics?.id === this.editorTiming.trace.id ? this.editorTiming.trace : undefined;
+        const matchStart = performance.now();
+        const matched = this.markEditorReceipt(value.snapshot);
+        if (matching && matched) {
+            markDirectTransportTiming(matching, 'overlay', 'message-parse', parseDuration, { at: arrival });
+            markDirectTransportTiming(matching, 'overlay', 'message-match', performance.now() - matchStart);
+            this.matchedTimings.set(matching.id, matching);
+            if (this.matchedTimings.size > 16) this.matchedTimings.delete(this.matchedTimings.keys().next().value!);
+        }
+        this.onSnapshot(value.snapshot); this.synced = true; this.uncertain = false; this.endTransition();
+    }
+    private subscribe(socket: WebSocket, suppliedFence?: Promise<void>): void {
+        const priorFence = this.transition ? this.transitionFence : undefined;
+        this.transition = true;
+        const generation = ++this.transitionGeneration;
+        this.subscriptionId = this.uuid();
+        this.subscriptionSent = false;
+        const subscriptionId = this.subscriptionId;
+        if (this.transitionTimer) clearTimeout(this.transitionTimer);
+        this.transitionTimer = setTimeout(() => { if (this.socket === socket && this.transition && this.transitionGeneration === generation) socket.close(); }, 20000);
+        let fence: Promise<void>;
+        try { fence = priorFence ?? suppliedFence ?? this.beforeSubscribe(); this.transitionFence = fence; } catch { socket.close(); return; }
+        void fence.then(() => {
+            if (this.socket !== socket || socket.readyState !== 1 || !this.authenticated || this.transitionGeneration !== generation) return;
+            try { socket.send(JSON.stringify({ type: 'stream-subscribe', to: 'main', data: { subscriptionId } })); this.subscriptionSent = true; } catch { socket.close(); }
+        }, () => socket.close());
+    }
+    private endTransition(): void {
+        this.transition = false;
+        this.transitionFence = undefined;
+        ++this.transitionGeneration;
+        if (this.transitionTimer) clearTimeout(this.transitionTimer);
+        this.transitionTimer = undefined;
+        for (const resolve of this.transitionWaiters.splice(0)) resolve();
+    }
+    private markEditorReceipt(snapshot: Record<string, unknown>): boolean {
+        const timing = this.editorTiming;
+        if (!timing) return false;
+        const layoutData = snapshot.layoutData as any;
+        const view = layoutData?.[`overlay:${timing.overlayId}`]?.ownedView;
+        const name = timing.field.slice(timing.field.indexOf(':') + 1);
+        const matches = (row: any) => row?.base === name && (timing.field.startsWith('row:') ? row.markupEditing === true : timing.field.startsWith('markup:') && row.detailMarkupEditing === true);
+        if (!(Array.isArray(view?.rows) && view.rows.some(matches)) && !(Array.isArray(view?.groups) && view.groups.some((group: any) => Array.isArray(group.rows) && group.rows.some(matches)))) return false;
+        this.editorTiming = undefined;
+        markItemActionTiming(timing.trace, 'direct-receipt');
+        return true;
+    }
+}

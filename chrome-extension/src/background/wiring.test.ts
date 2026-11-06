@@ -351,6 +351,185 @@ describe('full', () => {
     })
 
     describe('client', () => {
+        test('acknowledges a correlated overlay update only after persistence completes', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            const overlay = { definitionId: 'one', state: {}, backgroundType: 0 }
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).loadOverlay = jest.fn().mockResolvedValue(overlay)
+            let release!: () => void, started!: () => void
+            const gate = new Promise<void>(resolve => { release = resolve })
+            const entered = new Promise<void>(resolve => { started = resolve })
+            ;(apiStorage as any).saveOverlay = jest.fn(async () => { started(); await gate })
+            await doWiring()
+            await webSocketClient.onMessage({ type: 'used-layouts', data: ['one'] })
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const update = webSocketClient.onMessage({ type: 'change-state', data: { directRequestId: requestId, layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' } })
+            await entered
+            const earlyAck = webSocketClient.sendMock.mock.calls.some(call => call[0] === 'overlay-state-result')
+            release()
+            await update
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(earlyAck).toBe(false)
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('overlay-state-result', { requestId })
+            const calls = webSocketClient.sendMock.mock.calls
+            const marker = calls.findIndex(call => call[0] === 'stream' && call[1]?.__overlayStatePublication?.requestId === requestId)
+            const result = calls.findIndex(call => call[0] === 'overlay-state-result' && call[1]?.requestId === requestId)
+            expect(marker).toBeGreaterThanOrEqual(0)
+            expect(result).toBeGreaterThan(marker)
+        })
+
+        test('advertises state acknowledgement capability when the client identifies itself', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'version', data: 'test' })
+            await webSocketClient.onStateChanged({ code: WebSocketStateCode.connected, message: 'connected' })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('overlay-state-capabilities', { capabilities: ['overlay-state-ack-v1'] })
+            expect(webSocketClient.sendMock.mock.calls.filter(call => call[0] === 'overlay-state-capabilities')).toHaveLength(2)
+        })
+
+        test('does not confirm a state update across a relay connection change', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).loadOverlay = jest.fn().mockResolvedValue({ definitionId: 'one', state: {}, backgroundType: 0 })
+            let release!: () => void, started!: () => void
+            const gate = new Promise<void>(resolve => { release = resolve })
+            const entered = new Promise<void>(resolve => { started = resolve })
+            ;(apiStorage as any).saveOverlay = jest.fn(async () => { started(); await gate })
+            await doWiring()
+            await webSocketClient.onMessage({ type: 'used-layouts', data: ['one'] })
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = webSocketClient.onMessage({ type: 'change-state', data: { directRequestId: requestId, layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' } })
+            await entered
+            await webSocketClient.onStateChanged({ code: WebSocketStateCode.disconnected, message: 'disconnected' })
+            release()
+            await pending
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(webSocketClient.sendMock).not.toHaveBeenCalledWith('overlay-state-result', { requestId })
+            expect(webSocketClient.sendMock).not.toHaveBeenCalledWith('stream', { __overlayStatePublication: { requestId } })
+        })
+
+        test('emits a marker before acknowledgement even for an unchanged edit state', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const first = '12345678-1234-1234-1234-123456789abc', second = '87654321-4321-4321-4321-cba987654321'
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).loadOverlay = jest.fn().mockResolvedValue({ definitionId: 'one', state: {}, backgroundType: 0 })
+            ;(apiStorage as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+            await doWiring()
+            await webSocketClient.onMessage({ type: 'used-layouts', data: ['one'] })
+            const action = { layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' }
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'change-state', data: { ...action, directRequestId: first } })
+            await webSocketClient.onMessage({ type: 'change-state', data: { ...action, directRequestId: second } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const calls = webSocketClient.sendMock.mock.calls
+            const marker = calls.findIndex(call => call[0] === 'stream' && call[1]?.__overlayStatePublication?.requestId === second)
+            const ack = calls.findIndex(call => call[0] === 'overlay-state-result' && call[1]?.requestId === second)
+            expect(marker).toBeGreaterThanOrEqual(0)
+            expect(ack).toBeGreaterThan(marker)
+        })
+
+        test('returns correlated persistence errors without sending a legacy error', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).loadOverlay = jest.fn().mockResolvedValue({ definitionId: 'one', state: {}, backgroundType: 0 })
+            ;(apiStorage as any).saveOverlay = jest.fn().mockRejectedValue(new Error('storage unavailable'))
+            await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'change-state', data: { directRequestId: requestId, layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('overlay-state-result', { requestId, error: 'storage unavailable' })
+            expect(webSocketClient.sendMock).not.toHaveBeenCalledWith('layout-action-error', expect.anything())
+        })
+
+        test('does not acknowledge a state whose overlay was not published', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).loadOverlay = jest.fn().mockResolvedValue({ definitionId: 'one', state: {}, backgroundType: 0 })
+            ;(apiStorage as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+            await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'change-state', data: { directRequestId: requestId, layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(webSocketClient.sendMock).not.toHaveBeenCalledWith('overlay-state-result', { requestId })
+            expect(webSocketClient.sendMock).not.toHaveBeenCalledWith('stream', { __overlayStatePublication: { requestId } })
+        })
+
+        test('does not acknowledge a correlated state request without an overlay', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'change-state', data: { directRequestId: requestId, layoutId: 'one', key: 'mode', value: 'mine' } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('overlay-state-result', { requestId, error: 'Overlay state is unavailable' })
+        })
+
+        test('preserves legacy handling when a correlation ID is invalid', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            apiStorage.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One', author: '', lastModified: 0 } }, view: [], trashLayouts: {} })
+            ;(apiStorage as any).loadOverlay = jest.fn().mockResolvedValue({ definitionId: 'one', state: {}, backgroundType: 0 })
+            ;(apiStorage as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+            await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'change-state', data: { directRequestId: 'invalid', layoutId: 'one', overlayId: 'first', key: 'mode', value: 'mine' } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(webSocketClient.sendMock).not.toHaveBeenCalledWith('overlay-state-result', expect.anything())
+            expect((apiStorage as any).saveOverlay).toHaveBeenCalled()
+        })
         test('finishes a state update before remembering the overlay when messages overlap', async () => {
             // ============================================================================
             // ARRANGE

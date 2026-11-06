@@ -36,7 +36,7 @@ class StandaloneStream {
         private readonly inventory: InventoryManager,
         private readonly settings: ViewSettings,
         getLogoUrl: (dark: boolean) => string,
-        send: (delta: any) => Promise<void>,
+        send: (delta: any, timing?: import('./itemActionTiming').ItemActionTiming) => Promise<void>,
         private readonly gameLogStorage?: GameLogStorage,
         private readonly timing?: (stage: string, duration: number) => void,
         operation?: (stage: string, event: string, index: number) => void,
@@ -202,9 +202,12 @@ class StandaloneStream {
         await this.builder.setOverlayBackground(id, backgroundType)
     }
 
-    async changeOverlayState(id: string, key: string | Record<string, any>, value: any): Promise<void> {
-        await this.builder.changeOverlayState(id, key, value)
+    async changeOverlayState(id: string, key: string | Record<string, any>, value: any, timing?: import('./itemActionTiming').ItemActionTiming): Promise<void> {
+        await this.builder.changeOverlayState(id, key, value, timing, true)
     }
+
+    setOverlaySaveFailure(handler: (error: unknown) => void): void { this.builder.overlaySaveFailure = handler }
+    async flushOverlayWrites(): Promise<void> { await this.builder.flushOverlayWrites() }
 
     async changeState(layoutId: string, key: string | Record<string, any>, value: any): Promise<void> {
         await this.builder.changeState(key, value, layoutId)
@@ -240,15 +243,15 @@ class StandaloneStream {
         finally { try { this.timing?.('log.parse', performance.now() - started) } catch { /* Diagnostics are optional. */ } }
     }
 
-    async tick(now?: number): Promise<boolean> {
-        return this.builder.tick(now)
+    async tick(now?: number, timing?: import('./itemActionTiming').ItemActionTiming): Promise<boolean> {
+        return this.builder.tick(now, timing)
     }
 }
 
 function createStandaloneStream(
     api: IApiStorage,
     inventoryArea: IStorageArea,
-    send: (delta: any) => Promise<void>,
+    send: (delta: any, timing?: import('./itemActionTiming').ItemActionTiming) => Promise<void>,
     inventoryManager?: InventoryManager,
     viewSettings?: ViewSettings,
     timing?: (stage: string, duration: number) => void,

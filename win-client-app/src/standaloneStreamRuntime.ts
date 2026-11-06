@@ -29,7 +29,7 @@ function streamFailureDiagnostic(error: unknown): string {
 interface StreamPublisher {
     initialize(): Promise<void>;
     setAccountState?(state: StandaloneAccountStatus): void;
-    tick(): Promise<boolean>;
+    tick(now?: number, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming): Promise<boolean>;
     refreshLayouts(): Promise<void>;
     refreshItems(): Promise<void>;
     refreshLast(): Promise<void>;
@@ -49,14 +49,16 @@ interface StreamPublisher {
     initializeOverlay?(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void>;
     rememberOverlay?(id: string, definitionId: string, snapshotId: string): Promise<void>;
     unregisterOverlay?(id: string): void;
-    changeOverlayState?(id: string, key: string, value: unknown): Promise<void>;
+    changeOverlayState?(id: string, key: string, value: unknown, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming): Promise<void>;
+    setOverlaySaveFailure?(handler: (error: unknown) => void): void;
+    flushOverlayWrites?(): Promise<void>;
     setOverlayBackground?(id: string, background: number): Promise<void>;
     resetSession(): Promise<void>;
     onGameLog(message: string): Promise<boolean | void>;
 }
 
 interface StreamLibrary {
-    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any) => Promise<void>, manager?: unknown, viewSettings?: unknown, timing?: (stage: string, duration: number) => void, operation?: (stage: string, event: string, index: number) => void, signal?: AbortSignal, directEvaluation?: boolean): StreamPublisher;
+    createStandaloneStream(api: StandaloneStreamStorage, inventory: StandaloneStorage, send: (delta: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming) => Promise<void>, manager?: unknown, viewSettings?: unknown, timing?: (stage: string, duration: number) => void, operation?: (stage: string, event: string, index: number) => void, signal?: AbortSignal, directEvaluation?: boolean): StreamPublisher;
 }
 
 function loadStreamLibrary(): Promise<StreamLibrary> {
@@ -100,7 +102,7 @@ class StandaloneStreamRuntime {
         private readonly load: () => Promise<StreamLibrary>,
         private readonly api: StandaloneStreamStorage,
         private readonly inventory: StandaloneStorage,
-        private readonly publish: (delta: any, events?: LogTimingEvent[]) => Promise<void>,
+        private readonly publish: (delta: any, events?: LogTimingEvent[], timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming) => Promise<void>,
         private readonly inventoryManager?: unknown,
         private readonly generateLayout?: GenerateLayout,
         private readonly designSystems?: OverlayDesignSystems,
@@ -110,6 +112,7 @@ class StandaloneStreamRuntime {
         private readonly onFailure?: (stage: string, diagnostic?: string) => void,
         private readonly onOperation?: (stage: string, event: string, index: number) => void,
         private readonly answerLayoutQuestion?: (id: string, layout: StreamSavedLayout, question: string, signal: AbortSignal) => Promise<string>,
+        private readonly onOverlaySaveFailure?: (diagnostic: string) => void,
     ) {}
 
     async start(): Promise<void> {
@@ -121,16 +124,17 @@ class StandaloneStreamRuntime {
         this.onStage?.('Loading stream library');
         const library = await this.load();
         if (!this.active || generation !== this.generation) return;
-        this.publisher = library.createStandaloneStream(this.api, this.inventory, async delta => {
+        this.publisher = library.createStandaloneStream(this.api, this.inventory, async (delta, timing) => {
             if (!this.active || generation !== this.generation) return;
             const events = this.calculationEvents;
-            await this.publish(delta, events);
+            await this.publish(delta, events, timing);
             this.logTiming.published(events);
             this.calculationEvents = [];
             if (this.active && generation === this.generation) this.firstPublished = true;
         }, this.inventoryManager, this.viewSettings, (stage, duration) => {
             if (this.active && generation === this.generation) recordLayoutTiming(stage, duration);
         }, this.onOperation, this.abort.signal, true);
+        this.publisher.setOverlaySaveFailure?.(error => this.onOverlaySaveFailure?.(streamFailureDiagnostic(error)));
         this.publisher.setAccountState?.(this.accountState);
         this.onStage?.('Loading saved layouts, favorites, and game log');
         await this.publisher.initialize();
@@ -160,6 +164,7 @@ class StandaloneStreamRuntime {
 
     async command(type: string, payload: any, receivedAt = Date.now()): Promise<boolean> {
         if (!this.active || !this.publisher) return false;
+        if (type === 'change-state') markItemActionTiming(payload?.timing, 'delivery');
         switch (type) {
             case 'layout-agent-message':
             case 'voice-layout-edit':
@@ -250,8 +255,13 @@ class StandaloneStreamRuntime {
                 if (typeof payload.overlayId === 'string') {
                     if (!this.publisher.registerOverlay || !this.publisher.changeOverlayState) throw new Error('Overlay state is unavailable');
                     await this.publisher.registerOverlay(payload.overlayId, payload.layoutId);
-                    await this.publisher.changeOverlayState(payload.overlayId, payload.key, payload.value);
-                } else await this.publisher.changeState(payload.layoutId, payload.key, payload.value); break;
+                    await this.publisher.changeOverlayState(payload.overlayId, payload.key, payload.value, payload.timing);
+                } else {
+                    markItemActionTiming(payload?.timing, 'save-start');
+                    await this.publisher.changeState(payload.layoutId, payload.key, payload.value);
+                    markItemActionTiming(payload?.timing, 'save-end');
+                }
+                break;
             case 'dispatch':
                 if (payload !== 'flowSetLast') throw new Error(`Unsupported layout action: ${String(payload)}`);
                 if (this.resettingSession) throw new Error('A session reset is already in progress');
@@ -358,7 +368,10 @@ class StandaloneStreamRuntime {
             default: return false;
         }
         if (['create-layout', 'import-layout', 'clone-layout', 'delete-layout', 'restore-layout', 'permanently-delete-layout'].includes(type)) await this.refreshDesignStyles();
-        await this.tick(true, false, false, type === 'hunter-item-action' ? payload?.timing : undefined);
+        const actionTiming = type === 'change-state' && payload?.timing && typeof payload.overlayId === 'string' && typeof payload.key?.ownedEditField === 'string'
+            ? { ...payload.timing, editorTarget: { overlayId: payload.overlayId, field: payload.key.ownedEditField } }
+            : type === 'hunter-item-action' ? payload?.timing : undefined;
+        await this.tick(true, false, false, actionTiming);
         return true;
     }
 
@@ -426,6 +439,7 @@ class StandaloneStreamRuntime {
     }
 
     private async tick(waitForPending = false, propagateFailure = false, acceptFirstPublication = false, itemTiming?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming): Promise<void> {
+        markItemActionTiming(itemTiming, 'refresh-start');
         if (waitForPending) {
             while (this.tickPending) {
                 try { await this.tickPending; }
@@ -438,7 +452,7 @@ class StandaloneStreamRuntime {
         const publisher = this.publisher;
         this.calculationEvents = this.logTiming.beginCalculation();
         const pending = (async () => {
-            const calculated = await publisher.tick();
+            const calculated = await publisher.tick(undefined, itemTiming);
             if (calculated) { markItemActionTiming(itemTiming, 'publication'); this.logTiming.published(this.calculationEvents); this.calculationEvents = []; }
         })();
         this.tickPending = pending;
@@ -448,6 +462,7 @@ class StandaloneStreamRuntime {
     }
 
     async stop(): Promise<void> {
+        const publisher = this.publisher;
         this.active = false;
         this.statusReady = false;
         this.abort?.abort();
@@ -463,7 +478,9 @@ class StandaloneStreamRuntime {
         this.timer = undefined;
         // A calculation may never settle. Its publication callback checks active,
         // so it cannot publish after this runtime has been stopped.
-        this.publisher = undefined;
+        try { await publisher?.flushOverlayWrites?.(); }
+        catch (error) { this.onOverlaySaveFailure?.(streamFailureDiagnostic(error)); throw error; }
+        if (this.publisher === publisher) this.publisher = undefined;
     }
 }
 

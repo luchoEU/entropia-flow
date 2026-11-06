@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"sync"
@@ -105,6 +106,7 @@ type Server struct {
 	router           *Router
 	configService    *ConfigService
 	mutex            sync.Mutex
+	direct           *directRelay
 }
 
 // NewServer creates and returns a new Server instance.
@@ -272,16 +274,31 @@ func (s *Server) Start(argPort int) error {
 		fn(s)
 	}
 
-	http.HandleFunc("/", s.handleWebSocket)
-
 	port := argPort
 	if port == 0 {
 		port = s.configService.Get().WebSocketPort
 	}
 	listenAddr := relayListenAddress(port)
-
+	listener, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	direct, err := newDirectRelay(port)
+	if err != nil {
+		// Legacy routing remains available when protected bootstrap is unavailable.
+		log.Printf("[direct] Secure channel unavailable: %v", err)
+		http.HandleFunc("/overlay", func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+		})
+	} else {
+		s.direct = direct
+		defer direct.Close()
+		http.HandleFunc("/overlay", direct.handle)
+	}
+	http.HandleFunc("/", s.handleWebSocket)
 	log.Printf("[server] Server listening on %s", listenAddr)
-	return http.ListenAndServe(listenAddr, nil)
+	return http.Serve(listener, nil)
 }
 
 func relayListenAddress(port int) string {

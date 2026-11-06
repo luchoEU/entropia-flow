@@ -1,4 +1,5 @@
 import type { ItemActionTiming } from './itemActionTiming'
+import { startMarkupEditorTiming, dispatchedMarkupEditorTiming } from './itemActionTiming'
 
 /** Bind one delegated handler so nested actions and repeated renders dispatch once. */
 export type LayoutStreamAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean; timing?: ItemActionTiming }
@@ -98,11 +99,21 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         } else if (clickable.dataset.stateKey) {
             const key = clickable.dataset.stateKey
             const value = clickable.dataset.stateValue ?? ''
+            const owned = clickable.closest<HTMLElement>('.trader-owned')
+            const editorClick = !!owned && key === 'ownedEditField' && /^(row|markup):/.test(value)
+            let timing: ItemActionTiming | undefined
+            if (editorClick) {
+                const tree = owned!.querySelector('[aria-label="Tree view"]')?.getAttribute('aria-pressed') === 'true'
+                const count = owned!.querySelector('.header')?.textContent?.match(/\((\d+) items\)/)
+                timing = startMarkupEditorTiming(value, tree ? 'tree' : 'list', count ? Number(count[1]) : null, root.ownerDocument.documentElement.dataset.clientTimingMode)
+            }
             const clear = clickable.dataset.stateClear?.split(',').map(part => part.trim()).filter(Boolean) ?? []
             for (const name of clear) remember(root, name, null)
             remember(root, key, value)
-            if (clear.length) dispatch('set-state:' + JSON.stringify({ ...Object.fromEntries(clear.map(name => [name, null])), [key]: value }))
+            if (editorClick && timing && root.ownerDocument.documentElement.dataset.clientTimingMode === 'standalone') dispatch('set-editor-state:' + JSON.stringify({ updates: { ...Object.fromEntries(clear.map(name => [name, null])), [key]: value }, timing }))
+            else if (clear.length) dispatch('set-state:' + JSON.stringify({ ...Object.fromEntries(clear.map(name => [name, null])), [key]: value }))
             else dispatch('set-input:' + JSON.stringify({ key, value }))
+            if (editorClick) dispatchedMarkupEditorTiming()
         } else if (clickable.dataset.click !== undefined) {
             const value = clickable.dataset.click
             if (value.startsWith('set:')) for (const part of value.slice(4).split(/[;&]/)) {

@@ -6,11 +6,81 @@ import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneBackend } from './standaloneBackend';
 import { URL_MY_ITEMS_DATA } from '../../chrome-extension/src/common/const';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
+import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
 mock.module('../../chrome-extension/src/stream/backgroundGetLogo', () => ({ getLogoUrl: () => '/logo.svg' }));
 const { createStandaloneStream } = await import('../../chrome-extension/src/stream/standaloneStream');
 
+it('correlates state persistence and refresh to the initiating editor click', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const events: string[] = [], ticks: any[] = [], applied: any[] = [];
+    const timing = { id: '11111111-1111-4111-8111-111111111111', origin: '22222222-2222-4222-8222-222222222222', startedAt: Date.now() };
+    const publisher = { initialize: async () => {}, tick: async (_now?: number, trace?: unknown) => { ticks.push(trace); return true; }, registerOverlay: async () => {}, changeOverlayState: async (_id: string, _key: unknown, _value: unknown, trace: unknown) => { applied.push(trace); } };
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {});
+    await runtime.start();
+    setItemActionTimingSink(value => events.push(value));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    try { await runtime.command('change-state', { overlayId: 'overlay', layoutId: 'trader', key: { ownedEditField: 'row:private item' }, timing }); }
+    finally { setItemActionTimingSink(); await runtime.stop(); }
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(ticks).toContainEqual({ ...timing, editorTarget: { overlayId: 'overlay', field: 'row:private item' } });
+    expect(applied).toEqual([timing]);
+    expect(events.map(value => JSON.parse(value.replace('Item action timing: ', '')).stage)).toEqual(['delivery', 'refresh-start', 'publication']);
+    expect(events.join(' ')).not.toContain('private item');
+});
+
 describe('standalone stream runtime', () => {
+    it('waits for pending overlay saves on normal stop', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        const publisher = { initialize: async () => {}, tick: async () => true, flushOverlayWrites: () => pending };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {});
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let stopped = false;
+        const stopping = runtime.stop().then(() => { stopped = true; });
+        await Promise.resolve();
+        const waited = !stopped;
+        release();
+        await stopping;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(waited).toBe(true);
+        expect(stopped).toBe(true);
+    });
+    it('retains failed pending saves for another stop attempt', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let fail = true, attempts = 0;
+        const warnings: string[] = [];
+        const publisher = { initialize: async () => {}, tick: async () => true, flushOverlayWrites: async () => { attempts++; if (fail) throw new Error('storage failed'); } };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, diagnostic => warnings.push(diagnostic));
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await expect(runtime.stop()).rejects.toThrow('storage failed');
+        fail = false;
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(attempts).toBe(2);
+        expect(warnings).toHaveLength(1);
+    });
     it('reports a sanitized cause when a later calculation fails', async () => {
         // ============================================================================
         // ARRANGE

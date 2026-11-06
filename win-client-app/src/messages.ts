@@ -3,6 +3,12 @@
 import { STORE_INIT, STORE_MESSAGE, STORE_VER } from "./const";
 import { interpolate } from "./utils";
 import { WindowWake } from './windowWake';
+import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
+import type { DirectOverlayChannel } from './directOverlayChannel';
+import { isDirectOverlayCommand } from './directOverlayCommands';
+
+let overlayDirectChannel: DirectOverlayChannel | undefined;
+function setOverlayDirectChannel(channel?: DirectOverlayChannel): void { overlayDirectChannel = channel; }
 
 const windowWake = new WindowWake(async () => {
     try {
@@ -11,12 +17,12 @@ const windowWake = new WindowWake(async () => {
     } catch { return 16522; }
 }, url => new WebSocket(url));
 
-function receiveUpdates(key: string, interval: number, callback: (data: any) => void, timing?: (readMs: number, gapMs: number) => void): ReturnType<typeof setInterval> {
+function receiveUpdates(key: string, interval: number, callback: (data: any) => void, timing?: (readMs: number, gapMs: number) => void, accept?: (version: string | null, data: any) => boolean | Promise<boolean>, enabled?: () => boolean): ReturnType<typeof setInterval> {
     let ver: string | null = null;
     let processing = false;
     let previousPoll: number | undefined;
     return setInterval(async () => {
-        if (processing) return;
+        if (processing || (enabled && !enabled())) return;
         const started = performance.now();
         const gap = previousPoll === undefined ? 0 : started - previousPoll;
         previousPoll = started;
@@ -25,8 +31,8 @@ function receiveUpdates(key: string, interval: number, callback: (data: any) => 
             const newVer = await Neutralino.storage.getData(interpolate(STORE_VER, key));
             if (ver !== newVer) {
                 const data = await Neutralino.storage.getData(key);
-                callback(JSON.parse(data));
-                ver = newVer ?? null;
+                const parsed = JSON.parse(data);
+                if ((!accept || await accept(newVer, parsed)) && (!enabled || enabled())) { callback(parsed); ver = newVer ?? null; }
             }
         } catch {
             // fails when key doesn't exist yet
@@ -40,10 +46,20 @@ let messageWrites: Promise<void> = Promise.resolve();
 let messageSequence = 0;
 function sendMessageToMain(type: string, payload: any, to: string = 'entropia-flow-client'): Promise<void> {
     const key = `${Date.now().toString().padStart(13, '0')}-${String(++messageSequence).padStart(10, '0')}-${Math.floor(Math.random() * 1000000)}`;
-    const write = messageWrites.then(async () => {
+    let write: Promise<void>;
+    write = messageWrites.then(async () => {
+        if (overlayDirectChannel?.transitioning) await overlayDirectChannel.waitForTransition();
+        if (isDirectOverlayCommand(type, to)) {
+            const direct = overlayDirectChannel?.send(type, payload, to);
+            if (direct) { await direct; return; }
+        }
+        if (overlayDirectChannel?.outcomeUnknown) throw new Error('A previous direct command has an unknown outcome. Reconnect before making another change.');
+        if (type === 'change-state') markItemActionTiming(payload?.timing, 'message-write-start');
         const prefix = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && type === 'mac-menu-command' ? 'mac-command-' : 'message-';
         await Neutralino.storage.setData(prefix + key, JSON.stringify({ type, payload, to }));
+        if (type === 'change-state') markItemActionTiming(payload?.timing, 'message-write-end');
         if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') void windowWake.notify().catch(() => {});
+        overlayDirectChannel?.resynchronizeAfter(write);
     });
     messageWrites = write.catch(() => {});
     return write;
@@ -62,6 +78,7 @@ function flushWindowMessages(): Promise<void> { return messageWrites; }
 
 export {
     receiveUpdates,
+    setOverlayDirectChannel,
     sendMessageToMain,
     sendOverviewRequest,
     sendInitMessageToWindow,

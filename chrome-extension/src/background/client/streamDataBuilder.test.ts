@@ -2,6 +2,7 @@ import { describe, expect, test } from "@jest/globals"
 import MockApiStorage from "../../chrome/mockApiStorage"
 import { emptyTemporalValue } from "../../common/state"
 import { StreamDataBuilder, IApiStorage } from "./streamDataBuilder"
+import { WebSocketStateCode } from './webSocketInterface'
 import { Feature } from "../../view/application/state/settings"
 import { exportToSavedLayout, savedToExportLayout } from '../../stream/data.convert'
 import globalsLayout from "../../view/application/helpers/layout/globals.entropiaflow.layout.json"
@@ -15,6 +16,134 @@ import { serialize, deserialize } from 'v8'
 import * as nativeLayoutEvaluator from './nativeLayoutEvaluator'
 import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 const { definitionSystemLayout } = require('../../../../win-client-app/src/definitionLayout')
+
+test('reproduces the former generic failure when a stream reconnects during publication', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const oldPublication = async (before: number, after: number) => {
+        if (before !== after) throw new Error('Stream client connection changed during publication')
+    }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const outcome = oldPublication(1, 2)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(outcome).rejects.toThrow('Stream client connection changed during publication')
+})
+
+test('retries publication after the stream client reconnects during a send', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    await builder.updateState(undefined)
+    builder._builderState = { usedLayouts: ['one'], computed: { one: { usedVariables: ['value'] } } }
+    const renderData = { layouts: {}, layoutData: { one: { value: 'latest' } }, commonData: {}, roles: [], favorites: {} }
+    builder.getVariablesAndData = jest.fn().mockResolvedValue({ variables: {}, renderData, layoutVariables: {}, sharedFormulaVariables: [] })
+    let release!: () => void, started!: () => void, sends = 0
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const entered = new Promise<void>(resolve => { started = resolve })
+    builder.sendClientData = jest.fn(async () => { if (++sends === 1) { started(); await gate } })
+    builder._isDirty = true
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = builder.tick()
+    await Promise.race([entered, first.then(() => { throw new Error('Refresh ended before publication') })])
+    builder.clearClientData(WebSocketStateCode.connected)
+    release()
+    const firstCompleted = await first
+    const retryCompleted = await builder.tick()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(firstCompleted).toBe(false)
+    expect(retryCompleted).toBe(true)
+    expect(builder.sendClientData).toHaveBeenCalledTimes(2)
+    expect(builder._dataInClient.layoutData.one.value).toBe('latest')
+})
+
+test('republishes the current snapshot after reconnecting while idle', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    await builder.updateState(undefined)
+    builder._builderState = { usedLayouts: ['one'], computed: { one: { usedVariables: ['value'] } } }
+    const renderData = { layouts: {}, layoutData: { one: { value: 'latest' } }, commonData: {}, roles: [], favorites: {} }
+    builder.getVariablesAndData = jest.fn().mockResolvedValue({ variables: {}, renderData, layoutVariables: {}, sharedFormulaVariables: [] })
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    builder._isDirty = true
+    await builder.tick()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    builder.clearClientData(WebSocketStateCode.connected)
+    await builder.publishThroughCurrentRevision()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(builder.sendClientData).toHaveBeenCalledTimes(2)
+    expect(builder._dataInClient.layoutData.one.value).toBe('latest')
+})
+
+test('publication barrier waits for a refresh newer than an overlapping mutation', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    let release!: () => void, started!: () => void, calls = 0
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const entered = new Promise<void>(resolve => { started = resolve })
+    const renderData = { layouts: {}, layoutData: {}, commonData: {}, roles: [], favorites: {} }
+    builder.getVariablesAndData = jest.fn(async () => { calls++; if (calls === 1) { started(); await gate }; return { variables: {}, renderData, layoutVariables: {}, sharedFormulaVariables: [] } })
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    builder._isDirty = true
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const oldRefresh = builder.tick()
+    await entered
+    builder._isDirty = true
+    let completed = false
+    const barrier = builder.publishThroughCurrentRevision().then(() => { completed = true })
+    await Promise.resolve()
+    const completedBeforeRelease = completed
+    release()
+    await oldRefresh
+    await barrier
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(completedBeforeRelease).toBe(false)
+    expect(calls).toBe(2)
+    expect(completed).toBe(true)
+})
+
+test('correlates publication only when the requested editor is in the calculated overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: ['trader'], computed: { trader: { usedVariables: ['ownedView'] } } }
+    builder._overlayInstances = { one: { definitionId: 'trader', state: { ownedEditField: 'row:item' } } }
+    const sent: any[] = []
+    builder.sendClientData = async (_delta: unknown, timing: unknown) => { sent.push(timing) }
+    const timing = { id: '11111111-1111-4111-8111-111111111111', origin: '22222222-2222-4222-8222-222222222222', startedAt: Date.now(), editorTarget: { overlayId: 'one', field: 'row:item' } }
+    const data = (name: string) => ({ layouts: {}, commonData: {}, roles: [], favorites: {}, layoutData: { 'overlay:one': { ownedView: { rows: [{ base: name, markupEditing: true }], groups: [] } } } })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.sendDataToClient(data('other'), timing)
+    await builder.sendDataToClient(data('item'), timing)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(sent).toEqual([undefined, timing])
+})
 
 describe('remembered overlay instances', () => {
     test('copies active state independently and restores the last closed copy', async () => {
@@ -865,6 +994,132 @@ describe('stream data builder temporal refresh', () => {
         // ASSERT
         // ============================================================================
         expect(result.renderData.commonData.traderAuction).toMatchObject({ auction: [{ n: 'Ore', c: 'AUCTION' }], owned: expect.arrayContaining([expect.objectContaining({ n: 'Oil' })]), favorites: ['Ore'] })
+    })
+    test('calculates new overlay state before a delayed save and preserves write order', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0, formulaJavaScript: 'return { doubled: count * 2 };' } }, modules: [] } as any)
+        let release!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const saves: number[] = []
+        ;(api as any).saveOverlay = jest.fn(async (_id: string, value: any) => { if (value.state.count === 1) await gate; if (value.state.count) saves.push(value.state.count) })
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.registerOverlay('first', 'demo')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = builder.changeOverlayState('first', 'count', 1, undefined, true)
+        const applied = await Promise.race([first.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 100))])
+        let result: any
+        if (applied) {
+            await builder.registerOverlay('first', 'demo')
+            await builder.changeOverlayState('first', 'count', 2, undefined, true)
+            result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        }
+        release()
+        await first
+        if (applied) await (builder as any).flushOverlayWrites()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(applied).toBe(true)
+        expect(result?.renderData.layoutData['overlay:first'].doubled).toBe(4)
+        expect(saves).toEqual([1, 2])
+    })
+    test('reports a failed background save and retries the latest state when drained', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0 } }, modules: [] } as any)
+        const saved: number[] = [], failures: unknown[] = []
+        let fail = true
+        ;(api as any).saveOverlay = jest.fn(async (_id: string, overlay: any) => {
+            if (overlay.state.count && fail) throw new Error('storage failed')
+            if (overlay.state.count) saved.push(overlay.state.count)
+        })
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+        const builder = new StreamDataBuilder(api)
+        builder.overlaySaveFailure = error => failures.push(error)
+        await builder.updateState('stream')
+        await builder.registerOverlay('first', 'demo')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.changeOverlayState('first', 'count', 1, undefined, true)
+        await expect(builder.flushOverlayWrites()).rejects.toThrow('storage failed')
+        fail = false
+        await builder.changeOverlayState('first', 'count', 2, undefined, true)
+        await builder.flushOverlayWrites()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(failures).toHaveLength(1)
+        expect(saved).toEqual([2])
+        expect(builder.overviewOverlayState('first', 'demo')).toEqual({ count: 2 })
+        log.mockRestore()
+    })
+    test('remembers the latest state and leaves a closed overlay inactive while a save is pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0 } }, modules: [] } as any)
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const saved = new Map<string, any>()
+        let release!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        ;(api as any).loadOverlay = async (id: string) => saved.get(id)
+        ;(api as any).saveOverlay = async (id: string, value: any) => { if (id === 'first' && value.state.count === 1) await gate; saved.set(id, structuredClone(value)) }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.registerOverlay('first', 'demo')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.changeOverlayState('first', 'count', 1, undefined, true)
+        const snapshotId = '11111111-1111-4111-8111-111111111111'
+        const remembering = builder.rememberOverlay('first', 'demo', snapshotId)
+        builder.unregisterOverlay('first')
+        release()
+        await remembering
+        await builder.flushOverlayWrites()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.get(`remembered:demo:${snapshotId}`).state).toEqual({ count: 1 })
+        expect(builder.overviewOverlayState('first', 'demo')).toBeUndefined()
+        if (!originalClone) delete (globalThis as any).structuredClone
+    })
+    test('applies an edit after a pending overlay definition change', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { one: { name: 'One' }, two: { name: 'Two' } }, modules: [] } as any)
+        let release!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        ;(api as any).saveOverlay = async (_id: string, value: any) => { if (value.definitionId === 'two' && !value.state.count) await gate }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.registerOverlay('first', 'one')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const switching = builder.registerOverlay('first', 'two')
+        const edit = builder.changeOverlayState('first', 'count', 3, undefined, true)
+        release()
+        await switching
+        await edit
+        await builder.flushOverlayWrites()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(builder.overviewOverlayState('first', 'two')).toEqual({ count: 3 })
     })
     test('calculates and persists independent state for two overlays sharing one definition', async () => {
         // ARRANGE

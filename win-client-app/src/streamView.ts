@@ -1,5 +1,6 @@
 import { STORE_INIT, STORE_OCR, STORE_SCREENS, STORE_SETTINGS, STORE_STREAM } from "./const";
-import { receiveUpdates, sendMessageToMain } from "./messages";
+import { receiveUpdates, sendMessageToMain, setOverlayDirectChannel, flushWindowMessages } from "./messages";
+import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverlayChannel';
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
 import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, closeOverlay, saveOverlayPosition, standaloneAccountChanged, updateLiveStatus } from "./render";
@@ -14,6 +15,7 @@ Neutralino.init();
 initMacMenu(false);
 if (NL_OS === 'Darwin') Neutralino.events.on('windowClose', () => { void closeOverlay(true).catch(error => console.error('Could not close overlay', error)); });
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
+const directChannel = new DirectOverlayChannel(readDirectRelayCredentials, url => new WebSocket(url), snapshot => streamChanged(snapshot), () => crypto.randomUUID(), () => flushWindowMessages());
 let savingForShutdown = false;
 async function respondToSaveRequest(): Promise<void> {
     if (savingForShutdown) return;
@@ -28,6 +30,8 @@ async function respondToSaveRequest(): Promise<void> {
     finally { savingForShutdown = false; }
 }
 Neutralino.events.on('ready', () => {
+    setOverlayDirectChannel(directChannel);
+    directChannel.start();
     void readClientSettings().then(settings => {
         const standalone = settings.operatingMode === 'standalone';
         setStandaloneMenu(standalone);
@@ -36,7 +40,7 @@ Neutralino.events.on('ready', () => {
     _intervalIds.push(receiveUpdates(STORE_STREAM, 50, streamChanged, (read, gap) => {
         recordLayoutTiming('overlay.poll', read);
         recordLayoutTiming('overlay.poll-gap', gap);
-    }));
+    }, (version, snapshot) => directChannel.acceptsStorageSnapshot(version, snapshot), () => !directChannel.ready));
     _intervalIds.push(receiveUpdates(STORE_SCREENS, 5000, screensChanged));
     _intervalIds.push(receiveUpdates(STORE_SETTINGS, 5000, settingsChanged));
     _intervalIds.push(receiveUpdates(STORE_OCR, 200, ocrResult));
@@ -47,6 +51,7 @@ Neutralino.events.on('ready', () => {
 Mouse.init(() => { void saveOverlayPosition().catch(error => console.warn('Could not save overlay position', error)); });
 
 window.addEventListener('beforeunload', () => {
+    setOverlayDirectChannel(); directChannel.stop();
     stopLayoutTiming();
     _intervalIds.forEach(id => clearInterval(id));
 });

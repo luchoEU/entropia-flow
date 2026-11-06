@@ -1,4 +1,5 @@
 import { getBackgroundSpec } from "../../stream/background";
+import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../stream/itemActionTiming';
 import { StreamRenderData, StreamRenderLayoutSet, StreamRenderObject, OverlayInstance, StreamSavedLayout, StreamSavedLayoutSet, StreamStateVariable, StreamStateVariablesSet } from "../../stream/data";
 import { savedToRenderLayout } from "../../stream/data.convert";
 import { applyDelta, getDelta } from "../../stream/delta"
@@ -73,12 +74,33 @@ class StreamDataBuilder {
     private _temporalVariablesBuilders: StreamTemporalVariablesBuilder[] = []
     private _builderState: StreamBuilderState = { } as StreamBuilderState
     private _dataInClient: StreamRenderData | undefined = undefined
+    private _clientGeneration = 0
     private _dirty: boolean = false
     private _activeRefresh?: AbortController
+    private _dirtyRevision = 0
+    private _publishedRevision = 0
+    private _refreshSettled?: Promise<void>
     private get _isDirty(): boolean { return this._dirty }
     private set _isDirty(value: boolean) {
         this._dirty = value
-        if (value) this._activeRefresh?.abort()
+        if (value) { this._dirtyRevision++; this._activeRefresh?.abort() }
+    }
+
+    /** Wait until a successful refresh after a state mutation is published. */
+    public async publishThroughCurrentRevision(): Promise<void> {
+        const required = this._dirtyRevision
+        while (this._publishedRevision < required) {
+            if (this._activeRefresh) { await this._refreshSettled; continue }
+            // A failed or superseded refresh may have consumed the dirty flag.
+            this._dirty = true
+            await this.tick()
+        }
+    }
+
+    /** Confirm the target overlay is included in the last published snapshot. */
+    public hasPublishedOverlay(id: string, definitionId: string): boolean {
+        const overlay = this._dataInClient?.layoutData?.[`overlay:${id}`]
+        return this._activeOverlays.has(id) && !!overlay && overlay.__definitionId === definitionId && !overlay['!error']
     }
     private _roles: string[] = []
     private _favorites: RoleFavorites = {}
@@ -90,13 +112,16 @@ class StreamDataBuilder {
     private _overlayInstances: Record<string, OverlayInstance> = {}
     private _activeOverlays = new Set<string>()
     private _overlayWrites: Promise<void> = Promise.resolve()
+    private _unsavedOverlays = new Map<string, OverlayInstance>()
+    private _overlayTransitions = new Map<string, number>()
+    public overlaySaveFailure?: (error: unknown) => void
     private _overviewLayouts = new Set<string>()
     private _previewLayouts: string[] = []
     private _includePreviewLayouts = false
     private _layoutSnapshots: Record<string, any> = {}
     private _highlightedSources = new Map<string, { source: string; highlighted: OverviewCode }>()
     private readonly _overviewMetadataMarker = `__layoutOverview_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`
-    public sendClientData?: (data: any) => Promise<void>
+    public sendClientData?: (data: any, timing?: ItemActionTiming) => Promise<void>
     public timing?: (stage: string, duration: number) => void
     public profileLayoutFunctionsUntil = 0
     public operation?: (stage: string, event: string, index: number) => void
@@ -185,8 +210,24 @@ class StreamDataBuilder {
         return result;
     }
 
+    /** Drain ordered writes and retry the latest state of any failed overlay. */
+    public async flushOverlayWrites(): Promise<void> {
+        await this._overlayWrites
+        for (const [id, overlay] of this._unsavedOverlays) {
+            await this.mutateOverlay(async () => {
+                const latest = this._unsavedOverlays.get(id)
+                if (!latest) return
+                await this.apiStorage.saveOverlay!(id, latest)
+                if (this._unsavedOverlays.get(id) === latest) this._unsavedOverlays.delete(id)
+            })
+        }
+    }
+
     public registerOverlay(id: string, definitionId: string): Promise<void> {
-        return this.mutateOverlay(async () => {
+        const active = this._overlayInstances[id]
+        if (!this._overlayTransitions.has(id) && this._activeOverlays.has(id) && active?.definitionId === definitionId) return Promise.resolve()
+        this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
+        const result = this.mutateOverlay(async () => {
             const layout = this._builderState.layouts?.[definitionId];
             if (!layout || !id || !this.apiStorage.saveOverlay) throw new Error('Overlay definition is unavailable');
             const existing = this._overlayInstances[id] ?? await this.apiStorage.loadOverlay?.(id);
@@ -196,9 +237,14 @@ class StreamDataBuilder {
             };
             await this.apiStorage.saveOverlay(id, overlay);
             this._overlayInstances[id] = overlay;
+            this._unsavedOverlays.delete(id);
             this._activeOverlays.add(id);
             this._isDirty = true;
         });
+        return result.finally(() => {
+            const remaining = (this._overlayTransitions.get(id) ?? 1) - 1
+            if (remaining) this._overlayTransitions.set(id, remaining); else this._overlayTransitions.delete(id)
+        })
     }
 
     public overviewOverlayState(id: string, definitionId: string): Record<string, unknown> | undefined {
@@ -211,7 +257,8 @@ class StreamDataBuilder {
 
     /** Initialize a newly opened instance from an active instance or the last closed copy. */
     public initializeOverlay(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void> {
-        return this.mutateOverlay(async () => {
+        this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
+        const result = this.mutateOverlay(async () => {
             if (!id || !this._builderState.layouts?.[definitionId] || !this.apiStorage.saveOverlay || !this.apiStorage.loadOverlay) throw new Error('Overlay definition is unavailable');
             let source: OverlayInstance | undefined;
             if (sourceId) {
@@ -227,9 +274,14 @@ class StreamDataBuilder {
                 : { definitionId, state: {}, backgroundType: 0 };
             await this.apiStorage.saveOverlay(id, overlay);
             this._overlayInstances[id] = overlay;
+            this._unsavedOverlays.delete(id);
             this._activeOverlays.add(id);
             this._isDirty = true;
         });
+        return result.finally(() => {
+            const remaining = (this._overlayTransitions.get(id) ?? 1) - 1
+            if (remaining) this._overlayTransitions.set(id, remaining); else this._overlayTransitions.delete(id)
+        })
     }
 
     /** Serialize remembered copies with state writes, in close request order. */
@@ -245,27 +297,51 @@ class StreamDataBuilder {
     }
 
     public setOverlayBackground(id: string, backgroundType: number, settings?: SettingsState): Promise<void> {
-        return this.mutateOverlay(async () => {
+        this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
+        const result = this.mutateOverlay(async () => {
             const current = this._overlayInstances[id];
             if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable');
             if (!backgroundList(settings).some(background => background.type === backgroundType)) throw new Error('Background is unavailable');
             const next = { ...current, backgroundType };
             await this.apiStorage.saveOverlay(id, next);
             this._overlayInstances[id] = next;
+            this._unsavedOverlays.delete(id);
             this._isDirty = true;
         });
+        return result.finally(() => {
+            const remaining = (this._overlayTransitions.get(id) ?? 1) - 1
+            if (remaining) this._overlayTransitions.set(id, remaining); else this._overlayTransitions.delete(id)
+        })
     }
 
-    public changeOverlayState(id: string, key: string | Record<string, any>, value?: any): Promise<void> {
-        return this.mutateOverlay(async () => {
-            const current = this._overlayInstances[id];
-            if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable');
-            const state = { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) };
-            const next = { ...current, state };
-            await this.apiStorage.saveOverlay(id, next);
-            this._overlayInstances[id] = next;
-            this._isDirty = true;
+    public changeOverlayState(id: string, key: string | Record<string, any>, value?: any, timing?: ItemActionTiming, background = false): Promise<void> {
+        if (!background) return this.mutateOverlay(async () => {
+            const current = this._overlayInstances[id]
+            if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable')
+            const next = { ...current, state: { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) } }
+            await this.apiStorage.saveOverlay(id, next)
+            this._overlayInstances[id] = next
+            this._isDirty = true
+        })
+        if (this._overlayTransitions.has(id)) return this._overlayWrites.then(() => this.changeOverlayState(id, key, value, timing, true))
+        const current = this._overlayInstances[id];
+        if (!current || !this._activeOverlays.has(id) || !this.apiStorage.saveOverlay) return Promise.reject(new Error('Overlay is unavailable'));
+        const state = { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) };
+        const next = { ...current, state };
+        this._overlayInstances[id] = next;
+        this._unsavedOverlays.set(id, next);
+        this._isDirty = true;
+        markItemActionTiming(timing, 'state-applied');
+        void this.mutateOverlay(async () => {
+            await this.apiStorage.saveOverlay!(id, next);
+            markItemActionTiming(timing, 'state-persisted');
+            if (this._unsavedOverlays.get(id) === next) this._unsavedOverlays.delete(id);
+        }).catch(error => {
+            markItemActionTiming(timing, 'state-save-failed');
+            try { this.overlaySaveFailure?.(error) } catch { /* Reporting cannot break persistence. */ }
+            console.error('Overlay state save failed');
         });
+        return Promise.resolve();
     }
 
     public async changeState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string) {
@@ -711,7 +787,16 @@ class StreamDataBuilder {
         }
     }
 
-    private async sendDataToClient(data: StreamRenderData) {
+    private async sendDataToClient(data: StreamRenderData, timing?: ItemActionTiming) {
+        const target = timing?.editorTarget
+        const view: any = target && (data.layoutData[`overlay:${target.overlayId}`] as any)?.ownedView
+        const field = target?.field ?? ''
+        const name = field.slice(field.indexOf(':') + 1)
+        const matches = (row: any) => row?.base === name && (field.startsWith('row:') ? row.markupEditing === true : field.startsWith('markup:') && row.detailMarkupEditing === true)
+        const rows = Array.isArray(view?.rows) ? view.rows : []
+        const groups = Array.isArray(view?.groups) ? view.groups : []
+        const verified = target && this._overlayInstances[target.overlayId]?.state?.ownedEditField === field && (rows.some(matches) || groups.some((group: any) => Array.isArray(group.rows) && group.rows.some(matches))) ? timing : undefined
+        let stageStart = performance.now()
         const wholeValue = Symbol('wholeValue');
         function buildKeyTree(used: Set<string>) {
             const tree: any = Object.create(null);
@@ -757,18 +842,27 @@ class StreamDataBuilder {
             roles: this._roles,
             favorites: this._favorites,
         }
-        
+        markPublicationTiming(verified, 'filter', performance.now() - stageStart)
+        stageStart = performance.now()
         const delta = getDelta(this._dataInClient, renderData)
+        markPublicationTiming(verified, 'delta', performance.now() - stageStart)
         if (delta) {
-            this._dataInClient = applyDelta(this._dataInClient, delta)
-            await this.sendClientData?.(delta)
+            const generation = this._clientGeneration
+            stageStart = performance.now()
+            const nextData = applyDelta(this._dataInClient, delta)
+            markPublicationTiming(verified, 'builder-snapshot', performance.now() - stageStart)
+            await this.sendClientData?.(delta, verified)
+            if (generation !== this._clientGeneration) throw new DOMException('Stream client connection changed during publication', 'AbortError')
+            this._dataInClient = nextData
         }
     }
 
     public clearClientData(code: WebSocketStateCode) {
         if (code === WebSocketStateCode.connected) {
             // it is a new client, send all data next time
+            this._clientGeneration++
             this._dataInClient = undefined
+            this._isDirty = true
         }
     }
 
@@ -784,7 +878,7 @@ class StreamDataBuilder {
         }
     }
 
-    public async tick(now = Date.now()): Promise<boolean> {
+    public async tick(now = Date.now(), actionTiming?: import('../../stream/itemActionTiming').ItemActionTiming): Promise<boolean> {
         if (this._activeRefresh) return false;
         const hasTemporalBuilders = this._temporalVariablesBuilders.length > 0;
         const shouldRefreshTemporal = hasTemporalBuilders && (this._lastTemporalRefresh === -1 || now - this._lastTemporalRefresh >= 1000);
@@ -793,6 +887,7 @@ class StreamDataBuilder {
             return false;
         }
 
+        const revision = this._dirtyRevision
         this._isDirty = false;
         if (shouldRefreshTemporal) {
             this._lastTemporalRefresh = now;
@@ -800,24 +895,30 @@ class StreamDataBuilder {
 
         const refresh = new AbortController()
         this._activeRefresh = refresh
+        let finishRefresh!: () => void
+        this._refreshSettled = new Promise<void>(resolve => { finishRefresh = resolve })
         const abort = () => refresh.abort()
         this.signal?.addEventListener('abort', abort, { once: true })
         if (this.signal?.aborted) abort()
         try {
             const started = performance.now();
+            markItemActionTiming(actionTiming, 'calculation-start');
             const requested = new Set([...(this._builderState.usedLayouts ?? []), ...this._overviewLayouts]);
             if (this._includePreviewLayouts) for (const id of this._previewLayouts) requested.add(id);
             if (this._builderState.showingLayoutId) requested.add(this._builderState.showingLayoutId);
             const { variables, renderData, layoutVariables, sharedFormulaVariables } = await this.getVariablesAndData(undefined, undefined, requested, refresh.signal);
+            markItemActionTiming(actionTiming, 'calculation-end');
             this.throwIfCancelled(refresh.signal)
             try { this.timing?.('stream.calculate', performance.now() - started) } catch { /* Diagnostics are optional. */ }
             if (this.onDataChanged)
                 await this.onDataChanged(variables, renderData, layoutVariables, sharedFormulaVariables);
             this.throwIfCancelled(refresh.signal)
             const sending = performance.now();
+            markItemActionTiming(actionTiming, 'publish-start');
             this.trace('publish', 'start', 0)
-            try { await this.sendDataToClient(renderData); }
+            try { await this.sendDataToClient(renderData, actionTiming); }
             finally { this.trace('publish', 'complete', 0); try { this.timing?.('stream.delta', performance.now() - sending) } catch { /* Diagnostics are optional. */ } }
+            if (!refresh.signal.aborted) this._publishedRevision = Math.max(this._publishedRevision, revision)
             return true;
         } catch (error) {
             if (error?.name === 'AbortError' && refresh.signal.aborted && !this.signal?.aborted) return false
@@ -825,6 +926,7 @@ class StreamDataBuilder {
         } finally {
             this.signal?.removeEventListener('abort', abort)
             if (this._activeRefresh === refresh) this._activeRefresh = undefined
+            finishRefresh()
         }
     }
 }

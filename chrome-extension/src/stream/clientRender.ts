@@ -12,7 +12,7 @@ import { renderHunterItems } from './hunterItemsView'
 import { renderTraderAuction } from './traderAuctionView'
 import { setupOwnedVirtual } from './ownedVirtual'
 import { OwnedPending } from './ownedPending'
-import { startItemActionTiming, paintItemActionTiming } from './itemActionTiming'
+import { startItemActionTiming, paintItemActionTiming, beginMarkupEditorRender, finishMarkupEditorRender, measureMarkupRender, measureMarkupSizing } from './itemActionTiming'
 import { itemActionError } from './traderFavorites'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
 
@@ -40,6 +40,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
 
     isRendering = true;
     try {
+        beginMarkupEditorRender();
         if (!single.layout) {
             throw new Error('Undefined layout!');
         }
@@ -53,37 +54,39 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         const projected = ownedPending.project(single);
         const displaySingle = projected.single;
         const focused = streamElement?.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-        const scrollPositions = streamElement && previousRoot === streamElement && previousView === view
-            ? saveScrollPositions(streamElement) : [];
-        const searchState = streamElement && previousRoot === streamElement && previousView === view
-            ? captureLayoutSearch(streamElement) : [];
-        const calculatorFocus = streamElement && previousRoot === streamElement && previousView === view
-            ? captureRefinedCalculatorFocus(streamElement) : undefined;
-        const vNode: VNode | null = reactElementToVNode(StreamViewDiv({ id: STREAM_ID, size: undefined, single: displaySingle, scale }));
+        const { scrollPositions, searchState, calculatorFocus } = measureMarkupRender('focus-scroll', () => ({
+            scrollPositions: streamElement && previousRoot === streamElement && previousView === view ? saveScrollPositions(streamElement) : [],
+            searchState: streamElement && previousRoot === streamElement && previousView === view ? captureLayoutSearch(streamElement) : [],
+            calculatorFocus: streamElement && previousRoot === streamElement && previousView === view ? captureRefinedCalculatorFocus(streamElement) : undefined,
+        }));
+        const element = StreamViewDiv({ id: STREAM_ID, size: undefined, single: displaySingle, scale });
+        const vNode: VNode | null = measureMarkupRender('virtual-node', () => reactElementToVNode(element));
         if (!streamElement || !vNode) {
             throw new Error('Failed to render stream!');
         }
 
-        if (streamElement.children.length > 0) {
-            // patch root element manually to preserve canvas
-            if (vNode.data?.style) {
-                Object.entries(vNode.data.style)
-                    .forEach(([k, v]) => streamElement!.style[k] = v);
-                Array.from(streamElement.style)
-                    .filter(s => s !== 'color' && !vNode.data!.style![toCamelCase(s)]) // color is handled by background
-                    .forEach(s => streamElement!.style.removeProperty(s));
-            } else {
-                streamElement.removeAttribute('style');
-            }
-            if (vNode.children) {
-                for (let i = 0; i < streamElement.children.length && i < vNode.children.length; i++) {
-                    const prior = preserveChildren && previousView === view && previousRoot === streamElement ? chooserChildren?.[i] : undefined;
-                    vNode.children[i] = patch(prior ?? streamElement.children[i], vNode.children[i] as VNode);
+        measureMarkupRender('dom-patch', () => {
+            if (streamElement!.children.length > 0) {
+                // patch root element manually to preserve canvas
+                if (vNode.data?.style) {
+                    Object.entries(vNode.data.style)
+                        .forEach(([k, v]) => streamElement!.style[k] = v);
+                    Array.from(streamElement.style)
+                        .filter(s => s !== 'color' && !vNode.data!.style![toCamelCase(s)]) // color is handled by background
+                        .forEach(s => streamElement!.style.removeProperty(s));
+                } else {
+                    streamElement.removeAttribute('style');
                 }
+                if (vNode.children) {
+                    for (let i = 0; i < streamElement.children.length && i < vNode.children.length; i++) {
+                        const prior = preserveChildren && previousView === view && previousRoot === streamElement ? chooserChildren?.[i] : undefined;
+                        vNode.children[i] = patch(prior ?? streamElement.children[i], vNode.children[i] as VNode);
+                    }
+                }
+            } else {
+                patch(streamElement, vNode);
             }
-        } else {
-            patch(streamElement, vNode);
-        }
+        });
         streamElement = document.getElementById(STREAM_ID); // get it again after patch
         if (!streamElement) {
             throw new Error('Failed to render stream!');
@@ -142,47 +145,54 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             }, error => { if (intent !== undefined) { const unknown = /did not confirm|timed out|timeout/i.test(itemActionError(error)); if (!ownedPending.finish(action.name, intent, false, unknown)) return; redrawOwned(); if (unknown && hunterAction) void hunterAction({ type: 'trader-refresh', name: action.name }).then(result => { const hidden = (result as unknown as { hidden?: unknown })?.hidden; if (typeof hidden === 'boolean') { ownedPending.resolve(action.name, intent, hidden); redrawOwned(); } }).catch(() => {}); } if (viewGeneration === actionGeneration) report(itemActionError(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); });
         });
 
-        restoreLayoutSearch(streamElement, searchState);
+        measureMarkupRender('focus-scroll', () => restoreLayoutSearch(streamElement!, searchState));
         setupLayoutSearch(streamElement);
         observeLayoutOverflow(streamElement);
-        if (previousRoot === streamElement && previousView === view) restoreReplacementFocus(streamElement, focused);
+        measureMarkupRender('focus-scroll', () => { if (previousRoot === streamElement && previousView === view) restoreReplacementFocus(streamElement!, focused); });
         const hunterRoot = streamElement.querySelector<HTMLElement>('[data-hunter-items]');
         if (hunterRoot && single.viewId && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, async action => { await hunterAction(action) }, value => dispatchOnClick(`set:hunterItemsState=${value}`));
         const traderRoot = streamElement.querySelector<HTMLElement>('[data-trader-auction]');
         if (traderRoot && single.viewId && hunterAction) renderTraderAuction(traderRoot, single.viewId, single.data, async action => { await hunterAction(action) }, value => dispatchOnClick(`set:traderAuctionState=${value}`));
         setupRefinedCalculator(streamElement, String(view), single.data.inventoryMarkups as any, saveMarkup);
-        restoreRefinedCalculatorFocus(streamElement, calculatorFocus);
+        measureMarkupRender('focus-scroll', () => restoreRefinedCalculatorFocus(streamElement!, calculatorFocus));
         previousView = view;
         previousRoot = streamElement;
 
         // calculate and set size
         let size: StreamRenderSize | null = null;
         const contentElement: HTMLElement | null = streamElement.querySelector('.layout-root');
-        if (contentElement) {
-            const reflowSize = nextLayout?.viewport ?? userSize;
-            fitRefinedCalculatorViewport(contentElement, single.layout.resizeMode === 'reflow' ? reflowSize : undefined, scale);
-            if (single.layout.resizeMode === 'reflow' && reflowSize) {
-                contentElement.style.width = `${reflowSize.width}px`;
-                contentElement.style.height = `${reflowSize.height}px`;
-                contentElement.style.overflow = 'auto';
+        measureMarkupRender('layout-size', () => {
+            if (contentElement) {
+                const reflowSize = nextLayout?.viewport ?? userSize;
+                measureMarkupSizing('viewport-fit', () => fitRefinedCalculatorViewport(contentElement, single.layout.resizeMode === 'reflow' ? reflowSize : undefined, scale));
+                measureMarkupSizing('styles', () => {
+                    if (single.layout.resizeMode === 'reflow' && reflowSize) {
+                        contentElement.style.width = `${reflowSize.width}px`;
+                        contentElement.style.height = `${reflowSize.height}px`;
+                        contentElement.style.overflow = 'auto';
+                    }
+                });
+                const calc = (v: number, min?: number): number => Math.max(min ?? 0, scale ? v * scale : v);
+                const isMacSelection = !!nextLayout && macSelectionBounds !== undefined && single.layout.resizeMode !== 'reflow';
+                const stableMacScale = fitViewport && userSize && previousSize && stableMacZoom !== undefined && single.layout.resizeMode !== 'reflow';
+                const natural = {
+                    width: calc(measureMarkupSizing('width-read', () => contentElement.offsetWidth), (isMacSelection || stableMacScale) ? undefined : minSize?.width),
+                    height: calc(measureMarkupSizing('height-read', () => contentElement.offsetHeight), (isMacSelection || stableMacScale) ? undefined : minSize?.height)
+                }
+                const resized = measureMarkupSizing('resize', () => nextLayout && macSelectionBounds !== undefined ? macLayoutSelectionResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale, macSelectionBounds ?? undefined, minSize) : nextLayout ? nextLayoutResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale) : fitViewport && userSize && previousSize && stableMacZoom !== undefined && single.layout.resizeMode !== 'reflow' ? macStableResize(userSize, previousSize, stableMacZoom, natural, macContentBounds, minSize, liveMacResize) : fitViewport && userSize ? nextLayoutResize(single.layout.resizeMode, natural, userSize, Number.POSITIVE_INFINITY) : layoutResize(single.layout.resizeMode, natural, userSize, previousSize, previousRequest))
+                size = { width: resized.width, height: resized.height }
+                measureMarkupSizing('styles', () => {
+                    contentElement.style.transformOrigin = 'top left'
+                    contentElement.style.transform = resized.scale === 1 ? '' : `scale(${resized.scale})`
+                    if (stableMacScale) streamElement!.style.overflow = 'auto';
+                    streamElement!.style.width = `${size!.width}px`;
+                    streamElement!.style.height = `${size!.height}px`;
+                });
             }
-            const calc = (v: number, min?: number): number => Math.max(min ?? 0, scale ? v * scale : v);
-            const isMacSelection = !!nextLayout && macSelectionBounds !== undefined && single.layout.resizeMode !== 'reflow';
-            const stableMacScale = fitViewport && userSize && previousSize && stableMacZoom !== undefined && single.layout.resizeMode !== 'reflow';
-            const natural = {
-                width: calc(contentElement.offsetWidth, (isMacSelection || stableMacScale) ? undefined : minSize?.width),
-                height: calc(contentElement.offsetHeight, (isMacSelection || stableMacScale) ? undefined : minSize?.height)
-            }
-            const resized = nextLayout && macSelectionBounds !== undefined ? macLayoutSelectionResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale, macSelectionBounds ?? undefined, minSize) : nextLayout ? nextLayoutResize(single.layout.resizeMode, natural, nextLayout.viewport, nextLayout.scale) : fitViewport && userSize && previousSize && stableMacZoom !== undefined && single.layout.resizeMode !== 'reflow' ? macStableResize(userSize, previousSize, stableMacZoom, natural, macContentBounds, minSize, liveMacResize) : fitViewport && userSize ? nextLayoutResize(single.layout.resizeMode, natural, userSize, Number.POSITIVE_INFINITY) : layoutResize(single.layout.resizeMode, natural, userSize, previousSize, previousRequest)
-            size = { width: resized.width, height: resized.height }
-            contentElement.style.transformOrigin = 'top left'
-            contentElement.style.transform = resized.scale === 1 ? '' : `scale(${resized.scale})`
-            if (stableMacScale) streamElement.style.overflow = 'auto';
-            streamElement.style.width = `${size.width}px`;
-            streamElement.style.height = `${size.height}px`;
-        }
-        restoreScrollPositions(streamElement, scrollPositions);
-        setupOwnedVirtual(streamElement, STREAM_ID, displaySingle);
+        });
+        measureMarkupRender('focus-scroll', () => restoreScrollPositions(streamElement!, scrollPositions));
+        measureMarkupRender('virtual-setup', () => setupOwnedVirtual(streamElement!, STREAM_ID, displaySingle));
+        finishMarkupEditorRender(streamElement);
         // Keep the fitted layout visible while background resources load.
         await loadBackground(single.layout.backgroundType, streamElement, streamElement)
         return size;

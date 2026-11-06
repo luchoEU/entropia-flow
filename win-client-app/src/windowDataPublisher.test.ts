@@ -1,8 +1,44 @@
 import { describe, expect, it } from 'bun:test';
-import { WindowDataPublisher, receiveStreamSnapshot } from './windowDataPublisher';
+import { WindowDataPublisher, receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
+import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
 describe('window data publication', () => {
+    it('recognizes an empty stream even when transport metadata is present', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const snapshot = { __directEpoch: 'epoch', __directSequence: 4 };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = stripDirectSnapshotMetadata(snapshot);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({});
+    });
+    it('records correlated publication stages without logging snapshot data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const events: string[] = [];
+        const timing = { id: '11111111-1111-4111-8111-111111111111', origin: '22222222-2222-4222-8222-222222222222', startedAt: Date.now() };
+        const publisher = new WindowDataPublisher(async () => {});
+        setItemActionTimingSink(value => events.push(value));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try { await publisher.send('stream', 1, { value: 'private item' }, timing); }
+        finally { setItemActionTimingSink(); }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const records = events.map(value => JSON.parse(value.replace('Publication timing: ', '')));
+        expect(records.map(value => value.stage)).toEqual(['serialize', 'queue', 'snapshot-write', 'version-write']);
+        expect(records.every(value => value.id === timing.id && value.durationMs >= 0)).toBe(true);
+        expect(events.join(' ')).not.toContain('private item');
+    });
     it('replaces previous layout data when a complete snapshot clears a value', () => {
         // ============================================================================
         // ARRANGE

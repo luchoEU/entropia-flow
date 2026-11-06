@@ -1,4 +1,4 @@
-import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
+import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { overlayFocusKey } from './overviewClone';
 import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
 import { itemActionError, itemActionResultKey } from '../../chrome-extension/src/stream/traderFavorites';
@@ -26,6 +26,10 @@ import { recordLayoutTiming, recordStreamOperation, flushStreamOperations, start
 import { platform } from './clientPlatform';
 import { editorOpenResultKey } from './editorOpen';
 import { StreamStartup } from './streamAvailability';
+import { DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
+import { readDirectRelayCredentials } from './directOverlayChannel';
+import { StatePublicationGate } from './statePublicationGate';
+import { WindowDispatchQueue } from './directOverlayCommands';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
@@ -35,8 +39,20 @@ let ws: WebSocket;
 const relayRecovery = new RelayRecovery();
 let exiting = false;
 let operatingMode: OperatingMode = 'extension';
+let extensionDirectCapable = false;
+let extensionNeedsReconnect = false;
 let standaloneStream: StandaloneStreamRuntime | undefined;
 const pendingOverlayBackend = new Map<string, { resolve(): void; reject(error: Error): void }>();
+const pendingDirectState = new StatePublicationGate(() => {
+    // A late extension write must not be overtaken by a speculative resync.
+    extensionDirectCapable = false;
+    extensionNeedsReconnect = true;
+    directRelay.suspend();
+    return new UnknownDirectOutcome();
+});
+function rejectPendingDirectStates(): void {
+    pendingDirectState.rejectAll();
+}
 const standaloneOverlayCommands = new OverlayCommandQueue();
 
 async function requestOverlayBackend(action: 'initialize-overlay' | 'remember-overlay', payload: { overlayId: string; layoutId: string; sourceOverlayId?: string; snapshotId?: string }): Promise<void> {
@@ -68,8 +84,9 @@ const nativeStorage = {
 };
 
 const windowDataPublisher = new WindowDataPublisher((key, value) => Neutralino.storage.setData(key, value));
-function sendDataToWindow(name: string, version: number, data: any): Promise<void> {
-    return windowDataPublisher.send(name, version, data);
+function sendDataToWindow(name: string, version: number, data: any, timing?: ItemActionTiming): Promise<void> {
+    if (name === 'stream' && Number.isSafeInteger(version) && directRelay) data = directRelay.publish(version, data, timing).snapshot;
+    return windowDataPublisher.send(name, version, data, timing);
 }
 
 void sendDataToWindow('screens', 0, {});
@@ -100,6 +117,35 @@ let _accountVer = 0;
 let _settingsData: SettingsData = {};
 let _streamVer = 0;
 let _streamData: StreamData = {};
+const directRelay = new DirectRelayMain(async () => {
+    if (await Neutralino.storage.getData('direct-current-epoch') !== directRelay.epochId) throw new Error('The main-client session has been superseded');
+    const credentials = await readDirectRelayCredentials();
+    if (await Neutralino.storage.getData('direct-current-epoch') !== directRelay.epochId) throw new Error('The main-client session has been superseded');
+    return credentials;
+}, url => new WebSocket(url),
+    () => ({ sequence: _streamVer, snapshot: _streamData }),
+    async (type, payload, destination) => runWindowDispatch(async () => {
+        if (destination === clientId) {
+            await processWindowMessage({ type, payload, to: destination }, 'direct');
+        } else if (!allowRelayDestination(operatingMode, destination)) {
+            await standaloneOverlayCommands.run(type, async () => {
+                if (!standaloneStream || !await standaloneStream.command(type, payload)) throw new Error('Standalone stream is unavailable');
+            });
+        } else {
+            if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The relay is disconnected');
+            if (type === 'change-state') {
+                if (!extensionDirectCapable) throw new DirectUnavailable();
+                await forwardDirectState(payload);
+            }
+            else sendMessageToRelay(type, payload, destination);
+        }
+    }),
+    async () => {
+        if (operatingMode === 'extension' && !extensionDirectCapable) throw new DirectUnavailable();
+        await pollWindowMessages();
+        await standaloneOverlayCommands.run('change-state', async () => {});
+        if (operatingMode === 'extension' && !extensionDirectCapable) throw new DirectUnavailable();
+    });
 let streamArguments: [string?, unknown?, unknown?] = [];
 let accountInitialized = false;
 const streamStartup = new StreamStartup((stage, failed) => {
@@ -111,7 +157,7 @@ const streamStartup = new StreamStartup((stage, failed) => {
         flushStreamOperations();
         console.error(`Standalone stream stalled: ${stage}`);
         ++streamGeneration;
-        void standaloneStream?.stop();
+        void standaloneStream?.stop().catch(() => {});
         _streamData = {};
         void sendDataToWindow('stream', ++_streamVer, _streamData);
     }
@@ -122,7 +168,7 @@ function streamFailed(stage: string, diagnostic?: string): void {
     flushStreamOperations();
     streamStartup.dispose();
     ++streamGeneration;
-    void standaloneStream?.stop();
+    void standaloneStream?.stop().catch(() => {});
     _settingsData.streamStage = stage;
     _settingsData.streamError = `${stage}. Retry the stream or restart the client.`;
     console.error(`Standalone stream failure: ${stage}`);
@@ -145,12 +191,18 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         loadStreamLibrary,
         new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')),
         new StandaloneStorage(nativeStorage, avatar ?? 'signed-out'),
-        async (delta, events) => {
+        async (delta, events, timing) => {
             if (exiting || generation !== streamGeneration) return;
+            const snapshotStarted = performance.now();
             _streamData = applyDelta(_streamData, delta);
             if (events?.length) (_streamData as any).__logTiming = { generation, events };
+            markPublicationTiming(timing, 'client-snapshot', performance.now() - snapshotStarted);
             const started = performance.now();
-            try { await sendDataToWindow('stream', ++_streamVer, _streamData); }
+            try {
+                const publication = sendDataToWindow('stream', ++_streamVer, _streamData, timing);
+                if (directRelay.ready) void publication.catch(error => console.error('Stream recovery snapshot failed', error));
+                else await publication;
+            }
             finally { recordLayoutTiming('stream.publish', performance.now() - started); }
         },
         manager,
@@ -177,6 +229,12 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             const types = await stream.describeVariables(layoutId);
             const designs = await designSystems.load();
             return answerLayoutQuestion(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', layout, types, designs.systems[designs.selectedId], question, signal);
+        },
+        diagnostic => {
+            if (generation !== streamGeneration) return;
+            void Neutralino.debug.log(`Overlay state save failed: ${diagnostic}`).catch(() => {});
+            _settingsData.streamError = 'Overlay state could not be saved. Changes remain in memory; retry or check storage.';
+            void sendDataToWindow('settings', ++_settingsVer, _settingsData);
         },
     );
     standaloneStream = stream;
@@ -224,6 +282,7 @@ async function connectWebSocket() {
 
     // Close existing WebSocket without triggering reconnect
     if (ws && ws.readyState !== WebSocket.CLOSED) {
+        rejectPendingDirectStates();
         ws.onclose = null;
         ws.onerror = null;
         ws.close();
@@ -275,9 +334,21 @@ async function connectWebSocket() {
         const message = parseAndLogMessage(event.data);
         if (!acceptRelayMessage(operatingMode, message)) return;
         switch (message.type) {
-            case 'window-messages-ready':
-                void pollWindowMessages();
+            case 'overlay-state-capabilities':
+                if (message.from === 'chrome-extension' && !extensionNeedsReconnect) {
+                    extensionDirectCapable = Array.isArray(message.data?.capabilities) && message.data.capabilities.includes('overlay-state-ack-v1');
+                    if (extensionDirectCapable) directRelay.announceAvailable();
+                }
                 break;
+            case 'window-messages-ready':
+                void pollWindowMessages().catch(error => console.error('Window message polling failed', error));
+                break;
+            case 'overlay-state-result': {
+                const { requestId, error } = message.data ?? {};
+                if (typeof requestId !== 'string') break;
+                pendingDirectState.acknowledged(requestId, typeof error === 'string' ? error : undefined);
+                break;
+            }
             case 'hunter-item-action-result': {
                 const { requestId, error, hidden } = message.data ?? {};
                 if (typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
@@ -324,11 +395,20 @@ async function connectWebSocket() {
                 }
                 break;
             case "stream":
+                if (typeof message.data?.__overlayStatePublication?.requestId === 'string') {
+                    pendingDirectState.published(message.data.__overlayStatePublication.requestId);
+                    break;
+                }
                 _streamVer++;
                 _streamData = applyDelta(_streamData, message.data);
                 sendDataToWindow('stream', _streamVer, _streamData);
                 break;
             case "server-status":
+                if (operatingMode === 'extension' && Array.isArray(message.data?.connectedClients) && !message.data.connectedClients.includes('chrome-extension')) {
+                    if (extensionDirectCapable) { rejectPendingDirectStates(); directRelay.suspend(); }
+                    extensionDirectCapable = false; extensionNeedsReconnect = false;
+                    if ('layouts' in _streamData) { _streamData = {}; void sendDataToWindow('stream', ++_streamVer, _streamData); }
+                }
                 if (_settingsData.ws) {
                     _settingsVer++;
                     _settingsData.ws.extensionStatus = operatingMode === 'standalone' ? 'Not used in standalone mode' : message.data.connectedClients.includes('chrome-extension') ? 'Connected' : 'Disconnected';
@@ -342,6 +422,7 @@ async function connectWebSocket() {
                 void Neutralino.os.showMessageBox('Layout action failed', String(message.data?.error ?? 'The action could not be completed.'));
                 break;
             case "disconnect":
+                if (operatingMode === 'extension') { extensionDirectCapable = false; rejectPendingDirectStates(); directRelay.suspend(); }
                 _streamVer++;
                 _streamData = {};
                 sendDataToWindow('stream', _streamVer, _streamData);
@@ -357,6 +438,12 @@ async function connectWebSocket() {
      * We'll implement a simple auto-reconnect logic.
      */
     ws.onclose = (event) => {
+        extensionDirectCapable = false;
+        rejectPendingDirectStates();
+        if (operatingMode === 'extension') {
+            directRelay.suspend();
+            if ('layouts' in _streamData) { _streamData = {}; void sendDataToWindow('stream', ++_streamVer, _streamData); }
+        }
         console.log(`Disconnected from WebSocket server (code: ${event.code}). Reconnecting in 3 seconds...`);
         if (exiting) return;
         const restartRelay = relayRecovery.connectionFailed();
@@ -432,20 +519,17 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
     }
 }
 
-let waitingForIdentify = false;
-const voiceRequestOrder = new VoiceRequestOrder();
-let _pollingMessages = false;
-let _pollMessagesAgain = false;
-async function pollWindowMessages(): Promise<void> {
-    if (_pollingMessages) { _pollMessagesAgain = true; return; }
-    _pollingMessages = true;
+function forwardDirectState(payload: unknown): Promise<void> {
+    const directRequestId = crypto.randomUUID();
+    const pending = pendingDirectState.wait(directRequestId);
     try {
-        const msgKeys = await Neutralino.storage.getKeys();
-        const messageKeys = selectWindowMessages(msgKeys, NL_OS === 'Darwin');
-        for (const key of messageKeys) {
-            const messageJson = await Neutralino.storage.getData(key);
-            await Neutralino.storage.setData(key, null!);
-            const message = parseAndLogMessage(messageJson, 'window');
+        if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The extension is disconnected');
+        ws.send(JSON.stringify({ type: 'change-state', from: clientId, to: 'chrome-extension', data: { ...(payload as object), directRequestId } }));
+    } catch (error) { pendingDirectState.reject(directRequestId, error instanceof Error ? error : new Error('The extension is disconnected')); }
+    return pending;
+}
+
+async function processWindowMessage(message: any, key: string): Promise<void> {
             if (message.to === clientId) {
                 switch (message.type) {
                     case 'overlay-instance-request': {
@@ -694,7 +778,7 @@ async function pollWindowMessages(): Promise<void> {
                     case "menu":
                         if (waitingForIdentify) {
                             console.log('Waiting for identify, skipping menu');
-                            continue;
+                            return;
                         }
                         waitingForIdentify = true;
                         openGameWindow();
@@ -780,14 +864,37 @@ async function pollWindowMessages(): Promise<void> {
                         break;
                 }
             } else {
-                sendMessageToRelay(message.type, message.payload, message.to);
+                if (operatingMode === 'extension' && extensionDirectCapable && message.to === 'chrome-extension' && message.type === 'change-state') await forwardDirectState(message.payload);
+                else sendMessageToRelay(message.type, message.payload, message.to);
             }
-        }
-    } catch {} // fails when there are no keys
-    _pollingMessages = false;
-    if (_pollMessagesAgain) { _pollMessagesAgain = false; void pollWindowMessages(); }
 }
-const _pollIntervalId = setInterval(() => { void pollWindowMessages(); }, 200);
+
+let waitingForIdentify = false;
+const voiceRequestOrder = new VoiceRequestOrder();
+const _windowDispatch = new WindowDispatchQueue();
+function runWindowDispatch<T>(operation: () => Promise<T>): Promise<T> { return _windowDispatch.run(operation); }
+let _pollingMessages: Promise<void> | undefined;
+let _pollMessagesAgain = false;
+function pollWindowMessages(): Promise<void> {
+    if (_pollingMessages) { _pollMessagesAgain = true; return _pollingMessages; }
+    const pending = (async () => {
+      do {
+        _pollMessagesAgain = false;
+        const msgKeys = await Neutralino.storage.getKeys();
+        const messageKeys = selectWindowMessages(msgKeys, NL_OS === 'Darwin');
+        for (const key of messageKeys) {
+            const messageJson = await Neutralino.storage.getData(key);
+            await Neutralino.storage.setData(key, null!);
+            const message = parseAndLogMessage(messageJson, 'window');
+            await runWindowDispatch(() => processWindowMessage(message, key));
+        }
+      } while (_pollMessagesAgain);
+    })();
+    _pollingMessages = pending;
+    void pending.finally(() => { if (_pollingMessages === pending) _pollingMessages = undefined; }).catch(() => {});
+    return pending;
+}
+const _pollIntervalId = setInterval(() => { void pollWindowMessages().catch(error => console.error('Window message polling failed', error)); }, 200);
 
 async function startRelayIfNotRunning() {
     await initializeWebSocketData();
@@ -815,6 +922,8 @@ const Socket = {
     init: async () => {
         operatingMode = (await readClientSettings()).operatingMode ?? 'extension';
         if (operatingMode === 'standalone') startLayoutTiming('main');
+        // Public fencing marker: fallback readers reject snapshots from superseded main sessions.
+        await Neutralino.storage.setData('direct-current-epoch', directRelay.epochId);
         // Replace a previous exit signal before publishing the new stream.
         // Await the reset so it cannot erase a newer standalone snapshot.
         await sendDataToWindow(STORE_STREAM, ++_streamVer, {});
@@ -846,6 +955,7 @@ const Socket = {
         }
         if (exiting) return;
         await startRelayIfNotRunning();
+        directRelay.start();
         await connectWebSocket();
         _screenRefreshIntervalId = setInterval(requestScreens, SCREEN_REFRESH_INTERVAL);
     },
@@ -854,9 +964,14 @@ const Socket = {
         stopLayoutTiming();
         exiting = true;
         streamStartup.dispose();
+        try {
+            await standaloneAccount?.stop();
+            await standaloneStream?.stop();
+        } catch (error) {
+            exiting = false;
+            throw error;
+        }
         ++streamGeneration;
-        await standaloneAccount?.stop();
-        await standaloneStream?.stop();
         // stop polling, reconnect, and update timers
         clearInterval(_pollIntervalId);
         if (_screenRefreshIntervalId !== null) {
@@ -869,7 +984,9 @@ const Socket = {
             _reconnectTimeoutId = null;
         }
         // send kill signal
-        await sendDataToWindow(STORE_STREAM, Infinity, { kill: true });
+        directRelay.publish(++_streamVer, { kill: true });
+        directRelay.stop();
+        await sendDataToWindow(STORE_STREAM, _streamVer, { kill: true });
         await sendDataToWindow(STORE_SETTINGS, Infinity, { kill: true });
         closeWebSocket?.();
         await killRelay();

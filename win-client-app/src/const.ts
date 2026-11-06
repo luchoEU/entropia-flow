@@ -1,5 +1,5 @@
 const clientId = 'entropia-flow-client';
-const clientVersion = '0.2.0-dev.105';
+const clientVersion = '0.2.0-dev.108';
 const clientBinaryVersion = '0.2.11'; // bump when exe, relay, or login host changes
 
 const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/luchoEU/entropia-flow/main/win-client-app/update-manifest.json';

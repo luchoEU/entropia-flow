@@ -88,6 +88,10 @@ Quick-reference index of all documentation files in the project.
 | [spec/client-icons-document.svg](spec/client-icons-document.svg) | Illustration of the CSS-drawn overview icon |
 | [spec/macos-development-client.md](spec/macos-development-client.md) | Shared-code macOS standalone development client and validation |
 | [win-client-app/relay/config_windows.go](win-client-app/relay/config_windows.go) | Windows Documents path adapter |
+| [win-client-app/src/directOverlayChannel.ts](win-client-app/src/directOverlayChannel.ts) | Authenticated overlay relay transport and snapshot ordering |
+| [win-client-app/src/directOverlayCommands.ts](win-client-app/src/directOverlayCommands.ts) | Direct overlay command eligibility rules |
+| [win-client-app/src/directOverlayCommands.test.ts](win-client-app/src/directOverlayCommands.test.ts) | Direct command eligibility coverage |
+| [win-client-app/src/directOverlayChannel.test.ts](win-client-app/src/directOverlayChannel.test.ts) | Overlay relay transport and recovery coverage |
 | [win-client-app/relay/config_nonwindows.go](win-client-app/relay/config_nonwindows.go) | Non-Windows Documents path adapter |
 | [win-client-app/relay/config_platform_test.go](win-client-app/relay/config_platform_test.go) | Isolated development configuration coverage |
 | [win-client-app/relay/loginhost_windows.go](win-client-app/relay/loginhost_windows.go) | Windows account login host executable name |
@@ -268,6 +272,10 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/liveVoiceProtocol.ts](win-client-app/src/liveVoiceProtocol.ts) | Gemini Live token, session, and audio wire helpers |
 | [win-client-app/src/liveVoiceProtocol.test.ts](win-client-app/src/liveVoiceProtocol.test.ts) | Live voice authentication and protocol coverage |
 | [win-client-app/src/windowDataPublisher.ts](win-client-app/src/windowDataPublisher.ts) | Ordered publication of shared window data and versions |
+| [win-client-app/src/directRelayMain.ts](win-client-app/src/directRelayMain.ts) | Main-client direct relay sessions, snapshots, and command deduplication |
+| [win-client-app/src/directRelayMain.test.ts](win-client-app/src/directRelayMain.test.ts) | Main-client broadcast, subscription, and command deduplication coverage |
+| [win-client-app/src/statePublicationGate.ts](win-client-app/src/statePublicationGate.ts) | Correlated extension state publication and acknowledgement barrier |
+| [win-client-app/src/statePublicationGate.test.ts](win-client-app/src/statePublicationGate.test.ts) | State publication and unknown outcome coverage |
 | [win-client-app/src/windowDataPublisher.test.ts](win-client-app/src/windowDataPublisher.test.ts) | Startup publication race and recovery coverage |
 | [win-client-app/src/windowWake.ts](win-client-app/src/windowWake.ts) | Relay wake signal for pending Mac window messages |
 | [win-client-app/src/windowWake.test.ts](win-client-app/src/windowWake.test.ts) | Window-message wake and connection coverage |
@@ -298,6 +306,10 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/standaloneStreamRuntime.test.ts](win-client-app/src/standaloneStreamRuntime.test.ts) | Stream publisher lifecycle, layout management, and local command routing tests |
 | [win-client-app/relay/logtarget.go](win-client-app/relay/logtarget.go) | Game-log destination selection by client mode |
 | [win-client-app/relay/relay_concurrency_test.go](win-client-app/relay/relay_concurrency_test.go) | Concurrent relay writes and game-log watcher recovery coverage |
+| [win-client-app/relay/direct_relay.go](win-client-app/relay/direct_relay.go) | Authenticated local overlay relay routing |
+| [win-client-app/relay/direct_relay_test.go](win-client-app/relay/direct_relay_test.go) | Authenticated overlay relay and bootstrap coverage |
+| [win-client-app/relay/direct_secret_unix.go](win-client-app/relay/direct_secret_unix.go) | Unix-protected relay session bootstrap |
+| [win-client-app/relay/direct_secret_windows.go](win-client-app/relay/direct_secret_windows.go) | Windows-protected relay session bootstrap |
 | [win-client-app/relay/logtarget_test.go](win-client-app/relay/logtarget_test.go) | Game-log mode routing coverage |
 | [win-client-app/relay/accountsession.go](win-client-app/relay/accountsession.go) | In-memory authenticated account request boundary |
 | [win-client-app/relay/accountsession_test.go](win-client-app/relay/accountsession_test.go) | Account request restriction and sign-out coverage |

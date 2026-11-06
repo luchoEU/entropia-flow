@@ -28,7 +28,7 @@ import { closeEditorWindow } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, type OverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
-import { receiveStreamSnapshot } from './windowDataPublisher';
+import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
 import { requestOverlayGeometry, requestOverlayInstance } from './overlayInstanceBridge';
 
 /// Menu ///
@@ -687,13 +687,20 @@ function nextLayout() {
     render({ layoutId: nextLayoutId });
 }
 
-function changeState(keyOrUpdates: string | Record<string, any>, value?: any) {
+function changeState(keyOrUpdates: string | Record<string, any>, value?: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming) {
     _lastActionLayoutId = undefined;
-    void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value }, 'chrome-extension')
+    void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value, ...(timing ? { timing } : {}) }, 'chrome-extension')
         .catch(error => { void Neutralino.os.showMessageBox('Layout action failed', String(error)); });
 }
 
 function dispatchOnClick(action: string) {
+    if (action.startsWith('set-editor-state:')) {
+        try {
+            const { updates, timing } = JSON.parse(action.slice('set-editor-state:'.length));
+            if (updates && typeof updates === 'object' && !Array.isArray(updates) && Object.values(updates).every(value => typeof value === 'string' || value === null)) changeState(updates, undefined, timing);
+        } catch { /* Ignore malformed state actions. */ }
+        return;
+    }
     if (action.startsWith('set-state:')) {
         try {
             const updates = JSON.parse(action.slice('set-state:'.length));
@@ -858,6 +865,7 @@ async function renderNow(s: RenderRequest) {
     const nextSizing = !s.minimized && _nextLayoutSizing?.layoutId === s.layoutId ? _nextLayoutSizing : undefined;
     const macBounds = NL_OS === 'Darwin' && !s.minimized && (nextSizing?.macSelection || ((layout.resizeMode ?? 'scale') === 'scale' && userSize)) ? await selectionScreenSize() : undefined;
     const selectionBounds = nextSizing?.macSelection ? macBounds ?? null : undefined;
+    document.documentElement.dataset.clientTimingMode = _standaloneMenu ? 'standalone' : 'connected';
     let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, dispatchStreamAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
     if (size && !s.minimized && s.layoutId === BACKGROUNDS_LAYOUT_ID) {
         const container = document.querySelector<HTMLElement>('[data-background-browser]');
@@ -991,6 +999,7 @@ async function renderWaiting() {
 function streamChanged(payload: any) {
     const started = performance.now();
     try {
+    payload = stripDirectSnapshotMetadata(payload);
     if (payload?.kill) {
         void closeOverlay(false).catch(error => console.error('Could not close overlay', error));
         return;

@@ -158,10 +158,13 @@ async function wiring(
     }
     await refreshManager.setContentTab(contentTabManager)
     const overlayCommandQueue = new OverlayCommandQueue()
+    let relayGeneration = 0
+    const advertiseOverlayStateCapability = () => webSocketClient.send('overlay-state-capabilities', { capabilities: ['overlay-state-ack-v1'] })
     const handleClientMessage = async (msg: any) => {
         switch (msg.type) {
             case "version":
                 viewStateManager.setClientVersion(msg.data)
+                await advertiseOverlayStateCapability()
                 break;
             case "log":
                 const dataUnescaped = decodeHTML(msg.data) // it is saved escaped in log, i.e &apos;
@@ -221,15 +224,36 @@ async function wiring(
                 await viewTabManager.sendDispatch(msg.data)
                 break;
             case "change-state": {
+                const directRequestId = msg.data?.directRequestId
+                const correlated = typeof directRequestId === 'string' && /^[a-f0-9-]{36}$/i.test(directRequestId)
+                const requestGeneration = relayGeneration
+                let failure: string | undefined
+                let failed = false
                 try {
                     const { key, value, layoutId, overlayId } = msg.data
+                    if (correlated && (typeof overlayId !== 'string' || !overlayId || typeof layoutId !== 'string' || !layoutId)) throw new Error('Overlay state is unavailable')
                     if (typeof overlayId === 'string' && typeof layoutId === 'string') {
                         await streamDataBuilder.registerOverlay(overlayId, layoutId)
                         await streamDataBuilder.changeOverlayState(overlayId, key, value)
                     } else await streamDataBuilder.changeState(key, value, layoutId)
                 } catch (error) {
-                    await webSocketClient.send('layout-action-error', { error: error instanceof Error ? error.message : String(error) })
+                    failed = true
+                    failure = (error instanceof Error ? error.message : String(error)) || 'Overlay state update failed'
                 }
+                if (correlated && !failed) {
+                    try {
+                        await streamDataBuilder.publishThroughCurrentRevision()
+                        if (relayGeneration !== requestGeneration) return
+                        if (!streamDataBuilder.hasPublishedOverlay(msg.data.overlayId, msg.data.layoutId)) return
+                        await webSocketClient.send('stream', { __overlayStatePublication: { requestId: directRequestId } })
+                        if (relayGeneration !== requestGeneration) return
+                    } catch {
+                        // Persistence may have succeeded. Let the caller report an unknown outcome.
+                        return
+                    }
+                }
+                if (correlated && relayGeneration === requestGeneration) await webSocketClient.send('overlay-state-result', { requestId: directRequestId, ...(failed ? { error: failure } : {}) })
+                else if (failed) await webSocketClient.send('layout-action-error', { error: failure })
                 break;
             }
             case "register-overlay":
@@ -283,9 +307,11 @@ async function wiring(
     }
     webSocketClient.onMessage = msg => overlayCommandQueue.run(msg.type, () => handleClientMessage(msg))
     webSocketClient.onStateChanged = async (state) => {
+        relayGeneration++
         await viewStateManager.setClientState(state)
         await refreshManager.onWebSocketStateChanged(state.code === WebSocketStateCode.connected)
         await streamDataBuilder.clearClientData(state.code)
+        if (state.code === WebSocketStateCode.connected) await advertiseOverlayStateCapability()
     }
     streamDataBuilder.sendClientData = async (data) => {
         await webSocketClient.send('stream', data)
