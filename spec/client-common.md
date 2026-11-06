@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.2.1 | **Last modified:** 2026-11-05
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.3.0 | **Last modified:** 2026-11-06
 
 ## Scope
 
@@ -28,6 +28,10 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Stream replacement and recovery must not wait indefinitely on obsolete work or allow an obsolete result to overwrite a newer stream. Preserve saved layouts, settings, inventory, and game-log data. Keep relay and account behavior independent where possible, and make retry safe without clearing user data.
 - Coordinate startup and command-triggered calculations so that a successful first publication by the current stream satisfies startup readiness. Concurrent requests for a calculation share or schedule work without forcing an additional calculation before startup can finish. Associate progress, failure, and publication with the current stream attempt, and ignore callbacks from replaced attempts.
 - Cover stage reporting, successful publication, failures, stalled work, retry, and overlapping stream replacements with automated tests. Reproduce and resolve the observed interruption of stream publication, and validate the resulting overlay and recovery on macOS. Preserve Windows behavior.
+
+## Overlay controls
+
+- When hovering over the top-left control expands the overlay controls, show a visible border around the overlay. Remove the border when the pointer leaves the overlay and the controls collapse. The border must not change the overlay's size or content layout.
 
 ## Overlay close and restoration
 

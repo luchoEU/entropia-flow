@@ -14,6 +14,16 @@ body {
     -ms-user-select: none;     /* IE10+/Edge */
     user-select: none;         /* Standard */
 }
+#entropia-flow-client-hover-area.entropia-flow-client-expanded::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    border: 2px solid rgba(255, 255, 255, 0.8);
+    border-radius: 5px;
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 10001;
+}
 #entropia-flow-client-size-indicator {
     display: none;
     position: absolute;

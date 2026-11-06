@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 function createMockElement() {
     const listeners = new Map<string, ((event?: any) => void)[]>();
@@ -38,6 +40,32 @@ function createMockElement() {
 }
 
 describe('window hover controls', () => {
+    it('shows a non-interactive inset border only while controls are expanded', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const hoverArea = createMockElement();
+        const minimizeButton = createMockElement();
+        const css = readFileSync(join(import.meta.dir, '../resources/css/streamView.css'), 'utf8');
+        setupWindowHoverControls(hoverArea as any, minimizeButton as any);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        minimizeButton.dispatchEvent({ type: 'mouseenter' });
+        const expanded = hoverArea.classList.contains('entropia-flow-client-expanded');
+        hoverArea.dispatchEvent({ type: 'mouseleave' });
+        const borderRule = css.match(/#entropia-flow-client-hover-area\.entropia-flow-client-expanded::after\s*\{([^}]*)\}/)?.[1] ?? '';
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(expanded).toBe(true);
+        expect(hoverArea.classList.contains('entropia-flow-client-expanded')).toBe(false);
+        expect(borderRule).toMatch(/border:\s*2px solid/);
+        expect(borderRule).toMatch(/inset:\s*0/);
+        expect(borderRule).toMatch(/pointer-events:\s*none/);
+    });
     it('reports natural Scale size and the opening frame to the native window', () => {
         // ============================================================================
         // ARRANGE
