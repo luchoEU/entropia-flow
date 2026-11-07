@@ -1,0 +1,115 @@
+package main
+
+import (
+	"encoding/json"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSkillDiagnosticRecordsAndReplacesOnlyItsOwnFiles(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := t.TempDir()
+	report := skillDiagnostic{Outcome: "could not uniquely identify skill name header", OCR: "ocr raw\n", Lines: []skillOCRLine{{text: "Skill Narn", bounds: skillRect{1, 2, 30, 12}}, {text: "Skill Name", bounds: skillRect{1, 20, 30, 30}}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	dir, err := saveSkillDiagnostic(documents, image.NewRGBA(image.Rect(0, 0, 20, 20)), report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "detection.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Outcome  string `json:"outcome"`
+		OCRLines []struct {
+			Text string `json:"text"`
+		} `json:"ocrLines"`
+		HeaderCandidates []struct {
+			Decision string `json:"decision"`
+		} `json:"headerCandidates"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "user-file.txt"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, replaceErr := saveSkillDiagnostic(documents, nil, skillDiagnostic{Outcome: "no capture"})
+	_, imageErr := os.Stat(filepath.Join(dir, "game-window.png"))
+	_, userErr := os.Stat(filepath.Join(dir, "user-file.txt"))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if decoded.Outcome != report.Outcome || len(decoded.OCRLines) != 2 || len(decoded.HeaderCandidates) != 2 || !strings.Contains(decoded.HeaderCandidates[0].Decision, "Rejected") || !strings.Contains(decoded.HeaderCandidates[1].Decision, "Candidate") {
+		t.Fatalf("unexpected diagnostic: %+v", decoded)
+	}
+	if replaceErr != nil || !os.IsNotExist(imageErr) || userErr != nil {
+		t.Fatalf("unsafe replacement: %v %v %v", replaceErr, imageErr, userErr)
+	}
+}
+
+func TestSkillDiagnosticReportsSaveFailure(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(documents, []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := saveSkillDiagnostic(documents, nil, skillDiagnostic{Outcome: "failed"})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatal("expected a save failure")
+	}
+}
+
+func TestSkillDiagnosticSavesAnnotatedDetectionAndRemovesStaleImage(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := t.TempDir()
+	img := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	preview, err := makeSkillCalibrationPreview(img, skillPoint{}, []skillPreviewRegion{{Label: "Grid", Left: 10, Top: 30, Right: 80, Bottom: 80}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := skillDiagnostic{Outcome: "Detection succeeded", Preview: &preview}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	dir, err := saveSkillDiagnostic(documents, img, report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(filepath.Join(dir, "annotated-detection.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	annotated, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, _, _ := annotated.At(10, 30).RGBA()
+	_, err = saveSkillDiagnostic(documents, img, skillDiagnostic{Outcome: "failed"})
+	_, stale := os.Stat(filepath.Join(dir, "annotated-detection.png"))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if r < 0x8000 || g < 0x8000 || err != nil || !os.IsNotExist(stale) {
+		t.Fatalf("annotation or cleanup failed: %d %d %v %v", r, g, err, stale)
+	}
+}

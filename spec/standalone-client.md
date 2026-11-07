@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.7.3 | **Last modified:** 2026-11-01
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.7.5 | **Last modified:** 2026-11-07
 
 ## Purpose and scope
 
@@ -57,6 +57,35 @@ The client provides Settings, a tray menu, an overlay layout menu, and overlay w
 | Layouts | Keep the overlay menu, role tabs, search, favorites, and layout selection; populate from the selected mode and present standalone data through layouts. |
 | Login window | Open the account site's login page, show verified status and the finish-early control in the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials); cancellation returns to Settings. |
 
+### Layout chooser
+
+- The chooser is a normal layout. The built-in chooser can be cloned and the clone edited using the same layout tools as other layouts. Clones retain the data and actions needed to list and select layouts, filter by role, and switch overlay groups.
+- Settings lets the user choose which chooser layout the client opens. The selection persists across restarts and applies wherever the chooser is opened. If the selected layout is unavailable, use the built-in chooser and report the issue.
+- Test cloning, editing, selecting and reopening a custom chooser, role and overlay-group actions, restart, and fallback when the selected chooser is unavailable.
+
+### Layout chooser roles
+
+The chooser assigns each layout to one individual role. **All** shows every layout; Default appears only in All. Role assignments also apply to user-created layouts. A layout without an assigned role appears under Tools. Layout availability follows platform and mode restrictions.
+
+| Role | Objective | Built-in layouts |
+| --- | --- | --- |
+| All | Browse every available layout. | All layouts, including Default. |
+| Hunter | Follow hunting activity, skills, and loot. | Hunting, Hunter Items, Loot, Globals, Skills. |
+| Trader | Manage owned items, auctions, trade chat, and refining calculations. | Trader Owned Items, Trader Auction, Chat Trade, Refined Calculator. |
+| Collector | Inspect inventory and its history. | Inventory, Inventory History. |
+| Angler | Support fishing activity. | Layouts assigned to the fishing role. |
+| Crafter | Support crafting activity. | Layouts assigned to the crafter role. |
+| Design | Create and style layouts. | Layout Chooser, Variables, Layout Definition, Backgrounds, Design Systems. |
+| Tools | Use scanning utilities. | Scanner, Skill Scanner where available. |
+
+- Each role, including All, has its own group of open overlays. Selecting a role hides the previous group's overlays and restores the selected group's overlays, preserving each overlay's layout, state, position, and size. All has its own group; it does not automatically show the other roles' overlays.
+- Opening or closing an overlay changes the active role's group. Remember the selected role and its groups across client restarts. Report failures to switch or restore overlays.
+- Test role switching, independent All overlays, open and close actions, preserved overlay state and geometry, and restart restoration.
+
+- Show the extension's existing role icons beside matching chooser role labels. Give Design a distinct design-related icon, and keep every label readable.
+- Give unselected role tabs a background visibly distinct from the selected tab, while retaining clear hover and keyboard-focus states. The selected role remains identifiable by more than color alone.
+- Test role filtering, the All view, icons, selected and unselected appearance, and keyboard accessibility.
+
 **Tray runtime:** Use a Neutralino runtime that removes stale tray entries when the menu shrinks. Validate tray transitions on Windows; runtime updates preserve window, tray, update, and macOS behavior and require a binary update. Repeated sign-in visibility transitions must not duplicate actions or leave extra separators.
 
 ### Gemini settings and discovery
@@ -81,7 +110,7 @@ The client provides Settings, a tray menu, an overlay layout menu, and overlay w
 
 ### Presentation and behavior
 
-- **Dialogs:** Retain Windows-style About and update decisions. Settings and update progress use Windows-style presentation; progress uses system colors, Segoe UI, and the browser's platform progress control inside the existing Neutralino window. Other dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the OS picker.
+- **Dialogs:** Retain Windows-style About and update decisions. Settings and update progress use Windows-style presentation; progress uses system colors, Segoe UI, and the browser's platform progress control inside the existing Neutralino window. The update window identifies itself in its title bar and presents progress and status without repeating the title in its content. Size it compactly around the progress and status, without excess bottom space, while keeping status text readable. Other dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the OS picker.
 - **Feedback and accessibility:** Show loading or switching progress, actionable errors, and retry where appropriate. Disable unavailable actions during login, refresh, or mode switching and explain non-obvious reasons. Mark unavailable or stale inventory snapshots instead of presenting them as empty or current. Use existing Settings and overlay styles, labeled controls, keyboard navigation, and visible focus states.
 - **Standalone:** Use the client interface and layouts without a separate dashboard. Fresh installations include default layouts. Support transfer of individual layouts by export/import; automatic migration and a layout server are outside scope.
 - **Stream actions:** Operate on the active mode's data; provide clear feedback for unavailable or failed actions without implying success.

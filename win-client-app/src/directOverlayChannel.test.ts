@@ -15,6 +15,41 @@ class FakeSocket {
 }
 
 describe('direct overlay channel', () => {
+    it('hides on relay request and restores only windows that were visible, including on disconnect', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const old = (globalThis as any).Neutralino;
+        let visible = true, shows = 0;
+        (globalThis as any).Neutralino = { window: { isVisible: async () => visible, hide: async () => { visible = false; }, show: async () => { visible = true; shows++; } } };
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'one');
+        const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+        try {
+            channel.start(); await tick(); socket.onopen?.({}); socket.receive({ type: 'authenticated', clientId: 'overlay-one' });
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            socket.receive({ from: 'relay', type: 'visibility-hide', data: { id: 'a' } }); await tick();
+            const hidden = !visible;
+            socket.receive({ from: 'relay', type: 'visibility-restore', data: { id: 'a' } }); await tick();
+            const restored = visible;
+            visible = false;
+            socket.receive({ from: 'relay', type: 'visibility-hide', data: { id: 'b' } }); await tick();
+            socket.receive({ from: 'relay', type: 'visibility-restore', data: { id: 'b' } }); await tick();
+            const stayedHidden = !visible;
+            visible = true;
+            socket.receive({ from: 'relay', type: 'visibility-hide', data: { id: 'c' } }); await tick();
+            socket.close(); await tick();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(hidden && restored && stayedHidden && visible).toBe(true);
+            expect(shows).toBe(2);
+            expect(socket.sent.filter(item => item.type === 'visibility-ack').length).toBe(5);
+        } finally { channel.stop(); (globalThis as any).Neutralino = old; }
+    });
+
     it('authenticates, subscribes, and applies only ordered full snapshots', async () => {
         // ============================================================================
         // ARRANGE
@@ -37,7 +72,8 @@ describe('direct overlay channel', () => {
         // ASSERT
         // ============================================================================
         expect(socket.sent[0]).toEqual({ type: 'auth', token: 'private', clientId: 'overlay-one' });
-        expect(socket.sent[1]).toEqual({ type: 'stream-subscribe', to: 'main', data: { subscriptionId: 'one' } });
+        expect(socket.sent[1]).toEqual({ type: 'visibility-register', to: 'relay' });
+        expect(socket.sent[2]).toEqual({ type: 'stream-subscribe', to: 'main', data: { subscriptionId: 'one' } });
         expect(ready).toBe(true);
         expect(snapshots).toEqual([{ value: 3 }]);
     });
@@ -85,7 +121,7 @@ describe('direct overlay channel', () => {
         // ASSERT
         // ============================================================================
         await expect(pending).resolves.toBeUndefined();
-        expect(socket.sent[2]).toMatchObject({ type: 'overlay-command', to: 'main', data: { id: '3', type: 'change-state' } });
+        expect(socket.sent[3]).toMatchObject({ type: 'overlay-command', to: 'main', data: { id: '3', type: 'change-state' } });
         channel.stop();
     });
 

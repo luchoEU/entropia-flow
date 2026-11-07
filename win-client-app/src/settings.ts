@@ -2,11 +2,29 @@ import { initMacMenu } from './macMenu';
 import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
 import { applyAccountControls, refreshVisible } from "./accountControls";
 import { GeminiKeyAutosave, GeminiModelSelector, listGeminiModels } from "./geminiModels";
-import { STORE_SETTINGS } from "./const";
+import { STORE_SETTINGS, STORE_STREAM } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { createDesktopShortcut } from "./shortcut";
 import { copyTextToClipboard } from "./utils";
 import { formatSelectedLogPath, normalizeManifestUrl, readClientSettings, saveClientSettings } from "./clientSettings";
+
+const chooserLayout = document.getElementById('chooserLayout') as HTMLSelectElement;
+const chooserStatus = document.getElementById('chooserLayoutStatus') as HTMLElement;
+let selectedChooser = '';
+function updateChooserChoices(payload: any): void {
+    const layouts = payload?.layouts;
+    if (!chooserLayout || !layouts || typeof layouts !== 'object') return;
+    const options = Object.entries(layouts).filter(([, value]: [string, any]) => value?.builtinDataSources?.includes('layoutChooser'));
+    chooserLayout.replaceChildren(new Option('Built-in chooser', ''));
+    for (const [id, value] of options) chooserLayout.add(new Option(String((value as any).name || id), id));
+    const found = !selectedChooser || options.some(([id]) => id === selectedChooser);
+    chooserLayout.value = found ? selectedChooser : '';
+    chooserStatus.textContent = found ? '' : 'Selected chooser is unavailable; using the built-in chooser.';
+}
+chooserLayout?.addEventListener('change', async () => {
+    try { const settings = await readClientSettings(); selectedChooser = chooserLayout.value; await saveClientSettings({ ...settings, chooserLayoutId: selectedChooser }); chooserStatus.textContent = 'Chooser saved.'; }
+    catch { chooserStatus.textContent = 'Could not save chooser selection.'; }
+});
 
 const logPathElement = document.getElementById('logPath');
 const logPathFileElement = document.getElementById('logPathFile');
@@ -100,7 +118,9 @@ if (NL_OS === 'Darwin') {
     document.getElementById('shortcutSettings')?.setAttribute('hidden', '');
 }
 let _settingsIntervalId: ReturnType<typeof setInterval>;
+let _chooserIntervalId: ReturnType<typeof setInterval>;
 Neutralino.events.on('ready', () => {
+    _chooserIntervalId = receiveUpdates(STORE_STREAM, 500, updateChooserChoices);
     _settingsIntervalId = receiveUpdates(STORE_SETTINGS, 500, (payload: any) => {
         if (payload?.kill) {
             Neutralino.app.exit();
@@ -112,6 +132,7 @@ Neutralino.events.on('ready', () => {
 
 window.addEventListener('beforeunload', () => {
     if (_settingsIntervalId) clearInterval(_settingsIntervalId);
+    if (_chooserIntervalId) clearInterval(_chooserIntervalId);
     clearInterval(countdownTimer);
 });
 
@@ -181,6 +202,8 @@ async function loadClientSettings() {
             void modelSelector.refresh(settings.geminiApiKey ?? '', settings.geminiModel ?? 'gemini-3.8-flash');
             void voiceSelector.refresh(settings.geminiApiKey ?? '', settings.geminiVoiceModel ?? 'gemini-3.8-live');
         }
+        selectedChooser = settings.chooserLayoutId ?? '';
+        if (chooserLayout && [...chooserLayout.options].some(option => option.value === selectedChooser)) chooserLayout.value = selectedChooser;
         if (operatingMode) operatingMode.value = settings.operatingMode ?? 'extension';
         if (accountSettings) accountSettings.hidden = settings.operatingMode !== 'standalone';
         if (modeStatus) modeStatus.textContent = settings.operatingMode === 'standalone'

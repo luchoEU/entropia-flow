@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.3.0 | **Last modified:** 2026-11-06
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.3.3 | **Last modified:** 2026-11-07
 
 ## Scope
 
@@ -24,6 +24,7 @@ This specification defines behavior common to both desktop clients. The [Windows
 - In standalone mode, update overlay state in memory and calculate immediately; save it in the background. Save changes in order, keep overlays independent, and send the current state when an overlay reconnects.
 - Report failed saves and retain or retry unsaved state. On close or normal exit, finish or invalidate pending saves so an old save cannot restore a closed overlay or overwrite newer state. Diagnostics distinguish an in-memory update from a completed save.
 - Use a stream instance identifier and sequence number to reject stale or missing updates. Deduplicate command IDs within the main-client session; after a restart, reconcile unknown outcomes instead of repeating commands blindly. Maintain recovery snapshots outside the connected overlay's response path.
+- Report a useful, sanitized reason when an overlay command fails. Distinguish a rejected change from an unknown outcome, and keep credentials and user-entered values out of messages and diagnostics. Test Refined value entry and connection failures.
 - Test multiple overlays, ordering, reconnects, missed or duplicate messages, fallback, failures, and stream replacement. Measure request delivery, publication, and click-to-visible time against the Mac client baseline.
 - Test delayed and failed saves, rapid changes, reconnects, independent overlays, and closing or exiting with saves pending. A delayed save must not delay the markup editor.
 - A game-log watcher that exits unexpectedly reports an actionable error instead of reporting that it is running. It can be started again without restarting the application; stopping or replacing a watcher must not close or disable a newer watcher.
@@ -41,6 +42,11 @@ This specification defines behavior common to both desktop clients. The [Windows
 
 ## Overlay controls
 
+- Selecting a layout in the chooser responds promptly, shows progress while initialization is pending, and presents the selected layout without unnecessary waits. Preserve the selected overlay's state and remembered geometry; report initialization failures and allow retry. Test and measure chooser selection in the desktop client.
+
+- A minimized overlay is a square showing only its centered logo, with equal margins. Hover leaves the logo unchanged and shows the tooltip **Restore**. Activating the logo, including by keyboard, restores the previous size; other controls are available only after restoration.
+- Verify the minimized appearance, tooltip, keyboard activation, and size restoration on Windows and macOS.
+
 - When hovering over the top-left control expands the overlay controls, show a visible border around the overlay. Remove the border when the pointer leaves the overlay and the controls collapse. The border must not change the overlay's size or content layout.
 
 ## Overlay close and restoration
@@ -48,7 +54,7 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Explicitly closing an individual overlay removes it from the set to restore and remembers its layout instance for a later explicit opening, as specified in the [layout contract](stream-layout.md#definition-and-overlay-fields). This applies to every supported individual close control, including the operating system's close action where available. Finish or invalidate pending position, size, and heartbeat writes before recording the close so a late write cannot recreate that overlay. Preserve other open overlays and saved layouts.
 - Exiting the client preserves the overlays still open at shutdown, including their definition references, independent states, backgrounds, positions, and sizes, for the next startup. A closed overlay must not reappear because of an old process record, a delayed write, a stale session, or a later normal exit. If all overlays were individually closed, startup opens one fresh layout-selection window without restoring the closed overlays.
 - Restore each overlay to its own saved position and size, independently of window launch order. Keep its saved geometry when it remains on an available screen; adjust only as needed to keep it accessible after display changes. Verify multiple overlays, including overlays using the same layout, across restart and display changes.
-- Restore only windows belonging to the last valid client session, including after a long interval between exit and restart. Recovery from interruption or failed persistence must not treat arbitrary old heartbeat records as an authoritative clean shutdown. Restore at most five overlays without deleting layout definitions, user settings, or unrelated stored data.
+- Restore only windows belonging to the last valid client session, including after a long interval between exit and restart. Recovery from interruption or failed persistence must not treat arbitrary old heartbeat records as an authoritative clean shutdown. Restore role groups without deleting layout definitions, user settings, or unrelated stored data.
 - Cover individual close versus full client exit, all versus some windows closed, late and in-flight saves, stale records, a long delay between sessions, interrupted startup and shutdown, and both desktop platforms. On macOS, close four overlays, exit and restart, and confirm only one fresh chooser opens. Verify that overlays left open at client exit are restored with independent state and background even when they share a definition, and individually closing an overlay does not shut down the client.
 
 ## Sign-in and remembered credentials

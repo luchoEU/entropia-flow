@@ -26,7 +26,7 @@ import { recordLayoutTiming, recordStreamOperation, flushStreamOperations, start
 import { platform } from './clientPlatform';
 import { editorOpenResultKey } from './editorOpen';
 import { StreamStartup } from './streamAvailability';
-import { DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
+import { saveRefinedFailure, DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
 import { readDirectRelayCredentials } from './directOverlayChannel';
 import { StatePublicationGate } from './statePublicationGate';
 import { WindowDispatchQueue } from './directOverlayCommands';
@@ -145,6 +145,11 @@ const directRelay = new DirectRelayMain(async () => {
         await pollWindowMessages();
         await standaloneOverlayCommands.run('change-state', async () => {});
         if (operatingMode === 'extension' && !extensionDirectCapable) throw new DirectUnavailable();
+    }, async (type, payload, error) => {
+        const id = (payload as any)?.layoutId;
+        const layout = (_streamData as any).layouts?.[id];
+        if (type === 'change-state' && (id === 'entropiaflow.refined' || layout?.htmlTemplate?.includes('data-refined-calculator'))) return saveRefinedFailure('value', error);
+        return undefined;
     });
 let streamArguments: [string?, unknown?, unknown?] = [];
 let accountInitialized = false;

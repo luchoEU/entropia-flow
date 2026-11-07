@@ -40,13 +40,13 @@ interface StreamRenderLayout {
     roles?: string[]
     readonly?: boolean
     resizeMode?: LayoutResizeMode
+    builtinDataSources?: ('commonVariables' | 'layoutCatalog' | 'layoutChooser')[]
 }
 
 interface StreamCommonLayout extends Omit<StreamRenderLayout, 'readonly' | 'backgroundType'> {
     author: string,
     lastModified: number,
     dependencies?: string[],
-    builtinDataSources?: ('commonVariables' | 'layoutCatalog')[],
     formulaJavaScript?: string
 }
 
@@ -70,7 +70,7 @@ interface StreamExportLayout {
     author: string
     lastModified: number
     dependencies?: string[]
-    builtinDataSources?: ('commonVariables' | 'layoutCatalog')[]
+    builtinDataSources?: ('commonVariables' | 'layoutCatalog' | 'layoutChooser')[]
     formulaJavaScript?: string
     htmlTemplate?: string
     cssTemplate?: string

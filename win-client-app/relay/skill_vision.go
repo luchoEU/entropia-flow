@@ -1,0 +1,386 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kbinani/screenshot"
+)
+
+type skillVisionCalibration struct {
+	Input         skillInputCalibration `json:"input"`
+	Name          skillRect             `json:"name"`
+	Points        skillRect             `json:"points"`
+	PageIndicator skillRect             `json:"pageIndicator"`
+	PanelTitle    skillRect             `json:"panelTitle"`
+	Maximum       skillRect             `json:"maximum"`
+	Scrollbar     skillRect             `json:"scrollbar"`
+	RowHeight     int                   `json:"rowHeight"`
+	RowCount      int                   `json:"rowCount"`
+	ScrollPoint   skillPoint            `json:"scrollPoint"`
+	ThumbColor    skillColor            `json:"thumbColor"`
+}
+
+type skillColor struct {
+	R uint8 `json:"r"`
+	G uint8 `json:"g"`
+	B uint8 `json:"b"`
+}
+
+type skillVision struct {
+	input *skillInput
+	cal   skillVisionCalibration
+}
+
+func newSkillVision(mouse skillMouse, cal skillVisionCalibration) (*skillVision, error) {
+	input, err := newSkillInput(mouse, cal.Input)
+	if err != nil {
+		return nil, err
+	}
+	if cal.RowHeight <= 0 || cal.RowCount <= 0 || cal.RowCount > 100 || !cal.Input.Grid.contains(cal.ScrollPoint) {
+		return nil, fmt.Errorf("invalid row calibration")
+	}
+	for _, r := range []skillRect{cal.Name, cal.Points} {
+		if r.Bottom-r.Top > cal.RowHeight {
+			return nil, fmt.Errorf("row region overlaps adjacent rows")
+		}
+		last := shiftSkillRect(r, (cal.RowCount-1)*cal.RowHeight)
+		if !cal.Input.Grid.containsRect(r) || !cal.Input.Grid.containsRect(last) {
+			return nil, fmt.Errorf("row regions must fit inside grid")
+		}
+	}
+	for _, r := range []skillRect{cal.PageIndicator, cal.PanelTitle, cal.Maximum, cal.Scrollbar} {
+		if !cal.Input.Window.Bounds.containsRect(r) {
+			return nil, fmt.Errorf("recognition region outside game window")
+		}
+	}
+	if cal.Scrollbar.Bottom-cal.Scrollbar.Top < 5 {
+		return nil, fmt.Errorf("scrollbar track is too small")
+	}
+	return &skillVision{input: input, cal: cal}, nil
+}
+
+func shiftSkillRect(r skillRect, y int) skillRect {
+	return skillRect{r.Left, r.Top + y, r.Right, r.Bottom + y}
+}
+
+func (s *skillVision) capture(ctx context.Context, r skillRect) (*image.RGBA, error) {
+	if !s.cal.Input.Window.Bounds.containsRect(r) {
+		return nil, fmt.Errorf("capture outside game window")
+	}
+	if err := s.input.check(ctx); err != nil {
+		return nil, err
+	}
+	img, err := screenshot.CaptureRect(image.Rect(r.Left, r.Top, r.Right, r.Bottom))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.input.check(ctx); err != nil {
+		return nil, err
+	}
+	return img, nil
+}
+
+// OCR uses isolated temporary files so concurrent scans cannot overwrite the
+// ordinary Scanner's input or one another. Bright text is converted to black.
+func (s *skillVision) recognize(ctx context.Context, r skillRect, numeric bool) (string, error) {
+	img, err := s.capture(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	bounds := img.Bounds()
+	const scale = 3
+	mono := image.NewGray(image.Rect(0, 0, bounds.Dx()*scale, bounds.Dy()*scale))
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			value := uint8(255)
+			if (r+g+b)/3 > 0x9000 {
+				value = 0
+			}
+			for dy := 0; dy < scale; dy++ {
+				for dx := 0; dx < scale; dx++ {
+					mono.SetGray((x-bounds.Min.X)*scale+dx, (y-bounds.Min.Y)*scale+dy, color.Gray{Y: value})
+				}
+			}
+		}
+	}
+	dir, err := os.MkdirTemp("", "entropia-skill-ocr-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	file, err := os.Create(filepath.Join(dir, "input.png"))
+	if err != nil {
+		return "", err
+	}
+	encodeErr := png.Encode(file, mono)
+	closeErr := file.Close()
+	if encodeErr != nil {
+		return "", encodeErr
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	args := []string{filepath.Join(dir, "input.png"), "stdout", "--tessdata-dir", tessDataPath(), "-l", "eng", "--psm", "7"}
+	if numeric {
+		args = append(args, "-c", "tessedit_char_whitelist=0123456789,./")
+	}
+	output, err := exec.CommandContext(ctx, tesseractPath(), args...).Output()
+	if err != nil {
+		return "", fmt.Errorf("skill OCR failed: %w", err)
+	}
+	if err := s.input.check(ctx); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(output)), nil
+}
+
+var skillPagePattern = regexp.MustCompile(`^\s*(\d+)\s*/\s*(\d+)\s*$`)
+
+func (s *skillVision) page(ctx context.Context) (int, error) {
+	text, err := s.recognize(ctx, s.cal.PageIndicator, true)
+	if err != nil {
+		return 0, err
+	}
+	parts := skillPagePattern.FindStringSubmatch(text)
+	if parts == nil {
+		return 0, fmt.Errorf("could not read page indicator")
+	}
+	page, _ := strconv.Atoi(parts[1])
+	total, _ := strconv.Atoi(parts[2])
+	if page < 1 || total < 7 || page > total {
+		return 0, fmt.Errorf("invalid page indicator")
+	}
+	return page, nil
+}
+
+// The thumb is calibrated from its solid center color. A single contiguous
+// run is required; an ambiguous track is an error, never an assumed endpoint.
+func skillThumbBounds(img image.Image, sample color.RGBA) (bool, bool, error) {
+	b := img.Bounds()
+	x := b.Min.X + b.Dx()/2
+	start, end, runs := -1, -1, 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		c := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
+		diff := func(a, b uint8) int {
+			d := int(a) - int(b)
+			if d < 0 {
+				return -d
+			}
+			return d
+		}
+		match := diff(c.R, sample.R) <= 12 && diff(c.G, sample.G) <= 12 && diff(c.B, sample.B) <= 12
+		if match {
+			if y == b.Min.Y || start < 0 || end != y-1 {
+				runs++
+			}
+			if start < 0 {
+				start = y
+			}
+			end = y
+		}
+	}
+	if runs != 1 || end-start+1 < 3 || (start == b.Min.Y && end == b.Max.Y-1) {
+		return false, false, fmt.Errorf("cannot identify scrollbar thumb")
+	}
+	return start <= b.Min.Y+2, end >= b.Max.Y-3, nil
+}
+
+// A name is considered absent only when its crop contains no visible foreground.
+// Any uncertain or faint text remains an error rather than being silently skipped.
+func skillNameAreaIsBlank(img image.Image) bool {
+	if img == nil || img.Bounds().Empty() {
+		return false
+	}
+	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+		// The last column can contain the fixed name/rank divider.
+		for x := img.Bounds().Min.X; x < img.Bounds().Max.X-1; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if r > 0x4000 || g > 0x4000 || b > 0x4000 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
+	page, err := s.page(ctx)
+	if err != nil {
+		return skillViewport{}, err
+	}
+	track, err := s.capture(ctx, s.cal.Scrollbar)
+	if err != nil {
+		return skillViewport{}, err
+	}
+	top, bottom, err := skillThumbBounds(track, color.RGBA{R: s.cal.ThumbColor.R, G: s.cal.ThumbColor.G, B: s.cal.ThumbColor.B, A: 255})
+	if err != nil {
+		return skillViewport{}, err
+	}
+	view := skillViewport{Page: page, AtTop: top, AtBottom: bottom}
+	blank := false
+	for i := 0; i < s.cal.RowCount; i++ {
+		name, err := s.recognize(ctx, shiftSkillRect(s.cal.Name, i*s.cal.RowHeight), false)
+		if err != nil {
+			return skillViewport{}, err
+		}
+		points, err := s.recognize(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight), true)
+		if err != nil {
+			return skillViewport{}, err
+		}
+		if name == "" && points == "" && bottom {
+			blank = true
+			continue
+		}
+		if name == "" && skillPointsPattern.MatchString(points) && !blank {
+			crop, err := s.capture(ctx, shiftSkillRect(s.cal.Name, i*s.cal.RowHeight))
+			if err != nil {
+				return skillViewport{}, err
+			}
+			if skillNameAreaIsBlank(crop) {
+				continue
+			}
+		}
+		if blank || name == "" || !skillPointsPattern.MatchString(points) {
+			return skillViewport{}, fmt.Errorf("unreadable row %d", i+1)
+		}
+		r := shiftSkillRect(s.cal.Name, i*s.cal.RowHeight)
+		view.Rows = append(view.Rows, skillVisibleRow{Name: name, Points: points, Position: skillPoint{(r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2}, Page: page})
+	}
+	return view, nil
+}
+
+func skillWait(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string, error) {
+	// Verify that the row still occupies its calibrated position before clicking.
+	i := (row.Position.Y - s.cal.Name.Top) / s.cal.RowHeight
+	if i < 0 || i >= s.cal.RowCount {
+		return "", fmt.Errorf("row moved")
+	}
+	page, err := s.page(ctx)
+	if err != nil {
+		return "", err
+	}
+	if page != row.Page {
+		return "", fmt.Errorf("page changed before selection")
+	}
+	name, err := s.recognize(ctx, shiftSkillRect(s.cal.Name, i*s.cal.RowHeight), false)
+	if err != nil {
+		return "", err
+	}
+	if name != row.Name {
+		return "", fmt.Errorf("row changed before selection")
+	}
+	points, err := s.recognize(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight), true)
+	if err != nil {
+		return "", err
+	}
+	if points != row.Points {
+		return "", fmt.Errorf("row points changed before selection")
+	}
+	if err = s.input.click(ctx, "row", row.Position); err != nil {
+		return "", err
+	}
+	if err = skillWait(ctx, 300*time.Millisecond); err != nil {
+		return "", err
+	}
+	if err = s.input.click(ctx, "extract", skillPoint{}); err != nil {
+		return "", err
+	}
+	if err = skillWait(ctx, 400*time.Millisecond); err != nil {
+		return "", err
+	}
+	title, err := s.recognize(ctx, s.cal.PanelTitle, false)
+	if err != nil {
+		return "", err
+	}
+	if !skillTitleMatches(title, row.Name) {
+		return "", fmt.Errorf("extraction panel does not match selected skill")
+	}
+	for i := 0; i < 10; i++ {
+		if i > 0 {
+			title, err = s.recognize(ctx, s.cal.PanelTitle, false)
+			if err != nil {
+				return "", err
+			}
+			if !skillTitleMatches(title, row.Name) {
+				return "", fmt.Errorf("extraction panel changed before increment")
+			}
+		}
+		if err = s.input.click(ctx, "increment", skillPoint{}); err != nil {
+			return "", err
+		}
+		if err = skillWait(ctx, 150*time.Millisecond); err != nil {
+			return "", err
+		}
+	}
+	a, err := s.recognize(ctx, s.cal.Maximum, true)
+	if err != nil {
+		return "", err
+	}
+	if err = skillWait(ctx, 200*time.Millisecond); err != nil {
+		return "", err
+	}
+	b, err := s.recognize(ctx, s.cal.Maximum, true)
+	if err != nil {
+		return "", err
+	}
+	if a != b || !skillMaximumPattern.MatchString(a) {
+		return "", fmt.Errorf("could not reliably read maximum")
+	}
+	return a, nil
+}
+
+func skillTitleMatches(title, name string) bool {
+	title = strings.ToLower(strings.Join(strings.Fields(title), " "))
+	name = strings.ToLower(strings.Join(strings.Fields(name), " "))
+	const prefix = "select the amount of "
+	index := strings.Index(title, prefix)
+	if index < 0 || len(name) < 3 {
+		return false
+	}
+	actual := strings.TrimSpace(title[index+len(prefix):])
+	if ellipsis := strings.Index(actual, "..."); ellipsis >= 0 {
+		actual = strings.TrimSpace(actual[:ellipsis])
+	}
+	if strings.HasPrefix(actual, name) {
+		// Require the whole name followed by a word boundary: a clipped
+		// common prefix can refer to another skill.
+		return len(actual) == len(name) || actual[len(name)] == ' ' || actual[len(name)] == '.'
+	}
+	return false
+}
+
+func (s *skillVision) scrollDown(ctx context.Context) error {
+	if err := s.input.scroll(ctx, s.cal.ScrollPoint, -120); err != nil {
+		return err
+	}
+	return skillWait(ctx, 400*time.Millisecond)
+}
+func (s *skillVision) nextPage(ctx context.Context) error {
+	if err := s.input.click(ctx, "next-page", skillPoint{}); err != nil {
+		return err
+	}
+	return skillWait(ctx, 500*time.Millisecond)
+}

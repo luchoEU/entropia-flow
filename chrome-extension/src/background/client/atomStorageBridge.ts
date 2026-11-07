@@ -19,6 +19,7 @@ import { mergeDeep } from '../../common/merge'
 import { removeLegacyLayoutSpecifications } from '../../stream/data.convert'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
 import { initializeTraderModule } from '../../stream/defaultFormulaModules'
+import { updateChatTradeNotifications } from '../../stream/chatTradeNotifications'
 import { TraderItemAction, updateTraderPreference, updateTraderItem } from '../../stream/traderItemActions'
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../stream/traderFavorites'
 
@@ -41,6 +42,8 @@ class AtomStorageBridge implements IApiStorage {
   readonly traderSourceMode = 'extension' as const
   private markupWrites: Promise<void> = Promise.resolve()
 
+  async loadTradeNotifications() { return (await LOCAL_STORAGE.get('jotai-v1-trade'))?.notifications ?? [] }
+
   async loadTraderState() {
     const [favorites, options, hidden] = await Promise.all([LOCAL_STORAGE.get(TRADER_FAVORITES_KEY), LOCAL_STORAGE.get(TRADER_OPTIONS_KEY), LOCAL_STORAGE.get(TRADER_HIDDEN_KEY)])
     if (!favorites || !Array.isArray(favorites.name)) return undefined
@@ -59,6 +62,11 @@ class AtomStorageBridge implements IApiStorage {
 
   async saveTraderAction(action: TraderItemAction): Promise<void> {
     const write = this.markupWrites.then(async () => {
+      if (action.type === 'trader-chat-add' || action.type === 'trader-chat-remove') {
+        const current = await LOCAL_STORAGE.get('jotai-v1-trade')
+        await LOCAL_STORAGE.set('jotai-v1-trade', updateChatTradeNotifications(current, { type: action.type === 'trader-chat-add' ? 'add' : 'remove', value: action.value ?? '' }))
+        return
+      }
       if (action.type === 'trader-refresh') return
       markItemActionTiming(action.timing, 'save-start')
       if (action.type === 'trader-reserve' || action.type === 'trader-notes') {
@@ -100,6 +108,11 @@ class AtomStorageBridge implements IApiStorage {
     this.markupWrites = write.catch(() => {})
     return write
   }
+  async saveHunterSessionLast(last: LastRequiredState): Promise<void> {
+    const { c: _computed, ...persisted } = last
+    await SYNC_STORAGE.set(STORAGE_VIEW_LAST, persisted)
+  }
+
   async saveHunterInclusion(name: string, included: boolean): Promise<void> {
     const write = this.markupWrites.then(async () => {
       const current = await SYNC_STORAGE.get(STORAGE_VIEW_LAST) ?? {}
@@ -159,14 +172,14 @@ class AtomStorageBridge implements IApiStorage {
     if (stream) {
       let changed = removeLegacyLayoutSpecifications(stream)
       changed = initializeTraderModule(stream) || changed
-      for (const id of ['entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.refined']) {
+      for (const id of ['entropiaflow.chooser', 'entropiaflow.loot', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.refined']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true
       }
       if (stream.layouts?.[id]?.readonly) {
         const builtin = createInitialStreamState().layouts[id]
-        stream.layouts[id] = { ...stream.layouts[id], htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies }
+        stream.layouts[id] = { ...stream.layouts[id], htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources, resizeMode: builtin.resizeMode }
       }
       }
       if (changed) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)

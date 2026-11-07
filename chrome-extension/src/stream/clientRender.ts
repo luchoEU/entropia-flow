@@ -30,6 +30,20 @@ let previousRoot: HTMLElement | undefined;
 let chooserChildren: VNode[] | undefined;
 let viewGeneration = 0;
 const actionQueues = new Map<string, Promise<unknown>>();
+const sessionUndoUntil = new Map<string, number>();
+const sessionUndoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function showHunterUndo(root: HTMLElement, view: string): void {
+    const reset = root.querySelector<HTMLButtonElement>('[data-session-reset]');
+    const undo = root.querySelector<HTMLButtonElement>('[data-session-undo]');
+    if (!reset || !undo) return;
+    const seconds = Math.ceil(((sessionUndoUntil.get(view) ?? 0) - Date.now()) / 1000);
+    reset.hidden = seconds <= 0 ? false : true;
+    undo.hidden = seconds <= 0;
+    const timer = sessionUndoTimers.get(view); if (timer) clearTimeout(timer);
+    if (seconds > 0) { undo.textContent = `Undo (${seconds})`; sessionUndoTimers.set(view, setTimeout(() => { sessionUndoTimers.delete(view); if (root.isConnected) showHunterUndo(root, view); }, 1000)); }
+    else { sessionUndoUntil.delete(view); sessionUndoTimers.delete(view); }
+}
+
 const ownedPending = new OwnedPending();
 let lastOwnedSingle: StreamRenderSingle | undefined;
 let lastOwnedView: string | object | undefined;
@@ -106,6 +120,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         };
         // add click handlers
         bindLayoutClick(streamElement, dispatchOnClick, (action, options) => {
+            if (action.type === 'session-reset' || action.type === 'session-undo') action.name = String(view);
             const guardRevision = options?.guardState ? layoutStateRevision(streamElement!, options.guardState) : undefined;
             const unitRevision = options?.unitState ? layoutStateRevision(streamElement!, options.unitState) : undefined;
             const pendingUnit = options?.unitState ? pendingLayoutValue(streamElement!, options.unitState) : undefined;
@@ -126,6 +141,11 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             const pending = (actionQueues.get(queueKey) ?? Promise.resolve()).catch(() => {}).then(run);
             actionQueues.set(queueKey, pending);
             void pending.then(() => {
+                if (action.type === 'session-reset' || action.type === 'session-undo') {
+                    const id = String(view);
+                    if (action.type === 'session-reset') sessionUndoUntil.set(id, Date.now() + 5000); else sessionUndoUntil.delete(id);
+                    if (viewGeneration === actionGeneration) showHunterUndo(streamElement!, id);
+                }
                 if (intent !== undefined) { if (!ownedPending.finish(action.name, intent, true)) return; redrawOwned(); }
                 if (viewGeneration !== actionGeneration) return;
                 if (options?.guardState && layoutStateRevision(streamElement!, options.guardState) !== guardRevision) return;
@@ -149,6 +169,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         setupLayoutSearch(streamElement);
         observeLayoutOverflow(streamElement);
         measureMarkupRender('focus-scroll', () => { if (previousRoot === streamElement && previousView === view) restoreReplacementFocus(streamElement!, focused); });
+        showHunterUndo(streamElement, String(view));
         const hunterRoot = streamElement.querySelector<HTMLElement>('[data-hunter-items]');
         if (hunterRoot && single.viewId && hunterAction) renderHunterItems(hunterRoot, single.viewId, single.data, async action => { await hunterAction(action) }, value => dispatchOnClick(`set:hunterItemsState=${value}`));
         const traderRoot = streamElement.querySelector<HTMLElement>('[data-trader-auction]');

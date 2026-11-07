@@ -17,6 +17,7 @@ import { keepWindowOnScreen, setOverlayDragging } from "./position";
 
 const HOVER_AREA_ID = 'entropia-flow-client-hover-area';
 const EDGE_MARGIN = 5;
+const INTERACTIVE_TARGET = '[data-click], [data-stream-action], [data-state-key], [data-skill-scanner], .entropia-flow-client-control, button, input, select, textarea, summary, a[href], [contenteditable="true"], [role="button"]';
 
 let _isDragging = false;
 let _capturedPointerId: number | null = null;
@@ -101,12 +102,13 @@ const Mouse = {
 
         // Registered BEFORE setDraggableRegion so this listener is invoked
         // ahead of Neutralino's sibling pointerdown listener on the same
-        // element. If the pointerdown is in the edge margin we call
-        // stopImmediatePropagation, which prevents Neutralino's handler from
-        // starting a drag at all.
+        // element. Prevent Neutralino's handler from starting a drag on an
+        // interactive control or within the edge margin, after the target has
+        // already received the event.
         hoverArea?.addEventListener('pointerdown', (e) => {
             if (e.button !== 0) return;
-            if (isInEdgeMargin(e)) {
+            const target = e.target as Element | null;
+            if (isInEdgeMargin(e) || target?.closest?.(INTERACTIVE_TARGET)) {
                 e.stopImmediatePropagation();
                 return;
             }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -19,10 +20,13 @@ import (
 
 // directRelay is isolated from the legacy, unauthenticated relay registry.
 type directRelay struct {
-	mu      sync.Mutex
-	clients map[string]*directPeer
-	token   string
-	path    string
+	mu         sync.Mutex
+	clients    map[string]*directPeer
+	token      string
+	path       string
+	skills     *skillService
+	overlays   map[*directPeer]bool
+	visibility *skillVisibilitySession
 }
 
 type directMessage struct {
@@ -173,7 +177,11 @@ func newDirectRelay(port int) (*directRelay, error) {
 	if err := writeDirectSecret(path, []byte(token)); err != nil {
 		return nil, err
 	}
-	return &directRelay{clients: make(map[string]*directPeer), token: token, path: path}, nil
+	d := &directRelay{clients: make(map[string]*directPeer), overlays: make(map[*directPeer]bool), token: token, path: path, skills: newSkillService()}
+	d.skills.autoEnvironment = func(ctx context.Context, id string) skillCaptureEnvironment {
+		return &relaySkillCapture{relay: d, ctx: ctx, requester: id, base: newSkillCaptureEnvironment()}
+	}
+	return d, nil
 }
 
 func (d *directRelay) Close() {
@@ -226,7 +234,14 @@ func (d *directRelay) handle(w http.ResponseWriter, r *http.Request) {
 	d.mu.Unlock()
 	defer func() {
 		client.stop()
+		if d.skills != nil {
+			d.skills.closeOwner(client)
+		}
 		d.mu.Lock()
+		if d.overlays[client] {
+			delete(d.overlays, client)
+			d.visibilityChangedLocked()
+		}
 		if d.clients[auth.ClientID] == client {
 			delete(d.clients, auth.ClientID)
 			if auth.ClientID == "main" {
@@ -246,6 +261,49 @@ func (d *directRelay) handle(w http.ResponseWriter, r *http.Request) {
 		received := time.Now()
 		var msg directIncoming
 		if json.Unmarshal(raw, &msg) != nil || msg.MessageType == "" {
+			continue
+		}
+		if auth.ClientID != "main" && msg.To == "relay" && len(msg.Targets) == 0 {
+			d.mu.Lock()
+			if d.clients[auth.ClientID] == client {
+				switch msg.MessageType {
+				case "visibility-register":
+					if d.overlays == nil {
+						d.overlays = make(map[*directPeer]bool)
+					}
+					if !d.overlays[client] {
+						d.overlays[client] = true
+						d.visibilityChangedLocked()
+					}
+				case "visibility-ack":
+					var ack struct {
+						ID    string `json:"id"`
+						Phase string `json:"phase"`
+						OK    bool   `json:"ok"`
+					}
+					if json.Unmarshal(msg.Payload, &ack) == nil && d.visibility != nil && ack.ID == d.visibility.id {
+						select {
+						case d.visibility.acks <- skillVisibilityAck{client, ack.Phase, ack.OK}:
+						default:
+						}
+					}
+				}
+			}
+			d.mu.Unlock()
+			continue
+		}
+		// Skill input is available only on this authenticated, sender-bound
+		// channel; it must never be routed through the legacy relay.
+		if auth.ClientID != "main" && msg.To == "skill-scanner" && msg.MessageType == "skill_scan_request" && len(msg.Targets) == 0 && d.skills != nil {
+			var request skillRPC
+			if json.Unmarshal(msg.Payload, &request) == nil {
+				d.mu.Lock()
+				current := d.clients[auth.ClientID] == client
+				d.mu.Unlock()
+				if current {
+					d.skills.handle(client, request)
+				}
+			}
 			continue
 		}
 		decoded := time.Now()

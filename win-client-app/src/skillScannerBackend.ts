@@ -1,0 +1,123 @@
+import { collectSkillCalibration, type SkillCalibration, type SkillCapture, type SkillWindow } from './skillScannerCalibration';
+import { SkillScannerChannel } from './skillScannerChannel';
+import { getOverlayDirectId } from './messages';
+import type { SkillCalibrationPreview, SkillScannerBackend } from './skillScannerUi';
+import type { SkillScanRow } from './skillScan';
+
+const REQUIRED_PREVIEW_REGIONS = ['Grid', 'Skill name', 'Points', 'Page indicator', 'Scrollbar', 'Scroll point', 'Next page', 'Extract button', 'Panel title', 'Increment arrow', 'Maximum value', 'Confirm protected area'];
+
+function validPreview(value: unknown): value is SkillCalibrationPreview {
+    if (!value || typeof value !== 'object') return false;
+    const preview = value as SkillCalibrationPreview;
+    if (typeof preview.image !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(preview.image) || preview.image.length > 4_000_000 || !Number.isInteger(preview.width) || !Number.isInteger(preview.height) || preview.width < 1 || preview.height < 1 || preview.width > 1200 || preview.height > 4096 || !Array.isArray(preview.regions) || preview.regions.length !== REQUIRED_PREVIEW_REGIONS.length) return false;
+    const seen = new Set<string>();
+    for (const region of preview.regions) {
+        if (!region || !REQUIRED_PREVIEW_REGIONS.includes(region.label) || seen.has(region.label) || ![region.left, region.top, region.right, region.bottom].every(Number.isFinite) || region.left < 0 || region.top < 0 || region.right > preview.width || region.bottom > preview.height || region.right <= region.left || region.bottom <= region.top) return false;
+        seen.add(region.label);
+    }
+    return seen.size === REQUIRED_PREVIEW_REGIONS.length;
+}
+
+/** Uses only the authenticated relay channel. Disconnecting cancels the relay run. */
+export class WindowsSkillScannerBackend implements SkillScannerBackend {
+    private channel?: SkillScannerChannel;
+    private calibration?: SkillCalibration;
+
+    constructor(private readonly makeChannel: () => SkillScannerChannel = () => new SkillScannerChannel(), private readonly uuid: () => string = () => crypto.randomUUID(), private readonly overlayID: () => string | undefined = getOverlayDirectId) {}
+
+    dispose(): void { this.channel?.close(); this.channel = undefined; this.calibration = undefined; }
+
+    async calibrate(signal: AbortSignal, prompt: (instruction: string) => Promise<void>): Promise<string> {
+        this.channel?.close(); this.calibration = undefined;
+        const channel = this.makeChannel(); this.channel = channel;
+        const abort = () => channel.close(); signal.addEventListener('abort', abort, { once: true });
+        try {
+            await channel.open(signal);
+            let expectedWindow: SkillWindow | undefined;
+            const calibration = await collectSkillCalibration(signal, prompt, async () => {
+                const result = await channel.request('capture', { delayMs: 3000, ...(expectedWindow ? { expectedWindow } : {}) }) as SkillCapture;
+                if (!expectedWindow) expectedWindow = result.window;
+                return result;
+            });
+            signal.throwIfAborted();
+            this.calibration = calibration;
+            return JSON.stringify(calibration, null, 2);
+        } catch (error) { channel.close(); this.channel = undefined; throw error; }
+        finally { signal.removeEventListener('abort', abort); }
+    }
+
+    async autoCalibrate(signal: AbortSignal, progress?: (stage: string) => void): Promise<SkillCalibrationPreview> {
+        this.channel?.close(); this.channel = undefined; this.calibration = undefined;
+        const channel = this.makeChannel(); this.channel = channel;
+        const abort = () => channel.close(); signal.addEventListener('abort', abort, { once: true });
+        try {
+            const overlayId = this.overlayID();
+            if (!overlayId) throw new Error('Could not identify the Skill Scanner window.');
+            await channel.open(signal);
+            signal.throwIfAborted();
+            const result = await channel.request('auto-calibrate', { delayMs: 5000, overlayId }, progress) as { calibration?: SkillCalibration; preview?: unknown; diagnostic?: unknown };
+            signal.throwIfAborted();
+            if (!result?.calibration?.input?.window || !validPreview(result.preview)) throw new Error('The detection result is incomplete or invalid.');
+            this.calibration = result.calibration;
+            return typeof result.diagnostic === 'string' ? { ...result.preview, diagnostic: result.diagnostic } : result.preview;
+        } catch (error) {
+            channel.close();
+            if (this.channel === channel) this.channel = undefined;
+            this.calibration = undefined;
+            throw error;
+        } finally { signal.removeEventListener('abort', abort); }
+    }
+
+    async scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void): Promise<void> {
+        const channel = this.channel, calibration = this.calibration;
+        if (!channel || !calibration) throw new Error('Calibrate the game window first.');
+        const scanId = this.uuid();
+        let prior: SkillScanRow[] = [], page = 0;
+        let draining: Promise<void> | undefined;
+        const accept = (status: { state?: unknown; page?: unknown; rows?: unknown; error?: unknown }) => {
+            if (!status || !['running', 'completed', 'stopped'].includes(String(status.state)) || !Number.isInteger(status.page) || (status.page as number) < 0 || (status.page as number) > 7 || !Array.isArray(status.rows)) throw new Error('Invalid scan status.');
+            const rows = status.rows as SkillScanRow[];
+            if (rows.length < prior.length || prior.some((row, index) => JSON.stringify(row) !== JSON.stringify(rows[index])) || rows.some(row => !row || typeof row.name !== 'string' || typeof row.points !== 'string' || typeof row.maximum !== 'string' || !Number.isInteger(row.page) || row.page < 1 || row.page > 7)) throw new Error('Inconsistent scan results.');
+            if (!signal.aborted && status.page !== page && status.page !== 0) { page = status.page as number; onPage(page); }
+            rows.slice(prior.length).forEach(onRow); prior = rows;
+        };
+        const abort = () => {
+            const drain = (async () => {
+                try {
+                    await channel.request('cancel', { scanId });
+                    while (true) {
+                        const status = await channel.request('status', { scanId }) as { state?: unknown; page?: unknown; rows?: unknown; error?: unknown };
+                        accept(status);
+                        if (status.state !== 'running') return;
+                        await new Promise(resolve => setTimeout(resolve, 100));
+                    }
+                } catch { /* Disconnect is the safety fallback. */ }
+            })();
+            draining = Promise.race([drain, new Promise<void>(resolve => setTimeout(resolve, 2000))]).finally(() => channel.close());
+        };
+        signal.addEventListener('abort', abort, { once: true });
+        try {
+            signal.throwIfAborted();
+            const started = await channel.request('start', { scanId, delayMs: 0, calibration }) as { scanId?: unknown };
+            signal.throwIfAborted();
+            if (started?.scanId !== scanId) throw new Error('Invalid scan start response.');
+            for (;;) {
+                const status = await channel.request('status', { scanId }) as { state?: unknown; page?: unknown; rows?: unknown; error?: unknown };
+                signal.throwIfAborted();
+                accept(status);
+                if (status.state === 'completed') return;
+                if (status.state === 'stopped') throw new Error(typeof status.error === 'string' && status.error ? status.error : 'Scan stopped.');
+                await new Promise<void>((resolve, reject) => {
+                    const timer = setTimeout(() => { signal.removeEventListener('abort', cancel); resolve(); }, 1000);
+                    const cancel = () => { clearTimeout(timer); reject(signal.reason); };
+                    signal.addEventListener('abort', cancel, { once: true });
+                    if (signal.aborted) cancel();
+                });
+            }
+        } catch (error) {
+            if (signal.aborted && draining) await draining;
+            channel.close(); this.channel = undefined; this.calibration = undefined;
+            throw error;
+        } finally { signal.removeEventListener('abort', abort); }
+    }
+}

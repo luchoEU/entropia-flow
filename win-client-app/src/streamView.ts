@@ -3,7 +3,7 @@ import { receiveUpdates, sendMessageToMain, setOverlayDirectChannel, flushWindow
 import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverlayChannel';
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, closeOverlay, saveOverlayPosition, standaloneAccountChanged, updateLiveStatus } from "./render";
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, standaloneAccountChanged, updateLiveStatus } from "./render";
 import { respondToOverlaySave } from './overlayLifecycle';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { interpolate } from "./utils";
@@ -35,6 +35,7 @@ Neutralino.events.on('ready', () => {
     void readClientSettings().then(settings => {
         const standalone = settings.operatingMode === 'standalone';
         setStandaloneMenu(standalone);
+        setChooserLayout(settings.chooserLayoutId);
         if (standalone) startLayoutTiming('overlay');
     });
     _intervalIds.push(receiveUpdates(STORE_STREAM, 50, streamChanged, (read, gap) => {

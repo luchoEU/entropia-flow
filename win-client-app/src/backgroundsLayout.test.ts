@@ -73,7 +73,9 @@ describe('Backgrounds layout', () => {
         const timers: ReturnType<typeof setInterval>[] = [];
         (globalThis as any).document = dom.window.document;
         (globalThis as any).Neutralino = { storage: {
-            getKeys: async () => [...values.keys()],
+            // This test exercises the overlay producer without a main-client
+            // consumer; unrelated socket polling must not drain its queue.
+            getKeys: async () => [...values.keys()].filter(key => !key.startsWith('message-')),
             getData: async (key: string) => values.get(key)!,
             setData: async (key: string, value: string) => { values.set(key, value); },
         } };

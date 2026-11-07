@@ -1,0 +1,176 @@
+import { skillScanCsv, type SkillScanRow } from './skillScan';
+
+export interface SkillCalibrationPreview {
+    image: string;
+    width: number;
+    height: number;
+    regions: Array<{ label: string; left: number; top: number; right: number; bottom: number }>;
+    diagnostic?: string;
+}
+
+/** The platform adapter owns calibration, input safety, and scan traversal. */
+export interface SkillScannerBackend {
+    calibrate(signal: AbortSignal, prompt: (instruction: string) => Promise<void>): Promise<string>;
+    autoCalibrate?(signal: AbortSignal, progress?: (stage: string) => void): Promise<SkillCalibrationPreview>;
+    scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void): Promise<void>;
+    dispose?(): void;
+}
+
+type Download = (name: string, csv: string) => Promise<string | void> | string | void;
+const downloadCsv: Download = async (_name, csv) => {
+    const directory = (await Neutralino.os.getPath('downloads')).replace(/[\\/]+$/, '');
+    if (!directory) throw new Error('The Downloads folder is unavailable');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const path = `${directory}\\skill-extraction-${stamp}-${crypto.randomUUID().slice(0, 8)}.csv`;
+    await Neutralino.filesystem.writeFile(path, csv);
+    return path;
+};
+
+/** State survives layout rerenders; the mounted DOM may be replaced at any time. */
+export class SkillScannerUi {
+    private backend?: SkillScannerBackend;
+    private container?: HTMLElement;
+    private abort?: AbortController;
+    private calibration = '';
+    private busy = false;
+    private rows: SkillScanRow[] = [];
+    private page = 0;
+    private status = 'Ready.';
+    private scrollTop = 0;
+    private saveFailed = false;
+    private saving = false;
+    private scanOutcome = '';
+    private readonly rememberScroll = () => { if (this.container) this.scrollTop = this.container.scrollTop; };
+
+    constructor(private readonly download: Download = downloadCsv) {}
+
+    setBackend(backend?: SkillScannerBackend): void {
+        if (this.backend === backend) return;
+        this.stop();
+        this.backend = backend;
+        this.calibration = '';
+        this.paint();
+    }
+
+    mount(container: HTMLElement): void {
+        if (this.container !== container) {
+            if (this.container) {
+                if (this.container.isConnected) this.scrollTop = this.container.scrollTop;
+                this.container.removeEventListener('scroll', this.rememberScroll);
+            }
+            this.container = container;
+            container.addEventListener('scroll', this.rememberScroll);
+            this.paint();
+            container.scrollTop = this.scrollTop;
+        } else this.paint();
+    }
+
+    stop(): void {
+        if (this.abort) {
+            this.abort.abort();
+            this.status = 'Stopping…';
+            this.paint();
+        }
+    }
+
+    dispose(): void {
+        this.stop();
+        this.backend?.dispose?.();
+        this.calibration = '';
+        this.paint();
+    }
+
+    private async autoCalibrate(): Promise<void> {
+        const backend = this.backend;
+        if (!backend?.autoCalibrate || this.busy) return;
+        const controller = new AbortController();
+        this.abort = controller;
+        this.busy = true; this.calibration = '';
+        this.status = 'Detecting the game window. Overlays will hide briefly.';
+        this.paint();
+        const started = Date.now();
+        let stage = 'Connecting to scanner';
+        const update = () => { if (!controller.signal.aborted && this.abort === controller) { this.status = `${stage}… ${Math.floor((Date.now() - started) / 1000)}s`; this.paint(); } };
+        const timer = setInterval(update, 1000);
+        try {
+            const preview = await backend.autoCalibrate(controller.signal, value => { stage = value; update(); });
+            if (backend !== this.backend) return;
+            controller.signal.throwIfAborted();
+            this.calibration = 'Automatic calibration';
+            this.status = `Detection complete. Ready to start scanning.${preview.diagnostic ? ` ${preview.diagnostic}` : ''}`;
+        } catch (error) {
+            if (backend === this.backend) this.status = controller.signal.aborted ? 'Calibration stopped.' : `Automatic detection failed during ${stage.toLowerCase()}: ${error instanceof Error ? error.message : String(error)}. Try detection again.`;
+        } finally {
+            clearInterval(timer);
+            if (this.abort === controller) this.abort = undefined;
+            this.busy = false; this.paint();
+        }
+    }
+
+    private async start(): Promise<void> {
+        const backend = this.backend;
+        if (!backend || !this.calibration || this.busy) return;
+        const controller = new AbortController();
+        this.abort = controller; this.busy = true; this.rows = []; this.page = 0; this.saveFailed = false; this.scanOutcome = '';
+        this.status = 'Starting scan…'; this.paint();
+        try {
+            await backend.scan(controller.signal, row => {
+                if (this.abort === controller) {
+                    this.rows.push(row);
+                    this.status = `Scanning page ${this.page} of 7 — ${this.rows.length} skills recorded.`;
+                    this.paint();
+                }
+            }, page => {
+                if (!controller.signal.aborted) { this.page = page; this.status = `Scanning page ${page} of 7 — ${this.rows.length} skills recorded.`; this.paint(); }
+            });
+            this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : 'Scan complete.';
+        } catch (error) {
+            this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : `Scan stopped: ${error instanceof Error ? error.message : String(error)}. Partial results are available.`;
+            this.calibration = '';
+        } finally {
+            if (this.abort === controller) this.abort = undefined;
+            if (controller.signal.aborted) this.calibration = '';
+            this.scanOutcome = this.status;
+            await this.exportResults();
+            this.busy = false; this.paint();
+        }
+    }
+
+    private async exportResults(): Promise<void> {
+        if (this.saving) return;
+        this.saving = true;
+        const priorStatus = this.scanOutcome || this.status;
+        try {
+            const path = await this.download('skill-extraction.csv', skillScanCsv(this.rows));
+            this.saveFailed = false;
+            this.status = `${priorStatus} CSV saved${typeof path === 'string' && path ? `: ${path}` : '.'}`;
+        } catch (error) {
+            this.saveFailed = true;
+            this.status = `${priorStatus} CSV could not be saved: ${error instanceof Error ? error.message : String(error)}. Use Retry save to try again.`;
+        } finally {
+            this.saving = false;
+        }
+        this.paint();
+    }
+
+    private paint(): void {
+        const root = this.container;
+        if (!root) return;
+        const scrollTop = root.scrollTop;
+        const doc = root.ownerDocument;
+        root.replaceChildren();
+        const details = doc.createElement('div');
+        const status = doc.createElement('p'); status.setAttribute('role', 'status');
+        status.textContent = this.backend ? this.status : 'Skill scanning is unavailable on this client.'; details.append(status);
+        const button = (label: string, disabled: boolean, action: () => void) => {
+            const element = doc.createElement('button'); element.type = 'button'; element.textContent = label; element.disabled = disabled;
+            element.addEventListener('click', action); details.append(element);
+        };
+        button('Detect automatically', !this.backend?.autoCalibrate || this.busy, () => { void this.autoCalibrate(); });
+        button('Start scan', !this.backend || !this.calibration || this.busy, () => { void this.start(); });
+        if (this.abort) button('Stop', false, () => this.stop());
+        if (this.saveFailed) button('Retry save', this.busy || this.saving, () => { void this.exportResults(); });
+        root.append(details);
+        root.scrollTop = scrollTop;
+    }
+}

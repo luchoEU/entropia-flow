@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { synchronizeRoleVisibility, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 describe('overlay restoration', () => {
     it('keeps the previous committed snapshot when geometry publication fails', async () => {
@@ -242,6 +242,41 @@ describe('overlay restoration', () => {
         expect(recovery).toEqual([live]);
         expect(clean).toEqual([old]);
         expect(allClosed).toEqual([]);
+    });
+    it('hides the previous role and restores only windows hidden by switching', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let visible = true;
+        const api = { isVisible: async () => visible, hide: async () => { visible = false; }, show: async () => { visible = true; } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const hidden = await synchronizeRoleVisibility('trader', 'hunter', false, api);
+        const wasHidden = !visible;
+        const restored = await synchronizeRoleVisibility('hunter', 'hunter', hidden, api);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(wasHidden).toBe(true); expect(hidden).toBe(true);
+        expect(restored).toBe(false); expect(visible).toBe(true);
+        visible = false;
+        expect(await synchronizeRoleVisibility('hunter', 'hunter', false, api)).toBe(false);
+        expect(visible).toBe(false);
+    });
+    it('restores every role group from a clean snapshot', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const windows = Array.from({ length: 8 }, (_, index) => ({ layoutId: `layout-${index}`, time: index, role: index < 4 ? 'hunter' : 'trader' }));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = selectRestoredWindows([], { state: 'clean', windows }, 10);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored).toEqual(windows);
     });
     it('retains a restored overlay identity and assigns new identities to legacy windows', () => {
         // ARRANGE

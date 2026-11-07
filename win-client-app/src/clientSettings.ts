@@ -11,6 +11,7 @@ interface ClientSettings {
     updateDismissed?: UpdateDismissed;
     devManifestUrl?: string;
     devToolsEnabled?: boolean;
+    chooserLayoutId?: string;
     operatingMode?: OperatingMode;
     geminiApiKey?: string;
     geminiModel?: string;
@@ -36,6 +37,7 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
         ...DEFAULT_CLIENT_SETTINGS,
         ...(settings ?? {}),
         devToolsEnabled: settings?.devToolsEnabled === true,
+        chooserLayoutId: typeof settings?.chooserLayoutId === 'string' ? settings.chooserLayoutId : '',
         operatingMode: settings?.operatingMode === 'standalone' ? 'standalone' : 'extension',
         geminiApiKey: typeof settings?.geminiApiKey === 'string' ? settings.geminiApiKey.trim() : '',
         geminiVoiceModel: typeof settings?.geminiVoiceModel === 'string' && settings.geminiVoiceModel.trim() ? settings.geminiVoiceModel.trim() : DEFAULT_CLIENT_SETTINGS.geminiVoiceModel,

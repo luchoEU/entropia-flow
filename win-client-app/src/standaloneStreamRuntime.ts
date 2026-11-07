@@ -54,6 +54,8 @@ interface StreamPublisher {
     flushOverlayWrites?(): Promise<void>;
     setOverlayBackground?(id: string, background: number): Promise<void>;
     resetSession(): Promise<void>;
+    resetHunterSession?(owner: string): Promise<void>;
+    undoHunterSession?(owner: string): Promise<void>;
     onGameLog(message: string): Promise<boolean | void>;
 }
 
@@ -243,6 +245,11 @@ class StandaloneStreamRuntime {
                 } else await this.publisher.setBackground(payload.layoutId, payload.backgroundType);
                 await this.refreshDesignStyles(); break;
             case 'hunter-item-action':
+                if (payload.type === 'session-reset' || payload.type === 'session-undo') {
+                    const action = payload.type === 'session-reset' ? this.publisher.resetHunterSession : this.publisher.undoHunterSession;
+                    if (!action) throw new Error('Session reset is unavailable');
+                    await action.call(this.publisher, String(payload.name ?? '')); break;
+                }
                 if (payload.type === 'markup') { await this.api.saveHunterMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); }
                 else if (payload.type === 'include' || payload.type === 'exclude') { await this.api.saveHunterInclusion(payload.name, payload.type === 'include'); await this.publisher.refreshLast(); }
                 else if (payload.type === 'favorite' || payload.type === 'unfavorite') { await this.api.saveTraderFavorite(payload.name, payload.type === 'favorite'); if (!this.publisher.refreshTrader) throw new Error('Item favorites are unavailable'); await this.publisher.refreshTrader(); }

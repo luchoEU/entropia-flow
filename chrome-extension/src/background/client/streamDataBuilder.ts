@@ -55,7 +55,10 @@ function yieldToEvents(): Promise<void> {
 interface IApiStorage {
     readonly traderSourceMode?: 'standalone' | 'extension'
     loadLast(): Promise<LastRequiredState>
+    saveHunterSessionLast?(last: LastRequiredState): Promise<void>
     loadItems(): Promise<ItemsState>
+    processTradeNotifications?(rows: import('./gameLogData').GameLogTrade[]): Promise<void>
+    loadTradeNotifications?(): Promise<Array<{ time: string, filter: string }>>
     loadTraderState?(): Promise<{ favorites: string[], options: any, hidden: any } | undefined>
     saveTraderAction?(action: import('../../stream/traderItemActions').TraderItemAction): Promise<void>
     saveTraderFavorite?(name: string, favorite: boolean): Promise<void>
@@ -552,6 +555,10 @@ class StreamDataBuilder {
         const commonStarted = performance.now()
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
         const sourceInputs: StreamRenderObject = {};
+        if (Object.values(layouts).some(layout => layout.htmlTemplate?.includes('data-chat-trade'))) {
+            try { commonData.chatTradeNotifications = await this.apiStorage.loadTradeNotifications?.() ?? [] }
+            catch { commonData.chatTradeNotificationError = 'Trade notifications are unavailable.' }
+        }
         const streamVariableMetadata: Record<string, { source: string; description: string }> = {};
         for (const [source, entries] of Object.entries(variables.single)) {
             if (!source || source === 'formula' || source === 'layout') continue;

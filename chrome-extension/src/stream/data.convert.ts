@@ -50,6 +50,7 @@ const savedToRenderLayout = (layout: StreamSavedLayout): StreamRenderLayout => (
     description: layout.description,
     roles: layout.roles,
     resizeMode: layout.resizeMode ?? 'scale',
+    builtinDataSources: layout.builtinDataSources,
 })
 
 const copyDefinition = (layout: Omit<StreamCommonLayout, 'backgroundType'>): Omit<StreamCommonLayout, 'backgroundType'> => ({

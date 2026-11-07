@@ -1,0 +1,70 @@
+import { HunterSessionReset } from './hunterSessionReset'
+
+it('resets and restores the prior session during the undo window', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let now = 100, baseline = 3, log = { kills: 4 }, last: any = { blacklist: ['a'], peds: [12], notificationsDone: [1] }
+    const reset = new HunterSessionReset({ latest: async () => 9, baseline: async () => baseline, setBaseline: async value => { baseline = value }, log: () => log, setLog: async value => { log = value }, clearLog: async () => { log = { kills: 0 } }, last: async () => last, setLast: async value => { last = value }, refresh: async () => {} }, () => now)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await reset.reset()
+    const changed = { baseline, log: { ...log }, last: { ...last } }
+    now += 4000
+    await reset.undo()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(changed.baseline).toBe(9); expect(changed.log.kills).toBe(0); expect(changed.last.peds).toEqual([])
+    expect(baseline).toBe(3); expect(log.kills).toBe(4); expect(last.peds).toEqual([12])
+})
+
+it('rejects an expired undo', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let now = 0
+    const reset = new HunterSessionReset({ latest: async () => 9, baseline: async () => 3, setBaseline: async () => {}, log: () => ({}), setLog: async () => {}, clearLog: async () => {}, last: async () => ({}), setLast: async () => {}, refresh: async () => {} }, () => now)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await reset.reset(); now = 5000
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(reset.undo()).rejects.toThrow('no longer available')
+})
+
+it('does not let a different overlay undo a session', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let baseline = 3
+    const reset = new HunterSessionReset({ latest: async () => 9, baseline: async () => baseline, setBaseline: async value => { baseline = value }, log: () => ({}), setLog: async () => {}, clearLog: async () => {}, last: async () => ({}), setLast: async () => {}, refresh: async () => {} }, () => 1)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await reset.reset('first')
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(reset.undo('second')).rejects.toThrow('no longer available')
+    await expect(reset.undo('first')).resolves.toBeUndefined()
+})
+
+it('rolls back a failed reset', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let baseline = 3, log = { kills: 2 }, attempts = 0
+    const reset = new HunterSessionReset({ latest: async () => 9, baseline: async () => baseline, setBaseline: async value => { baseline = value }, log: () => log, setLog: async value => { log = value }, clearLog: async () => { log = { kills: 0 } }, last: async () => ({}), setLast: async () => { if (++attempts === 1) throw new Error('save failed') }, refresh: async () => {} })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = reset.reset()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('save failed'); expect(baseline).toBe(3); expect(log.kills).toBe(2)
+})

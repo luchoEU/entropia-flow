@@ -1,3 +1,4 @@
+import { HunterSessionReset } from './hunterSessionReset'
 import { IApiStorage, StreamDataBuilder } from '../background/client/streamDataBuilder'
 import { InventoryVariablesBuilder } from '../background/inventory/inventoryVariablesBuilder'
 import { LastDeltaVariablesBuilder } from '../background/inventory/lastDeltaVariablesBuilder'
@@ -30,6 +31,7 @@ class StandaloneStream {
     private readonly status = new StandaloneStatusVariablesBuilder()
     private readonly gameLog: GameLogHistory
     private profiledAvatar = ''
+    private readonly hunterSession: HunterSessionReset
 
     constructor(
         api: IApiStorage,
@@ -50,8 +52,16 @@ class StandaloneStream {
             try { await gameLogStorage.set(data) }
             finally { try { timing?.('log.storage', performance.now() - started) } catch { /* Diagnostics are optional. */ } }
         })
+        if (api.processTradeNotifications) gameLog.subscribeOnChanged(async data => { try { await api.processTradeNotifications!(data.trade) } catch { /* Keep log updates working if notifications fail. */ } })
         const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
         this.builder = new StreamDataBuilder(api)
+        this.hunterSession = new HunterSessionReset({
+            latest: async () => ([...await this.inventory.getList()].reverse().find(entry => entry.log === undefined && Array.isArray(entry.itemlist))?.meta.date ?? 0),
+            baseline: () => this.settings.getLast(), setBaseline: value => this.settings.setLast(value),
+            log: () => this.gameLog.getGameLog(), setLog: value => this.gameLog.setGameLog(value), clearLog: () => this.gameLog.clearSession(),
+            last: () => api.loadLast(), setLast: value => { if (!api.saveHunterSessionLast) throw new Error('Session storage is unavailable'); return api.saveHunterSessionLast(value) },
+            refresh: async () => { await this.builder.updateState(STORAGE_VIEW_LAST) },
+        })
         this.builder.directEvaluation = directEvaluation
         this.builder.onDataChanged = async (variables, data, layoutVariables, sharedFormulaVariables) => {
             this.latestVariables = { variables, renderData: data, layoutVariables, sharedFormulaVariables }
@@ -212,6 +222,9 @@ class StandaloneStream {
     async changeState(layoutId: string, key: string | Record<string, any>, value: any): Promise<void> {
         await this.builder.changeState(key, value, layoutId)
     }
+
+    async resetHunterSession(owner: string): Promise<void> { await this.hunterSession.reset(owner) }
+    async undoHunterSession(owner: string): Promise<void> { await this.hunterSession.undo(owner) }
 
     async resetSession(): Promise<void> {
         const latest = [...await this.inventory.getList()].reverse().find(entry =>

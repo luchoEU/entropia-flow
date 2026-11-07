@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"testing"
+)
+
+type fakeSkillMouse struct {
+	window          skillWindow
+	afterMove       func()
+	clicks, scrolls int
+	pos             skillPoint
+	otherForeground bool
+	covered         bool
+}
+
+func (m *fakeSkillMouse) foreground() (skillWindow, error) {
+	if m.otherForeground {
+		return skillWindow{ID: 999}, nil
+	}
+	return m.window, nil
+}
+func (m *fakeSkillMouse) inspect(skillWindow) (skillWindow, error)      { return m.window, nil }
+func (m *fakeSkillMouse) unobstructed(_ skillWindow, _ skillPoint) bool { return !m.covered }
+func (m *fakeSkillMouse) move(p skillPoint) error {
+	m.pos = p
+	if m.afterMove != nil {
+		m.afterMove()
+	}
+	return nil
+}
+func (m *fakeSkillMouse) position() (skillPoint, error) { return m.pos, nil }
+func (m *fakeSkillMouse) click() error                  { m.clicks++; return nil }
+func (m *fakeSkillMouse) scroll(int) error              { m.scrolls++; return nil }
+
+func testSkillInput(t *testing.T) (*skillInput, *fakeSkillMouse) {
+	t.Helper()
+	w := skillWindow{ID: 42, Bounds: skillRect{0, 0, 1000, 800}}
+	m := &fakeSkillMouse{window: w}
+	s, err := newSkillInput(m, skillInputCalibration{Window: w, Grid: skillRect{0, 0, 500, 500}, Forbidden: skillRect{800, 700, 950, 780}, Extract: skillPoint{600, 600}, Increment: skillPoint{700, 650}, NextPage: skillPoint{490, 40}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, m
+}
+
+func TestSkillInputWindowChangesAndCancellation(t *testing.T) {
+	// ARRANGE
+	s, mouse := testSkillInput(t)
+	mouse.afterMove = func() { mouse.window.ID = 99 }
+	// ACT
+	err := s.click(context.Background(), "extract", skillPoint{})
+	// ASSERT
+	if err == nil || mouse.clicks != 0 {
+		t.Fatal("a changed game window must prevent click")
+	}
+
+	// ARRANGE
+	s, mouse = testSkillInput(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	mouse.afterMove = cancel
+	// ACT
+	err = s.scroll(ctx, skillPoint{10, 10}, -120)
+	// ASSERT
+	if err == nil || mouse.scrolls != 0 {
+		t.Fatal("cancellation must prevent scroll")
+	}
+
+	// ARRANGE
+	s, mouse = testSkillInput(t)
+	mouse.afterMove = func() { mouse.pos = skillPoint{900, 750} }
+	// ACT
+	err = s.click(context.Background(), "increment", skillPoint{})
+	// ASSERT
+	if err == nil || mouse.clicks != 0 {
+		t.Fatal("pointer movement must prevent click")
+	}
+}
+
+func TestSkillInputAllowsOnlyCalibratedTargets(t *testing.T) {
+	// ARRANGE
+	s, mouse := testSkillInput(t)
+	// ACT
+	err1 := s.click(context.Background(), "row", skillPoint{850, 720})
+	err2 := s.click(context.Background(), "confirm", skillPoint{})
+	err3 := s.click(context.Background(), "increment", skillPoint{})
+	// ASSERT
+	if err1 == nil || err2 == nil || err3 != nil || mouse.clicks != 1 {
+		t.Fatal("input target restrictions failed")
+	}
+}
+
+func TestSkillInputRejectsOverlappingCalibration(t *testing.T) {
+	// ARRANGE
+	w := skillWindow{ID: 1, Bounds: skillRect{0, 0, 100, 100}}
+	mouse := &fakeSkillMouse{window: w}
+	cal := skillInputCalibration{Window: w, Grid: skillRect{0, 0, 80, 80}, Forbidden: skillRect{70, 70, 90, 90}, Extract: skillPoint{1, 1}, Increment: skillPoint{2, 2}, NextPage: skillPoint{3, 3}}
+	// ACT
+	_, err := newSkillInput(mouse, cal)
+	// ASSERT
+	if err == nil {
+		t.Fatal("grid overlapping confirmation area must be rejected")
+	}
+}
+
+func TestSkillInputAllowsUnfocusedGameAndRejectsCoveredTargets(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	s, mouse := testSkillInput(t)
+	mouse.otherForeground = true
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	unfocused := s.click(context.Background(), "extract", skillPoint{})
+	mouse.covered = true
+	covered := s.click(context.Background(), "increment", skillPoint{})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if unfocused != nil || covered == nil || mouse.clicks != 1 {
+		t.Fatalf("unfocused=%v covered=%v clicks=%d", unfocused, covered, mouse.clicks)
+	}
+	// A window that becomes covered after pointer movement must also stop.
+	s, mouse = testSkillInput(t)
+	mouse.afterMove = func() { mouse.covered = true }
+	if err := s.click(context.Background(), "extract", skillPoint{}); err == nil || mouse.clicks != 0 {
+		t.Fatal("new obstruction must prevent click")
+	}
+}

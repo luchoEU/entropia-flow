@@ -1,3 +1,4 @@
+import { HunterSessionReset } from '../stream/hunterSessionReset'
 import { markItemActionTiming, type ItemActionTiming } from '../stream/itemActionTiming'
 import { itemActionError } from '../stream/traderFavorites'
 import { OverlayCommandQueue } from '../stream/overlayCommandQueue'
@@ -131,6 +132,13 @@ async function wiring(
     const refreshManager = new RefreshManager(refreshItemAjaxAlarm, refreshItemFrozenAlarm, refreshItemSleepAlarm, refreshItemDeadAlarm, refreshItemTickAlarm, alarmSettings)
     const inventoryManager = new InventoryManager(inventoryStorage)
     const viewStateManager = new ViewStateManager(refreshManager, viewSettings, inventoryManager, gameLogHistory, webSocketClient, streamDataBuilder)
+    const hunterSession = new HunterSessionReset({
+        latest: async () => ([...await inventoryManager.getList()].reverse().find(entry => entry.log === undefined && Array.isArray(entry.itemlist))?.meta.date ?? 0),
+        baseline: () => viewSettings.getLast(), setBaseline: value => viewSettings.setLast(value),
+        log: () => gameLogHistory.getGameLog(), setLog: value => gameLogHistory.setGameLog(value), clearLog: () => gameLogHistory.clearSession(),
+        last: () => apiStorage.loadLast(), setLast: value => { if (!apiStorage.saveHunterSessionLast) throw new Error('Session storage is unavailable'); return apiStorage.saveHunterSessionLast(value) },
+        refresh: async () => { await streamDataBuilder.updateState(STORAGE_VIEW_LAST) },
+    })
 
     // stream
     const lastDeltaBuilder = new LastDeltaVariablesBuilder(viewSettings, inventoryManager)
@@ -176,7 +184,9 @@ async function wiring(
                 if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
                 try {
                     markItemActionTiming(action?.timing, 'queue-start')
-                    if (action?.type === 'markup') {
+                    if (action?.type === 'session-reset') { await hunterSession.reset(String(action.name ?? ''))
+                    } else if (action?.type === 'session-undo') { await hunterSession.undo(String(action.name ?? ''))
+                    } else if (action?.type === 'markup') {
                         if (!apiStorage.saveHunterMarkup) throw new Error('Markup saving is unavailable')
                         await apiStorage.saveHunterMarkup(action.name, action.value, action.unit)
                         await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)

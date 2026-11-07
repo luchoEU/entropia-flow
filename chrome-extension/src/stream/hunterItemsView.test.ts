@@ -7,6 +7,23 @@ import MockApiStorage from '../chrome/mockApiStorage'
 import { StreamDataBuilder } from '../background/client/streamDataBuilder'
 import { createInitialStreamState } from './defaultLayouts'
 
+it('keeps the Items heading visible with reset and undo controls', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const data = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, auctionChanges: [], huntingDiff: [] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const calculated = Object.fromEntries(executeLayoutJavaScript(hunterLayout.formulaJavaScript, data as any).map(item => [item.name, item.value]))
+    const html = renderHtmlTemplate(hunterLayout.htmlTemplate, { ...data, ...calculated } as any)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(html).toContain('ITEMS'); expect(html).toContain('data-session-reset'); expect(html).toContain('data-session-undo')
+    expect(html).not.toContain('Toggle Items')
+})
+
 it('defines the Hunter view and calculations in its editable layout', () => {
     // ============================================================================
     // ARRANGE

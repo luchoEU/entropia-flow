@@ -1,3 +1,4 @@
+import { readClientSettings } from './clientSettings';
 import { BACKGROUNDS_LAYOUT_ID, mountBackgroundsLayout } from './backgroundsLayout';
 import { watchBackgroundFavorites } from './backgroundFavorites';
 import { sendHunterItemAction } from './hunterItemActionBridge';
@@ -16,7 +17,7 @@ import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserCon
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, startManagementSession } from "./menuLayout";
+import { MENU_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, resolveChooserLayout, shouldPrepareChooserSelection, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, startManagementSession } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
 import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
@@ -25,15 +26,46 @@ import { recordLayoutTiming } from './layoutTiming';
 import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow } from './clientPlatform';
-import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, type OverlayGeometry } from './overlayLifecycle';
+import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, synchronizeRoleVisibility, type OverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
 import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
 import { requestOverlayGeometry, requestOverlayInstance } from './overlayInstanceBridge';
+import { SkillScannerUi } from './skillScannerUi';
+import { WindowsSkillScannerBackend } from './skillScannerBackend';
 
 /// Menu ///
 
 let _menuState: MenuState = { activeRole: 'all', searchQuery: '' }
+let _selectedChooserId = '';
+let _chooserFallbackReported = false;
+function isChooserLayout(id: string): boolean { return id === MENU_LAYOUT_ID || !!_lastData.layouts[id]?.builtinDataSources?.includes('layoutChooser'); }
+function chooserId(): string { return resolveChooserLayout(_selectedChooserId, _lastData.layouts).id; }
+export function setChooserLayout(id?: string): void { _selectedChooserId = id || ''; if (_layoutId === MENU_LAYOUT_ID && _selectedChooserId && isChooserLayout(_selectedChooserId)) { _layoutId = _selectedChooserId; _freshChooser = true; void render({ layoutId: _layoutId, minimized: _minimized }); } }
+
+let _overlayRole = 'all';
+let _roleHidden = false;
+let _roleSyncBusy = false;
+let _roleFailureReported = false;
+const ROLE_KEY = 'overlay-active-role';
+async function synchronizeOverlayRole(): Promise<void> {
+    if (_roleSyncBusy) return;
+    _roleSyncBusy = true;
+    try {
+        let role = 'all';
+        try { role = await Neutralino.storage.getData(ROLE_KEY) || 'all'; } catch { /* First run. */ }
+        if (isChooserLayout(_layoutId)) {
+            if (_menuState.activeRole !== role) { _menuState.activeRole = role; _overlayRole = role; _reRenderMenu(); }
+            return;
+        }
+        _roleHidden = await synchronizeRoleVisibility(role, _overlayRole, _roleHidden, Neutralino.window);
+        _roleFailureReported = false;
+    } catch (error) {
+        console.error('Could not switch overlay role', error);
+        if (!_roleFailureReported) { _roleFailureReported = true; void Neutralino.os.showMessageBox('Could not switch overlay role', 'An overlay could not be hidden or restored.'); }
+    } finally { _roleSyncBusy = false; }
+}
+
 let _standaloneMenu = false
 let _manageTrash: Record<string, { name: string }> = {};
 let _manageNotice = '';
@@ -90,7 +122,7 @@ async function refreshManagement() {
         const trash = stream.trashLayouts ?? {};
         if (JSON.stringify(trash) !== JSON.stringify(_manageTrash) || notice !== _manageNotice) {
             _manageTrash = trash; _manageNotice = notice;
-            if (_layoutId === MENU_LAYOUT_ID) _reRenderMenu();
+            if (isChooserLayout(_layoutId)) _reRenderMenu();
         }
     } catch (error) {
         if (_menuState.managing && generation === _manageGeneration) showManagementError(error);
@@ -102,7 +134,7 @@ function showManagementError(error: unknown) {
     const message = `Error: ${detail}`;
     if (_manageNotice === message) return;
     _manageNotice = message;
-    if (_layoutId === MENU_LAYOUT_ID && _menuState.managing) _reRenderMenu();
+    if (isChooserLayout(_layoutId) && _menuState.managing) _reRenderMenu();
 }
 function setManaging(value: boolean, refresh = true) {
     _menuState.managing = value;
@@ -126,7 +158,7 @@ async function managementCommand(type: string, payload: unknown, destination = '
         const storage = await managementStorage();
         await storage.setLayoutManagerNotice('');
         _manageNotice = '';
-        if (_layoutId === MENU_LAYOUT_ID && _menuState.managing) _reRenderMenu();
+        if (isChooserLayout(_layoutId) && _menuState.managing) _reRenderMenu();
         await sendMessageToMain(type, payload, destination);
     } catch (error) { showManagementError(error); }
 }
@@ -134,7 +166,7 @@ async function openManagedEditor(id: string) {
     if (_editorOpening) return;
     _editorOpening = true;
     const generation = _manageGeneration;
-    const isCurrent = () => _menuState.managing === true && _layoutId === MENU_LAYOUT_ID && _manageGeneration === generation;
+    const isCurrent = () => _menuState.managing === true && isChooserLayout(_layoutId) && _manageGeneration === generation;
     let failure: unknown;
     try {
         const storage = await managementStorage();
@@ -245,7 +277,7 @@ function setStandaloneMenu(value: boolean) {
         _clientTheme = state;
         if (!_availability.waiting && _lastData.layouts[_layoutId]) { _lastActionLayoutId = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); }
     }, error => console.warn('Could not load layout design system', error));
-    if (canRefreshMenu(_layoutId, _lastData.layoutData)) _reRenderMenu();
+    if (isChooserLayout(_layoutId) && _lastData.layoutData) _reRenderMenu();
 }
 window.addEventListener('beforeunload', () => { _stopThemeWatch?.(); if (_manageTimer) clearInterval(_manageTimer); if (_designTimer) clearInterval(_designTimer); });
 
@@ -266,6 +298,7 @@ interface StreamWindowLayout {
     roles?: string[];
     readonly?: boolean;
     resizeMode?: 'scale' | 'reflow';
+    builtinDataSources?: string[];
 }
 
 interface StreamWindowRenderData {
@@ -394,8 +427,11 @@ let _lastData: StreamWindowRenderData = {
                     const btn = (e.target as HTMLElement).closest('[data-role]') as HTMLElement
                     if (!btn) return
                     e.stopPropagation()
-                    _menuState.activeRole = btn.dataset.role!
-                    _reRenderMenu()
+                    const role = btn.dataset.role!;
+                    void Neutralino.storage.setData(ROLE_KEY, role).then(async () => {
+                        _menuState.activeRole = role; _overlayRole = role;
+                        await overlayWrites.save(); _reRenderMenu();
+                    }).catch(error => Neutralino.os.showMessageBox('Could not switch role', String(error)));
                 })
 
                 listen(container.querySelector('.manage-body:not(.design-body)'), 'click', event => {
@@ -460,6 +496,7 @@ let _lastData: StreamWindowRenderData = {
         },
         [OCR_LAYOUT_ID]: {
             name: 'Entropia Flow Scanner',
+            resizeMode: 'reflow',
             htmlTemplate: `
                 <div class='root flow-text'>
                    <div></div><div class='title'>Scanner</div><div></div>
@@ -470,8 +507,13 @@ let _lastData: StreamWindowRenderData = {
             cssTemplate: `
                 .root {
                     display: grid;
-                    grid-template-columns: 20px 1fr 20px;
-                    grid-template-rows: 1fr 20px 20px;
+                    width: 100%;
+                    height: 100%;
+                    min-width: 0;
+                    min-height: 0;
+                    box-sizing: border-box;
+                    grid-template-columns: 20px minmax(0, 1fr) 20px;
+                    grid-template-rows: auto minmax(20px, 1fr) 20px;
                 }
                 .root > div {
                     background-color: rgba(0,0,0,.7);
@@ -503,6 +545,25 @@ let _lastData: StreamWindowRenderData = {
             `,
             action: () => { _scannerAdjust = { x: 0, y: 0 }; _scannerCalibrated = false; _lastOcrText = ''; _startScanner(); }
         },
+        ...(typeof NL_OS !== 'undefined' && NL_OS === 'Windows' ? {
+            [SKILL_SCANNER_LAYOUT_ID]: {
+                name: 'Entropia Flow Skill Scanner',
+                resizeMode: 'reflow' as const,
+                htmlTemplate: `<div class="skill-scanner flow-text" data-skill-scanner></div>`,
+                cssTemplate: `
+                    .layout-root { min-width: 300px; min-height: 220px; }
+                    .skill-scanner {
+                        width: 100%; height: 100%; min-width: 0; min-height: 0;
+                        box-sizing: border-box; overflow: auto; padding: 28px 8px 8px;
+                        background: rgba(0,0,0,.85); color: white; font-size: 12px;
+                    }
+                    .skill-scanner p { margin: 4px 0; }
+                    .skill-scanner pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+                    .skill-scanner button { margin: 2px; }
+                    .skill-scanner table { width: 100%; text-align: left; }
+                `,
+            },
+        } : {}),
     }
 }
 
@@ -510,6 +571,8 @@ let _scannerTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let _scannerAdjust = { x: 0, y: 0 };
 let _scannerCalibrated = false;
 let _lastOcrText = '';
+const _skillScannerUi = new SkillScannerUi();
+const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 
 function _stopScanner() {
     if (_scannerTimeoutId !== null) {
@@ -587,6 +650,10 @@ function _setupButtons() {
     const toolbar = document.getElementById('entropia-flow-client-nav');
     toolbar?.addEventListener('keydown', event => focusOverviewFromToolbar(event, document.activeElement === toolbar, overviewButton));
 
+    minimizeButton?.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); switchMinimized(); }
+    });
+
     minimizeButton?.addEventListener('click', (e) => {
         e.stopPropagation();
         switchMinimized();
@@ -602,9 +669,13 @@ function _setupButtons() {
     });
 
     setupLayoutChooserControl(document.getElementById('entropia-flow-client-layout'), () => {
-        if (_availability.waiting || _layoutId === MENU_LAYOUT_ID) return;
+        if (_availability.waiting || isChooserLayout(_layoutId)) return;
         setManaging(false, false);
-        selectLayout(MENU_LAYOUT_ID);
+        void readClientSettings().then(settings => {
+            _selectedChooserId = settings.chooserLayoutId || '';
+            if (_selectedChooserId && !isChooserLayout(_selectedChooserId)) void Neutralino.os.showMessageBox('Chooser unavailable', 'Using the built-in chooser.');
+            return selectLayout(chooserId());
+        }).catch(error => Neutralino.os.showMessageBox('Could not open chooser', String(error)));
     });
 
     nextButton?.addEventListener('click', (e) => {
@@ -657,7 +728,7 @@ function _setupButtons() {
 function _reRenderMenu() {
     if (_availability.waiting) return;
     _lastActionLayoutId = undefined
-    render({ layoutId: isDesignManagerLayout(_layoutId) ? _layoutId : MENU_LAYOUT_ID, minimized: _minimized })
+    render({ layoutId: isChooserLayout(_layoutId) || isDesignManagerLayout(_layoutId) ? _layoutId : chooserId(), minimized: _minimized })
 }
 
 function receive(delta: any, snapshot = false) {
@@ -670,7 +741,7 @@ function receive(delta: any, snapshot = false) {
         .map(([id,]) => id)
         .filter(k => k !== OCR_LAYOUT_ID);
 
-    if (_layoutId === MENU_LAYOUT_ID || isDesignManagerLayout(_layoutId)) {
+    if (isChooserLayout(_layoutId) || isDesignManagerLayout(_layoutId)) {
         _lastActionLayoutId = undefined  // allow action to re-run after re-render
     }
 }
@@ -741,7 +812,7 @@ function dispatchOnClick(action: string) {
         });
         return;
     }
-    sendMessageToMain('dispatch', action, 'chrome-extension');
+    void sendMessageToMain('dispatch', action, 'chrome-extension').catch(error => Neutralino.os.showMessageBox('Layout action failed', String(error)));
 }
 
 let _requestedLayout: string | undefined = undefined;
@@ -754,7 +825,7 @@ let indicatorMode: 'scale' | 'reflow' = 'scale';
 function updateSizeIndicator(available: boolean) {
     const indicator = document.getElementById('entropia-flow-client-size-indicator');
     if (!indicator) return;
-    indicator.hidden = NL_OS !== 'Darwin' || !available;
+    indicator.hidden = !available;
     if (!indicator.hidden) {
         const content = document.querySelector<HTMLElement>('#stream .layout-root');
         indicator.textContent = sizeIndicatorText(indicatorMode, window.innerWidth, window.innerHeight, content?.style.transform ?? '');
@@ -802,6 +873,7 @@ const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
 function render(s: RenderRequest): Promise<void> { return renderQueue.request(s); }
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
+    if (s.layoutId !== SKILL_SCANNER_LAYOUT_ID) _skillScannerUi.dispose();
     const designing = isDesignManagerLayout(s.layoutId);
     if (!!_menuState.designing !== designing) setDesigning(designing);
     if (_requestedLayout !== s.layoutId) {
@@ -811,7 +883,7 @@ async function renderNow(s: RenderRequest) {
 
     const d = _lastData;
     let layout = d.layouts[s.layoutId];
-    if (designing && layout) layout = { ...layout, action: d.layouts[MENU_LAYOUT_ID].action };
+    if ((designing || isChooserLayout(s.layoutId)) && layout) layout = { ...layout, action: d.layouts[MENU_LAYOUT_ID].action };
     const instanceData = overlayDataForLayout(d.layoutData, _overlayId, s.layoutId);
     if (layout && typeof instanceData?.__backgroundType === 'number') layout = { ...layout, backgroundType: instanceData.__backgroundType };
     if (layout && _clientTheme) {
@@ -828,12 +900,12 @@ async function renderNow(s: RenderRequest) {
         scale = 1;
     }
 
-    if (s.layoutId === MENU_LAYOUT_ID || designing) {
+    if (isChooserLayout(s.layoutId) || designing) {
         if (s.layoutId === MENU_LAYOUT_ID) layout = { ...layout, resizeMode: 'reflow' };
         d.layoutData![s.layoutId] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
     }
     if (NL_OS === 'Darwin') setMacResizeMode(window, !s.minimized && !!layout && (layout.resizeMode ?? 'scale') === 'scale');
-    const layoutData = s.layoutId.startsWith('entropiaflow.client.') || designing ? d.layoutData?.[s.layoutId] : instanceData;
+    const layoutData = s.layoutId.startsWith('entropiaflow.client.') || designing || isChooserLayout(s.layoutId) ? { ...instanceData, ...d.layoutData?.[s.layoutId] } : instanceData;
     const commonData = _standaloneMenu && d.commonData ? liveStatusData(d.commonData, _liveAccount, Date.now()) : d.commonData;
     const single: StreamRenderSingle & { viewId: string } = {
         viewId: s.layoutId,
@@ -866,7 +938,7 @@ async function renderNow(s: RenderRequest) {
     const macBounds = NL_OS === 'Darwin' && !s.minimized && (nextSizing?.macSelection || ((layout.resizeMode ?? 'scale') === 'scale' && userSize)) ? await selectionScreenSize() : undefined;
     const selectionBounds = nextSizing?.macSelection ? macBounds ?? null : undefined;
     document.documentElement.dataset.clientTimingMode = _standaloneMenu ? 'standalone' : 'connected';
-    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 30, height: 30 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, dispatchStreamAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
+    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 28, height: 28 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, dispatchStreamAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
     if (size && !s.minimized && s.layoutId === BACKGROUNDS_LAYOUT_ID) {
         const container = document.querySelector<HTMLElement>('[data-background-browser]');
         if (container && !container.querySelector('.background-grid')) mountBackgroundsLayout(container, _lastData.layouts, loadBackground);
@@ -879,7 +951,7 @@ async function renderNow(s: RenderRequest) {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
         if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });
     }
-    if (NL_OS === 'Darwin' && s.layoutId === MENU_LAYOUT_ID && !s.minimized && isNativeUserResize()) {
+    if (NL_OS === 'Darwin' && isChooserLayout(s.layoutId) && !s.minimized && isNativeUserResize()) {
         resizeMenuViewport(document, { width: window.innerWidth, height: window.innerHeight });
     }
     if (NL_OS === 'Darwin' && !s.minimized) {
@@ -943,14 +1015,15 @@ async function renderNow(s: RenderRequest) {
 
     const hoverArea = document.getElementById('entropia-flow-client-hover-area');
     if (hoverArea) hoverArea.classList.toggle('entropia-flow-client-minimized', !!s.minimized);
+    if (minimizeButton) { minimizeButton.title = s.minimized ? 'Restore' : 'Minimize'; minimizeButton.setAttribute('aria-label', minimizeButton.title); }
     indicatorMode = layout?.resizeMode === 'reflow' ? 'reflow' : 'scale';
-    if (NL_OS === 'Darwin' && !s.minimized && s.layoutId !== MENU_LAYOUT_ID && s.layoutId !== WAITING_LAYOUT_ID && layout) {
+    if (NL_OS === 'Darwin' && !s.minimized && !isChooserLayout(s.layoutId) && s.layoutId !== WAITING_LAYOUT_ID && layout) {
         const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
         const match = /^scale\(([\d.]+)\)$/.exec(transform);
         _lastLayoutZoom = indicatorMode === 'scale' && match ? Number(match[1]) : 1;
         _lastSelectedLayoutId = s.layoutId;
     }
-    updateSizeIndicator(!s.minimized && !!size && !!d.layouts[s.layoutId] && s.layoutId !== MENU_LAYOUT_ID && !_availability.waiting);
+    updateSizeIndicator(!s.minimized && !!size && !!d.layouts[s.layoutId] && !isChooserLayout(s.layoutId) && !_availability.waiting);
     if (!s.minimized) captureMacOpeningSize();
 
     const layoutDiv = document.getElementById('entropia-flow-client-layout');
@@ -962,6 +1035,11 @@ async function renderNow(s: RenderRequest) {
         _stopScanner();
     } else {
         _restoreOcrText();
+    }
+    if (s.layoutId === SKILL_SCANNER_LAYOUT_ID && !s.minimized) {
+        if (typeof NL_OS !== 'undefined' && NL_OS === 'Windows') _skillScannerUi.setBackend(_windowsSkillScannerBackend);
+        const skillScanner = document.querySelector<HTMLElement>('[data-skill-scanner]');
+        if (skillScanner) _skillScannerUi.mount(skillScanner);
     }
 
     if (layout?.action && s.layoutId !== _lastActionLayoutId) {
@@ -1011,6 +1089,12 @@ function streamChanged(payload: any) {
     }
     if (payload.layouts) payload = { ...payload, layouts: replaceRemoteLayouts(_lastData.layouts, payload.layouts) };
     receive(payload, true);
+    if (payload.layouts && _selectedChooserId && _layoutId === _selectedChooserId && !isChooserLayout(_selectedChooserId)) _layoutId = MENU_LAYOUT_ID;
+    if (_layoutId === MENU_LAYOUT_ID && _selectedChooserId && payload.layouts && !isChooserLayout(_selectedChooserId) && !_chooserFallbackReported) {
+        _chooserFallbackReported = true;
+        void Neutralino.os.showMessageBox('Chooser unavailable', 'The selected chooser is unavailable. Using the built-in chooser.');
+    }
+    if (_layoutId === MENU_LAYOUT_ID && _selectedChooserId && isChooserLayout(_selectedChooserId)) _layoutId = _selectedChooserId;
     if (payload.layouts) {
         const previous = _layoutId;
         _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);
@@ -1044,6 +1128,7 @@ async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
 async function closeOverlay(removeSavedData: boolean): Promise<void> {
     if (_closing) return;
     _closing = true;
+    _skillScannerUi.dispose();
     try {
         if (removeSavedData && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) {
             await overlayWrites.save();
@@ -1075,7 +1160,7 @@ async function persistWindowData() {
     const pos = await Neutralino.window.getPosition();
     const size = await Neutralino.window.getSize();
     const winData: WindowData = {
-        overlayId: _overlayId, layoutId: _layoutId, minimized: _minimized, time: Date.now(),
+        overlayId: _overlayId, role: _overlayRole, layoutId: _layoutId, minimized: _minimized, time: Date.now(),
         x: pos.x, y: pos.y, width: size.width!, height: size.height!,
         userSize: getUserContentSize(),
         layoutZoom: NL_OS === 'Darwin' && _lastSelectedLayoutId === _layoutId ? _lastLayoutZoom : undefined,
@@ -1110,9 +1195,16 @@ window.addEventListener('flow-native-size-choice', event => {
     _nextLayoutSizing = { layoutId: _layoutId, viewport: { width: size.width, height: size.height }, scale: (size as { original?: boolean }).original ? 1 : match ? Number(match[1]) : 1 };
     if (!_minimized) void render({ layoutId: _layoutId, minimized: false });
 });
+let _indicatorResizeTimer: ReturnType<typeof setTimeout> | undefined;
 window.addEventListener('resize', () => {
+    if (NL_OS !== 'Darwin' && !_minimized) {
+        const area = document.getElementById('entropia-flow-client-hover-area');
+        area?.classList.add('entropia-flow-client-resizing');
+        if (_indicatorResizeTimer) clearTimeout(_indicatorResizeTimer);
+        _indicatorResizeTimer = setTimeout(() => area?.classList.remove('entropia-flow-client-resizing'), 500);
+    }
     if (NL_OS === 'Darwin' && isProgrammaticResize()) return;
-    if (NL_OS === 'Darwin' && _layoutId === MENU_LAYOUT_ID && !_minimized && isNativeUserResize()) {
+    if (NL_OS === 'Darwin' && isChooserLayout(_layoutId) && !_minimized && isNativeUserResize()) {
         resizeMenuViewport(document, { width: window.innerWidth, height: window.innerHeight });
     }
     if (_nextLayoutSizing && !isNativeUserResize() && (window.innerWidth !== _nextLayoutSizing.viewport.width || window.innerHeight !== _nextLayoutSizing.viewport.height)) _nextLayoutSizing = undefined;
@@ -1124,7 +1216,7 @@ window.addEventListener('resize', () => {
     if (!_storeReady) return;
     if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
     _resizeSaveTimer = setTimeout(() => {
-        if (_layoutId === MENU_LAYOUT_ID && !_minimized && getUserContentSize()) _reRenderMenu();
+        if (isChooserLayout(_layoutId) && !_minimized && getUserContentSize()) _reRenderMenu();
         else if (!_minimized && getUserContentSize()) {
             void render({ layoutId: _layoutId, minimized: false });
         }
@@ -1134,13 +1226,14 @@ window.addEventListener('resize', () => {
 
 async function setInitData(initData: WindowData) {
     _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
+    _overlayRole = initData.role || 'all';
     _requestedLayout = undefined;
     restoreUserContentSize(initData.userSize);
     const restoredSize = initData.userSize ?? { width: initData.width, height: initData.height };
     _restoredLayoutZoom = NL_OS === 'Darwin' && Number.isFinite(initData.layoutZoom) && initData.layoutZoom! > 0 && restoredSize.width > 0 && restoredSize.height > 0
         ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
     _layoutId = initData.layoutId;
-    _freshChooser = _layoutId === MENU_LAYOUT_ID;
+    _freshChooser = isChooserLayout(_layoutId);
     _minimized = initData.minimized;
     await restoreOverlayGeometry(initData, Neutralino.window);
     if (!initData.overlayId && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) await prepareLayoutOpening(_layoutId);
@@ -1153,7 +1246,7 @@ async function setInitData(initData: WindowData) {
 
 async function selectLayout(layoutId: string) {
     if (_openingLayout) return;
-    if (_freshChooser && !layoutId.startsWith(PREFIX_LAYOUT_ID)) {
+    if (shouldPrepareChooserSelection(_freshChooser, layoutId, isChooserLayout(layoutId))) {
         _openingLayout = true;
         let restored: boolean;
         try { restored = await prepareLayoutOpening(layoutId); }
@@ -1232,6 +1325,7 @@ async function pollOverlayFocus(): Promise<void> {
     finally { overlayFocusPolling = false; }
 }
 window.addEventListener('focus', () => { void sendMessageToMain('overlay-focused', { pid: Number(NL_PID) }).catch(() => {}); });
+window.addEventListener('beforeunload', () => _skillScannerUi.dispose());
 
 
 document.addEventListener("DOMContentLoaded", async function () {
@@ -1241,7 +1335,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         updateBackgroundControlVisibility(backgroundButton, favorites);
     }, error => console.error('Could not load background favorites', error));
     window.addEventListener('beforeunload', () => stopBackgroundFavoritesWatch?.(), { once: true });
-    const cloneSwitchTimer = setInterval(() => { void pollCloneSwitch(); void pollOverlayFocus(); }, 250);
+    const cloneSwitchTimer = setInterval(() => { void pollCloneSwitch(); void pollOverlayFocus(); void synchronizeOverlayRole(); }, 250);
     window.addEventListener('beforeunload', () => clearInterval(cloneSwitchTimer), { once: true });
     
     await storeWindowData();

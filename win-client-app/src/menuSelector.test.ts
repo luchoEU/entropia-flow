@@ -1,7 +1,42 @@
 import { describe, expect, it } from 'bun:test';
-import { buildMenuData, resolveAvailableLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport } from './menuLayout';
+import { buildMenuData, resolveAvailableLayout, resolveChooserLayout, shouldPrepareChooserSelection, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport } from './menuLayout';
 
 describe('layout menu rendering', () => {
+    it('keeps a chooser fresh until an ordinary layout is selected', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const fresh = true;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const chooser = shouldPrepareChooserSelection(fresh, 'my-chooser', true);
+        const layout = shouldPrepareChooserSelection(fresh, 'entropiaflow.hunt', false);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(chooser).toBe(false); expect(layout).toBe(true);
+    });
+
+    it('uses the chosen chooser and falls back when it is unavailable', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layouts = { mine: { builtinDataSources: ['layoutChooser'] }, ordinary: { builtinDataSources: [] } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const chosen = resolveChooserLayout('mine', layouts);
+        const missing = resolveChooserLayout('missing', layouts);
+        const ordinary = resolveChooserLayout('ordinary', layouts);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(chosen).toEqual({ id: 'mine', unavailable: false });
+        expect(missing).toEqual({ id: MENU_LAYOUT_ID, unavailable: true });
+        expect(ordinary).toEqual({ id: MENU_LAYOUT_ID, unavailable: true });
+    });
+
     it('does not clear a newer Hunter editor when an earlier save finishes', async () => {
         // ============================================================================
         // ARRANGE
@@ -420,12 +455,13 @@ describe('layout menu rendering', () => {
         const data = { layouts: {
             'entropiaflow.hunt': { name: 'Entropia Flow Hunting', author: 'Old author' },
             'entropiaflow.client.ocr': { name: 'Entropia Flow Scanner' },
+            'entropiaflow.client.skill-scanner': { name: 'Entropia Flow Skill Scanner' },
             custom: { name: 'Entropia Flow Custom', author: 'Player' },
             legacy: { name: 'Legacy' },
         }, favorites: { hunter: ['entropiaflow.hunt', 'entropiaflow.client.ocr'] } };
 
         // ACT
-        const menus = [false, true].map(mode => new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'hunter', searchQuery: '' }, data, mode))));
+        const menus = [false, true].map(mode => new JSDOM(Mustache.render(MENU_HTML_TEMPLATE, buildMenuData({ activeRole: 'all', searchQuery: '' }, { ...data, favorites: { all: ['entropiaflow.hunt', 'entropiaflow.client.ocr'] } }, mode))));
 
         // ASSERT
         for (const menu of menus) {
@@ -437,6 +473,9 @@ describe('layout menu rendering', () => {
             expect(scanner.querySelector('.menu-item-name').textContent).toBe('Scanner');
             expect(scanner.querySelector('.menu-item-author').textContent).toBe('Entropia Flow');
             expect(scanner.querySelector('[data-fav]').textContent).toBe('★');
+            const skillScanner = menu.window.document.querySelector('[data-layout="entropiaflow.client.skill-scanner"]');
+            expect(skillScanner.querySelector('.menu-item-name').textContent).toBe('Skill Scanner');
+            expect(skillScanner.querySelector('.menu-item-author').textContent).toBe('Entropia Flow');
             expect(menu.window.document.querySelector('[data-layout="custom"] .menu-item-name').textContent).toBe('Entropia Flow Custom');
             expect(menu.window.document.querySelector('[data-layout="custom"] .menu-item-author').textContent).toBe('Player');
             expect(menu.window.document.querySelector('[data-layout="legacy"] .menu-item-author')).toBeNull();
@@ -473,6 +512,25 @@ describe('layout menu rendering', () => {
         dom.window.close();
     });
 
+    it('groups built-in layouts by role and preserves All', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const data = { layouts: { 'entropiaflow.default': { name: 'Default' }, 'entropiaflow.inventory': { name: 'Inventory' }, 'entropiaflow.history': { name: 'History' }, 'entropiaflow.variables': { name: 'Variables' }, shared: { name: 'Shared' } }, roles: ['hunter', 'collector'] };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const select = (activeRole: string) => buildMenuData({ activeRole, searchQuery: '' }, data).layouts.map(item => item.id);
+        const collector = select('collector'), design = select('design'), hunter = select('hunter'), all = select('all');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(collector).toContain('entropiaflow.inventory'); expect(collector).toContain('entropiaflow.history');
+        expect(design).toContain('entropiaflow.variables'); expect(hunter).not.toContain('entropiaflow.default');
+        expect(hunter).not.toContain('entropiaflow.inventory'); expect(all).toContain('entropiaflow.default');
+        expect(buildMenuData({ activeRole: 'design', searchQuery: '' }, data).roles.find(role => role.id === 'design')?.icon).toBe('🎨');
+    });
+
     it('renders the same chooser in both modes apart from standalone shortcuts', () => {
         // ============================================================================
         // ARRANGE
@@ -498,7 +556,7 @@ describe('layout menu rendering', () => {
         // ============================================================================
         expect(shortcuts).toHaveLength(1);
         expect(doc.querySelector('.menu-container')?.outerHTML).toBe(extension.window.document.querySelector('.menu-container')?.outerHTML);
-        expect([...doc.querySelectorAll('[data-layout]')].map((item: Element) => item.getAttribute('data-layout'))).toEqual(['hunt', 'all']);
+        expect([...doc.querySelectorAll('[data-layout]')].map((item: Element) => item.getAttribute('data-layout'))).toEqual(['hunt']);
         expect(doc.querySelector('[data-role="hunter"]')?.classList.contains('active')).toBe(true);
         expect(doc.querySelector('[data-fav="hunt"]')?.classList.contains('is-fav')).toBe(true);
         standalone.window.close(); extension.window.close();
@@ -824,7 +882,7 @@ describe('layout menu rendering', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(results).toEqual(Array(13).fill(true));
+            expect(results).toEqual(Array(Object.keys(createInitialStreamState().layouts).length).fill(true));
         } finally {
             for (const name of names) { const value = previous.get(name); if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
             globalThis.requestAnimationFrame = previousAnimationFrame;

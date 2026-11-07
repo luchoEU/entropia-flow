@@ -1031,3 +1031,22 @@ describe('standalone stream runtime', () => {
         expect(created).toBe(false);
     });
 });
+
+it('routes Hunter session reset and undo to the owning overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const calls: string[] = [];
+    const publisher = { initialize: async () => {}, tick: async () => true, resetHunterSession: async (owner: string) => { calls.push(`reset:${owner}`); }, undoHunterSession: async (owner: string) => { calls.push(`undo:${owner}`); } };
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {});
+    await runtime.start();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    try { await runtime.command('hunter-item-action', { type: 'session-reset', name: 'overlay-a' }); await runtime.command('hunter-item-action', { type: 'session-undo', name: 'overlay-a' }); }
+    finally { await runtime.stop(); }
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(calls).toEqual(['reset:overlay-a', 'undo:overlay-a']);
+});

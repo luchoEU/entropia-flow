@@ -1,3 +1,4 @@
+import { MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE } from './chooserTemplate'
 import { BACKGROUNDS_LAYOUT_ID, backgroundsSystemLayout } from './backgroundsLayout'
 import type { StreamExportLayout, StreamSavedLayout } from './data'
 import { exportToSavedLayout } from './data.convert'
@@ -7,6 +8,7 @@ import defaultLayout from '../view/application/helpers/layout/default.entropiafl
 import huntLayout from '../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import hunterItemsLayout from '../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
 import traderOwnedItemsLayout from '../view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json'
+import chatTradeLayout from '../view/application/helpers/layout/chat-trade.entropiaflow.layout.json'
 import traderAuctionLayout from '../view/application/helpers/layout/trader-auction.entropiaflow.layout.json'
 import lootLayout from '../view/application/helpers/layout/loot.entropiaflow.layout.json'
 import globalsLayout from '../view/application/helpers/layout/globals.entropiaflow.layout.json'
@@ -32,12 +34,14 @@ function createInitialStreamState(): StreamStateIn {
         view: [],
         layouts: {
             [BACKGROUNDS_LAYOUT_ID]: backgroundsSystemLayout(),
+            'entropiaflow.chooser': { name: 'Layout Chooser', author: 'Entropia Flow', lastModified: 0, description: 'Choose layouts and overlay groups.', roles: ['design'], readonly: true, stared: false, resizeMode: 'reflow', builtinDataSources: ['layoutChooser'], htmlTemplate: MENU_HTML_TEMPLATE, cssTemplate: MENU_CSS_TEMPLATE },
             'entropiaflow.default': loadBuiltinLayout(defaultLayout),
             'entropiaflow.hunt': loadBuiltinLayout(huntLayout),
             'entropiaflow.hunter-items': loadBuiltinLayout(hunterItemsLayout as StreamExportLayout),
             'entropiaflow.trader-owned-items': loadBuiltinLayout(traderOwnedItemsLayout as StreamExportLayout),
+            'entropiaflow.chat-trade': loadBuiltinLayout(chatTradeLayout as StreamExportLayout),
             'entropiaflow.trader-auction': loadBuiltinLayout(traderAuctionLayout as StreamExportLayout),
-            'entropiaflow.loot': loadBuiltinLayout(lootLayout),
+            'entropiaflow.loot': loadBuiltinLayout(lootLayout as StreamExportLayout),
             'entropiaflow.globals': loadBuiltinLayout(globalsLayout),
             'entropiaflow.skills': loadBuiltinLayout(skillsLayout),
             'entropiaflow.inventory': loadBuiltinLayout(inventoryLayout),

@@ -8,6 +8,8 @@ import { createInitialStreamState } from '../../chrome-extension/src/stream/defa
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
 import { updateHunterInclusion, updateHunterMarkup } from '../../chrome-extension/src/stream/hunterItemActions';
+import { multiIncludes } from '../../chrome-extension/src/common/filter';
+import { updateChatTradeNotifications } from '../../chrome-extension/src/stream/chatTradeNotifications';
 import { TraderItemAction, updateTraderPreference, updateTraderItem } from '../../chrome-extension/src/stream/traderItemActions';
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../chrome-extension/src/stream/traderFavorites';
 import { validateCss, validateNoAutoplay } from './overlayValidation';
@@ -26,7 +28,32 @@ const FAVORITES_KEY = 'jotai-v1-favorites';
 class StandaloneStreamStorage {
     readonly traderSourceMode = 'standalone' as const;
     private mutations: Promise<void> = Promise.resolve();
+    private readonly notifiedTrades = new Set<string>();
     constructor(private readonly area: IStorageArea) {}
+
+    async processTradeNotifications(rows: Array<{serial: number, time: number, channel: string, player: string, message: string}>): Promise<void> {
+        await this.mutate(async () => {
+            const state = await this.area.get('jotai-v1-trade');
+            if (!state?.notifications?.length || !rows.length) return;
+            const grouped = new Map<string, string[]>();
+            for (const row of rows) {
+                const key = `${row.player}:${row.message}`;
+                if (row.serial <= (state.lastMessageCheckSerial ?? 0)) { this.notifiedTrades.add(key); continue; }
+                if (this.notifiedTrades.has(key)) continue;
+                const text = `${row.time} ${row.channel} ${row.player} ${row.message}`.toLowerCase();
+                let matched = false;
+                for (const notification of state.notifications) if (multiIncludes(notification.filter.toLowerCase(), text)) {
+                    const messages = grouped.get(notification.filter) ?? [];
+                    messages.push(`[${row.channel}] ${row.player}: ${row.message}`); grouped.set(notification.filter, messages); matched = true;
+                }
+                if (matched) this.notifiedTrades.add(key);
+            }
+            for (const [filter, messages] of grouped) await Neutralino.os.showNotification(`New Trade Matches: ${filter}`, messages.join('\n'));
+            await this.area.set('jotai-v1-trade', { ...state, lastMessageCheckSerial: Math.max(...rows.map(row => row.serial)) });
+        });
+    }
+
+    async loadTradeNotifications() { return (await this.area.get('jotai-v1-trade'))?.notifications ?? []; }
 
     async loadTraderState() {
         const [favorites, options, hidden] = await Promise.all([this.area.get(TRADER_FAVORITES_KEY), this.area.get(TRADER_OPTIONS_KEY), this.area.get(TRADER_HIDDEN_KEY)]);
@@ -42,6 +69,11 @@ class StandaloneStreamStorage {
 
     async saveTraderAction(action: TraderItemAction): Promise<void> {
         await this.mutate(async () => {
+            if (action.type === 'trader-chat-add' || action.type === 'trader-chat-remove') {
+                const current = await this.area.get('jotai-v1-trade');
+                await this.area.set('jotai-v1-trade', updateChatTradeNotifications(current, { type: action.type === 'trader-chat-add' ? 'add' : 'remove', value: action.value ?? '' }));
+                return;
+            }
             if (action.type === 'trader-refresh') return;
             markItemActionTiming(action.timing, 'save-start');
             if (action.type === 'trader-reserve' || action.type === 'trader-notes') {
@@ -88,6 +120,11 @@ class StandaloneStreamStorage {
             const current = await this.loadItems() as Parameters<typeof updateRefinedMarkup>[0];
             await this.area.set(STORAGE_VIEW_ITEMS, updateRefinedMarkup(current, name, value, unit));
         });
+    }
+
+    async saveHunterSessionLast(last: any): Promise<void> {
+        const { c: _computed, ...persisted } = last;
+        await this.mutate(() => this.area.set(STORAGE_VIEW_LAST, persisted));
     }
 
     async saveHunterInclusion(name: string, included: boolean): Promise<void> {
@@ -140,7 +177,7 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = replacement.builtinDataSources;
                 }
             }
-            for (const id of ['entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
+            for (const id of ['entropiaflow.chooser', 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;
@@ -198,7 +235,7 @@ class StandaloneStreamStorage {
         if (data.resizeMode !== undefined && data.resizeMode !== 'scale' && data.resizeMode !== 'reflow') throw new Error('Invalid resize mode');
         for (const list of [data.roles, data.dependencies, data.favoriteRoles]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
         for (const flag of [data.readonly, data.stared]) if (flag !== undefined && typeof flag !== 'boolean') throw new Error('Invalid layout flag');
-        if (data.builtinDataSources !== undefined && (!Array.isArray(data.builtinDataSources) || data.builtinDataSources.some(item => item !== 'commonVariables' && item !== 'layoutCatalog'))) throw new Error('Invalid built-in data source');
+        if (data.builtinDataSources !== undefined && (!Array.isArray(data.builtinDataSources) || data.builtinDataSources.some(item => item !== 'commonVariables' && item !== 'layoutCatalog' && item !== 'layoutChooser'))) throw new Error('Invalid built-in data source');
         for (const list of [data.images]) if (list !== undefined && (!Array.isArray(list) || list.some(item => !item || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error('Invalid layout variables');
         if (data.htmlTemplate !== undefined) getUsedVariablesInTemplate(data.htmlTemplate);
         if (data.cssTemplate !== undefined) { getUsedVariablesInTemplate(data.cssTemplate); validateCss(data.cssTemplate); }

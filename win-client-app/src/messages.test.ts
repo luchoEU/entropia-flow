@@ -42,8 +42,8 @@ describe('window message queue', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(beforeRelease).toEqual(['auth']);
-            expect(beforeSnapshot).toEqual(['auth', 'stream-subscribe']);
+            expect(beforeRelease).toEqual(['auth', 'visibility-register']);
+            expect(beforeSnapshot).toEqual(['auth', 'visibility-register', 'stream-subscribe']);
             expect(writes).toHaveLength(1);
             expect(direct.data.payload.value).toBe('second');
         } finally { channel.stop(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
@@ -82,7 +82,7 @@ describe('window message queue', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(beforeSnapshot).toEqual(['auth', 'stream-subscribe', 'stream-subscribe']);
+            expect(beforeSnapshot).toEqual(['auth', 'visibility-register', 'stream-subscribe', 'stream-subscribe']);
             expect(writes).toHaveLength(1);
             expect(command.data.payload.value).toBe('second');
         } finally { channel.stop(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }

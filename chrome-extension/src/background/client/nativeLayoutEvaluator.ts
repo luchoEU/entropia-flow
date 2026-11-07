@@ -70,7 +70,7 @@ const builtinOptionalInputs = new Map<string, Set<string>>([
     [lootLayout.formulaJavaScript, new Set(['lootMode', 'lootView'])],
     [hunterItemsLayout.formulaJavaScript, new Set(['hunterItemsOutput', 'hunterItemsError', 'inventoryMarkups', 'inventorySessionSettings', 'hunterExpanded', 'hunterTree', 'hunterMu', 'hunterFilter', 'hunterSort', 'hunterAscending', 'hunterEditName', 'hunterEditUnit', 'hunterEditValue', 'hunterLootedClosed', 'hunterDecayedClosed', 'hunterExcludedClosed'])],
     [traderAuctionLayout.formulaJavaScript, new Set(['traderInventory', 'traderExpanded', 'traderFavorites', 'traderFilter', 'traderSort', 'traderAscending'])],
-    [inventoryLayout.formulaJavaScript, new Set(['items', 'inventorySearch'])],
+    [inventoryLayout.formulaJavaScript, new Set(['items', 'inventorySearch', 'inventorySort'])],
     [variablesLayout.formulaJavaScript, new Set(['streamVariables', 'streamVariableMetadata', 'variablesSearch', 'variablesSort', 'variablesExpanded', 'variablesWidthSource', 'variablesWidthName', 'variablesWidthValue', 'variablesWidthSchema', 'variablesWidthDescription'])],
     [refinedLayout.formulaJavaScript, new Set(['inventoryMarkups', 'refinedForceNexus', 'refinedVibrantSweat', 'refinedDilutedSweat', 'refinedSweetstuff', 'refinedFruit', 'refinedMind', 'refinedLight', 'refinedNutrio', 'refinedValueMind', 'refinedValueLight', 'refinedValueNutrio', 'refinedMaterial', 'streamActionError'])],
 ])

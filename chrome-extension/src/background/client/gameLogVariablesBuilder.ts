@@ -50,6 +50,7 @@ const gameLogVariables = (gameLog: GameLogData): StreamStateVariable[] => {
         { name: 'skill', value: gameLog.skill },
         { name: 'enhancerBroken', value: gameLog.enhancerBroken },
         { name: 'global', value: gameLog.global },
+        { name: 'trade', value: gameLog.trade },
         { name: 'event', value: gameLog.event as any },
         { name: 'team', value: { players: teamPlayers, loot: teamLoot } },
         { name: 'raw', value: gameLog.raw }

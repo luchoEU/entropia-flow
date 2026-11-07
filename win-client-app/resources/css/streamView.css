@@ -189,3 +189,8 @@ body {
 #entropia-flow-client-layout:focus-visible { outline: 2px solid black; outline-offset: 1px; }
 
 #entropia-flow-client-nav #entropia-flow-client-background[hidden] { display: none !important; }
+
+/* A minimized overlay exposes only the restore control. */
+#entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-nav .entropia-flow-client-control { display: none !important; }
+#entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-nav #entropia-flow-client-minimize { display: block !important; width: 20px; height: 20px; }
+#entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-palette-notice { display: none; }

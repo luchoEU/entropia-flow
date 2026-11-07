@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+)
+
+// SkillInput is deliberately independent of relay routing. Callers must first
+// verify the game screen and calibration; arbitrary relay messages cannot drive it.
+type skillPoint struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+type skillRect struct {
+	Left   int `json:"left"`
+	Top    int `json:"top"`
+	Right  int `json:"right"`
+	Bottom int `json:"bottom"`
+}
+
+func (r skillRect) valid() bool { return r.Right > r.Left && r.Bottom > r.Top }
+func (r skillRect) contains(p skillPoint) bool {
+	return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom
+}
+func (r skillRect) containsRect(other skillRect) bool {
+	return r.valid() && other.valid() && other.Left >= r.Left && other.Top >= r.Top && other.Right <= r.Right && other.Bottom <= r.Bottom
+}
+
+type skillWindow struct {
+	ID     uintptr   `json:"id"`
+	Bounds skillRect `json:"bounds"`
+	Title  string    `json:"title"`
+}
+type skillMouse interface {
+	foreground() (skillWindow, error)
+	inspect(skillWindow) (skillWindow, error)
+	unobstructed(skillWindow, skillPoint) bool
+	move(skillPoint) error
+	position() (skillPoint, error)
+	click() error
+	scroll(int) error
+}
+
+type skillInputCalibration struct {
+	Window    skillWindow `json:"window"`
+	Grid      skillRect   `json:"grid"`
+	Forbidden skillRect   `json:"forbidden"`
+	Extract   skillPoint  `json:"extract"`
+	Increment skillPoint  `json:"increment"`
+	NextPage  skillPoint  `json:"nextPage"`
+}
+
+type skillInput struct {
+	mu              sync.Mutex
+	mouse           skillMouse
+	cal             skillInputCalibration
+	lastPosition    skillPoint
+	hasLastPosition bool
+}
+
+func newSkillInput(mouse skillMouse, cal skillInputCalibration) (*skillInput, error) {
+	if mouse == nil || cal.Window.ID == 0 || !cal.Window.Bounds.containsRect(cal.Grid) || !cal.Window.Bounds.containsRect(cal.Forbidden) {
+		return nil, errors.New("invalid game window or calibration bounds")
+	}
+	for _, p := range []skillPoint{cal.Extract, cal.Increment, cal.NextPage} {
+		if !cal.Window.Bounds.contains(p) || cal.Forbidden.contains(p) {
+			return nil, errors.New("unsafe calibrated control")
+		}
+	}
+	if cal.Grid.Left < cal.Forbidden.Right && cal.Grid.Right > cal.Forbidden.Left && cal.Grid.Top < cal.Forbidden.Bottom && cal.Grid.Bottom > cal.Forbidden.Top {
+		return nil, errors.New("grid overlaps confirmation area")
+	}
+	return &skillInput{mouse: mouse, cal: cal}, nil
+}
+
+func (s *skillInput) check(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	current, err := s.mouse.inspect(s.cal.Window)
+	if err != nil {
+		return err
+	}
+	if current != s.cal.Window {
+		return errors.New("game window is unavailable or its bounds changed")
+	}
+	return nil
+}
+
+func (s *skillInput) move(ctx context.Context, p skillPoint) error {
+	if err := s.check(ctx); err != nil {
+		return err
+	}
+	if s.hasLastPosition {
+		actual, err := s.mouse.position()
+		if err != nil || actual != s.lastPosition {
+			return errors.New("pointer moved since previous scan action")
+		}
+	}
+	if !s.mouse.unobstructed(s.cal.Window, p) {
+		return errors.New("game window is obstructed at the scan target")
+	}
+	if err := s.mouse.move(p); err != nil {
+		return err
+	}
+	s.lastPosition, s.hasLastPosition = p, true
+	if err := s.check(ctx); err != nil {
+		return err
+	}
+	if actual, err := s.mouse.position(); err != nil || actual != p {
+		return errors.New("pointer moved before scan action")
+	}
+	if err := s.check(ctx); err != nil {
+		return err
+	}
+	if !s.mouse.unobstructed(s.cal.Window, p) {
+		return errors.New("game window is obstructed at the scan target")
+	}
+	return nil
+}
+
+// Only named calibrated controls and points inside the calibrated grid are accepted.
+func (s *skillInput) click(ctx context.Context, target string, row skillPoint) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var p skillPoint
+	switch target {
+	case "row":
+		p = row
+		if !s.cal.Grid.contains(p) {
+			return errors.New("row is outside calibrated grid")
+		}
+	case "extract":
+		p = s.cal.Extract
+	case "increment":
+		p = s.cal.Increment
+	case "next-page":
+		p = s.cal.NextPage
+	default:
+		return fmt.Errorf("unknown scan target %q", target)
+	}
+	if s.cal.Forbidden.contains(p) {
+		return errors.New("target is in confirmation area")
+	}
+	if err := s.move(ctx, p); err != nil {
+		return err
+	}
+	return s.mouse.click()
+}
+
+func (s *skillInput) scroll(ctx context.Context, p skillPoint, delta int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.cal.Grid.contains(p) || s.cal.Forbidden.contains(p) || delta == 0 || delta > 120 || delta < -120 {
+		return errors.New("unsafe scroll")
+	}
+	if err := s.move(ctx, p); err != nil {
+		return err
+	}
+	return s.mouse.scroll(delta)
+}

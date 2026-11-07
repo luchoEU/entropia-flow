@@ -7,6 +7,34 @@ type Snapshot = { epoch: string; sequence: number; snapshot: unknown };
 export class UnknownDirectOutcome extends Error {}
 export class DirectUnavailable extends Error {}
 
+/** Allow only fixed, non-sensitive messages from known command failures. */
+export function directCommandError(error: unknown): string {
+    const message = error instanceof Error ? error.message : '';
+    const known = new Set(['Standalone stream is unavailable', 'Overlay state is unavailable', 'Layout is unavailable', 'The relay is disconnected', 'The main-client session has been superseded', 'Invalid layout state']);
+    if (known.has(message)) return `${message}. Try again or restart the client.`;
+    const kind = error instanceof TypeError ? 'A type error' : error instanceof RangeError ? 'A range error' : 'An unexpected error';
+    return `${kind} prevented the client from applying the change. Try again or restart the client.`;
+}
+
+/** Write fixed classifications without input values or exception messages. */
+export async function saveRefinedFailure(stage: 'value' | 'markup', error: unknown): Promise<string> {
+    try {
+        const docs = (await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '');
+        if (!docs) throw new Error('Documents unavailable');
+        const sep = docs.includes('\\') ? '\\' : '/';
+        const fs = Neutralino.filesystem as any;
+        const base = `${docs}${sep}Entropia Flow`, dir = `${base}${sep}diagnostics`;
+        for (const path of [base, dir]) {
+            try { await fs.createDirectory(path); }
+            catch (error) { const stat = await fs.getStats(path).catch(() => null); if (!stat || stat.isDirectory !== true) throw error; }
+        }
+        const path = `${dir}${sep}refined-calculator.json`;
+        const category = error instanceof TypeError ? 'type' : error instanceof RangeError ? 'range' : 'unexpected';
+        await fs.writeFile(path, JSON.stringify({ timestamp: new Date().toISOString(), stage, category }, null, 2));
+        return `Diagnostic saved: ${path}`;
+    } catch { return 'Diagnostic could not be saved.'; }
+}
+
 /** Main-client endpoint; a single session owns ordered full snapshots and command IDs. */
 export class DirectRelayMain {
     private socket?: DirectSocket;
@@ -27,6 +55,7 @@ export class DirectRelayMain {
         private readonly snapshot: () => { sequence: number; snapshot: unknown },
         private readonly execute: (type: string, payload: unknown, destination: string) => Promise<void>,
         private readonly prepare: () => Promise<void> = async () => {},
+        private readonly reportFailure: (type: string, payload: unknown, error: unknown) => Promise<string | undefined> = async () => undefined,
     ) {}
 
     start(): void { if (!this.stopped) return; this.stopped = false; ++this.generation; void this.connect(); }
@@ -125,7 +154,7 @@ export class DirectRelayMain {
         let result = this.commands.get(commandKey);
         if (!result) {
             if (this.commands.size >= 10000) { this.send(from, 'overlay-command-result', { id, ok: false, error: 'The direct command session is full.' }); return; }
-            result = Promise.resolve().then(() => this.execute(type, payload, to)).then(() => ({ id, ok: true }), error => error instanceof UnknownDirectOutcome ? ({ id, ok: false, unknown: true, error: 'The command outcome is unknown.' }) : ({ id, ok: false, error: 'The client could not apply this change.' }));
+            result = Promise.resolve().then(() => this.execute(type, payload, to)).then(() => ({ id, ok: true }), error => error instanceof UnknownDirectOutcome ? { id, ok: false, unknown: true, error: 'The command outcome is unknown.' } : this.reportFailure(type, payload, error).catch(() => 'Diagnostic could not be saved.').then(diagnostic => ({ id, ok: false, error: `${directCommandError(error)}${diagnostic ? ` ${diagnostic}` : ''}` })));
             this.commands.set(commandKey, result);
             this.inflight.add(result);
             void result.finally(() => this.inflight.delete(result!));

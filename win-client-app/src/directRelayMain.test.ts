@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
+import { DirectRelayMain, DirectUnavailable, UnknownDirectOutcome, directCommandError } from './directRelayMain';
 import { DirectOverlayChannel } from './directOverlayChannel';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
@@ -194,4 +194,48 @@ describe('direct relay main client', () => {
         expect(sent.find(value => value.type === 'overlay-command-result')).toMatchObject({ data: { id, ok: false, unknown: true } });
         endpoint.stop();
     });
+});
+
+it('reports known command failures without exposing arbitrary error data', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const known = new Error('Overlay state is unavailable');
+    const secret = new Error('private input 123');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const knownMessage = directCommandError(known), unknownMessage = directCommandError(secret);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(knownMessage).toContain('Overlay state is unavailable');
+    expect(unknownMessage).not.toContain('private input 123');
+});
+
+it('saves a sanitized refined diagnostic and reports write failures', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { saveRefinedFailure } = await import('./directRelayMain');
+    const previous = (globalThis as any).Neutralino;
+    let written = '';
+    (globalThis as any).Neutralino = { os: { getPath: async () => 'C:\\Documents' }, filesystem: {
+        createDirectory: async () => {}, writeFile: async (_path: string, data: string) => { written = data; },
+    } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await saveRefinedFailure('value', new TypeError('secret value 123'));
+        (globalThis as any).Neutralino.filesystem.writeFile = async () => { throw new Error('disk'); };
+        const failure = await saveRefinedFailure('markup', new Error('secret'));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toContain('refined-calculator.json');
+        expect(JSON.parse(written)).toMatchObject({ stage: 'value', category: 'type' });
+        expect(written).not.toContain('secret');
+        expect(failure).toBe('Diagnostic could not be saved.');
+    } finally { (globalThis as any).Neutralino = previous; }
 });

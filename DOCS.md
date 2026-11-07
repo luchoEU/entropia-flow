@@ -33,6 +33,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules and default inventory-change module |
 | [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
 | [spec/hunting-layout.md](spec/hunting-layout.md) | Hunting layout calculation and presentation |
+| [spec/loot-layout.md](spec/loot-layout.md) | Loot layout reflow resizing |
 | [spec/globals-layout.md](spec/globals-layout.md) | Globals layout action responsiveness |
 | [spec/inventory-layout.md](spec/inventory-layout.md) | Inventory layout filtering |
 | [spec/variables-layout.md](spec/variables-layout.md) | Variables layout filtering and cloning |
@@ -50,6 +51,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/backgroundFavorites.test.ts](win-client-app/src/backgroundFavorites.test.ts) | Background favorite persistence and ordering coverage |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/client-hunter-items.md](spec/client-hunter-items.md) | Client layout matching the Hunter Items section |
+| [spec/chat-trade-layout.md](spec/chat-trade-layout.md) | Chat Trade layout and notification behavior |
 | [spec/client-trader-auction.md](spec/client-trader-auction.md) | Client layout matching the Trader auction and favorites section |
 | [spec/client-trader-owned-items.md](spec/client-trader-owned-items.md) | Client layout matching the Trader Owned Items section |
 | [chrome-extension/src/stream/defaultTraderInventoryModule.ts](chrome-extension/src/stream/defaultTraderInventoryModule.ts) | Editable Trader inventory shared formula module |
@@ -69,6 +71,10 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/traderItemActions.test.ts](chrome-extension/src/stream/traderItemActions.test.ts) | Trader preference and item action coverage |
 | [chrome-extension/src/view/application/atoms/traderStorage.ts](chrome-extension/src/view/application/atoms/traderStorage.ts) | Trader preference synchronization with the background |
 | [chrome-extension/src/view/application/helpers/traderEnrichment.ts](chrome-extension/src/view/application/helpers/traderEnrichment.ts) | Shared Trader owned-item enrichment pipeline |
+| [chrome-extension/src/stream/chatTradeNotifications.ts](chrome-extension/src/stream/chatTradeNotifications.ts) | Shared Chat Trade notification updates |
+| [chrome-extension/src/stream/chatTradeNotifications.test.ts](chrome-extension/src/stream/chatTradeNotifications.test.ts) | Chat Trade notification update coverage |
+| [chrome-extension/src/stream/chatTradeLayout.test.ts](chrome-extension/src/stream/chatTradeLayout.test.ts) | Chat Trade filtering and sorting coverage |
+| [chrome-extension/src/view/application/helpers/layout/chat-trade.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/chat-trade.entropiaflow.layout.json) | Chat Trade layout definition |
 | [chrome-extension/src/view/application/helpers/layout/trader-auction.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/trader-auction.entropiaflow.layout.json) | Built-in Trader auction layout definition |
 | [chrome-extension/src/view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json) | Built-in Trader owned items layout definition |
 | [chrome-extension/src/stream/hunterItemActions.ts](chrome-extension/src/stream/hunterItemActions.ts) | Shared Hunter item action validation and state updates |
@@ -84,6 +90,49 @@ Quick-reference index of all documentation files in the project.
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |
+| [spec/client-skill-scanner.md](spec/client-skill-scanner.md) | Windows skill scanner automation, results, and CSV export |
+| [win-client-app/src/skillScan.ts](win-client-app/src/skillScan.ts) | Skill scan sequencing and CSV serialization |
+| [win-client-app/src/skillScan.test.ts](win-client-app/src/skillScan.test.ts) | Skill scan sequencing and CSV coverage |
+| [win-client-app/src/skillScannerUi.ts](win-client-app/src/skillScannerUi.ts) | Skill scanner controls, result table, and CSV download |
+| [win-client-app/src/skillScannerUi.test.ts](win-client-app/src/skillScannerUi.test.ts) | Skill scanner interface and partial-result coverage |
+| [win-client-app/src/scannerLayout.test.ts](win-client-app/src/scannerLayout.test.ts) | Scanner layout resizing and control visibility coverage |
+| [win-client-app/src/mouse.test.ts](win-client-app/src/mouse.test.ts) | Overlay control and drag interaction coverage |
+| [win-client-app/src/skillScannerCalibration.ts](win-client-app/src/skillScannerCalibration.ts) | Guided skill scanner calibration |
+| [win-client-app/src/skillScannerCalibration.test.ts](win-client-app/src/skillScannerCalibration.test.ts) | Skill scanner calibration coverage |
+| [win-client-app/src/skillScannerChannel.ts](win-client-app/src/skillScannerChannel.ts) | Authenticated skill scanner relay transport |
+| [win-client-app/src/skillScannerChannel.test.ts](win-client-app/src/skillScannerChannel.test.ts) | Skill scanner relay transport tests |
+| [win-client-app/src/skillScannerBackend.ts](win-client-app/src/skillScannerBackend.ts) | Windows skill scanner client adapter |
+| [win-client-app/src/skillScannerBackend.test.ts](win-client-app/src/skillScannerBackend.test.ts) | Skill scanner client adapter tests |
+| [win-client-app/relay/skill_input.go](win-client-app/relay/skill_input.go) | Guarded skill scanner input primitives |
+| [win-client-app/relay/skill_input_windows.go](win-client-app/relay/skill_input_windows.go) | Windows skill scanner mouse input adapter |
+| [win-client-app/relay/skill_input_test.go](win-client-app/relay/skill_input_test.go) | Skill scanner input guard tests |
+| [win-client-app/relay/skill_input_nonwindows.go](win-client-app/relay/skill_input_nonwindows.go) | Unsupported-platform skill input adapter |
+| [win-client-app/relay/skill_service.go](win-client-app/relay/skill_service.go) | Authenticated skill scan service |
+| [win-client-app/relay/skill_service_test.go](win-client-app/relay/skill_service_test.go) | Skill scan service ownership and cancellation tests |
+| [win-client-app/relay/skill_vision.go](win-client-app/relay/skill_vision.go) | Skill scanner screenshot and OCR recognition |
+| [win-client-app/relay/skill_detect.go](win-client-app/relay/skill_detect.go) | Skill calibration OCR line and label detection |
+| [win-client-app/relay/skill_detect_test.go](win-client-app/relay/skill_detect_test.go) | Skill calibration OCR detection tests |
+| [win-client-app/relay/skill_detect_grid.go](win-client-app/relay/skill_detect_grid.go) | Automatic skill grid, row, and pagination detection |
+| [win-client-app/relay/skill_detect_grid_test.go](win-client-app/relay/skill_detect_grid_test.go) | Skill grid detection coverage |
+| [win-client-app/relay/skill_detect_panel.go](win-client-app/relay/skill_detect_panel.go) | Automatic extraction panel control detection |
+| [win-client-app/relay/skill_detect_panel_test.go](win-client-app/relay/skill_detect_panel_test.go) | Extraction panel detection coverage |
+| [win-client-app/relay/skill_verify.go](win-client-app/relay/skill_verify.go) | Independent skill calibration verification |
+| [win-client-app/relay/skill_name_blank_test.go](win-client-app/relay/skill_name_blank_test.go) | Empty skill-name area regression coverage |
+| [win-client-app/relay/skill_auto.go](win-client-app/relay/skill_auto.go) | Automatic calibration OCR and preview generation |
+| [win-client-app/relay/skill_auto_test.go](win-client-app/relay/skill_auto_test.go) | Automatic calibration preview coordinate tests |
+| [chrome-extension/src/stream/hunterSessionReset.test.ts](chrome-extension/src/stream/hunterSessionReset.test.ts) | Hunter reset and undo tests |
+| [chrome-extension/src/stream/chooserTemplate.ts](chrome-extension/src/stream/chooserTemplate.ts) | Built-in layout chooser template and styles |
+| [chrome-extension/src/stream/hunterSessionReset.ts](chrome-extension/src/stream/hunterSessionReset.ts) | Hunter session reset and undo coordination |
+| [win-client-app/relay/skill_visibility.go](win-client-app/relay/skill_visibility.go) | Relay-coordinated overlay visibility for game capture |
+| [win-client-app/relay/skill_visibility_test.go](win-client-app/relay/skill_visibility_test.go) | Relay overlay visibility coordination tests |
+| [win-client-app/relay/skill_capture.go](win-client-app/relay/skill_capture.go) | Automatic game capture and overlay restoration coordination |
+| [win-client-app/relay/skill_capture_test.go](win-client-app/relay/skill_capture_test.go) | Game focus and overlay restoration tests |
+| [win-client-app/relay/skill_capture_windows.go](win-client-app/relay/skill_capture_windows.go) | Windows game window capture adapter |
+| [win-client-app/relay/skill_capture_nonwindows.go](win-client-app/relay/skill_capture_nonwindows.go) | Unsupported-platform game capture adapter |
+| [win-client-app/relay/skill_diagnostic.go](win-client-app/relay/skill_diagnostic.go) | Local automatic calibration diagnostics |
+| [win-client-app/relay/skill_diagnostic_test.go](win-client-app/relay/skill_diagnostic_test.go) | Calibration diagnostic storage and replacement tests |
+| [win-client-app/relay/skill_traversal.go](win-client-app/relay/skill_traversal.go) | Skill scanner page and row traversal |
+| [win-client-app/relay/skill_traversal_test.go](win-client-app/relay/skill_traversal_test.go) | Skill scanner traversal tests |
 | [spec/client-icons.md](spec/client-icons.md) | Mac client icon catalog and shared consistency guidelines |
 | [spec/client-icons-document.svg](spec/client-icons-document.svg) | Illustration of the CSS-drawn overview icon |
 | [spec/macos-development-client.md](spec/macos-development-client.md) | Shared-code macOS standalone development client and validation |

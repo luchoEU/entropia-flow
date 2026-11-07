@@ -75,11 +75,21 @@ export function excludeClosed<T extends { restorePid?: string }>(windows: T[], k
     return windows.filter(item => !item.restorePid || !closed.has(item.restorePid));
 }
 
+/** Hide only this role's windows and restore only windows hidden by role switching. */
+export async function synchronizeRoleVisibility(active: string, owner: string, hiddenByRole: boolean, api: { isVisible(): Promise<boolean>; hide(): Promise<void>; show(): Promise<void> }): Promise<boolean> {
+    if (active !== owner) {
+        if (await api.isVisible()) { await api.hide(); return true; }
+        return hiddenByRole;
+    }
+    if (hiddenByRole) { await api.show(); return false; }
+    return false;
+}
+
 /** A clean shutdown is authoritative; interrupted sessions recover only recent records. */
 export function selectRestoredWindows<T extends RestorableOverlay>(records: T[], snapshot: OverlaySnapshot<T> | undefined, now: number): T[] {
     const valid = (windows: T[]) => windows.filter(item => item && typeof item.layoutId === 'string' && Number.isFinite(item.time));
-    if (snapshot?.state === 'clean' && Array.isArray(snapshot.windows)) return valid(snapshot.windows).slice(-5);
-    return valid(records).filter(item => item.time <= now && now - item.time <= 60000).sort((a, b) => a.time - b.time).slice(-5);
+    if (snapshot?.state === 'clean' && Array.isArray(snapshot.windows)) return valid(snapshot.windows);
+    return valid(records).filter(item => item.time <= now && now - item.time <= 60000).sort((a, b) => a.time - b.time);
 }
 
 /** Give each launch its own saved record, regardless of identification order. */

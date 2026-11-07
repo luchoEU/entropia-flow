@@ -5,7 +5,67 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-# Version 0.2.0-dev.107 - [Unreleased]
+# Version 0.2.0-dev.119 - [Unreleased]
+
+### Changed
+- Save scanner CSV results automatically without a permanent export button.
+
+### Fixed
+- Recognize the observed skill header OCR misread and identify client overlays by process before capture.
+
+# Version 0.2.0-dev.118 - [Unreleased]
+
+### Changed
+- Capture skill calibration without requiring game focus and always save diagnostics.
+- Simplify the Skill Scanner and automatically save scan results as CSV.
+
+# Version 0.2.0-dev.117 - [Unreleased]
+
+### Changed
+- Hide client overlays and focus the game during automatic skill calibration.
+
+### Fixed
+- Produce coordinate OCR data without optional Tesseract configuration files and retry small text at higher resolution.
+
+# Version 0.2.0-dev.116 - [Unreleased]
+
+### Added
+- Save opt-in local diagnostics for skill scanner calibration.
+
+# Version 0.2.0-dev.115 - [Unreleased]
+
+### Added
+- Automatically detect skill scanner calibration with a labeled preview and manual fallback.
+
+# Version 0.2.0-dev.114 - [Unreleased]
+
+### Changed
+- Offer Skill Scanner as a separate layout from the general OCR Scanner.
+
+# Version 0.2.0-dev.113 - [Unreleased]
+
+### Changed
+- Show calibration step and capture progress.
+
+### Fixed
+- Preserve the skill scanner panel scroll position during updates.
+
+# Version 0.2.0-dev.112 - [Unreleased]
+
+### Fixed
+- Keep Scanner and overlay controls clickable without starting a drag.
+
+# Version 0.2.0-dev.111 - [Unreleased]
+
+### Fixed
+- Keep Scanner controls visible and resize the capture area with its window.
+
+# Version 0.2.0-dev.110 - [Unreleased]
+
+### Added
+- Add a calibrated skill extraction scanner with a results table and CSV export.
+
+# Version 0.2.0-dev.109 - [Unreleased]
 
 # Version 0.2.0-dev.103 - [Unreleased]
 

@@ -43,6 +43,35 @@ export class DirectOverlayChannel {
         private readonly beforeSubscribe: () => Promise<void> = async () => {},
         private readonly readAuthority: () => Promise<string> = () => Neutralino.storage.getData('direct-current-epoch')) {}
 
+    private visibilitySession?: { id: string; wasVisible: boolean };
+    private visibilityWork: Promise<void> = Promise.resolve();
+    private visibilityTimer?: ReturnType<typeof setTimeout>;
+    get visibilityId(): string | undefined { return this.authenticated && this.socket?.readyState === 1 ? this.clientId : undefined; }
+    private restoreVisibility(): Promise<void> {
+        const session = this.visibilitySession;
+        this.visibilitySession = undefined;
+        if (this.visibilityTimer) clearTimeout(this.visibilityTimer);
+        this.visibilityTimer = undefined;
+        return session?.wasVisible ? Neutralino.window.show() : Promise.resolve();
+    }
+    private visibilityMessage(socket: WebSocket, phase: string, id: string): void {
+        this.visibilityWork = this.visibilityWork.catch(() => {}).then(async () => {
+            let ok = true;
+            try {
+                if (phase === 'hide') {
+                    if (this.visibilitySession) throw new Error('Overlay already hidden for capture');
+                    const wasVisible = await Neutralino.window.isVisible();
+                    this.visibilitySession = { id, wasVisible };
+                    if (wasVisible) await Neutralino.window.hide();
+                    if (await Neutralino.window.isVisible()) throw new Error('Overlay is still visible');
+                    this.visibilityTimer = setTimeout(() => { socket.close(); }, 15000);
+                } else if (this.visibilitySession?.id === id) await this.restoreVisibility();
+            } catch { ok = false; }
+            if (this.socket === socket && socket.readyState === 1) {
+                try { socket.send(JSON.stringify({ type: 'visibility-ack', to: 'relay', data: { id, phase, ok } })); } catch { /* Disconnect restores visibility. */ }
+            } else if (phase === 'hide') await this.restoreVisibility();
+        });
+    }
     get ready(): boolean { return this.synced && this.authenticated && this.socket?.readyState === 1; }
     get transitioning(): boolean { return this.transition; }
     get outcomeUnknown(): boolean { return this.uncertain; }
@@ -114,6 +143,7 @@ export class DirectOverlayChannel {
     private schedule(): void { if (!this.stopped && !this.retry) this.retry = setTimeout(() => { this.retry = undefined; void this.open(this.generation); }, 1000); }
     private disconnect(): void {
         this.socket = undefined; this.authenticated = false; this.synced = false;
+        this.visibilityWork = this.visibilityWork.catch(() => {}).then(() => this.restoreVisibility());
         this.matchedTimings.clear();
         this.endTransition();
         if (this.pending.size) this.uncertain = true;
@@ -128,8 +158,12 @@ export class DirectOverlayChannel {
         if (!this.authenticated) {
             if (message?.type !== 'authenticated' || message.clientId !== this.clientId) return;
             this.authenticated = true;
+            try { socket.send(JSON.stringify({ type: 'visibility-register', to: 'relay' })); } catch { socket.close(); return; }
             this.subscribe(socket);
             return;
+        }
+        if (message?.from === 'relay' && (message.type === 'visibility-hide' || message.type === 'visibility-restore') && typeof message.data?.id === 'string') {
+            this.visibilityMessage(socket, message.type.slice('visibility-'.length), message.data.id); return;
         }
         if (message?.from === 'relay' && message.type === 'direct-update-timing') {
             const trace = this.matchedTimings.get(message.data?.id);

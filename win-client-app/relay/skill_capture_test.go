@@ -1,0 +1,141 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"image"
+	"testing"
+	"time"
+)
+
+type fakeCaptureEnv struct {
+	game, current skillWindow
+	focused       bool
+	restores      int
+	restoreErr    error
+}
+
+func (e *fakeCaptureEnv) prepare() (skillWindow, func() error, error) {
+	return e.game, func() error { e.restores++; return e.restoreErr }, nil
+}
+func (e *fakeCaptureEnv) inspect(skillWindow) (skillWindow, error) { return e.current, nil }
+
+func TestSkillCaptureRestoresOverlaysOnSuccessAndFailure(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	ok := &fakeCaptureEnv{game: game, current: game, focused: true}
+	wrong := &fakeCaptureEnv{game: game, current: skillWindow{ID: 2}, focused: false}
+	count := 0
+	capture := func(skillRect) (image.Image, error) { count++; return image.NewRGBA(image.Rect(0, 0, 100, 100)), nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, img, err := captureSkillGame(context.Background(), ok, 0, capture)
+	_, _, wrongErr := captureSkillGame(context.Background(), wrong, 0, capture)
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _, cancelErr := captureSkillGame(cancelled, ok, 0, capture)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || img == nil || wrongErr == nil || !errors.Is(cancelErr, context.Canceled) || ok.restores != 1 || wrong.restores != 1 || count != 1 {
+		t.Fatalf("capture/restore failure: %v %v %v, restores %d/%d, captures %d", err, wrongErr, cancelErr, ok.restores, wrong.restores, count)
+	}
+}
+
+func TestSkillCaptureRestoresWhenCancelledAfterHiding(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &fakeCaptureEnv{game: game, current: game, focused: false}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancelAfterPrepare := &cancelCaptureEnv{fakeCaptureEnv: env, cancel: cancel}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, _, err := captureSkillGame(ctx, cancelAfterPrepare, time.Second, func(skillRect) (image.Image, error) { t.Error("unexpected capture"); return nil, nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !errors.Is(err, context.Canceled) || env.restores != 1 {
+		t.Fatalf("cancel did not restore: %v, %d", err, env.restores)
+	}
+}
+
+func TestSkillCaptureUsesManualFocusFallbackAndReportsRestoreFailure(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &fakeCaptureEnv{game: game, current: game, focused: false, restoreErr: errors.New("restore failed")}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, img, err := captureSkillGame(context.Background(), env, 0, func(skillRect) (image.Image, error) { return image.NewRGBA(image.Rect(0, 0, 100, 100)), nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || img != nil || env.restores != 1 {
+		t.Fatalf("restore failure was not reported: %v, %d", err, env.restores)
+	}
+}
+
+type cancelCaptureEnv struct {
+	*fakeCaptureEnv
+	cancel context.CancelFunc
+}
+
+type backgroundCaptureEnv struct{ fakeCaptureEnv }
+
+func (e *backgroundCaptureEnv) foreground() (skillWindow, error) {
+	return skillWindow{ID: 2, Title: "Other window"}, nil
+}
+func (e *backgroundCaptureEnv) inspect(skillWindow) (skillWindow, error) { return e.game, nil }
+
+func TestSkillCaptureDoesNotRequireGameFocus(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &backgroundCaptureEnv{fakeCaptureEnv{game: game, current: game, focused: false}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, img, err := captureSkillGame(context.Background(), env, 0, func(skillRect) (image.Image, error) { return image.NewRGBA(image.Rect(0, 0, 100, 100)), nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || img == nil || env.restores != 1 {
+		t.Fatalf("background capture failed: %v", err)
+	}
+}
+
+func TestSkillCaptureRejectsGameMovedDuringCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &fakeCaptureEnv{game: game, current: game}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, img, err := captureSkillGame(context.Background(), env, 0, func(skillRect) (image.Image, error) {
+		env.current.Bounds.Right = 120
+		return image.NewRGBA(image.Rect(0, 0, 100, 100)), nil
+	})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || img != nil || env.restores != 1 {
+		t.Fatalf("changed window was not rejected: %v, %d", err, env.restores)
+	}
+}
+
+func (e *cancelCaptureEnv) prepare() (skillWindow, func() error, error) {
+	window, restore, err := e.fakeCaptureEnv.prepare()
+	e.cancel()
+	return window, restore, err
+}

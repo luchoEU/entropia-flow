@@ -1,0 +1,186 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+type skillPreviewRegion struct {
+	Label  string `json:"label"`
+	Left   int    `json:"left"`
+	Top    int    `json:"top"`
+	Right  int    `json:"right"`
+	Bottom int    `json:"bottom"`
+}
+type skillCalibrationPreview struct {
+	Image   string               `json:"image"`
+	Width   int                  `json:"width"`
+	Height  int                  `json:"height"`
+	Regions []skillPreviewRegion `json:"regions"`
+}
+
+// OCR the captured game image in a private temporary directory. Cancellation
+// also terminates the OCR process when the requesting overlay disconnects.
+func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+	dir, err := os.MkdirTemp("", "entropia-skill-detect-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	run := func(source image.Image, scale int) ([]skillOCRLine, error) {
+		path := filepath.Join(dir, "screen.png")
+		f, err := os.Create(path)
+		if err != nil {
+			return nil, err
+		}
+		err = png.Encode(f, source)
+		closeErr := f.Close()
+		if err != nil {
+			return nil, err
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		cmd := exec.CommandContext(ctx, tesseractPath(), path, "stdout", "--tessdata-dir", tessDataPath(), "-l", "eng", "--psm", "11", "-c", "tessedit_create_tsv=1")
+		output, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("automatic calibration OCR failed: %w", err)
+		}
+		lines, err := parseSkillOCRLines(string(output), skillPoint{})
+		for i := range lines {
+			r := &lines[i].bounds
+			*r = skillRect{origin.X + r.Left/scale, origin.Y + r.Top/scale, origin.X + (r.Right+scale-1)/scale, origin.Y + (r.Bottom+scale-1)/scale}
+		}
+		if report := skillDiagnosticFromContext(ctx); report != nil {
+			report.OCR = string(output)
+			report.OCRScale = scale
+			report.Lines = lines
+		}
+		return lines, err
+	}
+	skillProgress(ctx, "Reading text")
+	b := img.Bounds()
+	if int64(b.Dx())*int64(b.Dy()) > 5_000_000 {
+		return nil, fmt.Errorf("game screenshot is too large for double-size OCR")
+	}
+	scaled := image.NewRGBA(image.Rect(0, 0, b.Dx()*2, b.Dy()*2))
+	for y := 0; y < b.Dy(); y++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for x := 0; x < b.Dx(); x++ {
+			c := img.At(b.Min.X+x, b.Min.Y+y)
+			for dy := 0; dy < 2; dy++ {
+				for dx := 0; dx < 2; dx++ {
+					scaled.Set(x*2+dx, y*2+dy, c)
+				}
+			}
+		}
+	}
+	return run(scaled, 2)
+}
+
+// Preview coordinates are relative to the scaled image; no game input is sent.
+func makeSkillCalibrationPreview(img image.Image, origin skillPoint, regions []skillPreviewRegion) (skillCalibrationPreview, error) {
+	b := img.Bounds()
+	width, height := b.Dx(), b.Dy()
+	if width <= 0 || height <= 0 {
+		return skillCalibrationPreview{}, fmt.Errorf("empty game screenshot")
+	}
+	if width > 1200 {
+		height = height * 1200 / width
+		width = 1200
+	}
+	if height <= 0 || height > 4000 {
+		return skillCalibrationPreview{}, fmt.Errorf("unsupported game screenshot dimensions")
+	}
+	thumb := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			thumb.Set(x, y, img.At(b.Min.X+x*b.Dx()/width, b.Min.Y+y*b.Dy()/height))
+		}
+	}
+	previewRegions := make([]skillPreviewRegion, 0, len(regions))
+	for _, r := range regions {
+		if r.Left < origin.X || r.Top < origin.Y || r.Right > origin.X+b.Dx() || r.Bottom > origin.Y+b.Dy() || r.Left >= r.Right || r.Top >= r.Bottom {
+			return skillCalibrationPreview{}, fmt.Errorf("preview region %s is outside the game window", r.Label)
+		}
+		previewRegions = append(previewRegions, skillPreviewRegion{Label: r.Label, Left: (r.Left - origin.X) * width / b.Dx(), Top: (r.Top - origin.Y) * height / b.Dy(), Right: ((r.Right-origin.X)*width + b.Dx() - 1) / b.Dx(), Bottom: ((r.Bottom-origin.Y)*height + b.Dy() - 1) / b.Dy()})
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, thumb); err != nil {
+		return skillCalibrationPreview{}, err
+	}
+	if encoded.Len() > 2_900_000 {
+		return skillCalibrationPreview{}, fmt.Errorf("game preview is too large")
+	}
+	return skillCalibrationPreview{Image: "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes()), Width: width, Height: height, Regions: previewRegions}, nil
+}
+
+func skillPreviewBox(label string, r skillRect) skillPreviewRegion {
+	return skillPreviewRegion{Label: label, Left: r.Left, Top: r.Top, Right: r.Right, Bottom: r.Bottom}
+}
+
+func skillPreviewPoint(label string, p skillPoint, bounds skillRect) skillPreviewRegion {
+	return skillPreviewBox(label, skillRect{max(bounds.Left, p.X-6), max(bounds.Top, p.Y-6), min(bounds.Right, p.X+7), min(bounds.Bottom, p.Y+7)})
+}
+
+// A candidate is returned only after every control has been detected and the
+// existing input and vision safety checks accept the resulting geometry.
+func detectAutomaticSkillCalibration(ctx context.Context, img image.Image, window skillWindow, mouse skillMouse) (skillVisionCalibration, skillCalibrationPreview, error) {
+	origin := skillPoint{window.Bounds.Left, window.Bounds.Top}
+	lines, err := autoSkillOCR(ctx, img, origin)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	return detectSkillCalibrationFromLines(ctx, img, window, mouse, lines)
+}
+
+// Run the complete control detection and safety validation on coordinate OCR.
+func detectSkillCalibrationFromLines(ctx context.Context, img image.Image, window skillWindow, mouse skillMouse, lines []skillOCRLine) (skillVisionCalibration, skillCalibrationPreview, error) {
+	origin := skillPoint{window.Bounds.Left, window.Bounds.Top}
+	skillProgress(ctx, "Locating controls")
+	anchors, err := findSkillCalibrationAnchors(lines)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	grid, err := detectSkillGrid(img, origin, lines, anchors)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	panel, err := detectSkillPanel(img, origin, lines, anchors)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	cal := skillVisionCalibration{
+		Input: skillInputCalibration{Window: window, Grid: grid.Grid, Forbidden: panel.Forbidden, Extract: panel.Extract, Increment: panel.Increment, NextPage: grid.NextPage},
+		Name:  grid.Name, Points: grid.Points, PageIndicator: grid.PageIndicator, PanelTitle: panel.PanelTitle, Maximum: panel.Maximum, Scrollbar: grid.Scrollbar,
+		RowHeight: grid.RowHeight, RowCount: grid.RowCount, ScrollPoint: grid.ScrollPoint, ThumbColor: grid.ThumbColor,
+	}
+	if _, err = newSkillVision(mouse, cal); err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, fmt.Errorf("detected controls failed safety checks: %w", err)
+	}
+	if err = verifySkillCalibration(img, origin, lines, anchors, cal); err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, fmt.Errorf("automatic verification failed: %w", err)
+	}
+	regions := []skillPreviewRegion{
+		skillPreviewBox("Grid", cal.Input.Grid), skillPreviewBox("Skill name", cal.Name), skillPreviewBox("Points", cal.Points),
+		skillPreviewBox("Page indicator", cal.PageIndicator), skillPreviewBox("Scrollbar", cal.Scrollbar), skillPreviewPoint("Scroll point", cal.ScrollPoint, window.Bounds),
+		skillPreviewPoint("Next page", cal.Input.NextPage, window.Bounds), skillPreviewPoint("Extract button", cal.Input.Extract, window.Bounds),
+		skillPreviewBox("Panel title", cal.PanelTitle), skillPreviewPoint("Increment arrow", cal.Input.Increment, window.Bounds),
+		skillPreviewBox("Maximum value", cal.Maximum), skillPreviewBox("Confirm protected area", cal.Input.Forbidden),
+	}
+	skillProgress(ctx, "Preparing detection")
+	preview, err := makeSkillCalibrationPreview(img, origin, regions)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	return cal, preview, nil
+}

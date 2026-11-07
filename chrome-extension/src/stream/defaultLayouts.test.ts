@@ -182,6 +182,25 @@ describe('default stream layouts', () => {
         expect(html).not.toContain('data-search-scope')
     })
 
+    it('totals the full inventory and sorts filtered rows numerically', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.inventory']
+        const items = [{ name: 'Iron', container: 'Storage', quantity: 12, value: 10 }, { name: 'Oil', container: 'Storage', quantity: 2, value: 3 }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const computed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { items, inventorySearch: 'storage', inventorySort: 'quantity:asc' }).map(v => [v.name, v.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(computed.totalItems).toBe(14)
+        expect(computed.totalPED).toBe('13.00')
+        expect((computed.filteredInventoryRows as any[]).map(row => row.name)).toEqual(['Oil', 'Iron'])
+        expect(computed.quantityAria).toBe('ascending')
+    })
+
     it('preserves Inventory search across all displayed cells and independent state', () => {
         // ============================================================================
         // ARRANGE
@@ -373,7 +392,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.backgrounds', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']
+        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']
 
         // ============================================================================
         // ACT
@@ -441,6 +460,39 @@ describe('default stream layouts', () => {
         expect(histories.custom.past[0]).toEqual({ name: 'Before' })
         expect(histories.custom.future[0]).toEqual({ name: 'After' })
         expect(histories.custom.conversation[0].specification).toBe('unrelated')
+    })
+
+    it('publishes the built-in chooser as a cloneable layout capability', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const chooser = createInitialStreamState().layouts['entropiaflow.chooser']
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const exported = savedToExportLayout(chooser)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(exported.builtinDataSources).toContain('layoutChooser')
+        expect(savedToRenderLayout(chooser).builtinDataSources).toContain('layoutChooser')
+        expect(exported.htmlTemplate).toContain('data-layout-chooser')
+        expect(exported.resizeMode).toBe('reflow')
+    })
+
+    it('uses free-form reflow for the built-in Loot layout', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layouts = createInitialStreamState().layouts
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loot = layouts['entropiaflow.loot']
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loot.resizeMode).toBe('reflow')
     })
 
     it('shows loot and cycle amounts in the hunting return tooltip', () => {

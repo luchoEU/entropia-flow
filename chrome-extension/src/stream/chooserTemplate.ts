@@ -1,0 +1,217 @@
+export const MENU_HTML_TEMPLATE = `
+<div data-layout-chooser class="menu-container flow-panel flow-text" {{#hasMenuSize}}style="width: {{menuWidth}}px; height: {{menuHeight}}px; min-height: 0; max-height: none;"{{/hasMenuSize}}>
+  <div class="menu-header">
+    {{#standalone}}{{#choosing}}<button class="menu-item-action" data-manage-layouts>Manage layouts</button>{{/choosing}}{{/standalone}}
+    {{#managing}}<div class="manage-toolbar"><button data-back-layouts>← Back</button><button data-create-layout>New layout</button><button data-import-layout>Import</button><button data-trash-layouts>Trash</button></div>{{/managing}}
+    {{#trashing}}<div class="manage-toolbar"><button data-back-trash>← Back</button><strong>Trash</strong></div>{{/trashing}}
+    {{#designing}}<div class="manage-toolbar"><button data-design-create>New design system</button><button data-design-import>Import</button></div>{{/designing}}
+    <input class="menu-search flow-text" type="text" aria-label="{{#designing}}Filter design systems{{/designing}}{{^designing}}Filter layouts{{/designing}}" placeholder="{{#designing}}Filter design systems...{{/designing}}{{^designing}}Filter layouts...{{/designing}}" value="{{searchQuery}}">
+  </div>
+  {{#choosing}}
+  <div class="menu-roles">
+    {{#roles}}<button class="flow-button role-tab{{#isActive}} active{{/isActive}}" data-role="{{id}}" aria-pressed="{{isActive}}">{{icon}} {{label}}</button>{{/roles}}
+  </div>
+  <div class="menu-body"><div class="menu-grid">
+    {{#layouts}}<div class="menu-item" data-layout="{{id}}" data-description="{{description}}"><div class="menu-item-info">
+      <div class="menu-item-label"><span class="menu-item-name">{{name}}</span>{{#author}}<span class="menu-item-author">{{author}}</span>{{/author}}</div>
+      {{#showFav}}<button class="menu-item-fav{{#isFav}} is-fav{{/isFav}}" data-fav="{{id}}">{{#isFav}}&#9733;{{/isFav}}{{^isFav}}&#9734;{{/isFav}}</button>{{/showFav}}
+    </div></div>{{/layouts}}
+  </div></div>
+  {{/choosing}}
+  {{#managing}}
+  <div class="menu-body manage-body">
+    <div class="manage-status" role="status" aria-live="polite">{{notice}}</div>
+    <div class="manage-list">{{#layouts}}<div class="manage-row" data-manage-row="{{id}}"><span class="manage-name">{{name}}{{#author}} <span class="menu-item-author">{{author}}</span>{{/author}}</span><span class="manage-actions"><button class="menu-item-fav menu-icon-action" data-agent="{{id}}" aria-label="{{#readonly}}Open Definition for{{/readonly}}{{^readonly}}Open chat for{{/readonly}} {{name}}" title="{{#readonly}}Open Definition for{{/readonly}}{{^readonly}}Open chat for{{/readonly}} {{name}}"><img src="/img/agent.svg" alt="" width="16" height="16"></button>{{^readonly}}<button class="menu-item-fav menu-icon-action" data-delete="{{id}}" aria-label="Move {{name}} to trash" title="Move {{name}} to trash"><span aria-hidden="true">&#128465;&#65038;</span></button>{{/readonly}}</span></div>{{/layouts}}</div>
+  </div>
+  {{/managing}}
+  {{#trashing}}
+  <div class="menu-body manage-body"><div class="manage-status" role="status" aria-live="polite">{{notice}}</div>
+    {{#hasTrash}}<div class="trash-heading">Trash</div><div class="manage-list">
+    {{#trash}}<div class="manage-row" data-trash-row="{{id}}"><span class="manage-name">{{name}}</span><span class="manage-actions">
+      <button class="menu-item-fav menu-icon-action" data-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}"><span aria-hidden="true">&#8630;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-purge="{{id}}" aria-label="Permanently delete {{name}}" title="Permanently delete {{name}}"><span aria-hidden="true">&#10005;&#65038;</span></button>
+    </span></div>{{/trash}}
+    {{^trash}}<div class="manage-empty">No matching trashed layouts</div>{{/trash}}
+    </div>{{/hasTrash}}
+    {{^hasTrash}}<div class="manage-empty">Trash is empty</div>{{/hasTrash}}
+  </div>
+  {{/trashing}}
+  {{#designing}}
+  <div class="menu-body manage-body design-body">
+    <div class="manage-status" role="status" aria-live="polite">{{designNotice}}</div>
+    <div class="manage-list">
+    {{#designs}}<div class="manage-row" data-design-row="{{id}}"><span class="manage-name">{{name}}{{#selected}} · selected{{/selected}}{{#readonly}} · built-in{{/readonly}}</span><span class="manage-actions">
+      <button class="menu-item-fav menu-icon-action" data-design-use="{{id}}" aria-label="Use {{name}}" title="Use {{name}}"><span aria-hidden="true">&#10003;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-design-view="{{id}}" aria-label="View {{name}} overview" title="View {{name}} overview"><span class="icon-document" aria-hidden="true"></span></button>
+      {{^readonly}}<button class="menu-item-fav menu-icon-action" data-design-edit="{{id}}" aria-label="Edit {{name}}" title="Edit {{name}}"><span aria-hidden="true">&#9998;&#65038;</span></button>{{/readonly}}
+      <button class="menu-item-fav menu-icon-action" data-design-clone="{{id}}" aria-label="Clone {{name}}" title="Clone {{name}}"><span aria-hidden="true">&#10697;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-design-export="{{id}}" aria-label="Export {{name}}" title="Export {{name}}"><span aria-hidden="true">&#8681;</span></button>
+      {{^readonly}}<button class="menu-item-fav menu-icon-action" data-design-delete="{{id}}" aria-label="Move {{name}} to trash{{#selected}}; switches to the default system{{/selected}}" title="Move {{name}} to trash{{#selected}}; switches to the default system{{/selected}}"><span aria-hidden="true">&#128465;&#65038;</span></button>{{/readonly}}
+    </span></div>{{/designs}}
+    </div>{{#hasDesignTrash}}<div class="trash-heading">Trash</div><div class="manage-list">
+    {{#designTrash}}<div class="manage-row" data-design-trash="{{id}}"><span class="manage-name">{{name}}</span><span class="manage-actions">
+      <button class="menu-item-fav menu-icon-action" data-design-restore="{{id}}" aria-label="Restore {{name}}" title="Restore {{name}}"><span aria-hidden="true">&#8630;</span></button>
+      <button class="menu-item-fav menu-icon-action" data-design-purge="{{id}}" aria-label="Permanently delete {{name}}" title="Permanently delete {{name}}"><span aria-hidden="true">&#10005;&#65038;</span></button>
+    </span></div>{{/designTrash}}
+    {{^designTrash}}<div class="manage-empty">No matching trashed design systems</div>{{/designTrash}}
+    </div>{{/hasDesignTrash}}
+  </div>
+  {{/designing}}
+  <div class="menu-footer"><span class="menu-description"></span></div>
+</div>
+`;
+
+export const MENU_CSS_TEMPLATE = `
+    #entropia-flow-client-minimize,
+    #entropia-flow-client-layout,
+    #entropia-flow-client-menu,
+    #entropia-flow-client-next,
+    #entropia-flow-client-background {
+        display: none !important;
+    }
+    .layout-root {
+    }
+    .menu-container {
+        box-sizing: border-box;
+        width: 450px;
+        min-height: 250px;
+        max-height: 500px;
+        background-color: var(--color-surface, rgba(20, 25, 35, 0.95));
+        color: var(--color-text, #e0e0e0);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        font-size: 13px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border-radius: 6px;
+    }
+    .menu-header { padding: 10px 12px 6px; }
+    .manage-toolbar { display: flex; gap: 6px; margin-bottom: 8px; }
+    .manage-toolbar button { background: transparent; border: 0; color: var(--color-text, #b7c8e2); cursor: pointer; }
+    .manage-toolbar button:focus-visible, .manage-actions button:focus-visible { outline: 2px solid var(--color-accent, #9fc5ff); outline-offset: 2px; }
+    .manage-list { display: flex; flex-direction: column; gap: 4px; }
+    .manage-row { display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: rgba(255,255,255,.04); border-radius: 4px; }
+    .manage-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .manage-actions { display: flex; flex: none; gap: 2px; }
+    .manage-actions .menu-icon-action { display: inline-flex; align-items: center; justify-content: center; min-width: 25px; min-height: 25px; font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif; font-size: 14px; }
+    .manage-actions [data-agent] img { filter: invert(70%); }
+    .icon-document { position: relative; display: inline-block; width: 10px; height: 13px; border: 1px solid currentColor; border-radius: 1px; }
+    .icon-document::before { content: ''; position: absolute; left: 2px; right: 2px; top: 3px; height: 1px; background: currentColor; box-shadow: 0 3px currentColor, 0 6px currentColor; }
+    .manage-status { color: var(--color-warning, #ffcf8c); white-space: pre-wrap; }
+    .trash-heading { margin: 12px 0 6px; font-weight: 600; }
+    .manage-empty { opacity: .65; padding: 5px; }
+    .menu-search {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px 10px;
+        background: var(--color-background, rgba(255, 255, 255, 0.08));
+        border: 1px solid var(--color-border, rgba(255, 255, 255, 0.15));
+        border-radius: 4px;
+        color: var(--color-text, #e0e0e0);
+        font-size: 13px;
+        outline: none;
+    }
+    .menu-search:focus {
+        border-color: var(--color-accent, rgba(100, 160, 255, 0.5));
+    }
+    .menu-search::placeholder {
+        color: var(--color-text-muted, rgba(255, 255, 255, 0.35));
+    }
+    .menu-roles {
+        display: flex;
+        gap: 4px;
+        padding: 4px 12px 8px;
+        flex-wrap: wrap;
+    }
+    .role-tab {
+        padding: 3px 10px;
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 12px;
+        color: var(--color-text-muted, #aaa);
+        font-size: 13px;
+        cursor: pointer;
+    }
+    .role-tab:hover {
+        background: rgba(255, 255, 255, 0.12);
+        color: var(--color-text, #ddd);
+    }
+    .role-tab:focus-visible { outline: 2px solid var(--color-accent, #64a0ff); outline-offset: 2px; }
+    .role-tab.active {
+        background: var(--color-accent, rgba(100, 160, 255, 0.2));
+        border-color: var(--color-accent, rgba(100, 160, 255, 0.4));
+        color: var(--color-on-accent, #fff);
+    }
+    .menu-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 0 12px 10px;
+    }
+    .menu-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .menu-item {
+        flex: 1 0 max-content;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 4px;
+        cursor: pointer;
+        transition: border-color 0.15s;
+    }
+    .menu-item:hover {
+        border-color: rgba(100, 160, 255, 0.4);
+    }
+    .menu-item-info {
+        display: flex;
+        align-items: flex-start;
+        padding: 4px 6px;
+        gap: 4px;
+    }
+    .menu-item-label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .menu-item-author { font-size: 11px; color: var(--color-text-muted, #aaa); white-space: nowrap; }
+    .menu-item-name {
+        white-space: nowrap;
+        font-size: 13px;
+    }
+    .menu-item-action { background: none; border: 0; color: var(--color-text, #b7c8e2); cursor: pointer; font-size: 11px; }
+    .menu-item-fav {
+        background: none;
+        border: none;
+        color: var(--color-text-muted, rgba(255, 255, 255, 0.3));
+        cursor: pointer;
+        font-size: 14px;
+        padding: 0 2px;
+        line-height: 1;
+    }
+    .menu-item-fav:hover {
+        color: var(--color-accent, rgba(255, 200, 50, 0.7));
+    }
+    .menu-item-fav.is-fav {
+        color: var(--color-accent, rgba(255, 200, 50, 0.9));
+    }
+    .menu-body::-webkit-scrollbar {
+        width: 6px;
+    }
+    .menu-body::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    .menu-body::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.15);
+        border-radius: 3px;
+    }
+    .menu-footer {
+        padding: 4px 12px;
+        min-height: 22px;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .menu-description {
+        font-size: 11px;
+        color: var(--color-text-muted, rgba(255, 255, 255, 0.45));
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: block;
+    }
+`;

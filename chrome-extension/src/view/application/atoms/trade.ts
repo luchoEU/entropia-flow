@@ -1,8 +1,9 @@
 import { atom } from 'jotai'
 import { TradeState, initialState } from '../state/trade'
 import { atomWithStorage } from 'jotai/utils'
+import { traderStorage } from './traderStorage'
 
-export const tradeAtom = atomWithStorage<TradeState>('jotai-v1-trade', initialState)
+export const tradeAtom = atomWithStorage<TradeState>('jotai-v1-trade', initialState, traderStorage<TradeState>())
 
 export const setTradeStateAtom = atom(
   null,

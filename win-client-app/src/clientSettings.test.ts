@@ -27,6 +27,21 @@ describe('client settings', () => {
         (globalThis as any).NL_OS = originalOs;
     });
 
+    it('retains the selected chooser across settings normalization', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const saved = { autoUpdateEnabled: true, chooserLayoutId: 'my-chooser' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = normalizeClientSettings(saved);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored.chooserLayoutId).toBe('my-chooser');
+    });
+
     it('preserves Mac paths and converts selected Windows paths', () => {
         // ============================================================================
         // ARRANGE

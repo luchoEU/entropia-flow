@@ -1,0 +1,73 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"syscall"
+	"unsafe"
+
+	"github.com/lxn/win"
+)
+
+// Coordinates use the same Windows screen coordinate space as window bounds.
+type windowsSkillMouse struct{}
+
+func newPlatformSkillMouse() (skillMouse, error) { return windowsSkillMouse{}, nil }
+
+func (windowsSkillMouse) foreground() (skillWindow, error) {
+	hwnd := win.GetForegroundWindow()
+	var rect win.RECT
+	if hwnd == 0 || !win.GetWindowRect(hwnd, &rect) {
+		return skillWindow{}, fmt.Errorf("cannot read foreground window")
+	}
+	var title [512]uint16
+	proc := syscall.NewLazyDLL("user32.dll").NewProc("GetWindowTextW")
+	proc.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&title[0])), uintptr(len(title)))
+	return skillWindow{ID: uintptr(hwnd), Bounds: skillRect{int(rect.Left), int(rect.Top), int(rect.Right), int(rect.Bottom)}, Title: syscall.UTF16ToString(title[:])}, nil
+}
+
+func (windowsSkillMouse) inspect(window skillWindow) (skillWindow, error) {
+	return (windowsSkillCapture{}).inspect(window)
+}
+
+func (windowsSkillMouse) unobstructed(window skillWindow, p skillPoint) bool {
+	hwnd := win.WindowFromPoint(win.POINT{X: int32(p.X), Y: int32(p.Y)})
+	game := win.HWND(window.ID)
+	return hwnd != 0 && (hwnd == game || win.IsChild(game, hwnd))
+}
+
+func (windowsSkillMouse) move(p skillPoint) error {
+	if !win.SetCursorPos(int32(p.X), int32(p.Y)) {
+		return fmt.Errorf("could not move pointer")
+	}
+	return nil
+}
+
+func (windowsSkillMouse) position() (skillPoint, error) {
+	var p win.POINT
+	if !win.GetCursorPos(&p) {
+		return skillPoint{}, fmt.Errorf("could not read pointer position")
+	}
+	return skillPoint{int(p.X), int(p.Y)}, nil
+}
+
+func sendSkillMouse(flags uint32, data uint32) error {
+	input := win.MOUSE_INPUT{Type: win.INPUT_MOUSE, Mi: win.MOUSEINPUT{DwFlags: flags, MouseData: data}}
+	if win.SendInput(1, unsafe.Pointer(&input), int32(unsafe.Sizeof(input))) != 1 {
+		return fmt.Errorf("Windows rejected mouse input")
+	}
+	return nil
+}
+
+func (windowsSkillMouse) click() error {
+	if err := sendSkillMouse(win.MOUSEEVENTF_LEFTDOWN, 0); err != nil {
+		return err
+	}
+	// Always release after a successful down event, even if focus changes.
+	return sendSkillMouse(win.MOUSEEVENTF_LEFTUP, 0)
+}
+
+func (windowsSkillMouse) scroll(delta int) error {
+	return sendSkillMouse(win.MOUSEEVENTF_WHEEL, uint32(int32(delta)))
+}

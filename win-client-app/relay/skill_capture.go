@@ -1,0 +1,72 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"time"
+)
+
+// A capture session owns only the overlays it hid and restores them before OCR.
+type skillCaptureEnvironment interface {
+	prepare() (skillWindow, func() error, error)
+	inspect(skillWindow) (skillWindow, error)
+}
+
+var skillCaptureGate = make(chan struct{}, 1)
+
+func captureSkillGame(ctx context.Context, env skillCaptureEnvironment, _ time.Duration, capture func(skillRect) (image.Image, error)) (window skillWindow, img image.Image, err error) {
+	if err := ctx.Err(); err != nil {
+		return window, nil, err
+	}
+	select {
+	case skillCaptureGate <- struct{}{}:
+	case <-ctx.Done():
+		return window, nil, ctx.Err()
+	}
+	defer func() { <-skillCaptureGate }()
+	if err := ctx.Err(); err != nil {
+		return window, nil, err
+	}
+	window, restore, err := env.prepare()
+	if err != nil {
+		return window, nil, err
+	}
+	defer func() {
+		if restoreErr := restore(); restoreErr != nil {
+			if err == nil {
+				err = fmt.Errorf("could not restore overlays: %w", restoreErr)
+			} else {
+				err = fmt.Errorf("%v; could not restore overlays: %w", err, restoreErr)
+			}
+			img = nil
+		}
+	}()
+	if !isSkillGameWindow(window) {
+		return window, nil, fmt.Errorf("could not identify the Entropia game window")
+	}
+	if err = skillWait(ctx, 300*time.Millisecond); err != nil {
+		return window, nil, err
+	}
+	active, inspectErr := env.inspect(window)
+	if inspectErr != nil || active != window {
+		return window, nil, fmt.Errorf("game window changed or became unavailable before capture")
+	}
+	w, h := window.Bounds.Right-window.Bounds.Left, window.Bounds.Bottom-window.Bounds.Top
+	if w <= 0 || h <= 0 || int64(w)*int64(h) > 20_000_000 {
+		return window, nil, fmt.Errorf("unsupported game window dimensions")
+	}
+	skillProgress(ctx, "Capturing game screen")
+	img, err = capture(window.Bounds)
+	if err != nil {
+		return window, nil, fmt.Errorf("could not capture game window: %w", err)
+	}
+	active, inspectErr = env.inspect(window)
+	if inspectErr != nil || active != window {
+		return window, nil, fmt.Errorf("game window changed or became unavailable during capture")
+	}
+	if err = ctx.Err(); err != nil {
+		return window, nil, err
+	}
+	return window, img, nil
+}

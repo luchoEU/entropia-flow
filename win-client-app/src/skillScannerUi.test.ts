@@ -1,0 +1,239 @@
+import { expect, it, jest } from 'bun:test';
+import { SkillScannerUi, type SkillScannerBackend } from './skillScannerUi';
+
+it('keeps scanning unavailable without a platform backend', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const ui = new SkillScannerUi();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    ui.mount(document.getElementById('root'));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.querySelector('[role=status]').textContent).toContain('unavailable');
+    expect([...document.querySelectorAll('button')].find((b: any) => b.textContent === 'Start scan').disabled).toBe(true);
+});
+
+it('shows controls directly and automatically exports completed scan results', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const saved: string[] = [];
+    const ui = new SkillScannerUi((_name, csv) => { saved.push(csv); return 'Downloads/skills.csv'; });
+    ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async (_signal, onRow) => { onRow({ name: 'Skill', points: '12', maximum: '3', page: 1 }); } });
+    ui.mount(document.getElementById('root'));
+    const click = (text: string) => [...document.querySelectorAll('button')].find((button: any) => button.textContent === text).click();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    click('Detect automatically'); await Promise.resolve(); await Promise.resolve();
+    click('Start scan'); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.querySelector('summary')).toBeNull();
+    expect(document.querySelector('table')).toBeNull();
+    expect(document.querySelector('[data-skill-diagnostic]')).toBeNull();
+    expect([...document.querySelectorAll('button')].some((button: any) => button.textContent === 'Export CSV')).toBe(false);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toContain('"Skill","12","3","1"');
+    expect(document.querySelector('[role=status]')!.textContent).toContain('Downloads/skills.csv');
+});
+
+it('exports an empty partial scan and permits retry when saving fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const attempts: string[] = [];
+    const ui = new SkillScannerUi((_name, csv) => { attempts.push(csv); if (attempts.length === 1) throw new Error('disk unavailable'); return 'Downloads/retry.csv'; });
+    ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async () => { throw new Error('scan failed'); } });
+    ui.mount(document.getElementById('root'));
+    const button = (text: string): any => [...document.querySelectorAll('button')].find((b: any) => b.textContent === text);
+    button('Detect automatically').click(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button('Start scan').click(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    const failed = document.querySelector('[role=status]')!.textContent!;
+    button('Retry save').click(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toContain('"Skill name","Skill points","Maximum extraction","Page"');
+    expect(failed).toContain('disk unavailable');
+    expect(document.querySelector('[role=status]')!.textContent).toContain('Downloads/retry.csv');
+});
+
+it('saves completed results to the Windows Downloads folder', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const previous = (globalThis as any).Neutralino;
+    const writes: Array<{ path: string; csv: string }> = [];
+    (globalThis as any).Neutralino = { os: { getPath: async () => 'C:\\Users\\Tester\\Downloads' }, filesystem: { writeFile: async (path: string, csv: string) => { writes.push({ path, csv }); } } };
+    try {
+        const ui = new SkillScannerUi();
+        ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async (_signal, onRow) => { onRow({ name: 'Skill', points: '12', maximum: '3', page: 1 }); } });
+        ui.mount(document.getElementById('root'));
+        const click = (text: string) => [...document.querySelectorAll('button')].find((button: any) => button.textContent === text).click();
+        click('Detect automatically'); await Promise.resolve(); await Promise.resolve();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        click('Start scan'); await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(writes).toHaveLength(1);
+        expect(writes[0].path).toStartWith('C:\\Users\\Tester\\Downloads\\skill-extraction-');
+        expect(writes[0].path).toEndWith('.csv');
+        expect(writes[0].csv).toContain('"Skill","12","3","1"');
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
+it('does not display a capture or manual calibration after detection', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const ui = new SkillScannerUi();
+    ui.setBackend({ calibrate: async () => 'unused', autoCalibrate: async () => ({ image: 'data:image/png;base64,AA==', width: 1, height: 1, regions: [], diagnostic: 'Diagnostic saved' }), scan: async () => {} });
+    ui.mount(document.getElementById('root'));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    [...document.querySelectorAll('button')].find((button: any) => button.textContent === 'Detect automatically').click();
+    await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.querySelector('img')).toBeNull();
+    expect([...document.querySelectorAll('button')].some((button: any) => button.textContent === 'Calibrate')).toBe(false);
+    expect(document.querySelector('[role=status]').textContent).toContain('Diagnostic saved');
+    expect(document.querySelector('[data-calibration-confirm]')).toBeNull();
+    expect([...document.querySelectorAll('button')].find((button: any) => button.textContent === 'Start scan').disabled).toBe(false);
+    expect([...document.querySelectorAll('button')].some((button: any) => button.textContent === 'Stop')).toBe(false);
+});
+
+it('shows the saved diagnostic location on detection failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const ui = new SkillScannerUi();
+    ui.setBackend({ autoCalibrate: async () => { throw new Error('Header not found. Diagnostic saved at C:\\Documents\\diagnostics'); }, calibrate: async () => 'Manual', scan: async () => {} });
+    ui.mount(document.getElementById('root'));
+    const button = () => [...document.querySelectorAll('button')].find((b: any) => b.textContent === 'Detect automatically');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button().click(); await Promise.resolve(); await Promise.resolve();
+    const message = document.querySelector('[role=status]')!.textContent!;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.querySelector('[data-skill-diagnostic]')).toBeNull();
+    expect(message).toContain('Diagnostic saved at C:\\Documents\\diagnostics');
+});
+
+it('ignores a detection result that arrives after Stop', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    let finish!: (preview: any) => void;
+    const ui = new SkillScannerUi();
+    ui.setBackend({ autoCalibrate: () => new Promise(resolve => { finish = resolve; }), calibrate: async () => 'Manual', scan: async () => {} });
+    ui.mount(document.getElementById('root'));
+    const button = (text: string): any => [...document.querySelectorAll('button')].find((b: any) => b.textContent === text);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button('Detect automatically').click(); button('Stop').click();
+    finish({ image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: [] });
+    await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(document.querySelector('figure')).toBeNull();
+    expect(document.querySelector('[data-calibration-confirm]')).toBeNull();
+    expect(button('Start scan').disabled).toBe(true);
+    expect(document.querySelector('[role=status]')!.textContent).toBe('Calibration stopped.');
+});
+
+it('enables scanning after detection and retains partial results after stop and remount', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div><div id="replacement"></div>').window.document;
+    const downloads: string[] = [];
+    const backend: SkillScannerBackend = {
+        calibrate: async () => 'Window and controls located',
+        autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }),
+        scan: async (signal, onRow, onPage) => {
+            onPage(1); onRow({ name: 'Skill', points: '1,234.50', maximum: '16', page: 1 });
+            await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+            onRow({ name: 'Final skill', points: '22', maximum: '3', page: 1 });
+        },
+    };
+    const ui = new SkillScannerUi((_name, csv) => { downloads.push(csv); });
+    ui.setBackend(backend); ui.mount(document.getElementById('root'));
+    const click = (text: string) => [...document.querySelectorAll('button')].find((b: any) => b.textContent === text).click();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    click('Detect automatically'); await Promise.resolve(); await Promise.resolve();
+    const beforeConfirmation = [...document.querySelectorAll('button')].find((b: any) => b.textContent === 'Start scan').disabled;
+    click('Start scan');
+    ui.mount(document.getElementById('replacement'));
+    const replacement = document.getElementById('replacement');
+    [...replacement.querySelectorAll('button')].find((b: any) => b.textContent === 'Stop').click();
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(beforeConfirmation).toBe(false);
+    expect(replacement.querySelector('table')).toBeNull();
+    expect(replacement.querySelector('[role=status]').textContent).toContain('stopped');
+    expect(downloads[0]).toContain('"Skill","1,234.50","16","1"');
+    expect(downloads[0]).toContain('"Final skill","22","3","1"');
+});
+
+it('shows the actual automatic detection stage and elapsed time', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const ui = new SkillScannerUi();
+    let finish!: (value: any) => void;
+    ui.setBackend({ autoCalibrate: (_signal, progress) => { progress?.('Reading text'); return new Promise(resolve => { finish = resolve; }); }, calibrate: async () => 'Manual', scan: async () => {} });
+    ui.mount(document.getElementById('root'));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    ([...document.querySelectorAll('button')].find(button => button.textContent === 'Detect automatically') as HTMLButtonElement).click();
+    const status = document.querySelector('[role=status]')?.textContent;
+    finish({ image: 'data:image/png;base64,AA==', width: 10, height: 10, regions: [] });
+    await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(status).toContain('Reading text'); expect(status).toContain('0s');
+});

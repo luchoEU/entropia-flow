@@ -21,6 +21,7 @@ function sendUsedLayouts() {
 
 type WindowData = {
     overlayId?: string;
+    role?: string;
     layoutId: string;
     minimized: boolean;
     time: number;
@@ -173,11 +174,10 @@ async function openLastGameWindows() {
     await Neutralino.storage.setData(overlaySnapshotKey, JSON.stringify({ state: 'running', windows: [] }));
     await Promise.all(winKeys.filter(key => key.startsWith(storeWindowKeyStart) || key.startsWith('overlay-closed-'))
         .map(key => Neutralino.storage.setData(key, null!)));
-    if (windows.length === 0) {
-        await openGameWindow(clientSettings);
-    } else {
-        await launchRestoredOverlays(windows, window => openGameWindow(clientSettings, undefined, window));
-    }
+    let activeRole = 'all';
+    try { activeRole = await Neutralino.storage.getData('overlay-active-role') || 'all'; } catch { /* First run. */ }
+    await launchRestoredOverlays(windows, window => openGameWindow(clientSettings, undefined, window));
+    if (!windows.some(window => (window.role || 'all') === activeRole)) await openGameWindow(clientSettings);
 
     // garbage collect old windows every 60 seconds
     _gcIntervalId = window.setInterval(async () => {

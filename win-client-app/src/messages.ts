@@ -8,6 +8,7 @@ import type { DirectOverlayChannel } from './directOverlayChannel';
 import { isDirectOverlayCommand } from './directOverlayCommands';
 
 let overlayDirectChannel: DirectOverlayChannel | undefined;
+export function getOverlayDirectId(): string | undefined { return overlayDirectChannel?.visibilityId; }
 function setOverlayDirectChannel(channel?: DirectOverlayChannel): void { overlayDirectChannel = channel; }
 
 const windowWake = new WindowWake(async () => {

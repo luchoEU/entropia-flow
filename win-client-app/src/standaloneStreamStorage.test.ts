@@ -329,7 +329,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(15);
+        expect(Object.keys(initial.layouts)).toHaveLength(17);
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
     });
@@ -377,6 +377,24 @@ describe('standalone stream storage', () => {
         expect((await storage.loadOverlay('overlay'))?.state).toEqual({ example: true });
         expect(reloaded.layouts['entropiaflow.hunt'].state).toBeUndefined();
         expect(reloaded.layouts['entropiaflow.default']).toEqual(original.layouts['entropiaflow.default']);
+    });
+
+    it('clones the built-in chooser with its chooser capability', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.cloneLayout('entropiaflow.chooser', 'my-chooser', 'My chooser', 'Player', 1);
+        const clone = (await storage.loadStream()).layouts['my-chooser'];
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(clone.readonly).toBe(false);
+        expect(clone.builtinDataSources).toContain('layoutChooser');
+        expect(clone.htmlTemplate).toContain('data-layout-chooser');
     });
 
     it('retains Variables data dependencies through cloning and export', async () => {
@@ -743,4 +761,31 @@ describe('standalone stream storage', () => {
         expect(loaded.layouts['entropiaflow.hunt'].readonly).toBe(false);
     });
 
+});
+
+it('persists trade notification filters and reports each matching message once', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage(area);
+    const previous = (globalThis as any).Neutralino;
+    const shown: string[] = [];
+    (globalThis as any).Neutralino = { os: { showNotification: async (title: string) => { shown.push(title); } } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.saveTraderAction({ type: 'trader-chat-add', value: 'oil' });
+        const rows = [{ serial: 1, time: 10, channel: 'Trade', player: 'Alice', message: 'Selling oil' }];
+        await storage.processTradeNotifications(rows);
+        await storage.processTradeNotifications(rows);
+        const filters = await storage.loadTradeNotifications();
+        await storage.saveTraderAction({ type: 'trader-chat-remove', value: filters[0].time });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(shown).toEqual(['New Trade Matches: oil']);
+        expect(await storage.loadTradeNotifications()).toEqual([]);
+    } finally { (globalThis as any).Neutralino = previous; }
 });
