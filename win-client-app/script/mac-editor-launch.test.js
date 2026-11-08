@@ -17,7 +17,51 @@ function runShutdownHarness(legacy) {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 
+function runTerminationSignalHarness(signalName, intercept) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-signal-test-'));
+    try {
+        const source = path.join(root, 'main.m');
+        const executable = path.join(root, 'signal-test');
+        const fakeView = intercept ? `@interface FlowMenu : NSObject\n- (WKWebView *)webView;\n@end\n@interface FakeView : NSObject @end\n@implementation FakeView\n- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))handler { _exit([script containsString:@"__flowNativeQuit"] ? 42 : 43); }\n@end\n@implementation FlowMenu (TestView)\n- (WKWebView *)webView { return (WKWebView *)[FakeView new]; }\n@end\n` : '';
+        fs.writeFileSync(source, `#import <AppKit/AppKit.h>\n#import <WebKit/WebKit.h>\n#include <signal.h>\n#include <unistd.h>\n${fakeView}static void legacyHandler(int sig) { _exit(55); }\nint main(void) { signal(${signalName}, legacyHandler); dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100000000), dispatch_get_main_queue(), ^{ kill(getpid(), ${signalName}); }); dispatch_main(); }\n`);
+        const args = ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', source, ...(intercept ? [path.join(__dirname, 'mac-menu.m')] : []), '-o', executable];
+        const compile = spawnSync('clang', args, { encoding: 'utf8' });
+        if (compile.status !== 0) throw new Error(compile.stderr);
+        return spawnSync(executable, [], { timeout: 5000 });
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
 describe.skipIf(process.platform !== 'darwin')('Mac native shutdown', () => {
+    for (const signalName of ['SIGINT', 'SIGTERM']) {
+        it(`reproduces the Neutralino ${signalName} shutdown handler`, () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const intercept = false;
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = runTerminationSignalHarness(signalName, intercept);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.status).toBe(55);
+        });
+        it(`routes ${signalName} to client cleanup`, () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const intercept = true;
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = runTerminationSignalHarness(signalName, intercept);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.status).toBe(42);
+        });
+    }
     for (const legacy of [true, false]) it(legacy ? 'reproduces the main-queue close trap' : 'routes native close requests before the unsafe delegate callback', () => {
         // ============================================================================
         // ARRANGE

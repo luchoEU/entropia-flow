@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.1.0 | **Last modified:** 2026-11-08
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.2.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -40,7 +40,7 @@ The client is a local development build for the current Mac. Public distribution
 - Verify Mac data and process lifecycle are isolated from the Windows client and that Windows builds and tests retain their existing behavior.
 - Client-wide shutdown completes the shared cleanup and terminates without accessing a missing native window, including when the main client window is hidden or has already closed. Preserve overlay restoration and saved data, close owned windows and services, and keep Windows shutdown behavior unchanged. Native window operations run on the required AppKit thread.
 - Mac shutdown must not trigger an invalid autorelease-pool drain in Neutralino tray cleanup, including during process finalization. Native macOS quit requests, including the standard application menu, Dock menu, and Command-Q, follow the appropriate client or individual-window shutdown path and complete its cleanup before termination. Client-wide quit preserves overlay restoration and stops owned services; quitting an auxiliary window retains the independent-window behavior. Verify clean exit with the status-bar menu initialized through the client Exit commands and native quit requests, including from the main client and an auxiliary window.
-- Verify exiting the Mac client and restarting it cleanly closes its windows and owned background services without a macOS crash report. Exercise the native shutdown path on macOS and cover any platform-specific lifecycle changes with automated tests; preserve Windows shutdown behavior.
+- Exiting the Mac client from its menus with multiple overlays open closes its windows and owned services without a macOS crash report. Restore those overlays on the next launch and preserve saved data and Windows behavior. Exercise this scenario on macOS and cover the relevant shutdown and restoration paths with automated tests.
 - Native window close buttons complete the appropriate individual-window or client shutdown without synchronously dispatching onto the current AppKit queue or producing a crash report. Run the existing cleanup exactly once, preserve other windows, services, saved data, and overlay restoration as applicable, and keep Windows behavior unchanged. Test the native close path and repeated close requests; verify editor, overlay, and main-window behavior on macOS.
 - Measure local rebuild and launch time and report the result. Cover platform adapters and shared behavior with meaningful automated tests.
 

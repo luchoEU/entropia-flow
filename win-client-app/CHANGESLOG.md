@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Save scanner CSV results automatically without a permanent export button.
 
 ### Fixed
+- Route macOS termination signals through client cleanup to avoid a shutdown crash.
 - Prevent a macOS crash during client shutdown after application cleanup.
 - Recognize the observed skill header OCR misread and identify client overlays by process before capture.
 

@@ -124,6 +124,18 @@ __attribute__((constructor)) static void flowMenuStart(void) {
     dispatch_resume(shutdownSource);
     dispatch_async(dispatch_get_main_queue(), ^{
         flowController = [FlowMenu new];
+        // Neutralino installs its own SIGINT/SIGTERM handlers during startup.
+        // Replace them once its main loop is running and route shutdown through
+        // the client before using SIGUSR1 to exit without its unsafe cleanup.
+        static dispatch_source_t interruptSource, terminateSource;
+        signal(SIGINT, SIG_IGN);
+        signal(SIGTERM, SIG_IGN);
+        interruptSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGINT, 0, dispatch_get_main_queue());
+        terminateSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(interruptSource, ^{ [flowController nativeQuit]; });
+        dispatch_source_set_event_handler(terminateSource, ^{ [flowController nativeQuit]; });
+        dispatch_resume(interruptSource);
+        dispatch_resume(terminateSource);
         Method terminate = class_getInstanceMethod([NSApplication class], @selector(terminate:));
         class_replaceMethod([NSApplication class], @selector(terminate:), (IMP)flowTerminate, method_getTypeEncoding(terminate));
         [NSTimer scheduledTimerWithTimeInterval:0.5 target:flowController selector:@selector(refresh:) userInfo:nil repeats:YES];
