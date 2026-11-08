@@ -20,8 +20,10 @@ function sanitize(value: unknown, secret = ''): string {
     return text.length > 200000 ? JSON.stringify({ truncated: true, preview: text.slice(0, 200000) }) : text;
 }
 async function diagnosticDirectory(): Promise<string | undefined> {
-    if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return undefined;
-    return `${(await Neutralino.os.getPath('documents')).replace(/\/$/, '')}/Entropia Flow/diagnostics`;
+    if (typeof NL_OS === 'undefined') return undefined;
+    if (NL_OS === 'Darwin') return `${NL_PATH.replace(/\/+$/, '')}/diagnostics`;
+    if (NL_OS === 'Windows') return `${(await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '')}/Entropia Flow/diagnostics`;
+    return undefined;
 }
 async function diagnosticKeys(base: string): Promise<string[]> {
     const directory = await diagnosticDirectory();

@@ -19,11 +19,13 @@ export function directCommandError(error: unknown): string {
 /** Write fixed classifications without input values or exception messages. */
 export async function saveRefinedFailure(stage: 'value' | 'markup', error: unknown): Promise<string> {
     try {
-        const docs = (await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '');
+        const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+        const docs = (mac ? NL_PATH : await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '');
         if (!docs) throw new Error('Documents unavailable');
         const sep = docs.includes('\\') ? '\\' : '/';
         const fs = Neutralino.filesystem as any;
-        const base = `${docs}${sep}Entropia Flow`, dir = `${base}${sep}diagnostics`;
+        const base = mac ? docs : `${docs}${sep}Entropia Flow`;
+        const dir = `${base}${sep}diagnostics`;
         for (const path of [base, dir]) {
             try { await fs.createDirectory(path); }
             catch (error) { const stat = await fs.getStats(path).catch(() => null); if (!stat || stat.isDirectory !== true) throw error; }

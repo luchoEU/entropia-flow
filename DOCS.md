@@ -233,6 +233,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/update-server-check.test.js](win-client-app/script/update-server-check.test.js) | Publication-guard detection coverage |
 | [win-client-app/script/serve-update.test.js](win-client-app/script/serve-update.test.js) | Update server publication lock coverage |
 | [win-client-app/script/protocol.test.js](win-client-app/script/protocol.test.js) | Build identification, cancellation and restart protocol tests |
+| [win-client-app/src/windowsStorageMigration.ts](win-client-app/src/windowsStorageMigration.ts) | Windows Documents storage migration and startup preparation |
+| [win-client-app/src/windowsStorageMigration.test.ts](win-client-app/src/windowsStorageMigration.test.ts) | Storage migration preservation and failure coverage |
 | [win-client-app/src/standaloneStorage.ts](win-client-app/src/standaloneStorage.ts) | Namespaced Neutralino storage adapter for shared background data |
 | [win-client-app/src/standaloneStorage.test.ts](win-client-app/src/standaloneStorage.test.ts) | Standalone storage isolation and error coverage |
 | [win-client-app/src/standaloneAlarm.ts](win-client-app/src/standaloneAlarm.ts) | Desktop timer adapter for shared background services |
@@ -273,8 +275,10 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
 | [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
 | [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts and state for both runtimes |
-| [chrome-extension/src/stream/standaloneStatus.ts](chrome-extension/src/stream/standaloneStatus.ts) | Standalone layout status, avatar, and refresh countdown source |
-| [chrome-extension/src/stream/standaloneStatus.test.ts](chrome-extension/src/stream/standaloneStatus.test.ts) | Standalone status, countdown, and session-state coverage |
+| [chrome-extension/src/stream/standaloneStatus.ts](chrome-extension/src/stream/standaloneStatus.ts) | Standalone layout status, avatar, refresh countdown, and desktop paths source |
+| [chrome-extension/src/stream/backgroundVariablesBuilder.ts](chrome-extension/src/stream/backgroundVariablesBuilder.ts) | Shared background and extension-connected desktop path variables |
+| [chrome-extension/src/stream/backgroundVariablesBuilder.test.ts](chrome-extension/src/stream/backgroundVariablesBuilder.test.ts) | Extension-connected desktop path variable coverage |
+| [chrome-extension/src/stream/standaloneStatus.test.ts](chrome-extension/src/stream/standaloneStatus.test.ts) | Standalone status, countdown, session-state, and desktop path coverage |
 | [chrome-extension/src/stream/accountRefreshCountdown.ts](chrome-extension/src/stream/accountRefreshCountdown.ts) | Shared formatting of scheduled account refresh countdowns |
 | [chrome-extension/src/stream/layoutResize.ts](chrome-extension/src/stream/layoutResize.ts) | Scale and Reflow overlay geometry |
 | [chrome-extension/src/stream/layoutResize.test.ts](chrome-extension/src/stream/layoutResize.test.ts) | Scale and Reflow geometry coverage |

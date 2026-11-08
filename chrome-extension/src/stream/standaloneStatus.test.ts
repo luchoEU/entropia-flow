@@ -47,3 +47,30 @@ describe('standalone status variables', () => {
         }
     })
 })
+
+it('exposes resolved desktop paths and handles unavailable desktop APIs', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const host = globalThis as any
+    const previous = { os: host.NL_OS, path: host.NL_PATH, native: host.Neutralino }
+    const source = new StandaloneStatusVariablesBuilder()
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        host.NL_OS = 'Darwin'; host.NL_PATH = '/Applications/Client Folder'
+        const mac = Object.fromEntries((await source.getVariables({})).map(item => [item.name, item.value]))
+        host.NL_OS = 'Windows'; host.NL_PATH = 'C:\\Client'
+        host.Neutralino = { os: { getPath: async () => 'C:\\Users\\Me\\Documents' } }
+        const windows = Object.fromEntries((await source.getVariables({})).map(item => [item.name, item.value]))
+        host.Neutralino.os.getPath = async () => { throw new Error('unavailable') }
+        const unavailable = Object.fromEntries((await source.getVariables({})).map(item => [item.name, item.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(mac.desktopPaths).toEqual({ storage: '/Applications/Client Folder/storage', diagnostics: '/Applications/Client Folder/diagnostics' })
+        expect(windows.desktopPaths).toEqual({ storage: 'C:\\Users\\Me\\Documents\\Entropia Flow\\storage', diagnostics: 'C:\\Users\\Me\\Documents\\Entropia Flow\\diagnostics' })
+        expect(unavailable.desktopPaths).toBeNull()
+    } finally { host.NL_OS = previous.os; host.NL_PATH = previous.path; host.Neutralino = previous.native }
+})

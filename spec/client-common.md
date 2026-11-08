@@ -14,6 +14,11 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Stream calculations remain available as layouts update. Record the cause of failures without credentials or live data, and allow retry.
 - Overlay windows display each complete stream snapshot, including removal of values no longer present.
 
+## Storage and diagnostics locations
+
+- On macOS, keep shared `storage` and `diagnostics` directories alongside the main app, in the directory containing the app. On Windows, keep them under the user’s Documents folder in `Entropia Flow/storage` and `Entropia Flow/diagnostics`. All client windows and the relay use the same platform-specific locations, independent of their working directories. Preserve existing data when changing locations, report conflicts and access failures, and do not overwrite user data.
+- Verify storage and each diagnostic producer use the correct location on both platforms, including paths with spaces, migration, conflicts, and access failures.
+
 ## Relay and game-log monitoring
 
 - Serialize all writes to each relay WebSocket connection, including broadcasts and direct messages, so simultaneous game-log and other traffic cannot interrupt message delivery or panic the sender. Connections operate independently; disconnection and replacement do not disrupt a newer connection using the same client ID.

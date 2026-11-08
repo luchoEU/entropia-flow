@@ -45,7 +45,8 @@ describe('layout diagnostics', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const original = (globalThis as any).Neutralino, os = (globalThis as any).NL_OS;
+        const original = (globalThis as any).Neutralino, os = (globalThis as any).NL_OS, root = (globalThis as any).NL_PATH;
+        (globalThis as any).NL_PATH = '/Users/test/App Folder';
         const files = new Map<string, string>();
         (globalThis as any).NL_OS = 'Darwin';
         (globalThis as any).Neutralino = { os: { getPath: async () => '/Users/test/Documents' }, filesystem: {
@@ -69,12 +70,12 @@ describe('layout diagnostics', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(paths[0]).toContain('/Documents/Entropia Flow/diagnostics/');
+            expect(paths[0]).toContain('/App Folder/diagnostics/');
             expect(saved[0].value.error).toBe('[redacted]');
             expect(backup).toContain('[redacted]');
             await expect(diagnosticStore.get('../outside')).rejects.toThrow('Invalid diagnostic name');
             expect(files.size).toBe(0);
-        } finally { (globalThis as any).Neutralino = original; (globalThis as any).NL_OS = os; }
+        } finally { (globalThis as any).Neutralino = original; (globalThis as any).NL_OS = os; (globalThis as any).NL_PATH = root; }
     });
     it('redacts credentials and clears only the selected layout', async () => {
         // ============================================================================
@@ -105,4 +106,27 @@ describe('layout diagnostics', () => {
             expect(JSON.parse(sanitize('x'.repeat(210000))).truncated).toBe(true);
         } finally { (globalThis as any).Neutralino = original; }
     });
+});
+
+it('writes Windows layout diagnostics to Documents', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const host = globalThis as any, original = host.Neutralino, os = host.NL_OS;
+    const files = new Map<string, string>();
+    host.NL_OS = 'Windows';
+    host.Neutralino = { os: { getPath: async () => 'C:\\Users\\Test\\Documents' }, filesystem: {
+        writeFile: async (path: string, data: string) => { files.set(path, data); },
+        readDirectory: async () => [...files.keys()].map(path => ({ entry: path.split('/').pop(), type: 'FILE' })),
+    } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await writeDebug('layout', 'editing', 'item', { status: 'saved' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([...files.keys()][0]).toContain('C:\\Users\\Test\\Documents/Entropia Flow/diagnostics/');
+    } finally { host.Neutralino = original; host.NL_OS = os; }
 });

@@ -1,0 +1,97 @@
+/** Prepare Neutralino's app-local storage link before any client storage access. */
+function migrationScript(root: string, documents: string, pid: number): string {
+    const literal = (s: string) => `'${s.replace(/'/g, "''")}'`;
+    if (!Number.isSafeInteger(pid) || pid < 1 || !root || !documents) throw new Error('Windows storage location is unavailable');
+    return `
+$ErrorActionPreference = 'Stop'
+$root = ${literal(root)}
+$documents = ${literal(documents)}
+$clientPid = ${pid}
+$base = Join-Path $documents 'Entropia Flow'
+$source = Join-Path $root '.storage'
+$storage = Join-Path $base 'storage'
+$diagnostics = Join-Path $base 'diagnostics'
+$backup = Join-Path $root '.storage-before-documents'
+$mutex = [Threading.Mutex]::new($false, 'Local\\EntropiaFlowStorageMigration')
+$acquired = $false
+try {
+    $acquired = $mutex.WaitOne(30000)
+    if (-not $acquired) { throw 'Another client is migrating storage.' }
+    if (Test-Path -LiteralPath $source) {
+        $item = Get-Item -LiteralPath $source -Force
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            $target = @($item.Target)[0]
+            if (-not $target -or -not [IO.Path]::IsPathRooted($target) -or ([IO.Path]::GetFullPath($target)).TrimEnd('\\') -ne ([IO.Path]::GetFullPath($storage)).TrimEnd('\\')) { throw 'The storage link points to a different location.' }
+            if (-not (Test-Path -LiteralPath $diagnostics -PathType Container)) { throw 'The diagnostics directory is unavailable.' }
+            return
+        }
+    }
+    $otherClients = @(Get-Process -Name 'EntropiaFlowClient','EntropiaFlowClient-win_x64','neutralino-win_x64' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $clientPid })
+    if ($otherClients.Count -gt 0) { throw 'Exit other Entropia Flow windows before migrating storage.' }
+    if ((Test-Path -LiteralPath $storage) -or (Test-Path -LiteralPath $backup)) { throw 'The storage destination or migration backup already exists.' }
+    if ((Test-Path -LiteralPath $diagnostics) -and -not (Test-Path -LiteralPath $diagnostics -PathType Container)) { throw 'The diagnostics path is not a directory.' }
+    [IO.Directory]::CreateDirectory($base) | Out-Null
+    $stage = Join-Path $base ('.migration-' + [guid]::NewGuid().ToString())
+    $stagedStorage = Join-Path $stage 'storage'
+    $stagedDiagnostics = Join-Path $stage 'diagnostics'
+    $published = $false; $moved = $false; $linked = $false; $createdDiagnostics = $false
+    $copied = [Collections.Generic.List[string]]::new()
+    try {
+        [IO.Directory]::CreateDirectory($stagedStorage) | Out-Null
+        [IO.Directory]::CreateDirectory($stagedDiagnostics) | Out-Null
+        if (Test-Path -LiteralPath $source) {
+            foreach ($file in @(Get-ChildItem -LiteralPath $source -Force)) {
+                if ($file.PSIsContainer -or (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw 'Unexpected item in client storage.' }
+                $copy = Join-Path $stagedStorage $file.Name
+                [IO.File]::Copy($file.FullName, $copy, $false)
+                if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) { throw 'Storage copy verification failed.' }
+                if ($file.Name -cmatch '^ld_[a-f0-9]{20}_[evau]_[a-f0-9]{20}\\.neustorage$') {
+                    $name = [IO.Path]::GetFileNameWithoutExtension($file.Name) + '.json'
+                    [IO.File]::Copy($copy, (Join-Path $stagedDiagnostics $name), $false)
+                    [IO.File]::Delete($copy)
+                }
+            }
+        }
+        foreach ($file in @(Get-ChildItem -LiteralPath $stagedDiagnostics -File)) {
+            if (Test-Path -LiteralPath (Join-Path $diagnostics $file.Name)) { throw 'A diagnostic destination already exists.' }
+        }
+        [IO.Directory]::Move($stagedStorage, $storage); $published = $true
+        if (-not (Test-Path -LiteralPath $diagnostics)) { [IO.Directory]::CreateDirectory($diagnostics) | Out-Null; $createdDiagnostics = $true }
+        foreach ($file in @(Get-ChildItem -LiteralPath $stagedDiagnostics -File)) {
+            $target = Join-Path $diagnostics $file.Name
+            [IO.File]::Copy($file.FullName, $target, $false); $copied.Add($target)
+        }
+        if (Test-Path -LiteralPath $source) { [IO.Directory]::Move($source, $backup); $moved = $true }
+        New-Item -ItemType Junction -Path $source -Target $storage | Out-Null; $linked = $true
+    } catch {
+        if ($linked) { [IO.Directory]::Delete($source) }
+        if ($moved) { [IO.Directory]::Move($backup, $source) }
+        foreach ($file in $copied) { [IO.File]::Delete($file) }
+        if ($createdDiagnostics) { [IO.Directory]::Delete($diagnostics) }
+        if ($published) { [IO.Directory]::Delete($storage, $true) }
+        throw
+    } finally { if (Test-Path -LiteralPath $stage) { [IO.Directory]::Delete($stage, $true) } }
+} finally { if ($acquired) { $mutex.ReleaseMutex() }; $mutex.Dispose() }
+`;
+}
+
+function powershellEncoded(script: string): string {
+    let bytes = '';
+    for (let i = 0; i < script.length; i++) { const code = script.charCodeAt(i); bytes += String.fromCharCode(code & 255, code >> 8); }
+    return btoa(bytes);
+}
+
+async function prepareWindowsStorage(root: string, documents: string, pid: number, temporaryDirectory: string,
+    write: (path: string, contents: string) => Promise<unknown>, remove: (path: string) => Promise<unknown>,
+    exec: (command: string) => Promise<{ exitCode: number; stdErr?: string }>): Promise<void> {
+    const file = `${temporaryDirectory.replace(/[\\/]+$/, '')}\\entropia-storage-${crypto.randomUUID()}.ps1`;
+    const script = migrationScript(root, documents, pid);
+    await write(file, powershellEncoded(script));
+    try {
+        const escaped = file.replace(/'/g, "''");
+        const encoded = powershellEncoded(`Invoke-Expression ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([IO.File]::ReadAllText('${escaped}'))))`);
+        const result = await exec(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`);
+        if (result.exitCode !== 0) throw new Error('Could not prepare Windows storage. Close other client windows and check the storage and diagnostics directories.');
+    } finally { await remove(file).catch(() => {}); }
+}
+export { migrationScript, powershellEncoded, prepareWindowsStorage };

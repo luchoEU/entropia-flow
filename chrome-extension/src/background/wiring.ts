@@ -144,7 +144,7 @@ async function wiring(
     const lastDeltaBuilder = new LastDeltaVariablesBuilder(viewSettings, inventoryManager)
     const inventoryBuilder = new InventoryVariablesBuilder(inventoryManager, viewSettings)
     const statusBuilder = new StatusVariablesBuilder(refreshManager, inventoryManager)
-    const backgroundBuilder = new BackgroundVariablesBuilder(getLogoUrl)
+    const backgroundBuilder = new BackgroundVariablesBuilder(getLogoUrl, true)
     const layoutBuilder = new LayoutVariablesBuilder()
     const gameLogBuilder = new GameLogVariablesBuilder(gameLogHistory)
 
@@ -170,6 +170,9 @@ async function wiring(
     const advertiseOverlayStateCapability = () => webSocketClient.send('overlay-state-capabilities', { capabilities: ['overlay-state-ack-v1'] })
     const handleClientMessage = async (msg: any) => {
         switch (msg.type) {
+            case "desktop-paths":
+                backgroundBuilder.setDesktopPaths(msg.data)
+                break;
             case "version":
                 viewStateManager.setClientVersion(msg.data)
                 await advertiseOverlayStateCapability()
@@ -318,6 +321,7 @@ async function wiring(
     webSocketClient.onMessage = msg => overlayCommandQueue.run(msg.type, () => handleClientMessage(msg))
     webSocketClient.onStateChanged = async (state) => {
         relayGeneration++
+        if (state.code !== WebSocketStateCode.connected) backgroundBuilder.setDesktopPaths(null)
         await viewStateManager.setClientState(state)
         await refreshManager.onWebSocketStateChanged(state.code === WebSocketStateCode.connected)
         await streamDataBuilder.clearClientData(state.code)

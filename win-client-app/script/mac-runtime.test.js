@@ -160,3 +160,33 @@ describe('Documents storage migration', () => {
         } finally { fs.rmSync(root, { recursive: true, force: true }); }
     });
 });
+
+describe('app directory storage migration', () => {
+    it('copies Documents data beside the app and keeps the originals', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac app migration '));
+        const output = runtimePath(root), old = path.join(root, 'Documents', 'Entropia Flow');
+        fs.mkdirSync(path.join(old, 'storage'), { recursive: true });
+        fs.mkdirSync(path.join(old, 'diagnostics'), { recursive: true });
+        fs.mkdirSync(output, { recursive: true });
+        fs.writeFileSync(path.join(old, 'storage', 'settings.neustorage'), 'saved');
+        fs.writeFileSync(path.join(old, 'diagnostics', 'report.json'), 'diagnostic');
+        fs.symlinkSync(path.join(old, 'storage'), path.join(output, '.storage'));
+        const { migrateAppStorage } = require('./mac-runtime');
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            migrateAppStorage(root, output, () => false);
+            migrateAppStorage(root, output, () => { throw new Error('unexpected migration'); });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(fs.readFileSync(path.join(output, '.storage', 'settings.neustorage'), 'utf8')).toBe('saved');
+            expect(fs.readFileSync(path.join(output, 'diagnostics', 'report.json'), 'utf8')).toBe('diagnostic');
+            expect(fs.readFileSync(path.join(old, 'storage', 'settings.neustorage'), 'utf8')).toBe('saved');
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+});

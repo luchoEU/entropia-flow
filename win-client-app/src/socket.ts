@@ -329,6 +329,7 @@ async function connectWebSocket() {
         sendDataToWindow('settings', _settingsVer, _settingsData);
 
         sendMessageToRelay("version", clientVersion); // this will request all data for layouts
+        void sendDesktopPaths();
         requestScreens();
         sendMessageToRelay("start", { mode: operatingMode }, "logwatcher");
         sendUsedLayouts();
@@ -380,6 +381,7 @@ async function connectWebSocket() {
             }
             case "version":
                 sendMessageToRelay("version", clientVersion); // reply with client version
+                void sendDesktopPaths();
                 sendUsedLayouts();
                 break;
             case "screens_response":
@@ -496,6 +498,18 @@ async function connectWebSocket() {
         // Closing the socket will trigger the 'onclose' event, which handles reconnection.
         ws.close();
     };
+}
+
+async function sendDesktopPaths(): Promise<void> {
+    if (operatingMode !== 'extension') return;
+    try {
+        let root: string;
+        if (NL_OS === 'Darwin') root = NL_PATH.replace(/\/+$/, '');
+        else if (NL_OS === 'Windows') root = `${(await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '')}\\Entropia Flow`;
+        else { sendMessageToRelay('desktop-paths', null); return; }
+        const sep = NL_OS === 'Windows' ? '\\' : '/';
+        sendMessageToRelay('desktop-paths', { storage: `${root}${sep}storage`, diagnostics: `${root}${sep}diagnostics` });
+    } catch { sendMessageToRelay('desktop-paths', null); }
 }
 
 // A helper function to send data TO the extension

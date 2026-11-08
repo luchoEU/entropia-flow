@@ -10,6 +10,7 @@
 - Preserve user-authored definitions and edits. Supported legacy layouts remain usable without silently rewriting their source.
 - `traderSource` supplies the active mode's saved Trader favorites, options and hidden criteria. `traderItemMetadata` supplies raw item metadata, and `inventorySourceError` and `traderSourceError` identify unavailable inputs. These inputs are available to shared modules and layouts independently of inventory availability.
 - The bundled `traderInventory` module exposes each owned row's `hidden` flags (`name`, `container`, `value`, and `any`), computed after aggregation and before reserve deductions.
+- Expose the desktop client’s resolved storage and diagnostics directory paths as a common stream variable, with descriptive metadata and explicit availability. Layouts that display or use these locations consume the variable instead of constructing platform-specific paths. The variable reflects the actual paths used by the client on macOS and Windows; report it as unavailable where no desktop path is available. Exposing paths does not grant layout code filesystem access.
 - The Variables layout receives source inputs as `streamVariables` and source and description metadata as `streamVariableMetadata`; legacy copies also retain `variableRows`. Do not replace user-defined values with these built-in inputs.
 - Variables shows source inputs with Source, Name, Value, Schema, and Description. Exclude shared module outputs and their aliases. Each variable identifies its actual source. Leave unavailable descriptions empty, and show object schemas as `{ field: type }`. Search covers all displayed fields.
 - The Variables layout reflows to use the available overlay width and height when resized, with scrolling for overflow. Preserve the search and scroll position during updates and resizing.
@@ -18,7 +19,7 @@
 
 ## Acceptance coverage
 
-- Verify raw inputs and availability, module and layout calculations, layout-authored presentation, and actions in both client modes.
+- Verify raw inputs and availability, module and layout calculations, layout-authored presentation, and actions in both client modes. Verify the directory paths match actual client locations on macOS and Windows, appear with metadata in Variables, are consumed by applicable layouts, and are unavailable outside the desktop client.
 - Verify independent overlay state, editable clones, export and import, and existing user-owned and legacy layouts.
 - Verify previews and overflow-dependent expansion for Value and Schema, formatted and syntax-highlighted JSON, and returning to the table during stream updates and resizing.
 - Verify sorting each column in both directions, the source of every displayed variable, and exclusion of shared module outputs and their aliases.

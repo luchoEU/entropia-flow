@@ -91,7 +91,7 @@ class MacRelayPlatform implements RelayPlatform {
     async start(port: number): Promise<void> {
         if (this.processId !== undefined) return;
         const config = `${this.root.replace(/\/+$/, '')}/state`;
-        this.processId = (await this.process.spawn(`env ENTROPIA_FLOW_CONFIG_DIR=${quoteShell(config)} ENTROPIA_FLOW_LOOPBACK=1 ${quoteShell(this.relayPath())} --port ${port}`)).id;
+        this.processId = (await this.process.spawn(`env ENTROPIA_FLOW_CONFIG_DIR=${quoteShell(config)} ENTROPIA_FLOW_DIAGNOSTICS_DIR=${quoteShell(`${this.root.replace(/\/+$/, '')}/diagnostics`)} ENTROPIA_FLOW_LOOPBACK=1 ${quoteShell(this.relayPath())} --port ${port}`)).id;
     }
     async stop(): Promise<void> {
         const id = this.processId;

@@ -214,7 +214,7 @@ describe('client platform adapters', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(commands).toEqual(["env ENTROPIA_FLOW_CONFIG_DIR='/tmp/Client With Spaces/state' ENTROPIA_FLOW_LOOPBACK=1 '/tmp/Client With Spaces/relay/EntropiaFlowClient-relay' --port 6522"]);
+        expect(commands).toEqual(["env ENTROPIA_FLOW_CONFIG_DIR='/tmp/Client With Spaces/state' ENTROPIA_FLOW_DIAGNOSTICS_DIR='/tmp/Client With Spaces/diagnostics' ENTROPIA_FLOW_LOOPBACK=1 '/tmp/Client With Spaces/relay/EntropiaFlowClient-relay' --port 6522"]);
         expect(stopped).toEqual([42]);
     });
     it('preserves the Windows relay start and stop commands', async () => {

@@ -50,6 +50,55 @@ function verifyStorageCopy(source, destination) {
     }
 }
 
+/** Move the active data to the directory containing the Mac app. */
+function migrateAppStorage(home, output, isRunning = legacyClientRunning) {
+    const link = path.join(output, '.storage');
+    const storage = path.join(output, 'storage');
+    const diagnostics = path.join(output, 'diagnostics');
+    const oldRoot = path.join(home, 'Documents', 'Entropia Flow');
+    const exists = name => { try { fs.lstatSync(name); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } };
+    if (exists(link) && fs.lstatSync(link).isSymbolicLink() && path.resolve(output, fs.readlinkSync(link)) === storage) {
+        if (!fs.statSync(storage).isDirectory() || !fs.statSync(diagnostics).isDirectory()) throw new Error('Invalid client data directories.');
+        return;
+    }
+    if (isRunning(output)) throw new Error('The Mac client is running; exit it before migrating storage.');
+    if (exists(storage) || exists(diagnostics)) throw new Error('The app data destination already exists.');
+    let source = link;
+    if (exists(link) && fs.lstatSync(link).isSymbolicLink()) {
+        source = path.resolve(output, fs.readlinkSync(link));
+        if (source !== path.join(oldRoot, 'storage') || !exists(source)) throw new Error('The client storage link is invalid.');
+    }
+    fs.mkdirSync(output, { recursive: true });
+    const stage = path.join(output, `.app-migration-${crypto.randomUUID()}`);
+    const backup = path.join(output, '.storage-before-app-migration');
+    if (exists(backup)) throw new Error('The app migration backup already exists.');
+    let moved = false, publishedStorage = false, publishedDiagnostics = false, linked = false;
+    try {
+        fs.mkdirSync(stage);
+        const stagedStorage = path.join(stage, 'storage'), stagedDiagnostics = path.join(stage, 'diagnostics');
+        if (exists(source)) { fs.cpSync(source, stagedStorage, { recursive: true }); verifyStorageCopy(source, stagedStorage); }
+        else fs.mkdirSync(stagedStorage);
+        const oldDiagnostics = path.join(oldRoot, 'diagnostics');
+        if (exists(oldDiagnostics)) { fs.cpSync(oldDiagnostics, stagedDiagnostics, { recursive: true }); verifyStorageCopy(oldDiagnostics, stagedDiagnostics); }
+        else fs.mkdirSync(stagedDiagnostics);
+        for (const entry of fs.readdirSync(stagedStorage, { withFileTypes: true })) {
+            if (!entry.isFile() || !/^ld_[a-f0-9]{20}_[evau]_[a-f0-9]{20}\.neustorage$/.test(entry.name)) continue;
+            fs.copyFileSync(path.join(stagedStorage, entry.name), path.join(stagedDiagnostics, entry.name.replace(/\.neustorage$/, '.json')), fs.constants.COPYFILE_EXCL);
+            fs.unlinkSync(path.join(stagedStorage, entry.name));
+        }
+        fs.renameSync(stagedStorage, storage); publishedStorage = true;
+        fs.renameSync(stagedDiagnostics, diagnostics); publishedDiagnostics = true;
+        if (exists(link)) { fs.renameSync(link, backup); moved = true; }
+        fs.symlinkSync(storage, link, 'dir'); linked = true;
+    } catch (error) {
+        if (linked) fs.unlinkSync(link);
+        if (moved) fs.renameSync(backup, link);
+        if (publishedDiagnostics) fs.rmSync(diagnostics, { recursive: true, force: true });
+        if (publishedStorage) fs.rmSync(storage, { recursive: true, force: true });
+        throw error;
+    } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+}
+
 /** Publish a verified copy before linking Neutralino's runtime storage to Documents. */
 function migrateDocumentsStorage(home, output, isRunning = legacyClientRunning) {
     const root = path.join(home, 'Documents', 'Entropia Flow');
@@ -116,4 +165,4 @@ function macRuntimeConfig(source) {
     };
 }
 
-module.exports = { runtimePath, legacyClientRunning, migrateRuntime, migrateDocumentsStorage, macRuntimeConfig };
+module.exports = { runtimePath, legacyClientRunning, migrateRuntime, migrateDocumentsStorage, migrateAppStorage, macRuntimeConfig };

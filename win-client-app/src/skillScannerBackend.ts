@@ -24,11 +24,13 @@ type ScannerPreflight = { waitMs?: number; intervalMs?: number; connectionDiagno
 /** Save failures that occur before the relay can write its own diagnostic. */
 export async function saveScannerPreflightFailure(stage: string, reason: string, connection?: ConnectionDiagnostic): Promise<string> {
     try {
-        const docs = (await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '');
+        const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+        const docs = (mac ? NL_PATH : await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '');
         if (!docs) throw new Error('Documents unavailable');
         const sep = docs.includes('\\') ? '\\' : '/';
         const fs = Neutralino.filesystem as any;
-        const base = `${docs}${sep}Entropia Flow`, diagnostics = `${base}${sep}diagnostics`, dir = `${diagnostics}${sep}skill-calibration`;
+        const base = mac ? docs : `${docs}${sep}Entropia Flow`;
+        const diagnostics = `${base}${sep}diagnostics`, dir = `${diagnostics}${sep}skill-calibration`;
         for (const path of [base, diagnostics, dir]) {
             try { await fs.createDirectory(path); }
             catch (error) { const stat = await fs.getStats(path).catch(() => null); if (!stat || stat.isDirectory !== true) throw error; }
