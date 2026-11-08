@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.6.1 | **Last modified:** 2026-11-08
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.7.0 | **Last modified:** 2026-11-08
 
 ## Layouts
 
@@ -53,7 +53,7 @@
 - When the overlay cannot connect, record the last connection step and a safe failure category without saving credentials. Show an actionable error and allow retry.
 - Save the captured game-window image, an annotated detection image on successful detection, OCR text and coordinates, detected header candidates, and the detection outcome and rejection reasons locally under the user's Documents folder. Generate the annotated image from the same detected regions used to validate the scan controls. Replace the previous diagnostic on the next diagnostic attempt.
 - Package the RapidOCR and Tesseract runtimes, dependencies, and models needed by the skill scanner for offline use. Report missing or failed runtime components clearly; do not download them during a scan.
-- Save a separate diagnostic for every scan, including its outcome, failing stage, page and row when known, and the relevant captured region and OCR text when a read fails. Include the page indicator image and OCR text when its read fails. Replace the previous scan diagnostic without overwriting calibration diagnostics.
+- Save a separate diagnostic for every scan with its outcome, failing stage, page, row, and relevant image and OCR text when known. Capture the game window after selecting a row and after clicking the extraction button; on failure, save the latest pair to show whether selection and panel changed. Replace the previous scan diagnostic without overwriting calibration diagnostics.
 - Show the saved location or an actionable save error in the Skill Scanner. Keep diagnostics local. A diagnostic save failure does not change scan safety or discard completed results.
 
 ## Results

@@ -82,10 +82,17 @@ func annotateSkillDetection(preview skillCalibrationPreview) (image.Image, error
 
 // Only fixed, application-owned diagnostic files are replaced; other user
 // documents are never removed. Every automatic detection records a diagnostic.
+func skillDiagnosticRoot(documents string) string {
+	if root := os.Getenv("ENTROPIA_FLOW_DIAGNOSTICS_DIR"); root != "" {
+		return root
+	}
+	return filepath.Join(documents, "Entropia Flow", "diagnostics")
+}
+
 func saveSkillDiagnostic(documents string, img image.Image, report skillDiagnostic) (string, error) {
 	skillDiagnosticMu.Lock()
 	defer skillDiagnosticMu.Unlock()
-	dir := filepath.Join(documents, "Entropia Flow", "diagnostics", "skill-calibration")
+	dir := filepath.Join(skillDiagnosticRoot(documents), "skill-calibration")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
@@ -185,27 +192,30 @@ func persistSkillDiagnostic(img image.Image, report skillDiagnostic) string {
 }
 
 type skillScanDiagnostic struct {
-	Outcome   string    `json:"outcome"`
-	Stage     string    `json:"stage,omitempty"`
-	Page      int       `json:"page,omitempty"`
-	Row       int       `json:"row,omitempty"`
-	Region    skillRect `json:"region,omitempty"`
-	OCR       string    `json:"ocr,omitempty"`
-	image     image.Image
-	processed image.Image
+	Outcome       string            `json:"outcome"`
+	Stage         string            `json:"stage,omitempty"`
+	Page          int               `json:"page,omitempty"`
+	Row           int               `json:"row,omitempty"`
+	Region        skillRect         `json:"region,omitempty"`
+	OCR           string            `json:"ocr,omitempty"`
+	CaptureErrors map[string]string `json:"captureErrors,omitempty"`
+	image         image.Image
+	processed     image.Image
+	afterRow      image.Image
+	afterExtract  image.Image
 }
 
 func saveSkillScanDiagnostic(documents string, img, processed image.Image, report skillScanDiagnostic) (string, error) {
 	skillDiagnosticMu.Lock()
 	defer skillDiagnosticMu.Unlock()
-	dir := filepath.Join(documents, "Entropia Flow", "diagnostics", "skill-scan")
+	dir := filepath.Join(skillDiagnosticRoot(documents), "skill-scan")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
 	for _, item := range []struct {
 		name string
 		img  image.Image
-	}{{"read.png", img}, {"ocr-input.png", processed}} {
+	}{{"read.png", img}, {"ocr-input.png", processed}, {"after-row.png", report.afterRow}, {"after-extract.png", report.afterExtract}} {
 		path := filepath.Join(dir, item.name)
 		if item.img == nil {
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

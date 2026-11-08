@@ -146,3 +146,50 @@ func TestScanDiagnosticKeepsCalibrationAndRecordsPageRead(t *testing.T) {
 		}
 	}
 }
+
+func TestScanDiagnosticSavesClickCapturesAndClearsOldImages(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := t.TempDir()
+	calibration, err := saveSkillDiagnostic(documents, nil, skillDiagnostic{Outcome: "calibrated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	panel := image.NewRGBA(image.Rect(0, 0, 5, 4))
+	report := skillScanDiagnostic{Outcome: "panel did not change", afterRow: row, afterExtract: panel}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	dir, err := saveSkillScanDiagnostic(documents, nil, nil, report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, size := range map[string]image.Point{"after-row.png": {4, 3}, "after-extract.png": {5, 4}} {
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(f)
+		f.Close()
+		if err != nil || img.Bounds().Size() != size {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	_, err = saveSkillScanDiagnostic(documents, nil, nil, skillScanDiagnostic{Outcome: "completed"})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"after-row.png", "after-extract.png"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("stale %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(calibration, "detection.json")); err != nil {
+		t.Fatal(err)
+	}
+}

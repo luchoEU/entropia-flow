@@ -89,6 +89,26 @@ func (s *skillVision) capture(ctx context.Context, r skillRect) (*image.RGBA, er
 	return img, nil
 }
 
+// Diagnostic screenshots are best effort and never authorize or initiate input.
+func (s *skillVision) captureClickDiagnostic(ctx context.Context, stage string) {
+	if s.diagnostic == nil {
+		return
+	}
+	img, err := s.capture(ctx, s.cal.Input.Window.Bounds)
+	if err != nil {
+		if s.diagnostic.CaptureErrors == nil {
+			s.diagnostic.CaptureErrors = make(map[string]string)
+		}
+		s.diagnostic.CaptureErrors[stage] = err.Error()
+		return
+	}
+	if stage == "after-row" {
+		s.diagnostic.afterRow = img
+	} else {
+		s.diagnostic.afterExtract = img
+	}
+}
+
 // OCR uses isolated temporary files so concurrent scans cannot overwrite the
 // ordinary Scanner's input or one another. Bright text is converted to black.
 func (s *skillVision) recognize(ctx context.Context, r skillRect, numeric bool) (string, error) {
@@ -553,16 +573,21 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		return "", fmt.Errorf("row points changed before selection")
 	}
 	skillProgress(ctx, "Selecting skill")
+	if s.diagnostic != nil {
+		s.diagnostic.afterRow, s.diagnostic.afterExtract, s.diagnostic.CaptureErrors = nil, nil, nil
+	}
 	if err = s.input.click(ctx, "row", row.Position); err != nil {
 		return "", err
 	}
 	if err = skillWait(ctx, 300*time.Millisecond); err != nil {
 		return "", err
 	}
+	s.captureClickDiagnostic(ctx, "after-row")
 	skillProgress(ctx, "Opening extraction panel")
 	if err = s.input.click(ctx, "extract", skillPoint{}); err != nil {
 		return "", err
 	}
+	s.captureClickDiagnostic(ctx, "after-extract")
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "extraction panel"
 		s.diagnostic.Row = i + 1
