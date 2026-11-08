@@ -29,6 +29,26 @@ describe('customization layout settings', () => {
         expect(conversationWindowData('target', undefined, undefined, 'copy').layoutId).toBe('copy');
         expect(definitionWindowData('target', undefined, undefined, undefined, 'def-copy').layoutId).toBe('def-copy');
     });
+    it('groups the three independently labelled layout selectors in one settings section', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const html = require('node:fs').readFileSync(require('node:path').join(import.meta.dir, '../resources/settings.html'), 'utf8');
+        const dom = new JSDOM(html);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const section = dom.window.document.querySelector('section[aria-labelledby="layoutSettingsTitle"]');
+        const selectors = [...section.querySelectorAll('select')].map((select: HTMLSelectElement) => select.id);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(selectors).toEqual(['chooserLayout', 'conversationLayout', 'definitionLayout']);
+        for (const id of selectors) expect(section.querySelector(`label[for="${id}"]`)).not.toBeNull();
+        expect(section.querySelectorAll('[role="status"]')).toHaveLength(3);
+        dom.window.close();
+    });
     it('presents the selector inline without a heading or idle paragraph', () => {
         // ============================================================================
         // ARRANGE

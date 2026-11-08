@@ -24,7 +24,8 @@ body {
 }
 
 /* ─── Section titles ──────────────────────────────────────────────────────── */
-label {
+label,
+.setting-title {
     display: block;
     font-size: 11px;
     font-weight: bold;
@@ -33,6 +34,9 @@ label {
     letter-spacing: 0.5px;
     margin-bottom: 10px;
 }
+
+.setting-title { margin: 0 0 14px; }
+.layout-setting + .layout-setting { margin-top: 14px; }
 
 /* ─── Body paragraphs inside a card ───────────────────────────────────────── */
 .setting p {

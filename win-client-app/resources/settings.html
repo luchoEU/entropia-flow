@@ -16,13 +16,24 @@
             <p class="info">Changing the mode restarts the client.</p>
             <p id="modeStatus" class="info" role="status" aria-live="polite"></p>
         </div>
-        <div class="setting">
-            <label for="chooserLayout">Layout chooser</label>
-            <select id="chooserLayout"><option value="">Built-in chooser</option></select>
-            <p id="chooserLayoutStatus" class="info" role="status"></p>
-        </div>
-        <div class="setting"><label for="conversationLayout">Customization chat</label><select id="conversationLayout" disabled></select><p id="conversationLayoutStatus" class="info" role="status"></p></div>
-        <div class="setting"><label for="definitionLayout">Layout Definition</label><select id="definitionLayout" disabled></select><p id="definitionLayoutStatus" class="info" role="status"></p></div>
+        <section class="setting" aria-labelledby="layoutSettingsTitle">
+            <h2 id="layoutSettingsTitle" class="setting-title">Layouts</h2>
+            <div class="layout-setting">
+                <label for="chooserLayout">Layout chooser</label>
+                <select id="chooserLayout"><option value="">Built-in chooser</option></select>
+                <p id="chooserLayoutStatus" class="info" role="status"></p>
+            </div>
+            <div class="layout-setting">
+                <label for="conversationLayout">Customization chat</label>
+                <select id="conversationLayout" disabled></select>
+                <p id="conversationLayoutStatus" class="info" role="status"></p>
+            </div>
+            <div class="layout-setting">
+                <label for="definitionLayout">Layout Definition</label>
+                <select id="definitionLayout" disabled></select>
+                <p id="definitionLayoutStatus" class="info" role="status"></p>
+            </div>
+        </section>
         <div class='setting' id="accountSettings" hidden>
             <label>Entropia account</label>
             <p id="accountStatus" role="status" aria-live="polite">Signed out</p>
