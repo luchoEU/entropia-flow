@@ -91,6 +91,20 @@ export async function switchRoleOverlays<T>(previous: string, next: string, grou
     await api.open(groups[next] ?? []);
 }
 
+/** Snapshot only outgoing windows that confirmed a save; ignore confirmed dead processes. */
+export async function snapshotRoleOverlays<T extends { restorePid?: string }>(chooserPid: string, api: {
+    read(): Promise<T[]>; save(pids: string[]): Promise<string[]>; isAlive(pid: string): Promise<boolean>; discard(row: T): Promise<void>;
+}): Promise<T[]> {
+    const initial = (await api.read()).filter(row => row.restorePid && row.restorePid !== chooserPid);
+    const pids = initial.map(row => row.restorePid!);
+    const timedOut = await api.save(pids);
+    const alive = await Promise.all(timedOut.map(pid => api.isAlive(pid)));
+    if (alive.some(Boolean)) throw new Error('Some overlays could not save their position. Please try again.');
+    await Promise.all(initial.filter(row => timedOut.includes(row.restorePid!)).map(row => api.discard(row)));
+    const included = new Set(pids.filter(pid => !timedOut.includes(pid)));
+    return (await api.read()).filter(row => !!row.restorePid && included.has(row.restorePid));
+}
+
 /** A clean shutdown is authoritative; interrupted sessions recover only recent records. */
 export function selectRestoredWindows<T extends RestorableOverlay>(records: T[], snapshot: OverlaySnapshot<T> | undefined, now: number): T[] {
     const valid = (windows: T[]) => windows.filter(item => item && typeof item.layoutId === 'string' && Number.isFinite(item.time));

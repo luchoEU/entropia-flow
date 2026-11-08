@@ -80,7 +80,8 @@ The chooser assigns each layout to one individual role. **All** shows every layo
 
 - Each role, including All, has its own overlay group. Selecting a role closes the previous group’s overlay windows and opens the selected group’s windows with their saved layouts, state, positions, and sizes. Keep the chooser open. All has its own group.
 - Opening or closing an overlay changes the active role's group. Remember the selected role and its groups across client restarts. Report failures to switch or restore overlays.
-- Test role switching closes rather than hides old windows, restores the selected group, preserves state and geometry, and keeps All independent across restarts.
+- Before switching roles, save the current state and geometry of each live outgoing overlay, excluding the chooser. Stale records for windows that are no longer open must not prevent a switch or be restored as part of the outgoing group. If a live overlay cannot save, retain the current role and its windows and report the failure rather than losing its latest state or geometry. Apply this behavior on macOS and Windows.
+- Test role switching closes rather than hides old windows, restores the selected group, preserves state and geometry, and keeps All independent across restarts. Cover stale records, unresponsive live overlays, the chooser, and multiple outgoing overlays on both desktop platforms.
 
 - Show the extension's existing role icons beside matching chooser role labels. Give Design a distinct design-related icon, and keep every label readable.
 - Give unselected role tabs a background visibly distinct from the selected tab, while retaining clear hover and keyboard-focus states. The selected role remains identifiable by more than color alone.

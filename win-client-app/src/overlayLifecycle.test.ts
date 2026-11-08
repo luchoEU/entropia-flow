@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { snapshotRoleOverlays, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 describe('overlay restoration', () => {
     it('keeps the previous committed snapshot when geometry publication fails', async () => {
@@ -182,6 +182,49 @@ describe('overlay restoration', () => {
         expect(timedOut).toEqual([]);
         expect(saved.sort()).toEqual(['11', '22']);
         expect(storage.size).toBe(0);
+    });
+    it('excludes stale records while saving each live outgoing overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = [{ restorePid: '1', x: 1 }, { restorePid: '2', x: 2 }, { restorePid: '3', x: 3 }, { restorePid: '4', x: 4 }];
+        let requested: string[] = [];
+        const discarded: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await snapshotRoleOverlays('1', {
+            read: async () => records,
+            save: async pids => { requested = pids; records[1].x = 20; return ['3']; },
+            isAlive: async pid => pid !== '3', discard: async row => { discarded.push(row.restorePid); },
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(requested).toEqual(['2', '3', '4']);
+        expect(discarded).toEqual(['3']);
+        expect(result).toEqual([{ restorePid: '2', x: 20 }, { restorePid: '4', x: 4 }]);
+    });
+    it('does not proceed when a live outgoing overlay fails to save', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const events: string[] = [];
+        const groups: Record<string, { restorePid: string }[]> = {};
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const operation = switchRoleOverlays('all', 'hunter', groups, {
+            snapshot: () => snapshotRoleOverlays('1', { read: async () => [{ restorePid: '2' }], save: async () => ['2'], isAlive: async () => true, discard: async () => { events.push('discard'); } }),
+            persist: async () => { events.push('persist'); }, close: async () => { events.push('close'); },
+            activate: async () => { events.push('activate'); }, open: async () => { events.push('open'); },
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(operation).rejects.toThrow('Some overlays could not save their position');
+        expect(events).toEqual([]);
+        expect(groups).toEqual({});
     });
     it('does not acknowledge an obsolete save request', async () => {
         // ============================================================================

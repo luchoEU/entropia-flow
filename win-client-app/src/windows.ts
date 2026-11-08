@@ -7,7 +7,7 @@ import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
-import { chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, snapshotRoleOverlays, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 const overlaySnapshotKey = 'overlay-session';
 const rememberedOverlayOperations = new SerializedOverlayCloses();
@@ -176,18 +176,33 @@ const roleStorage = {
     now: Date.now,
     sleep: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
 };
+async function overlayProcessAlive(pid: string): Promise<boolean> {
+    if (!/^[1-9]\d*$/.test(pid)) throw new Error('Invalid overlay process ID.');
+    const mac = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin';
+    const command = mac ? `/bin/ps -p ${pid} -o pid=`
+        : `powershell -NoProfile -NonInteractive -Command "if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { exit 0 } else { exit 3 }"`;
+    const result = await Neutralino.os.execCommand(command);
+    if (result.exitCode === 0) return true;
+    if (result.exitCode === (mac ? 1 : 3)) return false;
+    throw new Error('Could not check whether an overlay is still open.');
+}
 async function switchOverlayRole(role: string, chooserPid: number): Promise<void> {
     if (!/^[a-z0-9_-]{1,40}$/i.test(role) || !Number.isSafeInteger(chooserPid) || chooserPid <= 0) throw new Error('Invalid role request.');
     const previous = await roleStorage.read('overlay-active-role') || 'all';
     const groups = await readRoleGroups();
     await switchRoleOverlays(previous, role, groups, {
-        snapshot: async () => {
-            const records = await readOverlayRecords(await Neutralino.storage.getKeys()) as RoleWindow[];
-            const pids = records.map(r => r.restorePid).filter((pid): pid is string => !!pid && pid !== String(chooserPid));
-            const timedOut = await requestOverlaySaves(pids, crypto.randomUUID(), roleStorage);
-            if (timedOut.length) throw new Error('Some overlays could not save their position. Please try again.');
-            return (await readOverlayRecords(await Neutralino.storage.getKeys()) as RoleWindow[]).filter(r => r.restorePid !== String(chooserPid));
-        },
+        snapshot: () => snapshotRoleOverlays(String(chooserPid), {
+            read: async () => await readOverlayRecords(await Neutralino.storage.getKeys()) as RoleWindow[],
+            save: pids => requestOverlaySaves(pids, crypto.randomUUID(), roleStorage),
+            isAlive: overlayProcessAlive,
+            discard: async row => {
+                const key = interpolate(STORE_WINDOW, row.restorePid!);
+                const current = JSON.parse(await Neutralino.storage.getData(key)) as WindowData;
+                if (current.time !== row.time || current.overlayId !== row.overlayId) throw new Error('An overlay changed while switching roles. Please try again.');
+                await roleStorage.remove(key);
+                layoutClosed(Number(row.restorePid));
+            },
+        }),
         persist: () => Neutralino.storage.setData(roleGroupsKey, JSON.stringify(groups)),
         close: async rows => {
             const token = crypto.randomUUID();
