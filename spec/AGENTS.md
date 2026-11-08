@@ -17,6 +17,8 @@ Use the following structure when writing or updating a specification.
 
 Keep specifications brief and simple. Include only necessary information. State each requirement once; refer to its authoritative section instead of repeating it.
 
+Whenever you write or modify a specification, simplify the affected text before presenting it: use short, plain wording, remove unnecessary detail, and combine or remove repetition while preserving the complete intended behavior.
+
 Use tables and lists, not prose.
 
 - Keep `stream-layout.md` limited to behavior shared by layouts. Put information about particular layouts in their own specifications.

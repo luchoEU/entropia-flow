@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 5.8.0 | **Last modified:** 2026-11-07
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 5.8.1 | **Last modified:** 2026-11-07
 
 ## Layouts
 
@@ -14,6 +14,7 @@
 - Preserve the Skill Scanner panel's scroll position during calibration updates and redraws, subject to the available scroll range. User scrolling remains responsive as feedback changes.
 - The scanning rectangle expands and contracts with the space remaining in the resized viewport. OCR captures the rectangle's current bounds.
 - Scanner and Skill Scanner controls, including overlay minimize and close controls, respond to mouse clicks. Interacting with a control does not begin a window drag; the remaining drag area continues to move the overlay.
+- Minimize Skill Scanner to the same icon-sized square as other overlays. Restoring it returns to its previous size. When restored, dragging its non-interactive background moves the window; buttons and other controls remain clickable.
 
 ## Scan
 
@@ -53,7 +54,7 @@
 
 - Test scan sequencing, row traversal and deduplication, page limit, stop and error handling, OCR parsing, automatic CSV saving and save errors, and CSV escaping.
 - Test Scanner reflow at different viewport sizes, access to the scan controls, and capture bounds after resizing.
-- Test mouse interaction with Scanner controls and overlay minimize and close controls, and preserve dragging outside interactive controls.
+- Test Skill Scanner minimization, restored size, background dragging, control clicks, and overlay minimize and close controls.
 - Test detection stage ordering and feedback, elapsed time, one double-size OCR pass, failures, and cancellation.
 - Test automatic detection at different window sizes and scales, ambiguous and missing controls, independent verification and scan gating, diagnostic capture saving, and cancellation. Verify Stop appears only while detection or scanning is active. Run complete local detection against the saved Windows capture and its recorded OCR, verifying a missing Rank header, the column boundary, icon artifacts, unnamed first row position, subsequent page row positions, extraction controls, and protected Confirm area. Verify detection against the actual Windows game before considering it validated.
 - Test overlay hiding and restoration on success, failure, and cancellation; preserve overlays that were already hidden. Verify detection works without game focus, rejects a changed game window, and does not send input to another window.

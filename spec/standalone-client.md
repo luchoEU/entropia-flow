@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.7.5 | **Last modified:** 2026-11-07
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.7.6 | **Last modified:** 2026-11-07
 
 ## Purpose and scope
 
@@ -110,7 +110,7 @@ The chooser assigns each layout to one individual role. **All** shows every layo
 
 ### Presentation and behavior
 
-- **Dialogs:** Retain Windows-style About and update decisions. Settings and update progress use Windows-style presentation; progress uses system colors, Segoe UI, and the browser's platform progress control inside the existing Neutralino window. The update window identifies itself in its title bar and presents progress and status without repeating the title in its content. Size it compactly around the progress and status, without excess bottom space, while keeping status text readable. Other dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the OS picker.
+- **Dialogs:** Retain Windows-style About and update decisions. Settings and update progress use Windows-style presentation; progress uses system colors, Segoe UI, and the browser's platform progress control inside the existing Neutralino window. The update window identifies itself in its title bar and presents progress and status without repeating the title in its content. Keep the window compact and status text readable. After a failed update, its close button closes the progress window and leaves the main client running. Test sizing and closing after failure. Other dialogs use Neutralino layouts; shortcut results appear inline in Settings. File selection can use the OS picker.
 - **Feedback and accessibility:** Show loading or switching progress, actionable errors, and retry where appropriate. Disable unavailable actions during login, refresh, or mode switching and explain non-obvious reasons. Mark unavailable or stale inventory snapshots instead of presenting them as empty or current. Use existing Settings and overlay styles, labeled controls, keyboard navigation, and visible focus states.
 - **Standalone:** Use the client interface and layouts without a separate dashboard. Fresh installations include default layouts. Support transfer of individual layouts by export/import; automatic migration and a layout server are outside scope.
 - **Stream actions:** Operate on the active mode's data; provide clear feedback for unavailable or failed actions without implying success.

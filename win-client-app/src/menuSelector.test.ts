@@ -1148,3 +1148,41 @@ describe('management session notices', () => {
         expect(displayed).toBe('');
     });
 });
+
+it('removes scanner minimum-size styling while minimized and restores it afterward', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM('<div id="stream"><div class="loading"></div><style></style></div>', { pretendToBeVisual: true });
+    const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'SVGElement'] as const;
+    const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+    const oldFrame = globalThis.requestAnimationFrame, oldObserver = (globalThis as any).ResizeObserver;
+    for (const name of names) (globalThis as any)[name] = dom.window[name];
+    globalThis.requestAnimationFrame = () => 0;
+    (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+    Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return dom.window.document.querySelector('#stream > style')?.textContent?.includes('min-width: 300px') ? 300 : 0; } });
+    Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return dom.window.document.querySelector('#stream > style')?.textContent?.includes('min-height: 220px') ? 220 : 0; } });
+    try {
+        const { render } = await import('../../chrome-extension/src/stream/clientRender');
+        const scanner = { name: 'Skill Scanner', backgroundType: 0, resizeMode: 'reflow', htmlTemplate: '<div data-skill-scanner></div>', cssTemplate: '.layout-root { min-width: 300px; min-height: 220px; }' };
+        const empty = { name: 'Empty', backgroundType: 0 };
+        await (render as any)({ viewId: 'skill-minimize-test', data: {}, layout: scanner }, () => {}, 1, { width: 100, height: 50 });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const minimized = await (render as any)({ viewId: 'skill-minimize-test', data: {}, layout: empty }, () => {}, 1, { width: 28, height: 28 });
+        const minimizedStyle = dom.window.document.querySelector('#stream > style')?.textContent ?? '';
+        await (render as any)({ viewId: 'skill-minimize-test', data: {}, layout: scanner }, () => {}, 1, { width: 100, height: 50 });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(minimized).toEqual({ width: 28, height: 28 });
+        expect(minimizedStyle).not.toContain('min-width: 300px');
+        expect(dom.window.document.querySelector('#stream > style')?.textContent).toContain('min-width: 300px');
+    } finally {
+        for (const [name, value] of previous) (globalThis as any)[name] = value;
+        globalThis.requestAnimationFrame = oldFrame; (globalThis as any).ResizeObserver = oldObserver;
+        dom.window.close();
+    }
+});

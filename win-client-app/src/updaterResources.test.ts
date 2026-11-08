@@ -99,6 +99,37 @@ describe('resource update installation', () => {
         expect(message).not.toContain('secret');
     });
 
+    it('reports installer confirmation failure without shutting down the client', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const statuses: string[] = [];
+        let stopped = false;
+        let progressWindow: any;
+        (globalThis as any).NL_PATH = 'C:/Entropia Client';
+        (globalThis as any).Neutralino = {
+            storage: { getData: async () => '{"autoUpdateEnabled":false}', setData: async (_key: string, value: string) => { statuses.push(JSON.parse(value).status); } },
+            window: { create: async (_url: string, options: any) => { progressWindow = options; } },
+            os: { getEnv: async () => 'C:\\Temp', spawnProcess: async () => ({ id: 1 }), updateSpawnedProcess: async () => {}, showMessageBox: async () => 'OK' },
+            filesystem: { writeFile: async () => {}, readFile: async (path: string) => { if (path.endsWith('.status')) return 'DONE'; throw new Error('read failed'); }, remove: async () => {} },
+        };
+        const { Socket } = await import('./socket');
+        const originalExit = Socket.exit;
+        Socket.exit = async () => { stopped = true; };
+        const { Updater } = await import('./updater');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try { await expect(Updater.downloadAndInstallBinaryUpdate({ applicationId: 'test', version: 'new', resourcesURL: '', binaryVersion: '2', binaryURL: 'http://example.test/update.zip' })).rejects.toThrow('Could not confirm installation'); }
+        finally { Socket.exit = originalExit; }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stopped).toBe(false);
+        expect(statuses).toContain('Failed: Could not confirm installation');
+        expect(progressWindow).toMatchObject({ height: 116, minHeight: 116, exitProcessOnClose: false });
+    });
+
     it('signals the progress window to close only after the verified installer is ready', async () => {
         // ============================================================================
         // ARRANGE

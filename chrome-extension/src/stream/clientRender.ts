@@ -91,6 +91,13 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
                 } else {
                     streamElement.removeAttribute('style');
                 }
+                // Keep the layout stylesheet in sync without disturbing the background canvas.
+                // A minimized layout has no stylesheet; retaining the old one can keep
+                // its minimum dimensions active. Restore the style node when needed.
+                const wantsStyle = vNode.children?.some(child => typeof child === 'object' && child?.sel === 'style') ?? false;
+                const styles = Array.from(streamElement.children).filter(child => child.tagName === 'STYLE');
+                if (!wantsStyle) styles.forEach(style => style.remove());
+                else if (!styles.length) streamElement.insertBefore(document.createElement('style'), streamElement.children[1] ?? null);
                 if (vNode.children) {
                     for (let i = 0; i < streamElement.children.length && i < vNode.children.length; i++) {
                         const prior = preserveChildren && previousView === view && previousRoot === streamElement ? chooserChildren?.[i] : undefined;

@@ -41,3 +41,43 @@ describe('Windows update progress view', () => {
         dom.window.close();
     });
 });
+
+it('sizes the update window to its content and keeps a compact minimum', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { updateProgressHeight } = await import('./updateProgressView');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const compact = updateProgressHeight(160, 128, 80);
+    const wrapped = updateProgressHeight(116, 84, 112);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(compact).toBe(116);
+    expect(wrapped).toBe(144);
+});
+
+it('closes only the progress process on a native close event', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const events = new Map<string, () => void>();
+    let exits = 0;
+    (globalThis as any).Neutralino = { init: () => {}, events: { on: (name: string, listener: () => void) => events.set(name, listener) }, app: { exit: async () => { exits++; } } };
+    try {
+        await import('./updateProgress');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        events.get('windowClose')?.();
+        await Promise.resolve();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(events.has('windowClose')).toBe(true);
+        expect(exits).toBe(1);
+    } finally { (globalThis as any).Neutralino = previous; }
+});

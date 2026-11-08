@@ -85,8 +85,8 @@ async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise
         // Clear a previous completion signal before the new progress window starts polling.
         await safeProgress(0, 'Preparing...');
         await bounded(Neutralino.window.create('/update.html', withInspectorEnabled({
-            title: 'Entropia Flow Update', icon: '/resources/img/appIcon.png', width: 400, height: 160,
-            minWidth: 400, minHeight: 160, center: true, alwaysOnTop: true, hidden: false,
+            title: 'Entropia Flow Update', icon: '/resources/img/appIcon.png', width: 400, height: 116,
+            minWidth: 400, minHeight: 116, center: true, alwaysOnTop: true, hidden: false,
             exitProcessOnClose: false,
         } as any, clientSettings)), operationMs, 'Could not open update progress');
         const prepared = await prepareBinaryUpdate(manifest.binaryURL, safeProgress);

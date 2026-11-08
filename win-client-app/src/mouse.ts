@@ -17,7 +17,7 @@ import { keepWindowOnScreen, setOverlayDragging } from "./position";
 
 const HOVER_AREA_ID = 'entropia-flow-client-hover-area';
 const EDGE_MARGIN = 5;
-const INTERACTIVE_TARGET = '[data-click], [data-stream-action], [data-state-key], [data-skill-scanner], .entropia-flow-client-control, button, input, select, textarea, summary, a[href], [contenteditable="true"], [role="button"]';
+const INTERACTIVE_TARGET = '[data-click], [data-stream-action], [data-state-key], .entropia-flow-client-control, button, input, select, textarea, summary, a[href], [contenteditable="true"], [role="button"]';
 
 let _isDragging = false;
 let _capturedPointerId: number | null = null;
@@ -33,6 +33,17 @@ function isInEdgeMargin(e: PointerEvent): boolean {
         || e.clientY < EDGE_MARGIN
         || e.clientX > window.innerWidth - EDGE_MARGIN
         || e.clientY > window.innerHeight - EDGE_MARGIN;
+}
+
+// Native scrollbar gutters must remain usable even though the scanner's
+// non-interactive background is draggable.
+function isScannerScrollbar(e: PointerEvent, target: Element | null): boolean {
+    const panel = target?.closest?.<HTMLElement>('[data-skill-scanner]');
+    if (!panel) return false;
+    const bounds = panel.getBoundingClientRect();
+    const vertical = Math.max(0, panel.offsetWidth - panel.clientWidth);
+    const horizontal = Math.max(0, panel.offsetHeight - panel.clientHeight);
+    return (vertical > 0 && e.clientX >= bounds.right - vertical) || (horizontal > 0 && e.clientY >= bounds.bottom - horizontal);
 }
 
 // Neutralino's setDraggableRegion rejects if the element is already registered,
@@ -108,7 +119,7 @@ const Mouse = {
         hoverArea?.addEventListener('pointerdown', (e) => {
             if (e.button !== 0) return;
             const target = e.target as Element | null;
-            if (isInEdgeMargin(e) || target?.closest?.(INTERACTIVE_TARGET)) {
+            if (isInEdgeMargin(e) || target?.closest?.(INTERACTIVE_TARGET) || isScannerScrollbar(e, target)) {
                 e.stopImmediatePropagation();
                 return;
             }
