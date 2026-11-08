@@ -1,7 +1,32 @@
 import { describe, expect, it } from 'bun:test';
-import { dispatchMacMenuCommand, menuAvailability, routeNativeQuit, selectWindowMessages, startMacMenuAfterReady, validMenuSession, validOverviewRequest } from './macMenu';
+import { dispatchMacMenuCommand, menuAvailability, routeNativeQuit, selectWindowMessages, singleNativeClose, startMacMenuAfterReady, validMenuSession, validOverviewRequest } from './macMenu';
 
 describe('Mac menu state', () => {
+    it('coalesces repeated native close requests while cleanup is running and permits retry', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let calls = 0;
+        let finish = () => {};
+        const close = singleNativeClose(() => { calls++; return new Promise<void>(resolve => { finish = resolve; }); });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = close();
+        const second = close();
+        await Promise.resolve();
+        finish();
+        await Promise.all([first, second]);
+        const retry = close();
+        await Promise.resolve();
+        finish();
+        await retry;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first).toBe(second);
+        expect(calls).toBe(2);
+    });
     it('routes native quit to client shutdown or independent window cleanup', async () => {
         // ============================================================================
         // ARRANGE

@@ -18,6 +18,30 @@ function runShutdownHarness(legacy) {
 }
 
 describe.skipIf(process.platform !== 'darwin')('Mac native shutdown', () => {
+    for (const legacy of [true, false]) it(legacy ? 'reproduces the main-queue close trap' : 'routes native close requests before the unsafe delegate callback', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-close-test-'));
+        const source = path.join(root, 'main.m');
+        const executable = path.join(root, 'close-test');
+        fs.writeFileSync(source, `#import <AppKit/AppKit.h>\n#import <WebKit/WebKit.h>\n#include <unistd.h>\nstatic int calls;\n@interface TestView : WKWebView @end\n@implementation TestView\n- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))handler { if ([script containsString:@"__flowNativeQuit"]) calls++; }\n@end\n@interface TestDelegate : NSObject <NSWindowDelegate> @end\n@implementation TestDelegate\n- (BOOL)windowShouldClose:(id)sender { dispatch_sync(dispatch_get_main_queue(), ^{}); return YES; }\n@end\nint main(void) { @autoreleasepool { [NSApplication sharedApplication]; NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,100,100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO]; window.contentView = [[TestView alloc] initWithFrame:NSMakeRect(0,0,100,100)]; TestDelegate *delegate = [TestDelegate new]; window.delegate = delegate; BOOL a = [window.delegate windowShouldClose:window]; BOOL b = [window.delegate windowShouldClose:window]; _exit(!a && !b && calls == 2 ? 0 : 4); } }\n`);
+        try {
+            const args = ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', source];
+            if (!legacy) args.push(path.join(__dirname, 'mac-menu.m'));
+            const compile = spawnSync('clang', [...args, '-o', executable], { encoding: 'utf8' });
+            expect(compile.status).toBe(0);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = spawnSync(executable, [], { timeout: 20000 });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            if (legacy) expect(result.signal).toBe('SIGTRAP');
+            else expect(result.status).toBe(0);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }, 30000);
     it('routes native termination to the web view without running process finalizers', () => {
         // ============================================================================
         // ARRANGE

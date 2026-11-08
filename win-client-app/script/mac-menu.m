@@ -3,11 +3,46 @@
 #include <signal.h>
 #include <unistd.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 static WKWebView *findWebView(NSView *view) {
     if ([view isKindOfClass:[WKWebView class]]) return (WKWebView *)view;
     for (NSView *child in view.subviews) { WKWebView *found = findWebView(child); if (found) return found; }
     return nil;
+}
+
+// Neutralino's close delegate synchronously dispatches to the main queue even
+// when AppKit invokes it there. Route close requests to the existing cleanup.
+static BOOL flowWindowShouldClose(id delegate, SEL selector, id sender) {
+    if ([sender isKindOfClass:[NSWindow class]]) {
+        WKWebView *view = findWebView([(NSWindow *)sender contentView]);
+        if (view) {
+            [view evaluateJavaScript:@"window.__flowNativeQuit && window.__flowNativeQuit()" completionHandler:^(id result, NSError *error) { if (error) NSBeep(); }];
+            return NO;
+        }
+    }
+    struct objc_super parent = { delegate, class_getSuperclass(object_getClass(delegate)) };
+    return ((BOOL (*)(struct objc_super *, SEL, id))objc_msgSendSuper)(&parent, selector, sender);
+}
+
+static void (*originalSetDelegate)(id, SEL, id);
+static void flowSetDelegate(id window, SEL selector, id delegate) {
+    if (delegate && [delegate respondsToSelector:@selector(windowShouldClose:)]) {
+        Class base = object_getClass(delegate);
+        if ([NSStringFromClass(base) hasPrefix:@"FlowClose_"]) { originalSetDelegate(window, selector, delegate); return; }
+        NSString *name = [@"FlowClose_" stringByAppendingString:NSStringFromClass(base)];
+        Class subclass = NSClassFromString(name);
+        if (!subclass) {
+            subclass = objc_allocateClassPair(base, name.UTF8String, 0);
+            if (subclass) {
+                Method method = class_getInstanceMethod(base, @selector(windowShouldClose:));
+                class_addMethod(subclass, @selector(windowShouldClose:), (IMP)flowWindowShouldClose, method_getTypeEncoding(method));
+                objc_registerClassPair(subclass);
+            }
+        }
+        if (subclass) object_setClass(delegate, subclass);
+    }
+    originalSetDelegate(window, selector, delegate);
 }
 
 @interface FlowMenu : NSObject
@@ -78,6 +113,8 @@ static void flowTerminate(id app, SEL selector, id sender) {
 }
 
 __attribute__((constructor)) static void flowMenuStart(void) {
+    Method setDelegate = class_getInstanceMethod([NSWindow class], @selector(setDelegate:));
+    originalSetDelegate = (void (*)(id, SEL, id))method_setImplementation(setDelegate, (IMP)flowSetDelegate);
     // Shared client cleanup finishes before SIGUSR1. Neutralino's process
     // finalizer drains an invalid tray pool, so bypass finalizers on exit.
     signal(SIGUSR1, SIG_IGN);
