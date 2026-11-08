@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.6.0 | **Last modified:** 2026-11-08
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.6.1 | **Last modified:** 2026-11-08
 
 ## Layouts
 
@@ -32,7 +32,7 @@
 - Read points using RapidOCR and verify uncertain values. Stop and save the image and candidate readings when evidence is inconclusive. Test against saved single-digit and decimal captures.
 - Read the page indicator from its captured image without discarding dim colored text. If the first OCR read fails, retry with contrast-preserving preprocessing; accept only an unambiguous page and total, and stop if the result remains unclear.
 - During scanning, process every calibrated row position on every page. If the name is genuinely absent after checking the name area, do not export that unnamed entry, even if it displays points; do not remove or shift its position. Stop with an actionable error when a name or points value cannot be read reliably rather than silently treating an unreadable named skill as empty.
-- Detect extraction digits when their colors differ, including light-colored and green digits in the same value. Use digit positions and aligned arrows to resolve the controls even when OCR splits a glyph, adds punctuation, or misreads the value; reject ambiguous matches.
+- Detect light and green extraction digits using their positions and aligned arrows. Treat overlapping OCR readings of one value as one candidate; reject distinct or ambiguous candidates.
 - Save the captured game-window image and an annotated image showing the detected regions and control labels to the diagnostics folder rather than displaying either image in the layout. Show detection status and saved paths. After verification succeeds, enable Start scan without a confirmation checkbox; start only when the user clicks it. Require a new detection when the game window no longer matches. Never click Confirm during detection or scanning.
 - Before enabling a scan, cross-check the grid, rows, navigation and extraction controls against the capture. Verify click targets are in the right places and outside the protected Confirm area. If checks disagree or a control is unclear, report the problem and do not allow scanning. Verification sends no game input.
 - When detection is ambiguous or incomplete, identify the affected controls and do not permit a scan. Keep the existing input guards and screen-state checks active. Manual calibration is not offered.

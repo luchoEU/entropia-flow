@@ -75,7 +75,9 @@ func TestDetectSkillPanelRejectsMissingAndAmbiguousControls(t *testing.T) {
 	// ============================================================================
 	// ACT
 	// ============================================================================
-	_, ambiguous := detectSkillPanel(img, origin, append(lines, lines[0]), anchors)
+	draw.Draw(img, image.Rect(715, 510, 722, 524), img, image.Pt(615, 510), draw.Src)
+	draw.Draw(img, image.Rect(713, 490, 724, 496), img, image.Pt(613, 490), draw.Src)
+	_, ambiguous := detectSkillPanel(img, origin, append(lines, skillOCRLine{text: "1", bounds: skillRect{715, 510, 722, 524}}), anchors)
 	draw.Draw(img, image.Rect(640, 485, 665, 500), image.NewUniform(color.Black), image.Point{}, draw.Src)
 	_, missing := detectSkillPanel(img, origin, lines, anchors)
 	// ============================================================================
@@ -86,6 +88,24 @@ func TestDetectSkillPanelRejectsMissingAndAmbiguousControls(t *testing.T) {
 	}
 	if missing == nil || !strings.Contains(missing.Error(), "increment arrows") {
 		t.Fatalf("expected missing arrow error, got %v", missing)
+	}
+}
+
+func TestDetectSkillPanelOverlappingOCRReadings(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, lines, anchors := panelFixture(1, skillPoint{})
+	lines = append(lines, skillOCRLine{text: "1", bounds: skillRect{615, 510, 622, 524}}, skillOCRLine{text: "6", bounds: skillRect{648, 510, 655, 524}})
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result, err := detectSkillPanel(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || result.Increment.X != 618 {
+		t.Fatalf("overlapping OCR detection failed: %+v %v", result, err)
 	}
 }
 

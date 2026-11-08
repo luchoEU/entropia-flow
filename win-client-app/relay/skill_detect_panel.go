@@ -232,6 +232,22 @@ func detectSkillPanel(img image.Image, origin skillPoint, lines []skillOCRLine, 
 			values = append(values, line)
 		}
 	}
+	// OCR engines can report individual digits and the entire value as
+	// overlapping regions. Merge only intersecting regions; separate controls
+	// remain separate candidates and are rejected below.
+	for i := 0; i < len(values); i++ {
+		for j := i + 1; j < len(values); {
+			a, b := values[i].bounds, values[j].bounds
+			if a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom {
+				values[i].bounds = skillRect{min(a.Left, b.Left), min(a.Top, b.Top), max(a.Right, b.Right), max(a.Bottom, b.Bottom)}
+				values = append(values[:j], values[j+1:]...)
+				// The expanded region may overlap an earlier non-matching candidate.
+				j = i + 1
+			} else {
+				j++
+			}
+		}
+	}
 	if len(values) != 1 {
 		return skillPanelDetection{}, fmt.Errorf("could not uniquely identify the extraction value")
 	}
