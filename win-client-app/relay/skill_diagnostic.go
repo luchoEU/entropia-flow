@@ -27,6 +27,7 @@ type skillDiagnostic struct {
 	OCRScale int
 	Lines    []skillOCRLine
 	Outcome  string
+	Fallback string
 	Preview  *skillCalibrationPreview
 }
 
@@ -157,7 +158,8 @@ func saveSkillDiagnostic(documents string, img image.Image, report skillDiagnost
 		OCRScale         int         `json:"ocrScale"`
 		OCRLines         []line      `json:"ocrLines"`
 		HeaderCandidates []candidate `json:"headerCandidates"`
-	}{report.Window, report.Outcome, report.OCRScale, lines, candidates}, "", "  ")
+		Fallback         string      `json:"fallback,omitempty"`
+	}{report.Window, report.Outcome, report.OCRScale, lines, candidates, report.Fallback}, "", "  ")
 	if err != nil {
 		return "", err
 	}

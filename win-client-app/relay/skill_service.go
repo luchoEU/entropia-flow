@@ -41,6 +41,7 @@ type skillRun struct {
 	err        string
 	diagnostic string
 	heartbeat  time.Time
+	resume     chan struct{}
 }
 
 type skillService struct {
@@ -263,7 +264,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			return
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		run := &skillRun{owner: owner, ctx: ctx, cancel: cancel, state: "running", rows: []skillScanResult{}, heartbeat: time.Now()}
+		run := &skillRun{owner: owner, ctx: ctx, cancel: cancel, state: "running", rows: []skillScanResult{}, heartbeat: time.Now(), resume: make(chan struct{}, 1)}
 		s.runs[request.ScanID] = run
 		s.active = run
 		s.mu.Unlock()
@@ -281,6 +282,18 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		result := map[string]interface{}{"state": run.state, "page": run.page, "rows": append([]skillScanResult{}, run.rows...), "error": run.err, "diagnostic": run.diagnostic}
 		s.mu.Unlock()
 		skillRespond(owner, request.RequestID, result, nil)
+	case "continue":
+		s.mu.Lock()
+		run := s.runs[request.ScanID]
+		if run == nil || run.owner != owner || run.state != "paused" || run.ctx.Err() != nil {
+			s.mu.Unlock()
+			skillRespond(owner, request.RequestID, nil, fmt.Errorf("scan is not paused or is unavailable"))
+			return
+		}
+		run.state = "resuming"
+		run.resume <- struct{}{}
+		s.mu.Unlock()
+		skillRespond(owner, request.RequestID, map[string]interface{}{"scanId": request.ScanID}, nil)
 	case "cancel":
 		s.mu.Lock()
 		run := s.runs[request.ScanID]
@@ -323,7 +336,22 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 	vision.diagnostic = report
 	err := skillWait(run.ctx, delay)
 	if err == nil {
-		err = traverseSkills(run.ctx, vision, func(row skillScanResult) { s.mu.Lock(); run.rows = append(run.rows, row); s.mu.Unlock() }, func(page int) { report.Page = page; s.mu.Lock(); run.page = page; s.mu.Unlock() })
+		screen := &resumableSkillScreen{screen: vision, rearm: vision.input.rearm,
+			pause: func(ctx context.Context) error {
+				s.mu.Lock()
+				run.state = "paused"
+				run.err = "Pointer moved. Continue when ready."
+				s.mu.Unlock()
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-run.resume:
+					return ctx.Err()
+				}
+			},
+			resumed: func() { s.mu.Lock(); run.state = "running"; run.err = ""; s.mu.Unlock() },
+		}
+		err = traverseSkills(run.ctx, screen, func(row skillScanResult) { s.mu.Lock(); run.rows = append(run.rows, row); s.mu.Unlock() }, func(page int) { report.Page = page; s.mu.Lock(); run.page = page; s.mu.Unlock() })
 	}
 	close(done)
 	if err != nil {

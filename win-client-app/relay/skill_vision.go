@@ -141,7 +141,29 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 	}
 	value, err := skillPointsConsensus(readings)
 	if err != nil {
-		return "", fmt.Errorf("%w: %s", err, strings.Join(readings, " | "))
+		if checkErr := s.input.check(ctx); checkErr != nil {
+			return "", checkErr
+		}
+		fallback, fallbackErr := tesseractSkillText(ctx, img, true)
+		if s.diagnostic != nil {
+			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", strings.Join(readings, " | "), fallback)
+		}
+		if fallbackErr != nil {
+			return "", fallbackErr
+		}
+		if checkErr := s.input.check(ctx); checkErr != nil {
+			return "", checkErr
+		}
+		if !skillPointsPattern.MatchString(fallback) {
+			return "", fmt.Errorf("unreadable skill points from both OCR engines")
+		}
+		fallback = strings.ReplaceAll(fallback, ",", "")
+		for _, reading := range readings {
+			if skillPointsPattern.MatchString(reading) && strings.ReplaceAll(reading, ",", "") != fallback {
+				return "", fmt.Errorf("skill points OCR readings disagree: %s | Tesseract: %s", strings.Join(readings, " | "), fallback)
+			}
+		}
+		return fallback, nil
 	}
 	return value, nil
 }
@@ -150,7 +172,10 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 func recognizeSkillImage(ctx context.Context, img image.Image, numeric bool) (string, error) {
 	lines, output, err := runRapidSkillOCR(ctx, prepareRapidSkillCrop(img))
 	if err != nil {
-		return "", err
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return acceptSkillFallback(ctx, img, numeric, "", tesseractSkillText)
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].bounds.Left < lines[j].bounds.Left })
 	var result []string
@@ -162,7 +187,14 @@ func recognizeSkillImage(ctx context.Context, img image.Image, numeric bool) (st
 		text = strings.Join(strings.Fields(text), "")
 	}
 	if numeric && text != "" && !rapidSkillNumericConfidence(output) {
-		return text, fmt.Errorf("uncertain numeric OCR")
+		value, err := acceptSkillFallback(ctx, img, numeric, text, tesseractSkillText)
+		if err != nil {
+			return text, err
+		}
+		return value, nil
+	}
+	if text == "" && !skillNameAreaIsBlank(img) {
+		return acceptSkillFallback(ctx, img, numeric, "", tesseractSkillText)
 	}
 	return text, nil
 }
@@ -266,9 +298,45 @@ func (s *skillVision) page(ctx context.Context) (int, error) {
 	if s.diagnostic != nil {
 		s.diagnostic.image = img
 	}
-	return readSkillPage(ctx, img, func(ctx context.Context, input image.Image) (string, error) {
-		return s.recognizeCaptured(ctx, input, true)
+	var readings []string
+	page, readErr := readSkillPage(ctx, img, func(ctx context.Context, input image.Image) (string, error) {
+		text, err := s.recognizeCaptured(ctx, input, true)
+		readings = append(readings, text)
+		return text, err
 	})
+	if readErr == nil {
+		return page, nil
+	}
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	if strings.Contains(readErr.Error(), "OCR readings disagree") {
+		return 0, readErr
+	}
+	if err := s.input.check(ctx); err != nil {
+		return 0, err
+	}
+	fallback, err := tesseractSkillText(ctx, img, true)
+	if s.diagnostic != nil {
+		s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", strings.Join(readings, " | "), fallback)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if err := s.input.check(ctx); err != nil {
+		return 0, err
+	}
+	var result int
+	for _, reading := range readings {
+		result, err = acceptSkillPageFallback(reading, fallback)
+		if err != nil {
+			return 0, err
+		}
+	}
+	if len(readings) == 0 {
+		return acceptSkillPageFallback("", fallback)
+	}
+	return result, nil
 }
 
 // The thumb is calibrated from its solid center color. A single contiguous
@@ -359,7 +427,23 @@ func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
 			}
 			name, err = resolveSkillName(name)
 			if err != nil {
-				return skillViewport{}, fmt.Errorf("row %d: %w", i+1, err)
+				if err := s.input.check(ctx); err != nil {
+					return skillViewport{}, err
+				}
+				fallback, fallbackErr := tesseractSkillText(ctx, nameImage, false)
+				if fallbackErr != nil {
+					return skillViewport{}, fallbackErr
+				}
+				if err := s.input.check(ctx); err != nil {
+					return skillViewport{}, err
+				}
+				if s.diagnostic != nil {
+					s.diagnostic.OCR += " | Tesseract: " + fallback
+				}
+				name, err = resolveSkillName(fallback)
+				if err != nil {
+					return skillViewport{}, fmt.Errorf("row %d: %w", i+1, err)
+				}
 			}
 		}
 		if s.diagnostic != nil {
@@ -469,7 +553,32 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		s.diagnostic.Stage = "extraction panel"
 		s.diagnostic.Row = i + 1
 	}
-	err = waitSkillPanel(ctx, row.Name, 5*time.Second, 200*time.Millisecond, func(waitCtx context.Context) (string, error) { return s.recognize(waitCtx, s.cal.PanelTitle, false) })
+	err = waitSkillPanel(ctx, row.Name, 5*time.Second, 200*time.Millisecond, func(waitCtx context.Context) (string, error) {
+		title, err := s.recognize(waitCtx, s.cal.PanelTitle, false)
+		if err != nil || skillTitleMatches(title, row.Name) {
+			return title, err
+		}
+		img, err := s.capture(waitCtx, s.cal.PanelTitle)
+		if err != nil {
+			return "", err
+		}
+		fallback, err := tesseractSkillText(waitCtx, img, false)
+		if err != nil {
+			return "", err
+		}
+		if err := s.input.check(waitCtx); err != nil {
+			return "", err
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", title, fallback)
+		}
+		if first, firstErr := skillTitleName(title); firstErr == nil {
+			if second, secondErr := skillTitleName(fallback); secondErr == nil && first != second {
+				return "", fmt.Errorf("extraction panel OCR readings disagree")
+			}
+		}
+		return fallback, nil
+	})
 	if err != nil {
 		return "", err
 	}
@@ -506,27 +615,53 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		return "", err
 	}
 	if a != b || !skillMaximumPattern.MatchString(a) {
-		return "", fmt.Errorf("could not reliably read maximum")
+		img, captureErr := s.capture(ctx, s.cal.Maximum)
+		if captureErr != nil {
+			return "", captureErr
+		}
+		fallback, fallbackErr := tesseractSkillText(ctx, img, true)
+		if s.diagnostic != nil {
+			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | %s | Tesseract: %s", a, b, fallback)
+		}
+		if fallbackErr != nil {
+			return "", fallbackErr
+		}
+		if err := s.input.check(ctx); err != nil {
+			return "", err
+		}
+		if !skillMaximumPattern.MatchString(fallback) {
+			return "", fmt.Errorf("could not reliably read maximum")
+		}
+		for _, prior := range []string{a, b} {
+			if skillMaximumPattern.MatchString(prior) && prior != fallback {
+				return "", fmt.Errorf("maximum OCR readings disagree: %s | %s | Tesseract: %s", a, b, fallback)
+			}
+		}
+		return fallback, nil
 	}
 	return a, nil
+}
+
+func skillTitleName(title string) (string, error) {
+	title = strings.ToLower(strings.Join(strings.Fields(title), " "))
+	compact := normalizeSkillName(title)
+	if start := strings.Index(compact, "selecttheamountof"); start >= 0 {
+		value := compact[start+len("selecttheamountof"):]
+		if end := strings.Index(value, "skill"); end > 0 {
+			return resolveSkillName(value[:end])
+		}
+	}
+	if match := regexp.MustCompile(`\bof\s+(.+?)\s+sk[i1l]`).FindStringSubmatch(title); len(match) == 2 {
+		return resolveSkillName(match[1])
+	}
+	return "", fmt.Errorf("could not identify extraction panel skill")
 }
 
 func skillTitleMatches(title, name string) bool {
 	title = strings.ToLower(strings.Join(strings.Fields(title), " "))
 	name = strings.ToLower(strings.Join(strings.Fields(name), " "))
-	compact := normalizeSkillName(title)
-	if start := strings.Index(compact, "selecttheamountof"); start >= 0 {
-		value := compact[start+len("selecttheamountof"):]
-		if end := strings.Index(value, "skill"); end > 0 {
-			if canonical, err := resolveSkillName(value[:end]); err == nil && strings.EqualFold(canonical, name) {
-				return true
-			}
-		}
-	}
-	if match := regexp.MustCompile(`\bof\s+(.+?)\s+sk[i1l]`).FindStringSubmatch(title); len(match) == 2 {
-		if canonical, err := resolveSkillName(match[1]); err == nil && strings.EqualFold(canonical, name) {
-			return true
-		}
+	if canonical, err := skillTitleName(title); err == nil && strings.EqualFold(canonical, name) {
+		return true
 	}
 	const prefix = "select the amount of "
 	index := strings.Index(title, prefix)

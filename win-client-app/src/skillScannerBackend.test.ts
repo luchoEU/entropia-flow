@@ -1,6 +1,7 @@
 import { expect, it } from 'bun:test';
 import { WindowsSkillScannerBackend, saveScannerPreflightFailure, waitForScannerOverlayId } from './skillScannerBackend';
 import type { SkillScannerChannel } from './skillScannerChannel';
+import type { SkillScanRow } from './skillScan';
 
 const regionLabels = ['Grid', 'Skill name', 'Points', 'Page indicator', 'Scrollbar', 'Scroll point', 'Next page', 'Extract button', 'Panel title', 'Increment arrow', 'Maximum value', 'Confirm protected area'];
 
@@ -224,4 +225,34 @@ it('stops waiting for an overlay identity when detection is cancelled', async ()
     // ASSERT
     // ==========================================================================
     await expect(waiting).rejects.toBeDefined();
+});
+
+it('continues a paused relay scan without starting a new scan or duplicating rows', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [], rows: SkillScanRow[] = [], states: string[] = [];
+    let continued = false, notifyPaused!: () => void;
+    const paused = new Promise<void>(resolve => { notifyPaused = resolve; });
+    const row = { name: 'Aim', points: '1', maximum: '2', page: 1 };
+    const channel = { request: async (action: string, data: any) => {
+        actions.push(`${action}:${data.scanId}`);
+        if (action === 'start') return { scanId: 'scan-1' };
+        if (action === 'continue') { continued = true; return { scanId: 'scan-1' }; }
+        return { state: continued ? 'completed' : 'paused', page: 1, rows: [row] };
+    }, close: () => {} } as unknown as SkillScannerChannel;
+    const backend = new WindowsSkillScannerBackend(() => channel, () => 'scan-1');
+    (backend as any).channel = channel; (backend as any).calibration = {};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const scan = backend.scan(new AbortController().signal, value => rows.push(value), () => {}, undefined, value => { states.push(value); if (value === 'paused') notifyPaused(); });
+    await paused; await backend.resume(); await scan;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(states).toContain('paused'); expect(rows).toEqual([row]);
+    expect(actions.filter(action => action === 'start:scan-1')).toHaveLength(1);
+    expect(actions).toContain('continue:scan-1');
+    await expect(backend.resume()).rejects.toThrow('No scan is paused');
 });

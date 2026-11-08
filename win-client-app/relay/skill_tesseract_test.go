@@ -1,0 +1,151 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"image"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSkillPageFallbackDoesNotGuess(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	partial := []skillOCRLine{{"Skill Name", skillRect{10, 100, 80, 110}}, {"Points ↓", skillRect{400, 100, 450, 110}}, {"/14", skillRect{400, 60, 430, 70}}}
+	calls := 0
+	fallback := func(context.Context) ([]skillOCRLine, error) {
+		calls++
+		return []skillOCRLine{{"1/14", skillRect{390, 60, 430, 70}}}, nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lines, err := completeSkillPage(context.Background(), partial, fallback)
+	conflict := append([]skillOCRLine(nil), partial...)
+	conflict[2].text = "/13"
+	_, conflictErr := completeSkillPage(context.Background(), conflict, fallback)
+	full := append([]skillOCRLine(nil), partial...)
+	full[2].text = "2/14"
+	before := calls
+	same, sameErr := completeSkillPage(context.Background(), full, fallback)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(lines) != 4 || lines[3].text != "1/14" || conflictErr == nil || sameErr != nil || len(same) != 3 || calls != before {
+		t.Fatalf("lines=%+v err=%v conflict=%v calls=%d/%d", lines, err, conflictErr, before, calls)
+	}
+}
+
+func TestTesseractReadsSavedPage(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skip("Tesseract unavailable")
+	}
+	f, err := os.Open(filepath.Join("testdata", "skill-page-one.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, err := tesseractSkillText(context.Background(), img, true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || value != "1/14" {
+		t.Fatalf("value=%q error=%v", value, err)
+	}
+}
+
+func TestFallbackReadRejectsDisagreementAndCancellation(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 10, 10))
+	calls := 0
+	fallback := func(context.Context, image.Image, bool) (string, error) { calls++; return "95.19", nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := acceptSkillFallback(context.Background(), img, true, "", fallback)
+	_, conflict := acceptSkillFallback(context.Background(), img, true, "93.19", fallback)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	before := calls
+	_, cancelErr := acceptSkillFallback(ctx, img, true, "", fallback)
+	page, pageErr := acceptSkillFallback(context.Background(), img, true, "/14", func(context.Context, image.Image, bool) (string, error) { return "1/14", nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || got != "95.19" || conflict == nil || !errors.Is(cancelErr, context.Canceled) || calls != before || pageErr != nil || page != "1/14" {
+		t.Fatalf("got=%q err=%v conflict=%v canceled=%v", got, err, conflict, cancelErr)
+	}
+}
+
+func TestPageFallbackRequiresAgreement(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	partial, fallback := "/14", "1/14"
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	page, err := acceptSkillPageFallback(partial, fallback)
+	_, conflict := acceptSkillPageFallback("/13", fallback)
+	_, missing := acceptSkillPageFallback(partial, "/14")
+	_, wrongPage := acceptSkillPageFallback("2/14", fallback)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || page != 1 || conflict == nil || missing == nil || wrongPage == nil {
+		t.Fatalf("page=%d err=%v conflict=%v missing=%v wrong=%v", page, err, conflict, missing, wrongPage)
+	}
+}
+
+func TestFullDetectionWithSavedFallbackCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_FALLBACK_REFERENCE")
+	if path == "" {
+		t.Skip("saved fallback capture not supplied")
+	}
+	requireRapidOCR(t)
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skip("Tesseract unavailable")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{111, 52, 111 + img.Bounds().Dx(), 52 + img.Bounds().Dy()}}
+	report := &skillDiagnostic{}
+	ctx := context.WithValue(context.Background(), skillDiagnosticKey{}, report)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cal, _, err := detectAutomaticSkillCalibration(ctx, img, window, &fakeSkillMouse{window: window})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !strings.Contains(report.Fallback, "page indicator") || !strings.Contains(report.Fallback, "extraction value") || !cal.PageIndicator.contains(skillPoint{X: 1005, Y: 193}) || cal.Input.Increment.X < 1195 || cal.Input.Increment.X > 1208 {
+		t.Fatalf("cal=%+v fallback=%q err=%v", cal, report.Fallback, err)
+	}
+}

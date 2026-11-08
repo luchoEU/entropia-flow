@@ -192,7 +192,7 @@ describe('client platform adapters', () => {
         // ============================================================================
         const commands: string[] = [];
         const process: ProcessAPI = { exec: async command => { commands.push(command); return { stdOut: '', exitCode: 0 }; }, spawn: async () => { throw new Error('unexpected'); }, terminate: async () => {} };
-        const platform = new WindowsRelayPlatform(process);
+        const platform = new WindowsRelayPlatform(process, () => "C:/Users/Chris O'Brien/Entropia Flow");
         // ============================================================================
         // ACT
         // ============================================================================
@@ -202,6 +202,32 @@ describe('client platform adapters', () => {
         // ============================================================================
         expect(commands[0]).toContain('tasklist');
         expect(commands[1]).toContain('powershell');
+        expect(commands[1]).toContain("C:\\Users\\Chris O''Brien\\Entropia Flow\\relay\\EntropiaFlowClient-relay.exe");
+        expect(commands[1]).toContain("-WorkingDirectory 'C:\\Users\\Chris O''Brien\\Entropia Flow'");
+        expect(commands[1]).toContain("'--port', '6522'");
         expect(commands[2]).toContain('taskkill');
+    });
+
+    it('does not start a duplicate relay and reports launch failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const commands: string[] = [];
+        let running = true;
+        const process: ProcessAPI = { exec: async command => { commands.push(command); if (command.startsWith('tasklist')) return { stdOut: running ? '"EntropiaFlowClient-relay.exe","123"' : '', exitCode: 0 }; return { stdOut: '', exitCode: 1 }; }, spawn: async () => { throw new Error('unexpected'); }, terminate: async () => {} };
+        const platform = new WindowsRelayPlatform(process, () => 'C:/Entropia Flow');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await platform.start(7001);
+        const count = commands.length;
+        running = false;
+        const failed = platform.start(7001);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(failed).rejects.toThrow('Relay launch failed');
+        expect(count).toBe(1);
+        expect(commands.at(-1)).toContain("'--port', '7001'");
     });
 });

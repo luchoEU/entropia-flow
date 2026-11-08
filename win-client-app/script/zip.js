@@ -22,13 +22,12 @@ for (const file of ["RapidOcrOnnx.exe", "models/ch_PP-OCRv4_det_infer.onnx", "mo
     if (!fs.existsSync(path.join("relay/rapidocr", file))) throw new Error(`Missing RapidOCR runtime file: ${file}`);
 }
 zip.addLocalFolder("relay/rapidocr", "/relay/rapidocr");
-if (fs.existsSync("relay/tesseract.exe")) {
-    zip.addLocalFile("relay/tesseract.exe", "/relay");
-    zip.addLocalFolder("relay/tessdata", "/relay/tessdata");
-    console.log("Included relay/tesseract.exe and tessdata/");
-} else {
-    console.warn("WARNING: relay/tesseract.exe not found — OCR will not work in this build.");
+for (const file of ["tesseract.exe", "libtesseract-5.dll", "libleptonica-6.dll", "tessdata/eng.traineddata"]) {
+    if (!fs.existsSync(path.join("relay", file))) throw new Error(`Missing Tesseract runtime file: ${file}`);
 }
+zip.addLocalFile("relay/tesseract.exe", "/relay");
+for (const file of fs.readdirSync("relay").filter(file => file.toLowerCase().endsWith(".dll"))) zip.addLocalFile(path.join("relay", file), "/relay");
+zip.addLocalFolder("relay/tessdata", "/relay/tessdata");
 
 const zipName = `dist/EntropiaFlowClient_v${version}.zip`;
 zip.writeZip(zipName);

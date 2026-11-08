@@ -37,6 +37,8 @@ const SCREEN_REFRESH_INTERVAL = 5000;
 // A global variable to hold our WebSocket connection
 let ws: WebSocket;
 const relayRecovery = new RelayRecovery();
+let relayStartFailure = false;
+const RELAY_START_ERROR = 'Relay could not start. Check the installation and restart the client.';
 let exiting = false;
 let operatingMode: OperatingMode = 'extension';
 let extensionDirectCapable = false;
@@ -303,7 +305,7 @@ async function connectWebSocket() {
     closeWebSocket = () => ws.close();
 
     _settingsVer++;
-    _settingsData.ws = { ...wsData, clientStatus: 'Connecting', extensionStatus: 'Unknown' };
+    _settingsData.ws = { ...wsData, clientStatus: relayStartFailure ? RELAY_START_ERROR : 'Connecting', extensionStatus: 'Unknown' };
     sendDataToWindow('settings', _settingsVer, _settingsData);
     
     /**
@@ -311,6 +313,7 @@ async function connectWebSocket() {
      * We must immediately identify our app to the relay server.
      */
     ws.onopen = () => {
+        relayStartFailure = false;
         relayRecovery.connected();
         console.log('Connected to WebSocket relay server!');
         // Identify this client so the server knows who we are
@@ -473,7 +476,9 @@ async function connectWebSocket() {
             }
         }, 3000);
 
-        if (event.wasClean) {
+        if (relayStartFailure) {
+            _settingsData.ws = { ...wsData, clientStatus: RELAY_START_ERROR, extensionStatus: 'Unknown' };
+        } else if (event.wasClean) {
             _settingsData.ws = { ...wsData, clientStatus: 'Disconnected', extensionStatus: 'Unknown' };
         } else if (event.code === 1006) {
             _settingsData.ws = { ...wsData, clientStatus: 'Error - Connection refused or server not responding', extensionStatus: 'Unknown' };
@@ -917,8 +922,13 @@ async function startRelayIfNotRunning() {
     await initializeWebSocketData();
     try {
         await platform.start(wsData.port);
+        relayStartFailure = false;
     } catch (err) {
-        console.error('Error checking or starting relay:', err);
+        relayStartFailure = true;
+        console.error(RELAY_START_ERROR);
+        _settingsVer++;
+        _settingsData.ws = { ...wsData, clientStatus: RELAY_START_ERROR, extensionStatus: 'Unknown' };
+        await sendDataToWindow('settings', _settingsVer, _settingsData);
         if (NL_OS === 'Darwin') throw err;
     }
 }

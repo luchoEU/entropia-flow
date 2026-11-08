@@ -5,7 +5,7 @@ const { execSync } = require("child_process");
 const relayDir = path.resolve(__dirname, "..", "relay");
 const tesseractDst = path.join(relayDir, "tesseract.exe");
 
-if (fs.existsSync(tesseractDst)) {
+if ([tesseractDst, path.join(relayDir, "libtesseract-5.dll"), path.join(relayDir, "libleptonica-6.dll")].every(file => fs.existsSync(file))) {
     console.log("[tesseract] Already present, skipping.");
     process.exit(0);
 }

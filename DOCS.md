@@ -113,6 +113,11 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_service.go](win-client-app/relay/skill_service.go) | Authenticated skill scan service |
 | [win-client-app/relay/skill_service_test.go](win-client-app/relay/skill_service_test.go) | Skill scan service ownership and cancellation tests |
 | [win-client-app/relay/skill_vision.go](win-client-app/relay/skill_vision.go) | Skill scanner screenshot and OCR recognition |
+| [win-client-app/relay/testdata/skill-page-one.png](win-client-app/relay/testdata/skill-page-one.png) | Page-indicator fallback OCR capture |
+| [win-client-app/relay/skill_tesseract_test.go](win-client-app/relay/skill_tesseract_test.go) | Skill OCR fallback and ambiguity coverage |
+| [win-client-app/relay/skill_tesseract.go](win-client-app/relay/skill_tesseract.go) | Tesseract fallback for uncertain skill OCR |
+| [win-client-app/relay/skill_pause_test.go](win-client-app/relay/skill_pause_test.go) | Scan pause, resume, and revalidation coverage |
+| [win-client-app/relay/skill_pause.go](win-client-app/relay/skill_pause.go) | Safe pause and resume of interrupted scan actions |
 | [win-client-app/relay/skill_panel_wait_test.go](win-client-app/relay/skill_panel_wait_test.go) | Extraction panel readiness and cancellation coverage |
 | [win-client-app/relay/skill_rapidocr.go](win-client-app/relay/skill_rapidocr.go) | RapidOCR process and coordinate parsing |
 | [win-client-app/relay/skill_rapidocr_test.go](win-client-app/relay/skill_rapidocr_test.go) | RapidOCR output validation coverage |
@@ -218,6 +223,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/neutralino-deps.js](win-client-app/script/neutralino-deps.js) | Verify and record pinned Neutralino files |
 | [win-client-app/neutralino-deps.json](win-client-app/neutralino-deps.json) | Neutralino versions and file hashes |
 | [win-client-app/script/snapshot.test.js](win-client-app/script/snapshot.test.js) | Build snapshot isolation coverage |
+| [win-client-app/script/zip.test.js](win-client-app/script/zip.test.js) | Windows OCR runtime package coverage |
 | [win-client-app/script/publication.js](win-client-app/script/publication.js) | Recoverable update artifact publication |
 | [win-client-app/script/publication.test.js](win-client-app/script/publication.test.js) | Artifact publication and recovery coverage |
 | [win-client-app/script/build-publish.js](win-client-app/script/build-publish.js) | Package verification and versioned publication |

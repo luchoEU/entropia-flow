@@ -135,6 +135,7 @@ describe('resource update installation', () => {
         // ARRANGE
         // ============================================================================
         const steps: string[] = [];
+        let installerScript = '';
         let processes = 0;
         (globalThis as any).NL_PATH = 'C:/Entropia Client';
         (globalThis as any).Neutralino = {
@@ -145,7 +146,7 @@ describe('resource update installation', () => {
             window: { create: async () => { steps.push('open-progress'); } },
             os: { getEnv: async () => 'C:\\Temp', spawnProcess: async () => ({ id: ++processes }), updateSpawnedProcess: async () => {}, showMessageBox: async () => 'OK' },
             filesystem: {
-                writeFile: async (path: string) => { if (path.endsWith('install.ps1')) steps.push('installer-script'); },
+                writeFile: async (path: string, contents: string) => { if (path.endsWith('install.ps1')) { installerScript = contents; steps.push('installer-script'); } },
                 readFile: async (path: string) => path.endsWith('.status') ? 'DONE' : 'READY',
                 remove: async () => {},
             },
@@ -168,5 +169,6 @@ describe('resource update installation', () => {
         expect(steps.indexOf('installer-script')).toBeLessThan(steps.indexOf('close-progress'));
         expect(steps.indexOf('close-progress')).toBeLessThan(steps.indexOf('stop-client'));
         expect(steps.indexOf('stop-client')).toBeLessThan(steps.indexOf('exit'));
+        expect(installerScript).toContain("-WorkingDirectory $app");
     });
 });

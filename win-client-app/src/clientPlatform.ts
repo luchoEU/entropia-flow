@@ -19,18 +19,33 @@ const nativeProcess: ProcessAPI = {
 };
 
 class WindowsRelayPlatform implements RelayPlatform {
-    constructor(private readonly process: ProcessAPI = nativeProcess) {}
-    relayPath(): string { return RELAY_PATH; }
+    private starting?: Promise<void>;
+    constructor(private readonly process: ProcessAPI = nativeProcess, private readonly getRoot: () => string = () => NL_PATH) {}
+    private root(): string {
+        let root = this.getRoot().replace(/\//g, '\\').replace(/\\+$/, '');
+        if (/^[A-Za-z]:$/.test(root)) root += '\\';
+        if (!/^(?:[A-Za-z]:\\|\\\\)/.test(root)) throw new Error('Relay installation path is unavailable');
+        return root;
+    }
+    relayPath(): string { const root = this.root(); return `${root}${root.endsWith('\\') ? '' : '\\'}${RELAY_PATH}`; }
     async start(port: number): Promise<void> {
+        if (this.starting) return this.starting;
+        const start = this.startOnce(port);
+        this.starting = start;
+        try { await start; } finally { if (this.starting === start) this.starting = undefined; }
+    }
+    private async startOnce(port: number): Promise<void> {
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid relay port');
+        const check = await this.process.exec(`tasklist /FI "IMAGENAME eq ${RELAY_NAME}.exe" /FO CSV /NH`);
+        if (check.exitCode !== 0) throw new Error('Could not check relay process');
+        if (/^"?EntropiaFlowClient-relay\.exe"?[,\s]/im.test(check.stdOut)) return;
+        const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
+        const root = this.root();
+        const command = `powershell -NoProfile -WindowStyle Hidden -Command "$ErrorActionPreference='Stop'; $relay=Start-Process -FilePath ${quote(this.relayPath())} -WorkingDirectory ${quote(root)} -ArgumentList '--port', '${port}' -WindowStyle Hidden -PassThru; Start-Sleep -Milliseconds 300; $relay.Refresh(); if ($relay.HasExited) { exit 1 }"`;
         try {
-            const check = await this.process.exec(`tasklist | findstr /i "${RELAY_NAME}"`);
-            if (check.stdOut.trim()) return;
-            const result = await this.process.exec(`powershell -WindowStyle Hidden -Command "Start-Process '${RELAY_PATH}' -ArgumentList '--port', '${port}' -WindowStyle Hidden"`);
-            if (result.exitCode !== 0) throw new Error(`Relay launch failed (${result.exitCode})`);
-        } catch (error: any) {
-            if (error?.message?.includes('Command failed')) await this.process.exec(`start "" /B "${RELAY_PATH}"`);
-            else throw error;
-        }
+            const result = await this.process.exec(command);
+            if (result.exitCode !== 0) throw new Error('launch failed');
+        } catch { throw new Error('Relay launch failed. Check the installation and restart the client.'); }
     }
     async stop(): Promise<void> { await this.process.exec(`taskkill /IM ${RELAY_NAME}.exe /F`); }
 }

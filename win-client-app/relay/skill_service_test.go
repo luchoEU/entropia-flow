@@ -199,3 +199,32 @@ func TestSkillServiceRejectsNonGameTitles(t *testing.T) {
 		t.Fatal("foreground title validation failed")
 	}
 }
+
+func TestSkillServiceContinueRequiresPausedOwner(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	const requestID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	const scanID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+	owner, other := skillTestPeer(), skillTestPeer()
+	service := newSkillService()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	run := &skillRun{owner: owner, ctx: ctx, cancel: cancel, state: "paused", resume: make(chan struct{}, 1)}
+	service.runs[scanID] = run
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.handle(other, skillRPC{RequestID: requestID, Action: "continue", ScanID: scanID})
+	wrong := skillTestResponse(t, other)
+	service.handle(owner, skillRPC{RequestID: requestID, Action: "continue", ScanID: scanID})
+	accepted := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: requestID, Action: "continue", ScanID: scanID})
+	repeated := skillTestResponse(t, owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if wrong["error"] == nil || accepted["error"] != nil || repeated["error"] == nil || run.state != "resuming" || len(run.resume) != 1 {
+		t.Fatalf("wrong=%v accepted=%v repeated=%v state=%s", wrong, accepted, repeated, run.state)
+	}
+}

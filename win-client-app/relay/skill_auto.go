@@ -32,7 +32,20 @@ func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]sk
 	run := func(source image.Image, scale int) ([]skillOCRLine, error) {
 		lines, _, err := runRapidSkillOCR(ctx, source)
 		if err != nil {
-			return nil, fmt.Errorf("automatic calibration OCR failed: %w", err)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			output, fallbackErr := runSkillTesseract(ctx, source, "11", false, true)
+			if fallbackErr != nil {
+				return nil, fmt.Errorf("automatic calibration OCR failed: %v; %w", err, fallbackErr)
+			}
+			lines, fallbackErr = parseSkillOCRLines(output, skillPoint{})
+			if fallbackErr != nil {
+				return nil, fallbackErr
+			}
+			if report := skillDiagnosticFromContext(ctx); report != nil {
+				report.Fallback = "Tesseract full-screen fallback"
+			}
 		}
 		var tsv strings.Builder
 		tsv.WriteString("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n")
@@ -43,10 +56,39 @@ func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]sk
 			r := &lines[i].bounds
 			*r = skillRect{origin.X + r.Left/scale, origin.Y + r.Top/scale, origin.X + (r.Right+scale-1)/scale, origin.Y + (r.Bottom+scale-1)/scale}
 		}
+		fallbackUsed := false
+		completed, err := completeSkillPage(ctx, lines, func(ctx context.Context) ([]skillOCRLine, error) {
+			fallbackUsed = true
+			output, err := runSkillTesseract(ctx, source, "11", false, true)
+			if err != nil {
+				return nil, err
+			}
+			fallback, err := parseSkillOCRLines(output, skillPoint{})
+			if err != nil {
+				return nil, err
+			}
+			for i := range fallback {
+				r := &fallback[i].bounds
+				*r = skillRect{origin.X + r.Left/scale, origin.Y + r.Top/scale, origin.X + (r.Right+scale-1)/scale, origin.Y + (r.Bottom+scale-1)/scale}
+			}
+			return fallback, nil
+		})
+		if err == nil {
+			lines = completed
+		}
 		if report := skillDiagnosticFromContext(ctx); report != nil {
 			report.OCR = tsv.String()
 			report.OCRScale = scale
 			report.Lines = lines
+			if fallbackUsed {
+				if report.Fallback != "" {
+					report.Fallback += "; "
+				}
+				report.Fallback += "Tesseract page indicator fallback"
+				if err != nil {
+					report.Fallback += ": " + err.Error()
+				}
+			}
 		}
 		return lines, err
 	}
@@ -115,6 +157,31 @@ func detectAutomaticSkillCalibration(ctx context.Context, img image.Image, windo
 	lines, err := autoSkillOCR(ctx, img, origin)
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	cal, preview, err := detectSkillCalibrationFromLines(ctx, img, window, mouse, lines)
+	if err == nil || err.Error() != "could not uniquely identify the extraction value" {
+		return cal, preview, err
+	}
+	anchors, anchorErr := findSkillCalibrationAnchors(lines)
+	if anchorErr != nil {
+		return cal, preview, err
+	}
+	fallback, fallbackErr := tesseractSkillPanelLines(ctx, img, origin, anchors)
+	if report := skillDiagnosticFromContext(ctx); report != nil {
+		if report.Fallback != "" {
+			report.Fallback += "; "
+		}
+		report.Fallback += "Tesseract extraction value fallback"
+		if fallbackErr != nil {
+			report.Fallback += ": " + fallbackErr.Error()
+		}
+	}
+	if fallbackErr != nil {
+		return cal, preview, fallbackErr
+	}
+	lines = append(lines, fallback...)
+	if report := skillDiagnosticFromContext(ctx); report != nil {
+		report.Lines = lines
 	}
 	return detectSkillCalibrationFromLines(ctx, img, window, mouse, lines)
 }

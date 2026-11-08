@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.9.0 | **Last modified:** 2026-11-08
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.10.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -175,6 +175,9 @@ Resource updates stream to a unique staged file and replace the existing bundle 
 Full client updates show the current phase and, when the content length is known, download progress. Bound startup, process monitoring, and periods without download progress; do not time out an advancing transfer. A launcher failure, monitoring error, stalled transfer, incomplete download, or extraction failure must terminate the attempt with a visible, actionable error and allow a retry. Do not silently swallow errors or remain indefinitely at “Downloading.” Keep the running application, game, installed files, and stored data intact until a complete package has been verified and is ready to install. Isolate each attempt's temporary files so retries cannot use stale progress or a partial package. Do not expose credentials or sensitive URL components in errors or logs.
 
 Changes to the native login host require a binary version change so an existing installation receives the updated executable through a full client update. A resource-only update must not be treated as delivering a native login-host change.
+
+- Start the Windows relay from its absolute installed path with the configured port, regardless of the current working directory. Restart the client from its installed directory after a full update.
+- Verify relay startup and reconnect after resource and full updates. Report a sanitized actionable failure when the relay cannot start; allow recovery without creating duplicate relays.
 
 ## Memory and lifecycle
 

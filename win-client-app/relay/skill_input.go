@@ -60,6 +60,22 @@ type skillInput struct {
 	hasLastPosition bool
 }
 
+var errSkillPointerMoved = errors.New("pointer moved during scan")
+
+func (s *skillInput) rearm(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.check(ctx); err != nil {
+		return err
+	}
+	position, err := s.mouse.position()
+	if err != nil {
+		return err
+	}
+	s.lastPosition, s.hasLastPosition = position, true
+	return nil
+}
+
 func newSkillInput(mouse skillMouse, cal skillInputCalibration) (*skillInput, error) {
 	if mouse == nil || cal.Window.ID == 0 || !cal.Window.Bounds.containsRect(cal.Grid) || !cal.Window.Bounds.containsRect(cal.Forbidden) {
 		return nil, errors.New("invalid game window or calibration bounds")
@@ -95,8 +111,11 @@ func (s *skillInput) move(ctx context.Context, p skillPoint) error {
 	}
 	if s.hasLastPosition {
 		actual, err := s.mouse.position()
-		if err != nil || actual != s.lastPosition {
-			return errors.New("pointer moved since previous scan action")
+		if err != nil {
+			return err
+		}
+		if actual != s.lastPosition {
+			return errSkillPointerMoved
 		}
 	}
 	if !s.mouse.unobstructed(s.cal.Window, p) {
@@ -109,8 +128,10 @@ func (s *skillInput) move(ctx context.Context, p skillPoint) error {
 	if err := s.check(ctx); err != nil {
 		return err
 	}
-	if actual, err := s.mouse.position(); err != nil || actual != p {
-		return errors.New("pointer moved before scan action")
+	if actual, err := s.mouse.position(); err != nil {
+		return err
+	} else if actual != p {
+		return errSkillPointerMoved
 	}
 	if err := s.check(ctx); err != nil {
 		return err

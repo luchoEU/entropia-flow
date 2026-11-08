@@ -262,3 +262,43 @@ it('allows detection retry and avoids double punctuation after an identification
     expect(enabled).toBe(true); expect(message).not.toContain('..'); expect(calls).toBe(2);
     expect(document.querySelector('[role=status]')!.textContent).toContain('Detection complete');
 });
+
+it('shows elapsed time and continues a paused scan without losing rows', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    let complete!: () => void, state!: (value: 'running' | 'paused' | 'resuming') => void, resumes = 0;
+    const exports: string[] = [];
+    const backend: SkillScannerBackend = {
+        calibrate: async () => '', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }),
+        scan: async (_signal, onRow, onPage, _diagnostic, onState) => {
+            onPage(1); onRow({ name: 'Aim', points: '1', maximum: '2', page: 1 }); state = onState!; state('paused');
+            await new Promise<void>(resolve => { complete = resolve; });
+        },
+        resume: async () => { resumes++; state('resuming'); state('running'); },
+    };
+    const ui = new SkillScannerUi((_name, csv) => { exports.push(csv); return 'saved.csv'; });
+    ui.setBackend(backend); ui.mount(document.getElementById('root'));
+    const button = (label: string) => [...document.querySelectorAll('button')].find((item: any) => item.textContent === label) as any;
+    button('Detect automatically').click(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button('Start scan').click();
+    const paused = document.querySelector('[role=status]').textContent;
+    const hasStop = !!button('Stop'); button('Continue').click(); await Promise.resolve();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    const ticking = document.querySelector('[data-scan-elapsed]').textContent;
+    complete(); await new Promise(resolve => setTimeout(resolve, 0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(paused).toContain('paused'); expect(hasStop).toBe(true); expect(resumes).toBe(1);
+    expect(ticking).toMatch(/^Elapsed: [0-9]+:[0-9]{2}$/);
+    expect(ticking).not.toBe('Elapsed: 0:00');
+    expect(document.querySelector('[data-scan-elapsed]').textContent).toBe(ticking);
+    expect(exports).toHaveLength(1); expect(exports[0]).toContain('"Aim","1","2"');
+    expect(button('Continue')).toBeUndefined();
+});

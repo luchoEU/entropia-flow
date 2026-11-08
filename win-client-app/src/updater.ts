@@ -101,7 +101,7 @@ async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise
             `[System.IO.File]::WriteAllText($ready, 'READY')`,
             `while (Get-Process -Name 'EntropiaFlowClient' -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 1 }`,
             `Copy-Item -Path (Join-Path $extract '*') -Destination $app -Recurse -Force`,
-            `Start-Process (Join-Path $app 'EntropiaFlowClient.exe')`,
+            `Start-Process (Join-Path $app 'EntropiaFlowClient.exe') -WorkingDirectory $app`,
             `Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue`,
         ].join('\n');
         await bounded(Neutralino.filesystem.writeFile(installer, script), operationMs, 'Could not prepare installation');

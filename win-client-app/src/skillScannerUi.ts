@@ -12,7 +12,8 @@ export interface SkillCalibrationPreview {
 export interface SkillScannerBackend {
     calibrate(signal: AbortSignal, prompt: (instruction: string) => Promise<void>): Promise<string>;
     autoCalibrate?(signal: AbortSignal, progress?: (stage: string) => void): Promise<SkillCalibrationPreview>;
-    scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void): Promise<void>;
+    scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void, onState?: (state: 'running' | 'paused' | 'resuming') => void): Promise<void>;
+    resume?(): Promise<void>;
     dispose?(): void;
 }
 
@@ -45,6 +46,9 @@ export class SkillScannerUi {
     private saveFailed = false;
     private saving = false;
     private scanOutcome = '';
+    private paused = false;
+    private resuming = false;
+    private elapsedSeconds?: number;
     private readonly rememberScroll = () => { if (this.container) this.scrollTop = this.container.scrollTop; };
 
     constructor(private readonly download: Download = downloadCsv) {}
@@ -73,6 +77,7 @@ export class SkillScannerUi {
     stop(): void {
         if (this.abort) {
             this.abort.abort();
+            this.paused = false; this.resuming = false;
             this.status = 'Stopping…';
             this.paint();
         }
@@ -116,30 +121,48 @@ export class SkillScannerUi {
         const backend = this.backend;
         if (!backend || !this.calibration || this.busy) return;
         const controller = new AbortController();
-        this.abort = controller; this.busy = true; this.rows = []; this.page = 0; this.saveFailed = false; this.scanOutcome = '';
+        this.abort = controller; this.busy = true; this.rows = []; this.page = 0; this.saveFailed = false; this.scanOutcome = ''; this.paused = false; this.resuming = false;
+        const started = Date.now();
+        this.elapsedSeconds = 0;
+        const updateElapsed = () => { this.elapsedSeconds = Math.floor((Date.now() - started) / 1000); this.paint(); };
+        const timer = setInterval(updateElapsed, 1000);
         this.status = 'Starting scan…'; this.paint();
         let scanDiagnostic = '';
         try {
             await backend.scan(controller.signal, row => {
                 if (this.abort === controller) {
                     this.rows.push(row);
-                    this.status = `Scanning page ${this.page} of 7 — ${this.rows.length} skills recorded.`;
+                    if (!this.paused && !this.resuming) this.status = `Scanning page ${this.page} of 7 — ${this.rows.length} skills recorded.`;
                     this.paint();
                 }
             }, page => {
-                if (!controller.signal.aborted) { this.page = page; this.status = `Scanning page ${page} of 7 — ${this.rows.length} skills recorded.`; this.paint(); }
-            }, message => { scanDiagnostic = message; });
+                if (!controller.signal.aborted) { this.page = page; if (!this.paused && !this.resuming) this.status = `Scanning page ${page} of 7 — ${this.rows.length} skills recorded.`; this.paint(); }
+            }, message => { scanDiagnostic = message; }, state => {
+                if (controller.signal.aborted || this.abort !== controller) return;
+                this.paused = state === 'paused'; this.resuming = state === 'resuming';
+                this.status = state === 'paused' ? 'Scan paused because the pointer moved. Continue when ready.' : state === 'resuming' ? 'Checking the game before continuing…' : `Scanning page ${this.page} of 7 — ${this.rows.length} skills recorded.`;
+                this.paint();
+            });
             this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : 'Scan complete.';
         } catch (error) {
             this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : `Scan stopped: ${sentence(error)} Partial results are available.`;
             this.calibration = '';
         } finally {
+            clearInterval(timer); updateElapsed(); this.paused = false; this.resuming = false;
             if (this.abort === controller) this.abort = undefined;
             if (controller.signal.aborted) this.calibration = '';
             this.scanOutcome = `${this.status}${scanDiagnostic ? ` ${scanDiagnostic}` : ''}`;
             await this.exportResults();
             this.busy = false; this.paint();
         }
+    }
+
+    private async resume(): Promise<void> {
+        const backend = this.backend;
+        if (!this.paused || this.resuming || !backend?.resume || !this.abort || this.abort.signal.aborted) return;
+        this.resuming = true; this.status = 'Checking the game before continuing…'; this.paint();
+        try { await backend.resume(); }
+        catch (error) { if (this.abort && !this.abort.signal.aborted) { this.resuming = false; this.status = `Could not continue: ${sentence(error)}`; this.paint(); } }
     }
 
     private async exportResults(): Promise<void> {
@@ -168,12 +191,18 @@ export class SkillScannerUi {
         const details = doc.createElement('div');
         const status = doc.createElement('p'); status.setAttribute('role', 'status');
         status.textContent = this.backend ? this.status : 'Skill scanning is unavailable on this client.'; details.append(status);
+        if (this.elapsedSeconds !== undefined) {
+            const elapsed = doc.createElement('p'); elapsed.dataset.scanElapsed = '';
+            elapsed.textContent = `Elapsed: ${Math.floor(this.elapsedSeconds / 60)}:${String(this.elapsedSeconds % 60).padStart(2, '0')}`;
+            details.append(elapsed);
+        }
         const button = (label: string, disabled: boolean, action: () => void) => {
             const element = doc.createElement('button'); element.type = 'button'; element.textContent = label; element.disabled = disabled;
             element.addEventListener('click', action); details.append(element);
         };
         button('Detect automatically', !this.backend?.autoCalibrate || this.busy, () => { void this.autoCalibrate(); });
         button('Start scan', !this.backend || !this.calibration || this.busy, () => { void this.start(); });
+        if (this.paused && this.backend?.resume) button('Continue', this.resuming, () => { void this.resume(); });
         if (this.abort) button('Stop', false, () => this.stop());
         if (this.saveFailed) button('Retry save', this.busy || this.saving, () => { void this.exportResults(); });
         root.append(details);

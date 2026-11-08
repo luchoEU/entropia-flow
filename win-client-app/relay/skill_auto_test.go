@@ -17,6 +17,7 @@ func TestSkillOCRReportsMissingRapidRuntime(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ENTROPIA_RAPIDOCR_EXECUTABLE", filepath.Join(dir, "missing"))
 	t.Setenv("ENTROPIA_RAPIDOCR_MODELS", dir)
+	t.Setenv("TESSDATA_PREFIX", dir)
 	// ============================================================================
 	// ACT
 	// ============================================================================
@@ -24,7 +25,7 @@ func TestSkillOCRReportsMissingRapidRuntime(t *testing.T) {
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
-	if err == nil || !strings.Contains(err.Error(), "RapidOCR") {
+	if err == nil || !strings.Contains(err.Error(), "RapidOCR") || !strings.Contains(err.Error(), "Tesseract") {
 		t.Fatalf("expected a clear RapidOCR error: %v", err)
 	}
 }

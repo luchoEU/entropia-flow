@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -74,6 +75,36 @@ func TestSkillInputWindowChangesAndCancellation(t *testing.T) {
 	// ASSERT
 	if err == nil || mouse.clicks != 0 {
 		t.Fatal("pointer movement must prevent click")
+	}
+}
+
+func TestSkillInputRearmTracksPointerBeforeRetry(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	s, mouse := testSkillInput(t)
+	if err := s.click(context.Background(), "extract", skillPoint{}); err != nil {
+		t.Fatal(err)
+	}
+	mouse.pos = skillPoint{100, 100}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	moved := s.click(context.Background(), "increment", skillPoint{})
+	if err := s.rearm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mouse.pos = skillPoint{110, 110}
+	movedAgain := s.click(context.Background(), "increment", skillPoint{})
+	if err := s.rearm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	resumed := s.click(context.Background(), "increment", skillPoint{})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !errors.Is(moved, errSkillPointerMoved) || !errors.Is(movedAgain, errSkillPointerMoved) || resumed != nil || mouse.clicks != 2 {
+		t.Fatalf("moved=%v movedAgain=%v resumed=%v clicks=%d", moved, movedAgain, resumed, mouse.clicks)
 	}
 }
 
