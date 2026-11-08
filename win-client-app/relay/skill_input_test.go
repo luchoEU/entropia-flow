@@ -30,9 +30,30 @@ func (m *fakeSkillMouse) move(p skillPoint) error {
 	}
 	return nil
 }
-func (m *fakeSkillMouse) position() (skillPoint, error) { return m.pos, nil }
-func (m *fakeSkillMouse) click() error                  { m.clicks++; return nil }
-func (m *fakeSkillMouse) scroll(int) error              { m.scrolls++; return nil }
+func (m *fakeSkillMouse) position() (skillPoint, error)   { return m.pos, nil }
+func (m *fakeSkillMouse) click() error                    { m.clicks++; return nil }
+func (m *fakeSkillMouse) scroll(int) error                { m.scrolls++; return nil }
+func (m *fakeSkillMouse) targetWindow(skillPoint) uintptr { return 123 }
+
+func TestSkillInputRecordsBlockedClick(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	s, mouse := testSkillInput(t)
+	mouse.covered = true
+	report := &skillScanDiagnostic{}
+	s.diagnostic = report
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := s.click(context.Background(), "row", skillPoint{100, 200})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || mouse.clicks != 0 || report.ClickPosition == nil || *report.ClickPosition != (skillPoint{100, 200}) || report.ReceivingWindow != 123 {
+		t.Fatalf("err=%v clicks=%d diagnostic=%+v", err, mouse.clicks, report)
+	}
+}
 
 func testSkillInput(t *testing.T) (*skillInput, *fakeSkillMouse) {
 	t.Helper()

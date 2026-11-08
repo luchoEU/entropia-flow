@@ -335,6 +335,7 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 	}()
 	report := &skillScanDiagnostic{Stage: "starting"}
 	vision.diagnostic = report
+	vision.input.diagnostic = report
 	ctx := context.WithValue(run.ctx, skillProgressKey{}, func(stage string) { s.mu.Lock(); run.stage = stage; s.mu.Unlock() })
 	err := skillWait(ctx, delay)
 	if err == nil {

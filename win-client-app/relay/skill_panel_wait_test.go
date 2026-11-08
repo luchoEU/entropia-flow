@@ -70,3 +70,28 @@ func TestSkillPanelWaitStopsOnReadError(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestSelectedSkillMustMatchBeforeExtraction(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	calls := 0
+	read := func(context.Context) (string, error) {
+		calls++
+		if calls == 1 {
+			return "Alertness", nil
+		}
+		return "Agility", nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := waitSelectedSkill(context.Background(), "Agility", time.Second, time.Millisecond, read)
+	mismatch := waitSelectedSkill(context.Background(), "Agility", 5*time.Millisecond, time.Millisecond, func(context.Context) (string, error) { return "Alertness", nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || calls != 2 || mismatch == nil || !strings.Contains(mismatch.Error(), "select Agility") {
+		t.Fatalf("calls=%d err=%v mismatch=%v", calls, err, mismatch)
+	}
+}

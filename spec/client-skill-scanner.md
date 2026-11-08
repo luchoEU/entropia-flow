@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.7.0 | **Last modified:** 2026-11-08
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.8.0 | **Last modified:** 2026-11-08
 
 ## Layouts
 
@@ -41,11 +41,12 @@
 - During automatic detection, show the current stage: locating the game, hiding overlays, capturing the screen, restoring overlays, reading text, locating controls, and saving diagnostics. Update only when the stage begins; show elapsed time without estimating completion. Show Stop only during detection or scanning. Report success, cancellation, or the failing stage.
 - Show “Connecting to relay...” while connecting to the relay.
 - For every row on pages 1 through 7, read its skill name and points, select it, open the right-hand pink extraction button, click the upper-left increment arrow ten times, and read the displayed maximum extraction value. Wait for the interface to respond before reading or advancing.
+- After selecting a row, verify the selected skill name in the grid's detail area before opening extraction. Stop with a clear error if the selection does not match. Detect an overlay covering the click target and ask the user to move it.
 - After opening extraction, check every 200 ms for the matching panel for up to 5 seconds. Stop with a clear error on timeout; cancellation and window safety checks remain active while waiting.
 - Scroll through each page and advance using the game's pagination. Account for overlapping rows and partially visible rows so every row is recorded once. Stop after page 7.
 - Never activate the extraction confirmation button. Stop input immediately on user request, a changed or obstructed game window, invalid calibration, unexpected screen state, or a failed read that cannot be resolved safely. Report the reason and retain completed results.
 - If the pointer moves, pause input and offer Continue. Keep completed results and resume from the interrupted row after verifying the game window, current page, and click targets. If verification fails, stop with a clear error. Stop remains available while paused.
-- Show the current scan step, page, progress, status, and elapsed time. Update the time each second and keep the final time visible. Replace results only when a new scan starts.
+- Show the current scan step, page, progress, status, and elapsed time. Distinguish page and scrollbar checks, each visible row's name and points, skill verification, selection, panel opening and waiting, each of ten increments, maximum reads and fallback, scrolling, and page changes. Include row or skill and counts where applicable. Update the time each second and keep the final time visible. Replace results only when a new scan starts.
 
 ## Diagnostics
 
@@ -53,7 +54,7 @@
 - When the overlay cannot connect, record the last connection step and a safe failure category without saving credentials. Show an actionable error and allow retry.
 - Save the captured game-window image, an annotated detection image on successful detection, OCR text and coordinates, detected header candidates, and the detection outcome and rejection reasons locally in the platform-specific diagnostics directory defined by the [common desktop client specification](client-common.md#storage-and-diagnostics-locations). Generate the annotated image from the same detected regions used to validate the scan controls. Replace the previous diagnostic on the next diagnostic attempt.
 - Package the RapidOCR and Tesseract runtimes, dependencies, and models needed by the skill scanner for offline use. Report missing or failed runtime components clearly; do not download them during a scan.
-- Save a separate diagnostic for every scan with its outcome, failing stage, page, row, and relevant image and OCR text when known. Capture the game window after selecting a row and after clicking the extraction button; on failure, save the latest pair to show whether selection and panel changed. Replace the previous scan diagnostic without overwriting calibration diagnostics.
+- Save a separate diagnostic for every scan with its outcome, failing stage, page, row, click position, receiving window, and relevant image and OCR text when known. Capture the game window after selecting a row and after clicking the extraction button; on failure, save the latest pair to show whether selection and panel changed. Replace the previous scan diagnostic without overwriting calibration diagnostics.
 - Show the saved location or an actionable save error in the Skill Scanner. Keep diagnostics local. A diagnostic save failure does not change scan safety or discard completed results.
 
 ## Results

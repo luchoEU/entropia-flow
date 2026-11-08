@@ -5,7 +5,7 @@ export type SkillCapture = { window: SkillWindow; position: ScreenPoint; color: 
 export const SKILL_CALIBRATION_STEPS = 23;
 export type SkillCalibration = {
     input: { window: SkillWindow; grid: ScreenRect; forbidden: ScreenRect; extract: ScreenPoint; increment: ScreenPoint; nextPage: ScreenPoint };
-    name: ScreenRect; points: ScreenRect; pageIndicator: ScreenRect; panelTitle: ScreenRect; maximum: ScreenRect;
+    name: ScreenRect; points: ScreenRect; pageIndicator: ScreenRect; panelTitle: ScreenRect; selectedName?: ScreenRect; maximum: ScreenRect;
     scrollbar: ScreenRect; rowHeight: number; rowCount: number; scrollPoint: ScreenPoint;
     thumbColor: { r: number; g: number; b: number };
 };

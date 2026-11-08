@@ -187,6 +187,34 @@ func detectAutomaticSkillCalibration(ctx context.Context, img image.Image, windo
 }
 
 // Run the complete control detection and safety validation on coordinate OCR.
+func detectSelectedSkillName(lines []skillOCRLine, anchors skillCalibrationAnchors, grid skillGridDetection, panel skillPanelDetection) (skillRect, error) {
+	var expected string
+	for _, line := range lines {
+		if line.bounds == anchors.PanelTitle {
+			expected, _ = skillTitleName(line.text)
+			break
+		}
+	}
+	if expected == "" {
+		return skillRect{}, fmt.Errorf("could not identify the selected skill in the extraction panel")
+	}
+	var matches []skillOCRLine
+	for _, line := range lines {
+		if line.bounds.Top < grid.Grid.Bottom || line.bounds.Bottom > panel.Extract.Y || line.bounds.Left < grid.Name.Left-20 || line.bounds.Left > grid.Name.Right {
+			continue
+		}
+		name, err := resolveSkillName(line.text)
+		if err == nil && name == expected {
+			matches = append(matches, line)
+		}
+	}
+	if len(matches) != 1 {
+		return skillRect{}, fmt.Errorf("could not uniquely identify selected skill detail")
+	}
+	b := matches[0].bounds
+	return skillRect{max(grid.Grid.Left, b.Left-4), max(grid.Grid.Bottom, b.Top-4), min(grid.Grid.Right, b.Left+max(400, 2*(grid.Name.Right-grid.Name.Left))), min(panel.Extract.Y, b.Bottom+4)}, nil
+}
+
 func detectSkillCalibrationFromLines(ctx context.Context, img image.Image, window skillWindow, mouse skillMouse, lines []skillOCRLine) (skillVisionCalibration, skillCalibrationPreview, error) {
 	origin := skillPoint{window.Bounds.Left, window.Bounds.Top}
 	skillProgress(ctx, "Locating controls")
@@ -202,9 +230,13 @@ func detectSkillCalibrationFromLines(ctx context.Context, img image.Image, windo
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
 	}
+	selected, err := detectSelectedSkillName(lines, anchors, grid, panel)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
 	cal := skillVisionCalibration{
 		Input: skillInputCalibration{Window: window, Grid: grid.Grid, Forbidden: panel.Forbidden, Extract: panel.Extract, Increment: panel.Increment, NextPage: grid.NextPage},
-		Name:  grid.Name, Points: grid.Points, PageIndicator: grid.PageIndicator, PanelTitle: panel.PanelTitle, Maximum: panel.Maximum, Scrollbar: grid.Scrollbar,
+		Name:  grid.Name, Points: grid.Points, PageIndicator: grid.PageIndicator, PanelTitle: panel.PanelTitle, SelectedName: selected, Maximum: panel.Maximum, Scrollbar: grid.Scrollbar,
 		RowHeight: grid.RowHeight, RowCount: grid.RowCount, ScrollPoint: grid.ScrollPoint, ThumbColor: grid.ThumbColor,
 	}
 	if _, err = newSkillVision(mouse, cal); err != nil {

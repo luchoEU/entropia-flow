@@ -61,6 +61,77 @@ func TestSkillCalibrationOverlappingReadingsCapture(t *testing.T) {
 	}
 }
 
+func TestSkillCalibrationSelectedNameCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	imagePath, jsonPath := os.Getenv("ENTROPIA_SKILL_SELECTED_IMAGE"), os.Getenv("ENTROPIA_SKILL_SELECTED_DIAGNOSTIC")
+	if imagePath == "" || jsonPath == "" {
+		t.Skip("saved diagnostic not supplied")
+	}
+	f, err := os.Open(imagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diagnostic struct {
+		OCRLines []struct {
+			Text   string    `json:"text"`
+			Bounds skillRect `json:"bounds"`
+		} `json:"ocrLines"`
+	}
+	if err := json.Unmarshal(data, &diagnostic); err != nil {
+		t.Fatal(err)
+	}
+	var lines []skillOCRLine
+	for _, line := range diagnostic.OCRLines {
+		lines = append(lines, skillOCRLine{text: line.Text, bounds: line.Bounds})
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, img.Bounds().Dx(), img.Bounds().Dy()}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cal, _, err := detectSkillCalibrationFromLines(context.Background(), img, window, &fakeSkillMouse{window: window}, lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cal.SelectedName.contains(skillPoint{X: 100, Y: 645}) || cal.SelectedName.contains(skillPoint{X: 100, Y: 670}) {
+		t.Fatalf("wrong selected name area: %+v", cal.SelectedName)
+	}
+}
+
+func TestDetectSelectedSkillNameRejectsAmbiguousDetail(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	anchors := skillCalibrationAnchors{PanelTitle: skillRect{600, 400, 900, 420}}
+	grid := skillGridDetection{Grid: skillRect{0, 0, 500, 500}, Name: skillRect{40, 100, 200, 120}}
+	panel := skillPanelDetection{Extract: skillPoint{450, 600}}
+	lines := []skillOCRLine{{text: "Select the amount of Agility skill", bounds: anchors.PanelTitle}, {text: "Agility", bounds: skillRect{50, 520, 100, 535}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	area, err := detectSelectedSkillName(lines, anchors, grid, panel)
+	_, ambiguous := detectSelectedSkillName(append(lines, skillOCRLine{text: "Agility", bounds: skillRect{50, 550, 100, 565}}), anchors, grid, panel)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !area.contains(skillPoint{60, 525}) || ambiguous == nil {
+		t.Fatalf("area=%+v err=%v ambiguous=%v", area, err, ambiguous)
+	}
+}
+
 func TestSkillOCRReportsMissingRapidRuntime(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

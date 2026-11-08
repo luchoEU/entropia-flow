@@ -20,6 +20,7 @@ type skillVisionCalibration struct {
 	Points        skillRect             `json:"points"`
 	PageIndicator skillRect             `json:"pageIndicator"`
 	PanelTitle    skillRect             `json:"panelTitle"`
+	SelectedName  skillRect             `json:"selectedName"`
 	Maximum       skillRect             `json:"maximum"`
 	Scrollbar     skillRect             `json:"scrollbar"`
 	RowHeight     int                   `json:"rowHeight"`
@@ -57,7 +58,7 @@ func newSkillVision(mouse skillMouse, cal skillVisionCalibration) (*skillVision,
 			return nil, fmt.Errorf("row regions must fit inside grid")
 		}
 	}
-	for _, r := range []skillRect{cal.PageIndicator, cal.PanelTitle, cal.Maximum, cal.Scrollbar} {
+	for _, r := range []skillRect{cal.PageIndicator, cal.PanelTitle, cal.SelectedName, cal.Maximum, cal.Scrollbar} {
 		if !cal.Input.Window.Bounds.containsRect(r) {
 			return nil, fmt.Errorf("recognition region outside game window")
 		}
@@ -421,11 +422,12 @@ func skillNameAreaIsBlank(img image.Image) bool {
 }
 
 func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
-	skillProgress(ctx, "Reading page and rows")
+	skillProgress(ctx, "Reading page number")
 	page, err := s.page(ctx)
 	if err != nil {
 		return skillViewport{}, err
 	}
+	skillProgress(ctx, "Checking scroll position")
 	track, err := s.capture(ctx, s.cal.Scrollbar)
 	if err != nil {
 		return skillViewport{}, err
@@ -437,6 +439,7 @@ func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
 	view := skillViewport{Page: page, AtTop: top, AtBottom: bottom}
 	blank := false
 	for i := 0; i < s.cal.RowCount; i++ {
+		skillProgress(ctx, fmt.Sprintf("Reading row %d of %d: name", i+1, s.cal.RowCount))
 		if s.diagnostic != nil {
 			s.diagnostic.Stage = "skill name"
 			s.diagnostic.Row = i + 1
@@ -481,6 +484,7 @@ func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
 		if s.diagnostic != nil {
 			s.diagnostic.Stage = "skill points"
 		}
+		skillProgress(ctx, fmt.Sprintf("Reading row %d of %d: points", i+1, s.cal.RowCount))
 		points, err := s.recognizePoints(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight))
 		if err != nil {
 			return skillViewport{}, err
@@ -544,12 +548,45 @@ func waitSkillPanel(ctx context.Context, name string, timeout, interval time.Dur
 	}
 }
 
+func waitSelectedSkill(ctx context.Context, name string, timeout, interval time.Duration, read func(context.Context) (string, error)) error {
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if waitCtx.Err() != nil {
+			return fmt.Errorf("could not select %s; check that the game and row are visible", name)
+		}
+		text, err := read(waitCtx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if waitCtx.Err() != nil {
+			return fmt.Errorf("could not select %s; check that the game and row are visible", name)
+		}
+		if err != nil {
+			return err
+		}
+		if selected, err := resolveSkillName(text); err == nil && selected == name {
+			return nil
+		}
+		if err := skillWait(waitCtx, interval); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("could not select %s; check that the game and row are visible", name)
+		}
+	}
+}
+
 func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string, error) {
 	// Verify that the row still occupies its calibrated position before clicking.
 	i := (row.Position.Y - s.cal.Name.Top) / s.cal.RowHeight
 	if i < 0 || i >= s.cal.RowCount {
 		return "", fmt.Errorf("row moved")
 	}
+	skillProgress(ctx, fmt.Sprintf("Verifying %s: page", row.Name))
 	page, err := s.page(ctx)
 	if err != nil {
 		return "", err
@@ -557,6 +594,7 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if page != row.Page {
 		return "", fmt.Errorf("page changed before selection")
 	}
+	skillProgress(ctx, fmt.Sprintf("Verifying %s: name", row.Name))
 	name, err := s.recognize(ctx, shiftSkillRect(s.cal.Name, i*s.cal.RowHeight), false)
 	if err != nil {
 		return "", err
@@ -565,6 +603,7 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err != nil || name != row.Name {
 		return "", fmt.Errorf("row changed before selection")
 	}
+	skillProgress(ctx, fmt.Sprintf("Verifying %s: points", row.Name))
 	points, err := s.recognizePoints(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight))
 	if err != nil {
 		return "", err
@@ -572,7 +611,7 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if points != row.Points {
 		return "", fmt.Errorf("row points changed before selection")
 	}
-	skillProgress(ctx, "Selecting skill")
+	skillProgress(ctx, fmt.Sprintf("Selecting %s", row.Name))
 	if s.diagnostic != nil {
 		s.diagnostic.afterRow, s.diagnostic.afterExtract, s.diagnostic.CaptureErrors = nil, nil, nil
 	}
@@ -583,6 +622,31 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		return "", err
 	}
 	s.captureClickDiagnostic(ctx, "after-row")
+	skillProgress(ctx, fmt.Sprintf("Checking selected skill: %s", row.Name))
+	if s.diagnostic != nil {
+		s.diagnostic.Stage = "selected skill"
+		s.diagnostic.Row = i + 1
+	}
+	if err := waitSelectedSkill(ctx, row.Name, 5*time.Second, 200*time.Millisecond, func(waitCtx context.Context) (string, error) {
+		text, err := s.recognize(waitCtx, s.cal.SelectedName, false)
+		if err != nil {
+			return "", err
+		}
+		if selected, matchErr := resolveSkillName(text); matchErr == nil {
+			return selected, nil
+		}
+		img, err := s.capture(waitCtx, s.cal.SelectedName)
+		if err != nil {
+			return "", err
+		}
+		fallback, err := tesseractSkillText(waitCtx, img, false)
+		if s.diagnostic != nil {
+			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", text, fallback)
+		}
+		return fallback, err
+	}); err != nil {
+		return "", err
+	}
 	skillProgress(ctx, "Opening extraction panel")
 	if err = s.input.click(ctx, "extract", skillPoint{}); err != nil {
 		return "", err
@@ -592,6 +656,7 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		s.diagnostic.Stage = "extraction panel"
 		s.diagnostic.Row = i + 1
 	}
+	skillProgress(ctx, fmt.Sprintf("Waiting for %s panel", row.Name))
 	err = waitSkillPanel(ctx, row.Name, 5*time.Second, 200*time.Millisecond, func(waitCtx context.Context) (string, error) {
 		title, err := s.recognize(waitCtx, s.cal.PanelTitle, false)
 		if err != nil || skillTitleMatches(title, row.Name) {
@@ -621,9 +686,9 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err != nil {
 		return "", err
 	}
-	skillProgress(ctx, "Increasing extraction value")
 	var title string
 	for i := 0; i < 10; i++ {
+		skillProgress(ctx, fmt.Sprintf("Increasing value: %d of 10", i+1))
 		if i > 0 {
 			title, err = s.recognize(ctx, s.cal.PanelTitle, false)
 			if err != nil {
@@ -643,7 +708,7 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "maximum value"
 	}
-	skillProgress(ctx, "Reading maximum value")
+	skillProgress(ctx, "Reading maximum: first read")
 	a, err := s.recognize(ctx, s.cal.Maximum, true)
 	if err != nil {
 		return "", err
@@ -651,11 +716,13 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err = skillWait(ctx, 200*time.Millisecond); err != nil {
 		return "", err
 	}
+	skillProgress(ctx, "Reading maximum: second read")
 	b, err := s.recognize(ctx, s.cal.Maximum, true)
 	if err != nil {
 		return "", err
 	}
 	if a != b || !skillMaximumPattern.MatchString(a) {
+		skillProgress(ctx, "Verifying maximum with fallback OCR")
 		img, captureErr := s.capture(ctx, s.cal.Maximum)
 		if captureErr != nil {
 			return "", captureErr

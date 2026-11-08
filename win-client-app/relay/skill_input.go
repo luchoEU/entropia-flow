@@ -58,6 +58,7 @@ type skillInput struct {
 	cal             skillInputCalibration
 	lastPosition    skillPoint
 	hasLastPosition bool
+	diagnostic      *skillScanDiagnostic
 }
 
 var errSkillPointerMoved = errors.New("pointer moved during scan")
@@ -119,7 +120,7 @@ func (s *skillInput) move(ctx context.Context, p skillPoint) error {
 		}
 	}
 	if !s.mouse.unobstructed(s.cal.Window, p) {
-		return errors.New("game window is obstructed at the scan target")
+		return errors.New("game window is obstructed at the scan target; move any covering overlay")
 	}
 	if err := s.mouse.move(p); err != nil {
 		return err
@@ -137,7 +138,7 @@ func (s *skillInput) move(ctx context.Context, p skillPoint) error {
 		return err
 	}
 	if !s.mouse.unobstructed(s.cal.Window, p) {
-		return errors.New("game window is obstructed at the scan target")
+		return errors.New("game window is obstructed at the scan target; move any covering overlay")
 	}
 	return nil
 }
@@ -165,8 +166,20 @@ func (s *skillInput) click(ctx context.Context, target string, row skillPoint) e
 	if s.cal.Forbidden.contains(p) {
 		return errors.New("target is in confirmation area")
 	}
+	if s.diagnostic != nil {
+		s.diagnostic.ClickPosition = &skillPoint{X: p.X, Y: p.Y}
+		s.diagnostic.ReceivingWindow = 0
+		if receiver, ok := s.mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
+			s.diagnostic.ReceivingWindow = receiver.targetWindow(p)
+		}
+	}
 	if err := s.move(ctx, p); err != nil {
 		return err
+	}
+	if s.diagnostic != nil {
+		if receiver, ok := s.mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
+			s.diagnostic.ReceivingWindow = receiver.targetWindow(p)
+		}
 	}
 	return s.mouse.click()
 }

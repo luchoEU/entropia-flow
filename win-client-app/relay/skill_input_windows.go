@@ -34,7 +34,30 @@ func (windowsSkillMouse) inspect(window skillWindow) (skillWindow, error) {
 func (windowsSkillMouse) unobstructed(window skillWindow, p skillPoint) bool {
 	hwnd := win.WindowFromPoint(win.POINT{X: int32(p.X), Y: int32(p.Y)})
 	game := win.HWND(window.ID)
-	return hwnd != 0 && (hwnd == game || win.IsChild(game, hwnd))
+	if hwnd == 0 || (hwnd != game && !win.IsChild(game, hwnd)) {
+		return false
+	}
+	// WindowFromPoint can skip click-through overlays. Check visible windows
+	// above the game as well, including their full bounds.
+	seen := map[win.HWND]bool{game: true}
+	for candidate := win.GetWindow(game, win.GW_HWNDPREV); candidate != 0; candidate = win.GetWindow(candidate, win.GW_HWNDPREV) {
+		if seen[candidate] {
+			return false
+		}
+		seen[candidate] = true
+		if !win.IsWindowVisible(candidate) || win.IsIconic(candidate) {
+			continue
+		}
+		var bounds win.RECT
+		if win.GetWindowRect(candidate, &bounds) && p.X >= int(bounds.Left) && p.X < int(bounds.Right) && p.Y >= int(bounds.Top) && p.Y < int(bounds.Bottom) {
+			return false
+		}
+	}
+	return true
+}
+
+func (windowsSkillMouse) targetWindow(p skillPoint) uintptr {
+	return uintptr(win.WindowFromPoint(win.POINT{X: int32(p.X), Y: int32(p.Y)}))
 }
 
 func (windowsSkillMouse) move(p skillPoint) error {
