@@ -16,7 +16,7 @@ function editorLaunchArguments(root, bundle, url, options) {
 
 function createEditorBundle(root, id, kind = 'editor') {
     if (kind !== 'editor' && kind !== 'overlay') throw new Error('Invalid window type');
-    const bundle = path.join(root, 'editor-apps', `${kind}-${id}.app`);
+    const bundle = path.join(root, 'editor-apps', `${kind}-${id}`, kind === 'overlay' ? 'Entropia Flow.app' : 'Entropia Flow Editor.app');
     const contents = path.join(bundle, 'Contents');
     const executableDir = path.join(contents, 'MacOS');
     fs.mkdirSync(executableDir, { recursive: true });
@@ -24,14 +24,14 @@ function createEditorBundle(root, id, kind = 'editor') {
     const name = `neutralino-mac_${arch}`;
     fs.copyFileSync(path.join(root, 'bin', name), path.join(executableDir, name));
     fs.chmodSync(path.join(executableDir, name), 0o755);
-    fs.writeFileSync(path.join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev.${kind}.e${id.replace(/-/g, '')}</string><key>CFBundleName</key><string>Entropia Flow ${kind === 'overlay' ? 'Overlay' : 'Editor'} ${id.slice(0, 8)}</string><key>CFBundleExecutable</key><string>${name}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>Entropia Flow uses the microphone for voice conversations when you start voice.</string></dict></plist>\n`);
+    fs.writeFileSync(path.join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.macdev.${kind}.e${id.replace(/-/g, '')}</string><key>CFBundleName</key><string>Entropia Flow${kind === 'overlay' ? '' : ' Editor'}</string><key>CFBundleExecutable</key><string>${name}</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/><key>NSMicrophoneUsageDescription</key><string>Entropia Flow uses the microphone for voice conversations when you start voice.</string></dict></plist>\n`);
     return bundle;
 }
 
 function launch(root, url, options) {
     const bundle = createEditorBundle(root, crypto.randomUUID(), url.split('?')[0] === '/streamView.html' ? 'overlay' : 'editor');
     const child = spawn('open', editorLaunchArguments(root, bundle, url, options), { stdio: 'ignore' });
-    const cleanup = () => fs.rmSync(bundle, { recursive: true, force: true });
+    const cleanup = () => fs.rmSync(path.dirname(bundle), { recursive: true, force: true });
     child.once('error', error => { cleanup(); console.error(error.message); process.exitCode = 1; });
     child.once('exit', code => { cleanup(); if (code) process.exitCode = code; });
 }

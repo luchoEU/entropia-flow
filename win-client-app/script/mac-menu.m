@@ -45,6 +45,15 @@ static WKWebView *findWebView(NSView *view) {
 }
 - (void)refresh:(NSTimer *)timer {
     [self install];
+    if ([NSBundle.mainBundle.bundleIdentifier hasPrefix:@"com.entropia.flow.macdev.overlay."]) {
+        for (NSWindow *window in NSApp.windows) {
+            if (findWebView(window.contentView) && window.title.length) {
+                NSMenuItem *applicationMenu = NSApp.mainMenu.itemArray.firstObject;
+                if (applicationMenu && ![applicationMenu.title isEqualToString:window.title]) applicationMenu.title = window.title;
+                break;
+            }
+        }
+    }
     WKWebView *view = [self webView];
     if (!view) { for (NSMenuItem *item in self.commands) item.enabled = NO; return; }
     [view evaluateJavaScript:@"window.__flowMenuState || null" completionHandler:^(id value, NSError *error) {

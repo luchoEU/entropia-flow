@@ -68,6 +68,8 @@ describe('Mac editor launcher', () => {
             // ASSERT
             // ============================================================================
             expect(first).not.toBe(second);
+            expect(path.basename(first)).toBe('Entropia Flow.app');
+            expect(fs.readFileSync(path.join(first, 'Contents', 'Info.plist'), 'utf8')).toContain('<key>CFBundleName</key><string>Entropia Flow</string>');
             expect(fs.readFileSync(path.join(first, 'Contents', 'Info.plist'), 'utf8')).toContain('com.entropia.flow.macdev.overlay.e11111111111141118111111111111111');
             expect(fs.readFileSync(path.join(second, 'Contents', 'Info.plist'), 'utf8')).toContain('com.entropia.flow.macdev.overlay.e22222222222242228222222222222222');
         } finally { fs.rmSync(root, { recursive: true, force: true }); }

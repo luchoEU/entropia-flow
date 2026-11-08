@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.8.0 | **Last modified:** 2026-11-08
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.9.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -45,8 +45,9 @@ The client is a local development build for the current Mac. Public distribution
 ## Overlay window titles
 
 - Name each Mac overlay window after its currently displayed layout. Update the native window title when the displayed layout changes or its name changes, including for restored overlays. Use a meaningful client title until a layout name is available.
-- Multiple windows showing the same layout may have the same title and remain independently addressable. Preserve their identity, capture, lifecycle, and Windows behavior.
-- Test initial titles, layout switching, renaming, restoration, and multiple overlays. Verify the native titles on macOS.
+- The macOS application menu name and Dock icon label for each overlay also show its displayed layout name and update when it changes or is renamed. Use a meaningful client name until a layout name is available; do not expose generated bundle names or identifiers as labels.
+- Multiple windows showing the same layout may have the same visible name and remain independently addressable. Preserve their identity, capture, lifecycle, and Windows behavior.
+- Test initial names, layout switching, renaming, restoration, and multiple overlays. Verify the window title, application menu name, and Dock label on macOS, including after switching layouts in an already running overlay.
 
 ## Window sizing
 
