@@ -7,6 +7,67 @@ const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
 const flush = () => new Promise(resolve => setTimeout(resolve, 10));
 
 describe('layout conversation overlay', () => {
+    it('shows an introduction and an error in the conversation until cleared', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        let status = { state: 'error', detail: 'Request failed' };
+        const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } } }), loadLayoutConversation: async () => [{ role: 'user', text: 'Hello' }], loadLayoutAgentStatus: async () => status };
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => { status = { state: 'ready', detail: '' }; }, select: () => {}, openDefinition: async () => {} });
+        controller.mount(root, 'a'); await flush();
+        const box = root.querySelector('[data-conversation-messages]')!;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = box.textContent;
+        controller.mount(root, 'a'); await flush();
+        const repeated = box.querySelectorAll('.conversation-message').length;
+        root.querySelector<HTMLButtonElement>('[data-conversation-clear]')!.click(); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toContain('Tell me what you’d like to change');
+        expect(before).toContain('Request failed');
+        expect(repeated).toBe(3);
+        expect(box.textContent).not.toContain('Request failed');
+        expect(box.textContent).toContain('Tell me what you’d like to change');
+        controller.dispose(); dom.window.close();
+    });
+    it('sends on Enter and leaves Shift+Enter and composition to the input', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } } }), loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
+        const send = mock(async () => {});
+        const controller = new ConversationController({ storage: async () => storage as any, send, select: () => {}, openDefinition: async () => {} });
+        controller.mount(root, 'a'); await flush();
+        const input = root.querySelector('textarea')!;
+        input.value = 'First line\nSecond line';
+        const shiftEnter = new dom.window.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true });
+        const composingEnter = new dom.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true });
+        const enter = new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        input.dispatchEvent(shiftEnter);
+        input.dispatchEvent(composingEnter);
+        const callsBeforeEnter = send.mock.calls.length;
+        input.dispatchEvent(enter); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(shiftEnter.defaultPrevented).toBe(false);
+        expect(composingEnter.defaultPrevented).toBe(false);
+        expect(callsBeforeEnter).toBe(0);
+        expect(enter.defaultPrevented).toBe(true);
+        expect(send).toHaveBeenCalledWith('layout-agent-message', { id: 'a', input: 'First line\nSecond line' });
+        expect(input.value).toBe('');
+        controller.dispose(); dom.window.close();
+    });
     it('opens an independent normal overlay with the requested target', () => {
         // ============================================================================
         // ARRANGE
@@ -199,12 +260,12 @@ describe('layout conversation overlay', () => {
         // ASSERT
         // ============================================================================
         expect(select.mock.calls.map(call => call[0])).toEqual(['a', 'b']);
-        expect(root.querySelector('[data-conversation-status]')!.textContent).toContain('Disk full');
+        expect(root.querySelector('[data-conversation-messages]')!.textContent).toContain('Disk full');
         expect(picker.value).toBe('');
         expect(root.querySelector<HTMLElement>('[data-conversation-form]')!.hidden).toBe(false);
         picker.value = 'b'; picker.dispatchEvent(new dom.window.Event('change')); await flush();
         expect(picker.value).toBe('b');
-        expect(root.querySelector('[data-conversation-status]')!.textContent).toBe('Ready');
+        expect(root.querySelector('[data-conversation-messages]')!.textContent).not.toContain('Disk full');
         controller.dispose(); dom.window.close();
     });
     it('loads, sends, switches targets, and stops voice for read-only layouts', async () => {
