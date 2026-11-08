@@ -50,6 +50,17 @@ async function openOverlayWindow(os: string, options: Neutralino.window.WindowOp
     await (os === 'Darwin' ? mac : native)(url, os === 'Darwin' ? { ...options, exitProcessOnClose: false } : options);
 }
 
+function createOverlayTitleUpdater(os: string, setTitle: (title: string) => Promise<void>) {
+    let current: string | undefined;
+    return async (name?: string): Promise<void> => {
+        if (os !== 'Darwin') return;
+        const title = name?.trim() || 'Entropia Flow Client';
+        if (title === current) return;
+        await setTitle(title);
+        current = title;
+    };
+}
+
 /** The Mac helper handles SIGUSR1 on the main queue after application cleanup. */
 async function closeEditorWindow(os: string, pid: number, cleanup: () => Promise<void>, terminate: (command: string) => Promise<void>, nativeExit: () => Promise<void>): Promise<void> {
     if (os === 'Darwin' && (!Number.isSafeInteger(pid) || pid <= 1)) throw new Error('Invalid editor process ID');
@@ -81,5 +92,5 @@ function accountWorkerCommand(selected: RelayPlatform = platform): string {
     return `${typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? quoteShell(selected.relayPath()) : `"${selected.relayPath()}"`} --account-worker`;
 }
 
-export { MacRelayPlatform, WindowsRelayPlatform, accountWorkerCommand, closeEditorWindow, openMacEditorWindow, openOverlayWindow, platform };
+export { MacRelayPlatform, WindowsRelayPlatform, accountWorkerCommand, createOverlayTitleUpdater, closeEditorWindow, openMacEditorWindow, openOverlayWindow, platform };
 export type { RelayPlatform, ProcessAPI };

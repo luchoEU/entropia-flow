@@ -1,7 +1,34 @@
 import { describe, expect, it } from 'bun:test';
-import { MacRelayPlatform, WindowsRelayPlatform, openMacEditorWindow, openOverlayWindow, closeEditorWindow, type ProcessAPI } from './clientPlatform';
+import { MacRelayPlatform, WindowsRelayPlatform, createOverlayTitleUpdater, openMacEditorWindow, openOverlayWindow, closeEditorWindow, type ProcessAPI } from './clientPlatform';
 
 describe('client platform adapters', () => {
+    it('updates each Mac overlay title as its layout changes and leaves Windows unchanged', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const titles: string[] = [];
+        const setTitle = async (title: string) => { titles.push(title); };
+        const first = createOverlayTitleUpdater('Darwin', setTitle);
+        const restored = createOverlayTitleUpdater('Darwin', setTitle);
+        const windows = createOverlayTitleUpdater('Windows', setTitle);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await first(undefined);
+        await first('Hunting');
+        await first('Hunting');
+        await restored('Hunting');
+        await first('Inventory');
+        await first('Renamed inventory');
+        await windows('Inventory');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(titles).toEqual(['Entropia Flow Client', 'Hunting', 'Hunting', 'Inventory', 'Renamed inventory']);
+    });
+
     it('preserves an overlay launch identity on both desktop platforms', async () => {
         // ============================================================================
         // ARRANGE

@@ -25,7 +25,7 @@ import { nextBackgroundType, overlayDataForLayout } from "./windowBackgroundStat
 import { recordLayoutTiming } from './layoutTiming';
 import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
-import { closeEditorWindow } from './clientPlatform';
+import { closeEditorWindow, createOverlayTitleUpdater } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
@@ -869,6 +869,7 @@ function captureMacOpeningSize(): void {
         }).catch(error => console.warn('Could not capture opening window size', error));
     }, 350);
 }
+const updateOverlayTitle = createOverlayTitleUpdater(NL_OS, title => Neutralino.window.setTitle(title));
 type RenderRequest = { layoutId: string, scale?: number, minimized?: boolean };
 const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
     const started = performance.now();
@@ -888,6 +889,7 @@ async function renderNow(s: RenderRequest) {
 
     const d = _lastData;
     let layout = d.layouts[s.layoutId];
+    try { await updateOverlayTitle(layout?.name); } catch (error) { console.warn('Could not update overlay window title', error); }
     if ((designing || isChooserLayout(s.layoutId)) && layout) layout = { ...layout, action: d.layouts[MENU_LAYOUT_ID].action };
     const instanceData = overlayDataForLayout(d.layoutData, _overlayId, s.layoutId);
     if (layout && typeof instanceData?.__backgroundType === 'number') layout = { ...layout, backgroundType: instanceData.__backgroundType };

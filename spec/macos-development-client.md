@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.7.5 | **Last modified:** 2026-11-08
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.8.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -41,6 +41,12 @@ The client is a local development build for the current Mac. Public distribution
 - Mac shutdown must not trigger an invalid autorelease-pool drain in Neutralino tray cleanup, including during process finalization. Verify clean exit with the status-bar menu initialized, including when Exit is selected from the main client and an auxiliary window.
 - Verify exiting the Mac client and restarting it cleanly closes its windows and owned background services without a macOS crash report. Exercise the native shutdown path on macOS and cover any platform-specific lifecycle changes with automated tests; preserve Windows shutdown behavior.
 - Measure local rebuild and launch time and report the result. Cover platform adapters and shared behavior with meaningful automated tests.
+
+## Overlay window titles
+
+- Name each Mac overlay window after its currently displayed layout. Update the native window title when the displayed layout changes or its name changes, including for restored overlays. Use a meaningful client title until a layout name is available.
+- Multiple windows showing the same layout may have the same title and remain independently addressable. Preserve their identity, capture, lifecycle, and Windows behavior.
+- Test initial titles, layout switching, renaming, restoration, and multiple overlays. Verify the native titles on macOS.
 
 ## Window sizing
 
