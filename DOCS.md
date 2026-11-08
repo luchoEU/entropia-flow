@@ -51,7 +51,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/backgroundFavorites.test.ts](win-client-app/src/backgroundFavorites.test.ts) | Background favorite persistence and ordering coverage |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/client-hunter-items.md](spec/client-hunter-items.md) | Client layout matching the Hunter Items section |
-| [spec/client-inventory-history.md](spec/client-inventory-history.md) | Inventory History layout copy action |
+| [spec/client-inventory-history.md](spec/client-inventory-history.md) | Inventory History layout expansion and copy actions |
 | [spec/chat-trade-layout.md](spec/chat-trade-layout.md) | Chat Trade layout and notification behavior |
 | [spec/client-trader-auction.md](spec/client-trader-auction.md) | Client layout matching the Trader auction and favorites section |
 | [spec/client-trader-owned-items.md](spec/client-trader-owned-items.md) | Client layout matching the Trader Owned Items section |

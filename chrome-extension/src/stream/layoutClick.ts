@@ -91,6 +91,20 @@ export function restoreReplacementFocus(root: HTMLElement, previous: HTMLElement
 }
 
 export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) => void, action?: (action: LayoutStreamAction, options?: ActionOptions) => void): void {
+    const applyHistoryState = (value: string) => {
+        const expanded = new Set(value.split(',').filter(Boolean))
+        root.querySelectorAll<HTMLElement>('[data-local-history-toggle]').forEach(toggle => {
+            const open = expanded.has(toggle.dataset.localHistoryToggle ?? '')
+            toggle.setAttribute('aria-expanded', String(open))
+            const entry = toggle.closest('.history-entry')
+            const detail = entry?.querySelector<HTMLElement>('.history-detail')
+            const arrow = toggle.querySelector<HTMLElement>('[data-history-arrow]')
+            if (detail) detail.hidden = !open
+            if (arrow) arrow.textContent = open ? '▾' : '▸'
+        })
+    }
+    const savedHistory = pendingLayoutValue(root, 'historyExpanded')
+    if (typeof savedHistory === 'string') applyHistoryState(savedHistory)
     const resizeColumn = (handle: HTMLElement, width: number, save: boolean) => {
         const key = handle.dataset.columnResize
         const header = handle.closest<HTMLElement>('th')
@@ -133,9 +147,17 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         else action(payload)
     }
     root.onclick = event => {
-        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows]') as HTMLElement | null
+        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows], [data-local-history-toggle]') as HTMLElement | null
         if (!clickable || !root.contains(clickable)) return
-        if (clickable.dataset.copyRows !== undefined) {
+        if (clickable.dataset.localHistoryToggle !== undefined) {
+            const expanded = new Set(Array.from(root.querySelectorAll<HTMLElement>('[data-local-history-toggle][aria-expanded="true"]')).map(toggle => toggle.dataset.localHistoryToggle!))
+            const id = clickable.dataset.localHistoryToggle
+            if (expanded.has(id)) expanded.delete(id); else expanded.add(id)
+            const value = Array.from(expanded).join(',')
+            remember(root, 'historyExpanded', value)
+            applyHistoryState(value)
+            dispatch('set-local-input:' + JSON.stringify({ key: 'historyExpanded', value }))
+        } else if (clickable.dataset.copyRows !== undefined) {
             event.stopPropagation()
             void copyFromLayout(clickable)
         } else if (clickable.dataset.streamAction && action) {

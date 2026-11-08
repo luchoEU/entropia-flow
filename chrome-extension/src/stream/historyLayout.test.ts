@@ -1,6 +1,8 @@
 import { createInitialStreamState } from './defaultLayouts'
 import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
 import { renderHtmlTemplate } from './template'
+import { bindLayoutClick } from './layoutClick'
+import { domToReact } from './domParser'
 
 describe('inventory history layout', () => {
     it('shows full ordered history, transfers, auction changes, gaps and independent expansion', () => {
@@ -83,6 +85,72 @@ it('places the legacy copy icon in each history entry header', () => {
     const button = root.querySelector<HTMLButtonElement>('.history-entry-header [data-copy-rows]')
     // ASSERT
     expect(button?.querySelector('img')?.getAttribute('src')).toBe('/img/copy.png')
+    expect(layout.cssTemplate).toMatch(/\.history-copy img\s*\{[^}]*filter:\s*brightness\(0\) invert\(1\)/)
     expect(layout.cssTemplate).toContain('.history-entry-header:hover .history-copy')
     expect(layout.cssTemplate).toContain('.history-entry-header:focus-within .history-copy')
+})
+
+it('keeps the copy button within the styled entry row', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.history']
+    const root = document.createElement('div')
+    root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, { historyView: { rows: [{ snapshot: true, title: 'Entry', copyRows: '[]' }] } })
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const header = root.querySelector<HTMLElement>('.history-entry-header')
+    const copy = header?.querySelector<HTMLButtonElement>('.history-copy')
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(header?.classList.contains('flow-button')).toBe(true)
+    expect(copy?.parentElement).toBe(header)
+    expect(layout.cssTemplate).toMatch(/\.history-entry-header\s*\{[^}]*padding:\s*0/)
+    expect(layout.cssTemplate).toMatch(/\.history-entry-header \.history-toggle\s*\{[^}]*background:\s*transparent/)
+})
+
+it('toggles history rows locally and retains the choice on redraw', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.history']
+    const history = [{ meta: { date: 1 }, itemlist: [] }, { meta: { date: 2 }, itemlist: [{ n: 'Ore', q: '1', v: '2', c: 'Carried' }] }]
+    const view = executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryHistory: history }).find(v => v.name === 'historyView')!.value as any
+    const root = document.createElement('div')
+    const markup = renderHtmlTemplate(layout.htmlTemplate!, { historyView: view })
+    root.innerHTML = markup
+    const other = document.createElement('div')
+    other.innerHTML = markup
+    const restoredView = executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryHistory: history, historyExpanded: '1' }).find(v => v.name === 'historyView')!.value as any
+    const restored = document.createElement('div')
+    restored.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, { historyView: restoredView })
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const toggle = root.querySelector<HTMLButtonElement>('[data-local-history-toggle]')!
+    toggle.click()
+    const expanded = toggle.getAttribute('aria-expanded')
+    const visible = !toggle.closest('.history-entry')!.querySelector<HTMLElement>('.history-detail')!.hidden
+    root.innerHTML = markup
+    bindLayoutClick(root, dispatch)
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(expanded).toBe('true')
+    expect(visible).toBe(true)
+    expect(dispatch).toHaveBeenCalledWith('set-local-input:' + JSON.stringify({ key: 'historyExpanded', value: '1' }))
+    expect(root.querySelector('[data-local-history-toggle]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(root.querySelector<HTMLElement>('.history-detail')?.hidden).toBe(false)
+    expect(other.querySelector('[data-local-history-toggle]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(restored.querySelector('[data-local-history-toggle]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(restored.querySelector<HTMLElement>('.history-detail')?.hidden).toBe(false)
+    expect((domToReact(other.querySelector('.history-detail')!) as any).props.hidden).toBeTruthy()
 })
