@@ -225,7 +225,11 @@ class StandaloneStreamRuntime {
             }
             case 'voice-layout-cancel': { for (const [request, controller] of this.voiceQuestions) if (request.startsWith(`${payload.sessionId}:`)) { controller.abort(); this.voiceQuestions.delete(request); } const key = `layout:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.layoutAgents.get(payload.id)?.cancel(); } return true; }
             case 'voice-design-cancel': { const key = `design:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.designAgents.get(payload.id)?.cancel(); } return true; }
-            case 'clear-layout-conversation': await this.api.saveLayoutConversation(payload.id, []); await clearConversationDebug(payload.id).catch(() => {}); break;
+            case 'clear-layout-conversation':
+                await this.api.saveLayoutConversation(payload.id, []);
+                if ((await this.api.loadLayoutAgentStatus(payload.id)).state === 'error') await this.api.setLayoutAgentStatus(payload.id, { state: 'ready' });
+                await clearConversationDebug(payload.id).catch(() => {});
+                break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
             case 'unregister-overlay': this.publisher.unregisterOverlay?.(payload.overlayId); break;
             case 'register-overlay':

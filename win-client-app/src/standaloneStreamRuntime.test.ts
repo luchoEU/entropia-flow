@@ -36,6 +36,33 @@ it('correlates state persistence and refresh to the initiating editor click', as
 });
 
 describe('standalone stream runtime', () => {
+    it('clears a previous conversation error without resetting an active update', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let status: any = { state: 'error', detail: 'Previous failure' };
+        let conversation = ['message'];
+        const api = {
+            saveLayoutConversation: async (_id: string, messages: string[]) => { conversation = messages; },
+            loadLayoutAgentStatus: async () => status,
+            setLayoutAgentStatus: async (_id: string, value: any) => { status = value; },
+        };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), api as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = {}; (runtime as any).tick = async () => {};
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('clear-layout-conversation', { id: 'layout' });
+        const clearedStatus = status;
+        status = { state: 'updating' };
+        await runtime.command('clear-layout-conversation', { id: 'layout' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(conversation).toEqual([]);
+        expect(clearedStatus).toEqual({ state: 'ready' });
+        expect(status).toEqual({ state: 'updating' });
+    });
     it('confirms an editable conversation target only after the overlay save succeeds', async () => {
         // ============================================================================
         // ARRANGE
