@@ -175,6 +175,28 @@ describe('standalone stream storage', () => {
         expect(installed).toBe(true);
         expect(reloaded.modules!.some(module => module.id === 'traderInventory')).toBe(false);
     });
+    it('adds the conversation layout to existing streams without changing saved layouts', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const saved = await storage.loadStream();
+        delete saved.layouts['entropiaflow.layout-conversation'];
+        saved.layouts['entropiaflow.hunt'].name = 'Saved hunting';
+        await area.set(STORAGE_VIEW_STREAM, saved);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+        const chooser = buildMenuData({ activeRole: 'all', searchQuery: 'conversation' }, { layouts: loaded.layouts }, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.layout-conversation']).toMatchObject({ readonly: true, resizeMode: 'reflow' });
+        expect(loaded.layouts['entropiaflow.hunt'].name).toBe('Saved hunting');
+        expect(JSON.stringify(chooser)).toContain('entropiaflow.layout-conversation');
+    });
     it('installs the design systems layout for new and existing streams without resetting layouts', async () => {
         // ============================================================================
         // ARRANGE
@@ -329,7 +351,8 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(18);
+        expect(Object.keys(initial.layouts)).toHaveLength(19);
+        expect(reloaded.layouts['entropiaflow.layout-conversation']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.received-damage']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');

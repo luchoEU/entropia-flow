@@ -1,4 +1,4 @@
-import { definitionWindowData, layoutEditorUrl } from './editorOpen';
+import { definitionWindowData, conversationWindowData } from './editorOpen';
 import { designSystemWindowOptions, designSystemWindowUrl } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
 import { sendInitMessageToWindow } from "./messages";
@@ -114,12 +114,9 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
 }
 
 async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number, mode?: 'chat') {
-    if (mode !== 'chat') return openGameWindow(undefined, undefined, definitionWindowData(id, requestId, originPid, originPid ? overlayForOrigin(originPid, id) : undefined));
-    const settings = await readClientSettings();
-    const url = layoutEditorUrl(id, requestId, originPid, mode);
-    const options = withInspectorEnabled({ title: 'Layout conversation', width: 480, height: 650, minWidth: 300, minHeight: 300, center: true, hidden: false, exitProcessOnClose: true } as any, settings);
-    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') await openMacEditorWindow(url, options);
-    else await Neutralino.window.create(url, options);
+    return openGameWindow(undefined, undefined, mode === 'chat'
+        ? conversationWindowData(id, requestId, originPid)
+        : definitionWindowData(id, requestId, originPid, originPid ? overlayForOrigin(originPid, id) : undefined));
 }
 
 async function openLayoutManagerWindow() {

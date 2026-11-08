@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 7.8.0 | **Last modified:** 2026-11-07
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 8.0.0 | **Last modified:** 2026-11-08
 
 ## Purpose
 
@@ -165,10 +165,6 @@ Definition windows provide a **Clone** button for both built-in and editable lay
 
 The standalone Definition allows direct editing of the name of an editable layout as described below. Other layout content, including the remaining metadata, variables, images, and source code, is read-only. Other changes to editable layouts are requested through the voice model or the editing model in conversation; the Definition has no direct undo/redo controls. Viewing controls such as expanding sections, filtering, sorting, copying values, opening the overlay, and cloning remain available. The agent asks about important missing information and makes lesser decisions that the user can revise. It receives the current layout and conversation, plus the structure and types of available stream variables, but not their live values.
 
-### Layout chat presentation
-
-Layout chat does not show the Model context or Editing activity sections. Preserve the conversation, voice status, and actionable error feedback. Internal diagnostics, when retained, remain bounded and sanitized; they must not expose credentials, microphone audio, or live stream values.
-
 The rendered overlay is a separate window and can be visible alongside the Definition and chat. The Definition refreshes from completed layout changes. Show a simple updating, ready, or error status and offer an action to open the overlay. A visible overlay updates immediately. If a change fails, retain the last working result, report the error, and allow the user to ask the agent to retry.
 
 There is no save or draft step: completed changes apply and persist immediately. Persistent undo and redo across editor sessions group each coherent completed user-visible result, including its related overlay updates, as one action. A request that produces multiple completed results can create separate undo actions. Background selection is excluded from this history. Users can ask the agent by chat or voice to undo or redo; the agent performs the corresponding history action.
@@ -247,5 +243,6 @@ On macOS, voice in layout and design-system windows must obtain microphone audio
 
 - [Stream formula modules](stream-formula-module.md)
 - [Overlay design systems](stream-design-system.md)
+- [Layout conversation layout](layout-conversation-layout.md)
 - [Stream](stream.md)
 - [Standalone client](standalone-client.md)

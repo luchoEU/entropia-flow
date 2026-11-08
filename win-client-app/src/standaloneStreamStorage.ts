@@ -19,6 +19,7 @@ import { validateFormulaJavaScript } from '../../chrome-extension/src/view/servi
 import { DESIGN_LAYOUT_ID, designSystemLayout } from './menuLayout';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import { definitionSystemLayout } from './definitionLayout';
+import { CONVERSATION_LAYOUT_ID, conversationSystemLayout } from './conversationLayout';
 import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
 import { initializeTraderModule } from '../../chrome-extension/src/stream/defaultFormulaModules';
 
@@ -147,6 +148,7 @@ class StandaloneStreamStorage {
             const defaults = createInitialStreamState();
             defaults.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
             defaults.layouts[DEFINITION_LAYOUT_ID] = definitionSystemLayout();
+            defaults.layouts[CONVERSATION_LAYOUT_ID] = conversationSystemLayout();
             let changed = removeLegacyLayoutSpecifications(existing);
             changed = initializeTraderModule(existing) || changed;
             if (existing.definitionVersion === 2) {
@@ -177,7 +179,7 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = replacement.builtinDataSources;
                 }
             }
-            for (const id of ['entropiaflow.chooser', 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
+            for (const id of ['entropiaflow.chooser', 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;
@@ -196,6 +198,7 @@ class StandaloneStreamStorage {
         const initial = createInitialStreamState();
         initial.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
         initial.layouts[DEFINITION_LAYOUT_ID] = definitionSystemLayout();
+        initial.layouts[CONVERSATION_LAYOUT_ID] = conversationSystemLayout();
         await this.area.set(STORAGE_VIEW_STREAM, initial);
         return initial;
     }

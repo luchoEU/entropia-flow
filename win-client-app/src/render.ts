@@ -33,6 +33,7 @@ import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowData
 import { requestOverlayGeometry, requestOverlayInstance, requestRoleSwitch } from './overlayInstanceBridge';
 import { SkillScannerUi } from './skillScannerUi';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
+import { ConversationController } from './conversationController';
 
 /// Menu ///
 
@@ -80,6 +81,17 @@ function managementStorage() {
     });
 }
 let overlayOriginPid: number | undefined;
+const conversationController = new ConversationController({
+    storage: managementStorage,
+    send: (type, payload) => sendMessageToMain(type, payload, 'chrome-extension'),
+    select: id => changeState('conversationTarget', id),
+    openDefinition: id => requestEditorOpen(id, crypto.randomUUID(), {
+        send: (layoutId, requestId) => sendMessageToMain('edit-layout', { id: layoutId, requestId, originPid: overlayOriginPid }),
+        read: key => Neutralino.storage.getData(key), remove: key => Neutralino.storage.setData(key, null!),
+        sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    }),
+});
+
 let pendingOverlayOpen: { request: string; state: Record<string, string> } | undefined;
 let actionLayout = '';
 const layoutActions = createLayoutManagementActions({
@@ -870,6 +882,7 @@ function captureMacOpeningSize(): void {
     }, 350);
 }
 const updateOverlayTitle = createOverlayTitleUpdater(NL_OS, title => Neutralino.window.setTitle(title));
+let conversationView = '';
 type RenderRequest = { layoutId: string, scale?: number, minimized?: boolean };
 const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
     const started = performance.now();
@@ -880,6 +893,8 @@ function render(s: RenderRequest): Promise<void> { return renderQueue.request(s)
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
     if (s.layoutId !== SKILL_SCANNER_LAYOUT_ID) _skillScannerUi.dispose();
+    if (s.minimized || conversationView !== s.layoutId) conversationController.dispose();
+    conversationView = s.layoutId;
     const designing = isDesignManagerLayout(s.layoutId);
     if (!!_menuState.designing !== designing) setDesigning(designing);
     if (_requestedLayout !== s.layoutId) {
@@ -949,6 +964,11 @@ async function renderNow(s: RenderRequest) {
     if (size && !s.minimized && s.layoutId === BACKGROUNDS_LAYOUT_ID) {
         const container = document.querySelector<HTMLElement>('[data-background-browser]');
         if (container && !container.querySelector('.background-grid')) mountBackgroundsLayout(container, _lastData.layouts, loadBackground);
+    }
+    if (size && !s.minimized) {
+        const root = document.querySelector<HTMLElement>('[data-layout-conversation]');
+        if (root) conversationController.mount(root, typeof instanceData?.conversationTarget === 'string' ? instanceData.conversationTarget : '');
+        else conversationController.dispose();
     }
     if (size && pendingOverlayOpen && s.layoutId === _layoutId && layoutData && Object.entries(pendingOverlayOpen.state).every(([key, value]) => layoutData[key] === value)) {
         const request = pendingOverlayOpen.request; pendingOverlayOpen = undefined;
@@ -1136,6 +1156,7 @@ async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise
     if (_closing) return;
     _closing = true;
     _skillScannerUi.dispose();
+    conversationController.dispose();
     try {
         if (removeSavedData && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) {
             await overlayWrites.save();
@@ -1334,7 +1355,7 @@ async function pollOverlayFocus(): Promise<void> {
     finally { overlayFocusPolling = false; }
 }
 window.addEventListener('focus', () => { void sendMessageToMain('overlay-focused', { pid: Number(NL_PID) }).catch(() => {}); });
-window.addEventListener('beforeunload', () => _skillScannerUi.dispose());
+window.addEventListener('beforeunload', () => { _skillScannerUi.dispose(); conversationController.dispose(); });
 
 
 document.addEventListener("DOMContentLoaded", async function () {

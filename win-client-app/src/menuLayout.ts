@@ -107,7 +107,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
             if (['entropiaflow.trader-owned-items', 'entropiaflow.trader-auction'].includes(id)) return activeRole === 'trader';
             if (['entropiaflow.inventory', 'entropiaflow.history'].includes(id)) return activeRole === 'collector';
             if (['entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner', 'entropiaflow.refined'].includes(id)) return activeRole === 'tools';
-            if (['entropiaflow.chooser', 'entropiaflow.variables', 'entropiaflow.layout-definition', 'entropiaflow.backgrounds', 'entropiaflow.design-systems'].includes(id)) return activeRole === 'design';
+            if (['entropiaflow.chooser', 'entropiaflow.variables', 'entropiaflow.layout-definition', 'entropiaflow.layout-conversation', 'entropiaflow.backgrounds', 'entropiaflow.design-systems'].includes(id)) return activeRole === 'design';
             return l.roles?.length ? l.roles.includes(activeRole) : activeRole === 'tools';
         })
         .filter(([id]) => !managing || !id.startsWith(PREFIX_LAYOUT_ID))
