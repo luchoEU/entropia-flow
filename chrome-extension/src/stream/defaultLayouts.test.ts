@@ -178,7 +178,7 @@ describe('default stream layouts', () => {
         expect(html).not.toContain('data-search-scope')
     })
 
-    it('totals the full inventory and sorts filtered rows numerically', () => {
+    it('counts full inventory rows and sorts them numerically', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -191,7 +191,8 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(computed.totalItems).toBe(14)
+        expect(computed.totalItems).toBe(2)
+        expect(renderHtmlTemplate(layout.htmlTemplate!, computed)).toContain('Items: 2')
         expect(computed.totalPED).toBe('13.00')
         expect((computed.inventoryRows as any[]).map(row => row.name)).toEqual(['Oil', 'Iron'])
         expect(computed.quantityAria).toBe('ascending')
