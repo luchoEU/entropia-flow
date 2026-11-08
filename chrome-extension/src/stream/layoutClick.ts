@@ -147,9 +147,25 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         else action(payload)
     }
     root.onclick = event => {
-        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows], [data-local-history-toggle]') as HTMLElement | null
+        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows], [data-local-history-toggle], [data-positive-number-state]') as HTMLElement | null
         if (!clickable || !root.contains(clickable)) return
-        if (clickable.dataset.localHistoryToggle !== undefined) {
+        if (clickable.dataset.positiveNumberState) {
+            const key = clickable.dataset.positiveNumberState
+            const draftKey = clickable.dataset.positiveNumberInput
+            const editingKey = clickable.dataset.positiveNumberEditing
+            const input = Array.from(root.querySelectorAll<HTMLInputElement>('input[data-state-input]')).find(field => field.dataset.stateInput === draftKey)
+            if (!input || !draftKey || !editingKey) return
+            const value = input.value.trim(), number = Number(value)
+            if (!value || !Number.isFinite(number) || number <= 0) {
+                input.setCustomValidity('Enter a positive number of seconds.')
+                input.reportValidity()
+                return
+            }
+            input.setCustomValidity('')
+            const updates = { [key]: String(number), [draftKey]: null, [editingKey]: null }
+            for (const [name, item] of Object.entries(updates)) remember(root, name, item)
+            dispatch('set-state:' + JSON.stringify(updates))
+        } else if (clickable.dataset.localHistoryToggle !== undefined) {
             const expanded = new Set(Array.from(root.querySelectorAll<HTMLElement>('[data-local-history-toggle][aria-expanded="true"]')).map(toggle => toggle.dataset.localHistoryToggle!))
             const id = clickable.dataset.localHistoryToggle
             if (expanded.has(id)) expanded.delete(id); else expanded.add(id)
@@ -192,6 +208,7 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
     root.oninput = event => {
         const input = event.target
         if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
+        if (input.dataset.positiveNumberField !== undefined) input.setCustomValidity('')
         const key = input.dataset.stateInput
         if (key) { remember(root, key, input.value); dispatch((input.dataset.localState === 'true' ? 'set-local-input:' : 'set-input:') + JSON.stringify({ key, value: input.value })) }
     }

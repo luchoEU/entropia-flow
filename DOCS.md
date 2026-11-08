@@ -32,6 +32,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx](chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx) | Extension preview layout interaction coverage |
 | [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules and default inventory-change module |
 | [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
+| [chrome-extension/src/view/application/helpers/layout/received-damage.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/received-damage.entropiaflow.layout.json) | Pilot received damage and hit timing layout |
 | [spec/hunting-layout.md](spec/hunting-layout.md) | Hunting layout calculation and presentation |
 | [spec/loot-layout.md](spec/loot-layout.md) | Loot layout reflow resizing |
 | [spec/globals-layout.md](spec/globals-layout.md) | Globals layout action responsiveness |

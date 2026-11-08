@@ -301,3 +301,30 @@ it('copies a history entry without dispatching its surrounding toggle', async ()
     ;(globalThis as any).Neutralino = previous
     settings.mockRestore()
 })
+
+it('validates and saves a positive interval and supports keyboard cancellation', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<input data-state-input="draft" data-positive-number-field data-enter-control="save" data-escape-control="cancel"><button data-control-id="save" data-positive-number-state="interval" data-positive-number-input="draft" data-positive-number-editing="editing"></button><button data-control-id="cancel" data-state-key="editing" data-state-value="" data-state-clear="draft"></button>'
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    const input = root.querySelector('input')!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    input.value = '0'
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    const rejected = !input.validity.valid && dispatch.mock.calls.length === 0
+    input.value = '2.5'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(rejected).toBe(true)
+    expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ interval: '2.5', draft: null, editing: null }))
+    expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ draft: null, editing: '' }))
+})

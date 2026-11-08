@@ -2,6 +2,25 @@ import { describe, expect, it } from 'bun:test';
 import { buildMenuData, resolveAvailableLayout, resolveChooserLayout, shouldPrepareChooserSelection, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport } from './menuLayout';
 
 describe('layout menu rendering', () => {
+    it('shows shared layouts in Pilot and Hunter', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const data = { layouts: { 'entropiaflow.skills': { name: 'Skills' }, 'entropiaflow.received-damage': { name: 'Received Damage' }, shared: { name: 'Shared', roles: ['hunter', 'pilot'] } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pilot = buildMenuData({ activeRole: 'pilot', searchQuery: '' }, data);
+        const hunter = buildMenuData({ activeRole: 'hunter', searchQuery: '' }, data);
+        const all = buildMenuData({ activeRole: 'all', searchQuery: '' }, data);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(pilot.layouts.map(x => x.id)).toEqual(['entropiaflow.received-damage', 'shared', 'entropiaflow.skills']);
+        expect(hunter.layouts.map(x => x.id)).toEqual(['shared', 'entropiaflow.skills']);
+        expect(all.layouts).toHaveLength(3);
+        expect(pilot.roles.some(role => role.id === 'pilot' && role.isActive)).toBe(true);
+    });
     it('keeps a chooser fresh until an ordinary layout is selected', () => {
         // ============================================================================
         // ARRANGE

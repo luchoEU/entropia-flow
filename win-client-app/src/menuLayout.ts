@@ -5,7 +5,7 @@ export { MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE };
 const PREFIX_LAYOUT_ID = 'entropiaflow.client.';
 const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
 export const SKILL_SCANNER_LAYOUT_ID = PREFIX_LAYOUT_ID + 'skill-scanner';
-const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'loot', 'globals', 'skills', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds'].map(id => `entropiaflow.${id}`)]);
+const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds'].map(id => `entropiaflow.${id}`)]);
 
 export const MENU_LAYOUT_ID = PREFIX_LAYOUT_ID + 'menu';
 export const DESIGN_LAYOUT_ID = 'entropiaflow.design-systems';
@@ -101,12 +101,14 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         .filter(([id, l]) => {
             if (managing || activeRole === 'all') return true;
             if (id === 'entropiaflow.default') return false;
-            if (['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills'].includes(id)) return activeRole === 'hunter';
+            if (['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.loot', 'entropiaflow.globals'].includes(id)) return activeRole === 'hunter';
+            if (id === 'entropiaflow.skills') return activeRole === 'hunter' || activeRole === 'pilot';
+            if (id === 'entropiaflow.received-damage') return activeRole === 'pilot';
             if (['entropiaflow.trader-owned-items', 'entropiaflow.trader-auction'].includes(id)) return activeRole === 'trader';
             if (['entropiaflow.inventory', 'entropiaflow.history'].includes(id)) return activeRole === 'collector';
             if (['entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner', 'entropiaflow.refined'].includes(id)) return activeRole === 'tools';
             if (['entropiaflow.chooser', 'entropiaflow.variables', 'entropiaflow.layout-definition', 'entropiaflow.backgrounds', 'entropiaflow.design-systems'].includes(id)) return activeRole === 'design';
-            return (l.roles?.[0] || 'tools') === activeRole;
+            return l.roles?.length ? l.roles.includes(activeRole) : activeRole === 'tools';
         })
         .filter(([id]) => !managing || !id.startsWith(PREFIX_LAYOUT_ID))
         .map(([id, l]) => ({ id, name: BUILTIN_LAYOUT_IDS.has(id) ? l.name.replace(/^Entropia Flow\s+/, '') : l.name, author: BUILTIN_LAYOUT_IDS.has(id) ? 'Entropia Flow' : l.author || '', description: l.description || '', readonly: !!l.readonly }))
@@ -118,9 +120,9 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         })
         .map(l => ({ ...l, isFav: favList.includes(l.id), showFav }));
 
-    const roleIcons: Record<string, string> = { hunter: '🎯', fishing: '🎣', trader: '💰', collector: '📦', crafter: '⚒️', advanced: '⚙️', design: '🎨', tools: '🛠️' };
+    const roleIcons: Record<string, string> = { hunter: '🎯', pilot: '🚀', fishing: '🎣', trader: '💰', collector: '📦', crafter: '⚒️', advanced: '⚙️', design: '🎨', tools: '🛠️' };
     const roleLabels: Record<string, string> = { fishing: 'Angler', advanced: 'Legacy' };
-    const roleIds = [...new Set([...(data.roles ?? []), 'collector', 'design', 'tools'])];
+    const roleIds = [...new Set([...(data.roles ?? []), 'pilot', 'collector', 'design', 'tools'])];
     const roles = [
         { id: 'all', label: 'All', icon: '', isActive: activeRole === 'all' },
         ...roleIds.map(r => ({ id: r, label: roleLabels[r] ?? r.charAt(0).toUpperCase() + r.slice(1), icon: roleIcons[r] ?? '', isActive: r === activeRole }))

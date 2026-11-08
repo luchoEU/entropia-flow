@@ -7,6 +7,53 @@ import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
 
 describe('default stream layouts', () => {
+    it('calculates vehicle damage and hit timing over a rolling second', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers().setSystemTime(10000)
+        const layout = createInitialStreamState().layouts['entropiaflow.received-damage']
+        const calculate = (history: any[]) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { vehicleDamage: { history } }).map(v => [v.name, v.value]))
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const active = calculate([{ time: 9800, value: 4 }, { time: 9800, value: 6 }, { time: 9000, value: 20 }])
+            jest.setSystemTime(11000)
+            const idle = calculate([{ time: 9800, value: 4 }, { time: 9800, value: 6 }])
+            const empty = calculate([])
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(active).toMatchObject({ dps: '10.0', sinceHit: '0.2 s', lastInterval: '0.0 s', hitCount: 2 })
+            expect(idle).toMatchObject({ dps: '0.0', sinceHit: '1.2 s', hitCount: 0 })
+            expect(empty).toMatchObject({ sinceHit: 'Unavailable', lastInterval: 'Unavailable', hitCount: 0 })
+        } finally { jest.useRealTimers() }
+    })
+    it('counts hits in the configured interval without changing DPS', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers().setSystemTime(10000)
+        const layout = createInitialStreamState().layouts['entropiaflow.received-damage']
+        const calculate = (hitInterval: string) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { hitInterval, vehicleDamage: { history: [{ time: 9800, value: 4 }, { time: 8100, value: 6 }, { time: 8000, value: 8 }] } }).map(v => [v.name, v.value]))
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const twoSeconds = calculate('2')
+            const invalid = calculate('0')
+            const html = renderHtmlTemplate(layout.htmlTemplate!, twoSeconds)
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(twoSeconds).toMatchObject({ dps: '4.0', interval: 2, hitCount: 2 })
+            expect(invalid).toMatchObject({ interval: 1, hitCount: 1 })
+            expect(html).toContain('hits in 2 s')
+            expect(html).toContain('Edit hit interval')
+            expect(layout.resizeMode).toBe('reflow')
+        } finally { jest.useRealTimers() }
+    })
     it('sorts each displayed column in both directions', () => {
         // ============================================================================
         // ARRANGE
@@ -380,7 +427,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']
+        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']
 
         // ============================================================================
         // ACT

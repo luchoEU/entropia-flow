@@ -329,9 +329,37 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(17);
+        expect(Object.keys(initial.layouts)).toHaveLength(18);
+        expect(reloaded.layouts['entropiaflow.received-damage']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
+    });
+
+    it('installs Received Damage for an existing client without restoring a trashed layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const existing = await storage.loadStream();
+        const layout = existing.layouts['entropiaflow.received-damage'];
+        delete existing.layouts['entropiaflow.received-damage'];
+        await area.set(STORAGE_VIEW_STREAM, existing);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const upgraded = await storage.loadStream();
+        const installed = !!upgraded.layouts['entropiaflow.received-damage'];
+        delete upgraded.layouts['entropiaflow.received-damage'];
+        upgraded.trashLayouts['entropiaflow.received-damage'] = layout;
+        await area.set(STORAGE_VIEW_STREAM, upgraded);
+        const trashed = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(installed).toBe(true);
+        expect(trashed.layouts['entropiaflow.received-damage']).toBeUndefined();
+        expect(trashed.trashLayouts['entropiaflow.received-damage']).toBeDefined();
     });
 
     it('removes legacy layout specifications from storage, trash and history without changing other content', async () => {

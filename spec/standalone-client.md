@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.8.0 | **Last modified:** 2026-11-08
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.9.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -65,12 +65,13 @@ The client provides Settings, a tray menu, an overlay layout menu, and overlay w
 
 ### Layout chooser roles
 
-The chooser assigns each layout to one individual role. **All** shows every layout; Default appears only in All. Role assignments also apply to user-created layouts. A layout without an assigned role appears under Tools. Layout availability follows platform and mode restrictions.
+The chooser supports assigning a layout to multiple roles. **All** shows every layout once; Default appears only in All. Role assignments also apply to user-created layouts. A layout without an assigned role appears under Tools. Layout availability follows platform and mode restrictions.
 
 | Role | Objective | Built-in layouts |
 | --- | --- | --- |
 | All | Browse every available layout. | All layouts, including Default. |
 | Hunter | Follow hunting activity, skills, and loot. | Hunting, Hunter Items, Loot, Globals, Skills. |
+| Pilot | Follow pilot activity and skills. | Skills, Received Damage. |
 | Trader | Manage owned items, auctions, trade chat, and refining calculations. | Trader Owned Items, Trader Auction, Chat Trade, Refined Calculator. |
 | Collector | Inspect inventory and its history. | Inventory, Inventory History. |
 | Angler | Support fishing activity. | Layouts assigned to the fishing role. |
@@ -86,6 +87,14 @@ The chooser assigns each layout to one individual role. **All** shows every layo
 - Show the extension's existing role icons beside matching chooser role labels. Give Design a distinct design-related icon, and keep every label readable.
 - Give unselected role tabs a background visibly distinct from the selected tab, while retaining clear hover and keyboard-focus states. The selected role remains identifiable by more than color alone.
 - Test role filtering, the All view, icons, selected and unselected appearance, and keyboard accessibility.
+
+### Received Damage layout
+
+- Provide a built-in client layout showing vehicle damage received in the last rolling second as DPS, seconds since the latest vehicle hit to one decimal place, the elapsed time between the two latest vehicle hits, and the number of vehicle hits in a configurable rolling interval. Game-log timestamps have one-second precision.
+- Present each statistic in its own labeled panel, using the Hunting layout's compact typography, rounded translucent backgrounds, and spacing. Keep every value readable as the layout is resized.
+- Default the hit-count interval to one second. Show its value in seconds alongside the hit count. Show a pencil on hover or keyboard focus; activating it edits the interval in place. Save a finite positive number with Enter or a save control, cancel with Escape or a cancel control, and reject invalid values without replacing the saved interval. Persist the interval independently for each overlay.
+- Refresh elapsed time and rolling values as time passes, including when no new hit arrives. Show an unavailable state when there is insufficient hit history for a value.
+- Test panel presentation and resizing, interval editing and persistence, hit timing and interval boundaries, multiple hits in the same second, idle updates, unavailable values, and role filtering in both client modes.
 
 **Tray runtime:** Use a Neutralino runtime that removes stale tray entries when the menu shrinks. Validate tray transitions on Windows; runtime updates preserve window, tray, update, and macOS behavior and require a binary update. Repeated sign-in visibility transitions must not duplicate actions or leave extra separators.
 
