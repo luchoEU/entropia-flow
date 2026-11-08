@@ -136,6 +136,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/testdata/skill-points-one.png](win-client-app/relay/testdata/skill-points-one.png) | Small skill-points OCR regression capture |
 | [win-client-app/relay/testdata/skill-points-agility.png](win-client-app/relay/testdata/skill-points-agility.png) | Decimal skill-points OCR regression capture |
 | [win-client-app/relay/testdata/skill-name-blank.png](win-client-app/relay/testdata/skill-name-blank.png) | Blank skill-name OCR regression capture |
+| [win-client-app/relay/testdata/skill-name-line.png](win-client-app/relay/testdata/skill-name-line.png) | Blank skill-name capture with a horizontal line |
 | [win-client-app/relay/skill_detect.go](win-client-app/relay/skill_detect.go) | Skill calibration OCR line and label detection |
 | [win-client-app/relay/skill_detect_test.go](win-client-app/relay/skill_detect_test.go) | Skill calibration OCR detection tests |
 | [win-client-app/relay/skill_detect_grid.go](win-client-app/relay/skill_detect_grid.go) | Automatic skill grid, row, and pagination detection |

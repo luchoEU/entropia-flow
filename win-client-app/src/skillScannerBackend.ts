@@ -129,17 +129,18 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
         } finally { signal.removeEventListener('abort', abort); }
     }
 
-    async scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void, onState?: (state: 'running' | 'paused' | 'resuming') => void): Promise<void> {
+    async scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void, onState?: (state: 'running' | 'paused' | 'resuming') => void, onStep?: (step: string) => void): Promise<void> {
         const channel = this.channel, calibration = this.calibration;
         if (!channel || !calibration) throw new Error('Calibrate the game window first.');
         const scanId = this.uuid();
         this.activeScan = { channel, id: scanId };
         let prior: SkillScanRow[] = [], page = 0;
-        let priorState = '';
+        let priorState = '', priorStep = '';
         let draining: Promise<void> | undefined;
-        const accept = (status: { state?: unknown; page?: unknown; rows?: unknown; error?: unknown; diagnostic?: unknown }) => {
+        const accept = (status: { state?: unknown; stage?: unknown; page?: unknown; rows?: unknown; error?: unknown; diagnostic?: unknown }) => {
             if (!status || !['running', 'paused', 'resuming', 'completed', 'stopped'].includes(String(status.state)) || !Number.isInteger(status.page) || (status.page as number) < 0 || (status.page as number) > 7 || !Array.isArray(status.rows)) throw new Error('Invalid scan status.');
             if (!signal.aborted && status.state !== priorState && ['running', 'paused', 'resuming'].includes(String(status.state))) { priorState = String(status.state); onState?.(status.state as 'running' | 'paused' | 'resuming'); }
+            if (!signal.aborted && typeof status.stage === 'string' && status.stage && status.stage !== priorStep) { priorStep = status.stage; onStep?.(status.stage); }
             if (typeof status.diagnostic === 'string' && status.diagnostic) onDiagnostic?.(status.diagnostic);
             const rows = status.rows as SkillScanRow[];
             if (rows.length < prior.length || prior.some((row, index) => JSON.stringify(row) !== JSON.stringify(rows[index])) || rows.some(row => !row || typeof row.name !== 'string' || typeof row.points !== 'string' || typeof row.maximum !== 'string' || !Number.isInteger(row.page) || row.page < 1 || row.page > 7)) throw new Error('Inconsistent scan results.');

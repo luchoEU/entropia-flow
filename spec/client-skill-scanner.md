@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.5.0 | **Last modified:** 2026-11-08
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.6.0 | **Last modified:** 2026-11-08
 
 ## Layouts
 
@@ -28,7 +28,7 @@
 - Identify skill rows from aligned skill names and point values, accepting integers and decimals. Exclude OCR artifacts from the icon area when matching names to points. Derive row spacing from multiple matched rows and include every visible row position from the top of the grid, including an unnamed entry above the first readable skill. Keep that position available on every page; it may contain a named skill on another page. Reject ambiguous geometry.
 - Preserve small, dim digits when preparing point values for OCR; verify reading the saved single-digit capture.
 - Use a local catalog of known skill and attribute names to correct OCR and check the extraction panel. Accept only an unambiguous match; stop and save a diagnostic for unknown or ambiguous names.
-- Check the name image for a blank row before interpreting OCR artifacts. Skip a blank name with valid points and keep its position available on other pages.
+- Check the name image for a blank row, ignoring horizontal line artifacts while preserving faint text. Skip a blank name with valid points and keep its position available on other pages.
 - Read points using RapidOCR and verify uncertain values. Stop and save the image and candidate readings when evidence is inconclusive. Test against saved single-digit and decimal captures.
 - Read the page indicator from its captured image without discarding dim colored text. If the first OCR read fails, retry with contrast-preserving preprocessing; accept only an unambiguous page and total, and stop if the result remains unclear.
 - During scanning, process every calibrated row position on every page. If the name is genuinely absent after checking the name area, do not export that unnamed entry, even if it displays points; do not remove or shift its position. Stop with an actionable error when a name or points value cannot be read reliably rather than silently treating an unreadable named skill as empty.
@@ -45,7 +45,7 @@
 - Scroll through each page and advance using the game's pagination. Account for overlapping rows and partially visible rows so every row is recorded once. Stop after page 7.
 - Never activate the extraction confirmation button. Stop input immediately on user request, a changed or obstructed game window, invalid calibration, unexpected screen state, or a failed read that cannot be resolved safely. Report the reason and retain completed results.
 - If the pointer moves, pause input and offer Continue. Keep completed results and resume from the interrupted row after verifying the game window, current page, and click targets. If verification fails, stop with a clear error. Stop remains available while paused.
-- Show current page, progress, scan status, and elapsed scan time updated each second. Keep the final elapsed time visible after the scan ends. Allow a new scan to replace the displayed results only after the user starts it.
+- Show the current scan step, page, progress, status, and elapsed time. Update the time each second and keep the final time visible. Replace results only when a new scan starts.
 
 ## Diagnostics
 

@@ -371,17 +371,28 @@ func skillThumbBounds(img image.Image, sample color.RGBA) (bool, bool, error) {
 	return start <= b.Min.Y+2, end >= b.Max.Y-3, nil
 }
 
-// A name is considered absent only when its crop contains no visible foreground.
-// Any uncertain or faint text remains an error rather than being silently skipped.
+// Ignore long horizontal line artifacts, while retaining isolated or faint ink.
 func skillNameAreaIsBlank(img image.Image) bool {
 	if img == nil || img.Bounds().Empty() {
 		return false
 	}
-	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
-		// The last column can contain the fixed name/rank divider.
-		for x := img.Bounds().Min.X; x < img.Bounds().Max.X-1; x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			if r > 0x4000 || g > 0x4000 || b > 0x4000 {
+	b := img.Bounds()
+	minLine := (b.Dx() - 1) / 3
+	if minLine < 12 {
+		minLine = 12
+	}
+	bright := func(x, y int) bool { r, g, b, _ := img.At(x, y).RGBA(); return r > 0x4000 || g > 0x4000 || b > 0x4000 }
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X-1; {
+			if !bright(x, y) {
+				x++
+				continue
+			}
+			start := x
+			for x < b.Max.X-1 && bright(x, y) {
+				x++
+			}
+			if x-start < minLine {
 				return false
 			}
 		}
@@ -390,6 +401,7 @@ func skillNameAreaIsBlank(img image.Image) bool {
 }
 
 func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
+	skillProgress(ctx, "Reading page and rows")
 	page, err := s.page(ctx)
 	if err != nil {
 		return skillViewport{}, err
@@ -540,12 +552,14 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if points != row.Points {
 		return "", fmt.Errorf("row points changed before selection")
 	}
+	skillProgress(ctx, "Selecting skill")
 	if err = s.input.click(ctx, "row", row.Position); err != nil {
 		return "", err
 	}
 	if err = skillWait(ctx, 300*time.Millisecond); err != nil {
 		return "", err
 	}
+	skillProgress(ctx, "Opening extraction panel")
 	if err = s.input.click(ctx, "extract", skillPoint{}); err != nil {
 		return "", err
 	}
@@ -582,6 +596,7 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err != nil {
 		return "", err
 	}
+	skillProgress(ctx, "Increasing extraction value")
 	var title string
 	for i := 0; i < 10; i++ {
 		if i > 0 {
@@ -603,6 +618,7 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "maximum value"
 	}
+	skillProgress(ctx, "Reading maximum value")
 	a, err := s.recognize(ctx, s.cal.Maximum, true)
 	if err != nil {
 		return "", err
@@ -681,6 +697,7 @@ func skillTitleMatches(title, name string) bool {
 }
 
 func (s *skillVision) scrollDown(ctx context.Context) error {
+	skillProgress(ctx, "Scrolling")
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "scroll"
 		s.diagnostic.Row = 0
@@ -691,6 +708,7 @@ func (s *skillVision) scrollDown(ctx context.Context) error {
 	return skillWait(ctx, 400*time.Millisecond)
 }
 func (s *skillVision) nextPage(ctx context.Context) error {
+	skillProgress(ctx, "Changing page")
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "next page"
 		s.diagnostic.Row = 0

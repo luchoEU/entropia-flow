@@ -54,3 +54,33 @@ func TestSkillNameAreaSavedBlank(t *testing.T) {
 		t.Fatal("saved blank row was not recognized as blank")
 	}
 }
+
+func TestSkillNameAreaLineAndFaintText(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/skill-name-line.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	capture, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := image.NewRGBA(image.Rect(0, 0, 215, 25))
+	for x := 80; x < 200; x++ {
+		text.Set(x, 1, color.RGBA{100, 100, 100, 255})
+	}
+	text.Set(40, 10, color.RGBA{66, 66, 66, 255})
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	blank, containsText := skillNameAreaIsBlank(capture), !skillNameAreaIsBlank(text)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !blank || !containsText {
+		t.Fatalf("captured blank=%t, faint text detected=%t", blank, containsText)
+	}
+}

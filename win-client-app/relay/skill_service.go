@@ -36,6 +36,7 @@ type skillRun struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	state      string
+	stage      string
 	page       int
 	rows       []skillScanResult
 	err        string
@@ -279,7 +280,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			return
 		}
 		run.heartbeat = time.Now()
-		result := map[string]interface{}{"state": run.state, "page": run.page, "rows": append([]skillScanResult{}, run.rows...), "error": run.err, "diagnostic": run.diagnostic}
+		result := map[string]interface{}{"state": run.state, "stage": run.stage, "page": run.page, "rows": append([]skillScanResult{}, run.rows...), "error": run.err, "diagnostic": run.diagnostic}
 		s.mu.Unlock()
 		skillRespond(owner, request.RequestID, result, nil)
 	case "continue":
@@ -334,7 +335,8 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 	}()
 	report := &skillScanDiagnostic{Stage: "starting"}
 	vision.diagnostic = report
-	err := skillWait(run.ctx, delay)
+	ctx := context.WithValue(run.ctx, skillProgressKey{}, func(stage string) { s.mu.Lock(); run.stage = stage; s.mu.Unlock() })
+	err := skillWait(ctx, delay)
 	if err == nil {
 		screen := &resumableSkillScreen{screen: vision, rearm: vision.input.rearm,
 			pause: func(ctx context.Context) error {
@@ -351,7 +353,7 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 			},
 			resumed: func() { s.mu.Lock(); run.state = "running"; run.err = ""; s.mu.Unlock() },
 		}
-		err = traverseSkills(run.ctx, screen, func(row skillScanResult) { s.mu.Lock(); run.rows = append(run.rows, row); s.mu.Unlock() }, func(page int) { report.Page = page; s.mu.Lock(); run.page = page; s.mu.Unlock() })
+		err = traverseSkills(ctx, screen, func(row skillScanResult) { s.mu.Lock(); run.rows = append(run.rows, row); s.mu.Unlock() }, func(page int) { report.Page = page; s.mu.Lock(); run.page = page; s.mu.Unlock() })
 	}
 	close(done)
 	if err != nil {

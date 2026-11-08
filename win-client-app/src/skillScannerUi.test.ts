@@ -273,8 +273,8 @@ it('shows elapsed time and continues a paused scan without losing rows', async (
     const exports: string[] = [];
     const backend: SkillScannerBackend = {
         calibrate: async () => '', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }),
-        scan: async (_signal, onRow, onPage, _diagnostic, onState) => {
-            onPage(1); onRow({ name: 'Aim', points: '1', maximum: '2', page: 1 }); state = onState!; state('paused');
+        scan: async (_signal, onRow, onPage, _diagnostic, onState, onStep) => {
+            onPage(1); onRow({ name: 'Aim', points: '1', maximum: '2', page: 1 }); onStep?.('Reading maximum value'); state = onState!; state('paused');
             await new Promise<void>(resolve => { complete = resolve; });
         },
         resume: async () => { resumes++; state('resuming'); state('running'); },
@@ -288,6 +288,7 @@ it('shows elapsed time and continues a paused scan without losing rows', async (
     // ============================================================================
     button('Start scan').click();
     const paused = document.querySelector('[role=status]').textContent;
+    const step = document.querySelector('[data-scan-step]').textContent;
     const hasStop = !!button('Stop'); button('Continue').click(); await Promise.resolve();
     await new Promise(resolve => setTimeout(resolve, 1100));
     const ticking = document.querySelector('[data-scan-elapsed]').textContent;
@@ -296,6 +297,7 @@ it('shows elapsed time and continues a paused scan without losing rows', async (
     // ASSERT
     // ============================================================================
     expect(paused).toContain('paused'); expect(hasStop).toBe(true); expect(resumes).toBe(1);
+    expect(step).toBe('Step: Reading maximum value'); expect(document.querySelector('[data-scan-step]')).toBeNull();
     expect(ticking).toMatch(/^Elapsed: [0-9]+:[0-9]{2}$/);
     expect(ticking).not.toBe('Elapsed: 0:00');
     expect(document.querySelector('[data-scan-elapsed]').textContent).toBe(ticking);
