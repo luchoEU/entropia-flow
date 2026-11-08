@@ -36,7 +36,27 @@ label,
 }
 
 .setting-title { margin: 0 0 14px; }
-.layout-setting + .layout-setting { margin-top: 14px; }
+.layout-setting {
+    display: grid;
+    grid-template-columns: minmax(0, 150px) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 4px;
+}
+
+.layout-setting + .layout-setting { margin-top: 12px; }
+
+.layout-setting label {
+    margin: 0;
+    font-size: 13px;
+    font-weight: normal;
+    color: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+.layout-setting select { width: 100%; }
+.layout-setting p { grid-column: 2; }
 
 /* ─── Body paragraphs inside a card ───────────────────────────────────────── */
 .setting p {

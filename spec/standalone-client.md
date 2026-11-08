@@ -65,7 +65,7 @@ The client provides Settings, a tray menu, an overlay layout menu, and overlay w
 
 ### Layouts used for customization
 
-- Settings groups the **Layout Chooser**, **Customization chat**, and **Layout Definition** selectors in one section. List compatible layouts as `name - author`, including built-ins and compatible user-created copies. Persist each selection independently.
+- Settings groups the **Layout Chooser**, **Customization chat**, and **Layout Definition** selectors in one section. Arrange them in a grid with normally styled labels beside their selectors and show each selector's status with its row. List compatible layouts as `name - author`, including built-ins and compatible user-created copies. Persist each selection independently.
 - Default to **Customization chat - Entropia Flow** and **Layout Definition - Entropia Flow**. If a saved choice is unavailable or no longer compatible, use its built-in default and report the issue. If no compatible default is available, report the issue and do not claim the view opened.
 - Every action that opens chat or a Definition uses the corresponding selected layout. Preserve the requested target, associated overlay, readiness and error behavior, and independent overlay state. Changing a setting affects subsequent openings.
 - Compatible copies retain their respective capabilities through cloning, export, import, and restoration. Test both selectors, defaults, copies, restart, unavailable choices, failures, and all opening actions.
