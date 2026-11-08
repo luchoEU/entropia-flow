@@ -32,6 +32,7 @@ export class ConversationController {
     private messagesKey = '';
     private messagesElement?: HTMLElement;
     private lastMessages: ConversationMessage[] = [];
+    private progress?: { started: number; seenUpdating: boolean; assistantCount: number };
     constructor(private readonly api: Api) {}
 
     setInitialTarget(id: string): void {
@@ -52,9 +53,10 @@ export class ConversationController {
         }
         const targetChanged = target !== this.target;
         if (targetChanged) {
-            this.stopVoice(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.lastMessages = []; this.generation++;
+            this.stopVoice(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.lastMessages = []; this.progress = undefined; this.generation++;
         }
         this.root = root;
+        root.querySelector('[data-conversation-status]')?.remove();
         const select = root.querySelector<HTMLSelectElement>('[data-conversation-target]')!;
         const definition = root.querySelector<HTMLButtonElement>('[data-conversation-definition]')!;
         const voice = root.querySelector<HTMLButtonElement>('[data-conversation-voice]')!;
@@ -86,13 +88,15 @@ export class ConversationController {
             });
         };
         definition.onclick = () => { void this.run(() => this.api.openDefinition(this.target)); };
-        clear.onclick = () => { void this.run(() => this.api.send('clear-layout-conversation', { id: this.target })); };
+        clear.onclick = () => { this.progress = undefined; void this.run(() => this.api.send('clear-layout-conversation', { id: this.target })); };
         voice.onclick = () => { this.ensureVoice(); this.voiceButton?.click(); this.syncVoice(); };
         form.onsubmit = event => {
             event.preventDefault(); const text = input.value.trim(); if (!text || !this.target) return;
             const targetId = this.target;
             input.value = ''; this.draft = '';
-            void this.run(() => this.api.send('layout-agent-message', { id: targetId, input: text }));
+            this.progress = { started: Date.now(), seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length };
+            this.renderMessages(root, this.lastMessages, '', true);
+            void this.run(async () => { try { await this.api.send('layout-agent-message', { id: targetId, input: text }); } catch (error) { if (this.target === targetId) this.progress = undefined; throw error; } });
         };
         const messagesElement = root.querySelector<HTMLElement>('[data-conversation-messages]')!;
         if (messagesElement !== this.messagesElement) { this.messagesElement = messagesElement; this.messagesKey = ''; }
@@ -133,8 +137,8 @@ export class ConversationController {
         await this.refresh();
     }
     private renderMessages(root: HTMLElement, messages: ConversationMessage[], error: string, showIntroduction: boolean): void {
-        const key = JSON.stringify([messages, error, showIntroduction]);
-        if (key === this.messagesKey) return;
+        const key = JSON.stringify([messages, error, showIntroduction, !!this.progress]);
+        if (key === this.messagesKey) { this.updateProgress(root); return; }
         this.messagesKey = key;
         const box = root.querySelector<HTMLElement>('[data-conversation-messages]')!;
         box.replaceChildren();
@@ -147,7 +151,17 @@ export class ConversationController {
         if (showIntroduction) append('Agent', introduction);
         for (const message of messages) append(message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Agent' : 'Note', message.text);
         if (error) append('Error', error);
+        if (this.progress && !error) {
+            const row = root.ownerDocument.createElement('div'); row.className = 'conversation-message'; row.setAttribute('role', 'status'); row.setAttribute('data-conversation-progress', ''); box.append(row);
+            this.updateProgress(root);
+        }
         box.scrollTop = box.scrollHeight;
+    }
+    private updateProgress(root: HTMLElement): void {
+        const row = root.querySelector<HTMLElement>('[data-conversation-progress]');
+        if (!row || !this.progress) return;
+        const seconds = Math.floor((Date.now() - this.progress.started) / 1000);
+        row.textContent = `Working on your request… ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     }
     private async refresh(): Promise<void> {
         if (!this.root) return;
@@ -179,7 +193,10 @@ export class ConversationController {
             if (!editable && this.voice) this.stopVoice();
             if (editable && layout) this.voice?.updateLayout({ name: layout.name, description: layout.description ?? '', author: layout.author ?? '', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], resizeMode: layout.resizeMode ?? 'scale' });
             const error = this.error || (!layout && id ? 'This layout is no longer available. Choose another layout.' : status?.state === 'error' ? `${status.detail ?? 'Something went wrong.'} Please try again.` : '');
-            root.querySelector<HTMLElement>('[data-conversation-status]')!.textContent = !layout && !id ? 'Choose a layout.' : status?.state === 'updating' ? 'Updating…' : '';
+            if (status?.state === 'updating') {
+                this.progress ??= { started: Date.now(), seenUpdating: true, assistantCount: messages.filter(message => message.role === 'assistant').length };
+                this.progress.seenUpdating = true;
+            } else if (this.progress && (error || (status?.state === 'ready' && (this.progress.seenUpdating || messages.filter(message => message.role === 'assistant').length > this.progress.assistantCount)))) this.progress = undefined;
             this.lastMessages = messages;
             this.renderMessages(root, messages, error, !!id);
             this.syncVoice();
@@ -187,7 +204,7 @@ export class ConversationController {
         } catch (error) {
             if (generation === this.generation && root === this.root && root.isConnected) {
                 const message = `Could not load conversation: ${error instanceof Error ? error.message : String(error)}`;
-                root.querySelector<HTMLElement>('[data-conversation-status]')!.textContent = '';
+                this.progress = undefined;
                 this.renderMessages(root, this.lastMessages, `${message}. Please try again.`, !!id);
                 if (id) this.api.ready?.(id, message);
             }
@@ -195,5 +212,5 @@ export class ConversationController {
         finally { this.refreshing = false; if (this.refreshAgain) { this.refreshAgain = false; void this.refresh(); } }
     }
     private stopVoice(): void { this.voice?.(); this.voice = undefined; this.observer?.disconnect(); this.observer = undefined; this.voiceButton = undefined; this.voiceStatus = undefined; }
-    dispose(): void { this.generation++; this.selectionRevision++; this.pendingSelection = undefined; this.refreshAgain = false; this.stopVoice(); if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.target = ''; this.draft = ''; this.messagesKey = ''; this.messagesElement = undefined; this.lastMessages = []; }
+    dispose(): void { this.generation++; this.selectionRevision++; this.pendingSelection = undefined; this.refreshAgain = false; this.stopVoice(); if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.target = ''; this.draft = ''; this.messagesKey = ''; this.messagesElement = undefined; this.lastMessages = []; this.progress = undefined; }
 }

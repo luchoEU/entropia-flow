@@ -7,6 +7,39 @@ const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
 const flush = () => new Promise(resolve => setTimeout(resolve, 10));
 
 describe('layout conversation overlay', () => {
+    it('shows timed request progress in the conversation until the response arrives', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        let status = { state: 'ready' }, messages: { role: 'user' | 'assistant'; text: string }[] = [];
+        const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } } }), loadLayoutConversation: async () => messages, loadLayoutAgentStatus: async () => status };
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => {}, select: () => {}, openDefinition: async () => {} });
+        controller.mount(root, 'a'); await flush();
+        const input = root.querySelector('textarea')!; input.value = 'Change it';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        root.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+        const initial = root.querySelector('[data-conversation-progress]')?.textContent;
+        status = { state: 'updating' }; controller.mount(root, 'a'); await flush();
+        const started = Date.now;
+        Date.now = () => started() + 65000;
+        try { controller.mount(root, 'a'); await flush(); } finally { Date.now = started; }
+        const elapsed = root.querySelector('[data-conversation-progress]')?.textContent;
+        messages = [{ role: 'assistant', text: 'Done' }]; status = { state: 'ready' };
+        controller.mount(root, 'a'); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial).toContain('0:00');
+        expect(elapsed).toContain('1:05');
+        expect(root.querySelector('[data-conversation-progress]')).toBeNull();
+        expect(root.querySelector('[data-conversation-messages]')!.textContent).toContain('Done');
+        expect(root.querySelector('[data-conversation-status]')).toBeNull();
+        controller.dispose(); dom.window.close();
+    });
     it('shows an introduction and an error in the conversation until cleared', async () => {
         // ============================================================================
         // ARRANGE

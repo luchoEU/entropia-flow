@@ -9,7 +9,7 @@ export function conversationSystemLayout() {
   <label class="conversation-selector" style="display:flex;align-items:center;gap:.5rem">Layout <select class="flow-select" data-conversation-target aria-label="Layout"></select></label>
   <div class="conversation-toolbar"><button class="flow-button" data-conversation-definition disabled>Open Definition</button><button class="flow-button" data-conversation-voice hidden>Start voice</button><button class="flow-button" data-conversation-clear hidden>Clear conversation</button></div>
   <p data-conversation-readonly hidden>Read-only. Clone this layout to edit it.</p>
-  <div role="status" data-conversation-status>Choose a layout.</div><div role="status" data-conversation-voice-status hidden></div>
+  <div role="status" data-conversation-voice-status hidden></div>
   <div class="conversation-messages" data-conversation-messages aria-label="Conversation"></div>
   <form data-conversation-form hidden><textarea aria-label="Message" placeholder="Describe the layout or ask for a change…"></textarea><button class="flow-button" type="submit">Send</button></form>
 </section>`,
