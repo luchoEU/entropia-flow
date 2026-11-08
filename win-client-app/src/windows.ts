@@ -7,7 +7,7 @@ import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
-import { chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 const overlaySnapshotKey = 'overlay-session';
 const rememberedOverlayOperations = new SerializedOverlayCloses();
@@ -95,8 +95,8 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
     const options = withInspectorEnabled({
         title: 'Entropia Flow Client',
         icon: '/resources/img/appIcon.png',
-        minWidth: 30,
-        minHeight: 30,
+        minWidth: MINIMIZED_OVERLAY_SIZE,
+        minHeight: MINIMIZED_OVERLAY_SIZE,
         center: true,
         alwaysOnTop: true,
         transparent: true,
@@ -157,6 +157,68 @@ async function identifyWindow(pid: number, launchId?: string) {
     await sendInitMessageToWindow(pid, initData);
 }
 
+const roleGroupsKey = 'overlay-role-groups';
+type RoleWindow = WindowData & { restorePid?: string };
+async function readRoleGroups(): Promise<Record<string, RoleWindow[]>> {
+    try {
+        const groups = JSON.parse(await Neutralino.storage.getData(roleGroupsKey));
+        if (!groups || typeof groups !== 'object' || Array.isArray(groups)) throw new Error('Invalid saved role groups.');
+        return groups;
+    } catch (error) {
+        if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return {};
+        throw error;
+    }
+}
+const roleStorage = {
+    read: async (key: string) => { try { return await Neutralino.storage.getData(key); } catch { return undefined; } },
+    write: (key: string, value: string) => Neutralino.storage.setData(key, value),
+    remove: (key: string) => Neutralino.storage.setData(key, null!),
+    now: Date.now,
+    sleep: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
+};
+async function switchOverlayRole(role: string, chooserPid: number): Promise<void> {
+    if (!/^[a-z0-9_-]{1,40}$/i.test(role) || !Number.isSafeInteger(chooserPid) || chooserPid <= 0) throw new Error('Invalid role request.');
+    const previous = await roleStorage.read('overlay-active-role') || 'all';
+    const groups = await readRoleGroups();
+    await switchRoleOverlays(previous, role, groups, {
+        snapshot: async () => {
+            const records = await readOverlayRecords(await Neutralino.storage.getKeys()) as RoleWindow[];
+            const pids = records.map(r => r.restorePid).filter((pid): pid is string => !!pid && pid !== String(chooserPid));
+            const timedOut = await requestOverlaySaves(pids, crypto.randomUUID(), roleStorage);
+            if (timedOut.length) throw new Error('Some overlays could not save their position. Please try again.');
+            return (await readOverlayRecords(await Neutralino.storage.getKeys()) as RoleWindow[]).filter(r => r.restorePid !== String(chooserPid));
+        },
+        persist: () => Neutralino.storage.setData(roleGroupsKey, JSON.stringify(groups)),
+        close: async rows => {
+            const token = crypto.randomUUID();
+            const pids = rows.map(row => row.restorePid).filter((pid): pid is string => !!pid);
+            await Promise.all(pids.map(pid => roleStorage.write(`overlay-role-close-${pid}`, token)));
+            const pending = new Set(pids);
+            const deadline = Date.now() + 5000;
+            try {
+                while (pending.size && Date.now() < deadline) {
+                    await Promise.all([...pending].map(async pid => {
+                        if (await roleStorage.read(`overlay-role-close-${pid}`) === `done:${token}`) pending.delete(pid);
+                    }));
+                    if (pending.size) await roleStorage.sleep(50);
+                }
+                for (const row of rows.filter(row => row.restorePid && !pending.has(row.restorePid))) {
+                    await roleStorage.remove(interpolate(STORE_WINDOW, row.restorePid!));
+                    layoutClosed(Number(row.restorePid));
+                    if (row.overlayId) sendMessageToRelay('unregister-overlay', { overlayId: row.overlayId });
+                }
+                if (pending.size) {
+                    const closed = rows.filter(row => row.restorePid && !pending.has(row.restorePid));
+                    await launchRestoredOverlays(closed, row => openGameWindow(undefined, undefined, row));
+                    throw new Error('Some overlays could not close. Please try again.');
+                }
+            } finally { await Promise.all(pids.map(pid => roleStorage.remove(`overlay-role-close-${pid}`).catch(() => {}))); }
+        },
+        activate: () => Neutralino.storage.setData('overlay-active-role', role),
+        open: rows => launchRestoredOverlays(rows, ({ restorePid: _pid, originPid: _origin, openRequest: _request, ...row }) => openGameWindow(undefined, undefined, row)),
+    });
+}
+
 async function openLastGameWindows() {
     // restore windows from last time
     const storeWindowKeyStart = interpolate(STORE_WINDOW, '');
@@ -176,8 +238,16 @@ async function openLastGameWindows() {
         .map(key => Neutralino.storage.setData(key, null!)));
     let activeRole = 'all';
     try { activeRole = await Neutralino.storage.getData('overlay-active-role') || 'all'; } catch { /* First run. */ }
-    await launchRestoredOverlays(windows, window => openGameWindow(clientSettings, undefined, window));
-    if (!windows.some(window => (window.role || 'all') === activeRole)) await openGameWindow(clientSettings);
+    const groups = await readRoleGroups();
+    for (const window of windows.filter(window => (window.role || 'all') !== activeRole)) {
+        const role = window.role || 'all';
+        const group = groups[role] ??= [];
+        if (!group.some(row => row.overlayId && row.overlayId === window.overlayId)) group.push(window);
+    }
+    await Neutralino.storage.setData(roleGroupsKey, JSON.stringify(groups));
+    const activeWindows = windows.filter(window => (window.role || 'all') === activeRole);
+    await launchRestoredOverlays(activeWindows, window => openGameWindow(clientSettings, undefined, window));
+    if (!activeWindows.length) await openGameWindow(clientSettings);
 
     // garbage collect old windows every 60 seconds
     _gcIntervalId = window.setInterval(async () => {
@@ -223,6 +293,7 @@ async function snapshotOverlayWindows(): Promise<void> {
 }
 
 export {
+    switchOverlayRole,
     openGameWindow,
     openLayoutEditorWindow,
     openLayoutManagerWindow,

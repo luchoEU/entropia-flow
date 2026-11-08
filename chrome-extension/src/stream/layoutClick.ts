@@ -1,5 +1,46 @@
 import type { ItemActionTiming } from './itemActionTiming'
 import { startMarkupEditorTiming, dispatchedMarkupEditorTiming } from './itemActionTiming'
+import { Feature } from '../view/application/state/settings'
+
+/** Copy legacy inventory rows, honoring the extension decimal setting when available. */
+export async function copyInventoryRows(rows: unknown, api: { useComma(): Promise<boolean>; write(text: string): Promise<void> }): Promise<void> {
+    if (!Array.isArray(rows) || rows.some(row => !Array.isArray(row) || row.length !== 3 || row.some((value: unknown) => typeof value !== 'string' && typeof value !== 'number'))) throw new Error('Invalid inventory changes.')
+    const comma = await api.useComma()
+    const text = rows.map(row => `${row[0]}\t${row[1]}\t${comma ? String(row[2]).replace('.', ',') : row[2]}`).join('\n')
+    await api.write(text)
+}
+
+async function copyFromLayout(button: HTMLElement): Promise<void> {
+    try {
+        const rows = JSON.parse(button.dataset.copyRows ?? '')
+        await copyInventoryRows(rows, {
+            useComma: async () => {
+                const storage = (globalThis as any).chrome?.storage?.local
+                if (!storage) return false
+                return await new Promise<boolean>((resolve, reject) => storage.get('settings-features', (result: any) => {
+                    const error = (globalThis as any).chrome?.runtime?.lastError
+                    if (error) reject(new Error(error.message || 'Could not read settings.'))
+                    else resolve(Array.isArray(result?.['settings-features']) && result['settings-features'].includes(Feature.commaDecimalSeparator))
+                }))
+            },
+            write: async text => {
+                const native = (globalThis as any).Neutralino?.clipboard
+                if (native) await native.writeText(text)
+                else await navigator.clipboard.writeText(text)
+            },
+        })
+        const status = button.querySelector<HTMLElement>('[data-copy-status]')
+        if (status) status.textContent = 'Copied!'
+        else button.textContent = 'Copied!'
+        button.setAttribute('aria-label', 'Copied to clipboard')
+    } catch (error) {
+        const status = button.querySelector<HTMLElement>('[data-copy-status]')
+        if (status) status.textContent = 'Copy failed'
+        else button.textContent = 'Copy failed'
+        button.setAttribute('aria-label', `Copy failed: ${error instanceof Error ? error.message : String(error)}`)
+        button.setAttribute('title', 'Copy failed. Check clipboard permission and try again.')
+    }
+}
 
 /** Bind one delegated handler so nested actions and repeated renders dispatch once. */
 export type LayoutStreamAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean; timing?: ItemActionTiming }
@@ -92,9 +133,12 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         else action(payload)
     }
     root.onclick = event => {
-        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key]') as HTMLElement | null
+        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows]') as HTMLElement | null
         if (!clickable || !root.contains(clickable)) return
-        if (clickable.dataset.streamAction && action) {
+        if (clickable.dataset.copyRows !== undefined) {
+            event.stopPropagation()
+            void copyFromLayout(clickable)
+        } else if (clickable.dataset.streamAction && action) {
             invoke(clickable, clickable.dataset.streamAction)
         } else if (clickable.dataset.stateKey) {
             const key = clickable.dataset.stateKey
@@ -127,7 +171,7 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         const input = event.target
         if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
         const key = input.dataset.stateInput
-        if (key) { remember(root, key, input.value); dispatch('set-input:' + JSON.stringify({ key, value: input.value })) }
+        if (key) { remember(root, key, input.value); dispatch((input.dataset.localState === 'true' ? 'set-local-input:' : 'set-input:') + JSON.stringify({ key, value: input.value })) }
     }
     root.onchange = event => {
         const input = event.target

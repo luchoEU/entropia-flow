@@ -317,23 +317,23 @@ class StreamDataBuilder {
         })
     }
 
-    public changeOverlayState(id: string, key: string | Record<string, any>, value?: any, timing?: ItemActionTiming, background = false): Promise<void> {
+    public changeOverlayState(id: string, key: string | Record<string, any>, value?: any, timing?: ItemActionTiming, background = false, localOnly = false): Promise<void> {
         if (!background) return this.mutateOverlay(async () => {
             const current = this._overlayInstances[id]
             if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable')
             const next = { ...current, state: { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) } }
             await this.apiStorage.saveOverlay(id, next)
             this._overlayInstances[id] = next
-            this._isDirty = true
+            if (!localOnly) this._isDirty = true
         })
-        if (this._overlayTransitions.has(id)) return this._overlayWrites.then(() => this.changeOverlayState(id, key, value, timing, true))
+        if (this._overlayTransitions.has(id)) return this._overlayWrites.then(() => this.changeOverlayState(id, key, value, timing, true, localOnly))
         const current = this._overlayInstances[id];
         if (!current || !this._activeOverlays.has(id) || !this.apiStorage.saveOverlay) return Promise.reject(new Error('Overlay is unavailable'));
         const state = { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) };
         const next = { ...current, state };
         this._overlayInstances[id] = next;
         this._unsavedOverlays.set(id, next);
-        this._isDirty = true;
+        if (!localOnly) this._isDirty = true;
         markItemActionTiming(timing, 'state-applied');
         void this.mutateOverlay(async () => {
             await this.apiStorage.saveOverlay!(id, next);
@@ -347,7 +347,7 @@ class StreamDataBuilder {
         return Promise.resolve();
     }
 
-    public async changeState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string) {
+    public async changeState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string, localOnly = false) {
         const layouts = this._builderState.layouts
         if (!layouts) return
 
@@ -363,7 +363,7 @@ class StreamDataBuilder {
             } else {
                 layout.state[keyOrUpdates as string] = value
             }
-            this._isDirty = true
+            if (!localOnly) this._isDirty = true
             return
         }
 
@@ -378,11 +378,11 @@ class StreamDataBuilder {
                         }
                     }
                     if (matched) {
-                        this._isDirty = true
+                        if (!localOnly) this._isDirty = true
                     }
                 } else if (typeof keyOrUpdates === 'string' && keyOrUpdates in layout.state) {
                     layout.state[keyOrUpdates] = value
-                    this._isDirty = true
+                    if (!localOnly) this._isDirty = true
                 }
             }
         }

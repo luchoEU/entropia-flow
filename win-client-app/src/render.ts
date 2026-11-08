@@ -26,11 +26,11 @@ import { recordLayoutTiming } from './layoutTiming';
 import { editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow } from './clientPlatform';
-import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, synchronizeRoleVisibility, type OverlayGeometry } from './overlayLifecycle';
+import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
 import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
-import { requestOverlayGeometry, requestOverlayInstance } from './overlayInstanceBridge';
+import { requestOverlayGeometry, requestOverlayInstance, requestRoleSwitch } from './overlayInstanceBridge';
 import { SkillScannerUi } from './skillScannerUi';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
 
@@ -44,7 +44,6 @@ function chooserId(): string { return resolveChooserLayout(_selectedChooserId, _
 export function setChooserLayout(id?: string): void { _selectedChooserId = id || ''; if (_layoutId === MENU_LAYOUT_ID && _selectedChooserId && isChooserLayout(_selectedChooserId)) { _layoutId = _selectedChooserId; _freshChooser = true; void render({ layoutId: _layoutId, minimized: _minimized }); } }
 
 let _overlayRole = 'all';
-let _roleHidden = false;
 let _roleSyncBusy = false;
 let _roleFailureReported = false;
 const ROLE_KEY = 'overlay-active-role';
@@ -58,11 +57,10 @@ async function synchronizeOverlayRole(): Promise<void> {
             if (_menuState.activeRole !== role) { _menuState.activeRole = role; _overlayRole = role; _reRenderMenu(); }
             return;
         }
-        _roleHidden = await synchronizeRoleVisibility(role, _overlayRole, _roleHidden, Neutralino.window);
         _roleFailureReported = false;
     } catch (error) {
         console.error('Could not switch overlay role', error);
-        if (!_roleFailureReported) { _roleFailureReported = true; void Neutralino.os.showMessageBox('Could not switch overlay role', 'An overlay could not be hidden or restored.'); }
+        if (!_roleFailureReported) { _roleFailureReported = true; void Neutralino.os.showMessageBox('Could not switch overlay role', 'An overlay role could not be updated.'); }
     } finally { _roleSyncBusy = false; }
 }
 
@@ -428,7 +426,7 @@ let _lastData: StreamWindowRenderData = {
                     if (!btn) return
                     e.stopPropagation()
                     const role = btn.dataset.role!;
-                    void Neutralino.storage.setData(ROLE_KEY, role).then(async () => {
+                    void requestRoleSwitch(role, Number(NL_PID)).then(async () => {
                         _menuState.activeRole = role; _overlayRole = role;
                         await overlayWrites.save(); _reRenderMenu();
                     }).catch(error => Neutralino.os.showMessageBox('Could not switch role', String(error)));
@@ -758,9 +756,9 @@ function nextLayout() {
     render({ layoutId: nextLayoutId });
 }
 
-function changeState(keyOrUpdates: string | Record<string, any>, value?: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming) {
+function changeState(keyOrUpdates: string | Record<string, any>, value?: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming, localOnly = false) {
     _lastActionLayoutId = undefined;
-    void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value, ...(timing ? { timing } : {}) }, 'chrome-extension')
+    void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value, ...(timing ? { timing } : {}), ...(localOnly ? { localOnly: true } : {}) }, 'chrome-extension')
         .catch(error => { void Neutralino.os.showMessageBox('Layout action failed', String(error)); });
 }
 
@@ -777,6 +775,13 @@ function dispatchOnClick(action: string) {
             const updates = JSON.parse(action.slice('set-state:'.length));
             if (updates && typeof updates === 'object' && !Array.isArray(updates) && Object.values(updates).every(value => typeof value === 'string' || value === null)) changeState(updates);
         } catch { /* Ignore malformed state actions. */ }
+        return;
+    }
+    if (action.startsWith('set-local-input:')) {
+        try {
+            const { key, value } = JSON.parse(action.slice('set-local-input:'.length));
+            if (typeof key === 'string' && key && typeof value === 'string') changeState(key, value, undefined, true);
+        } catch { /* Ignore malformed input actions. */ }
         return;
     }
     if (action.startsWith('set-input:')) {
@@ -938,7 +943,7 @@ async function renderNow(s: RenderRequest) {
     const macBounds = NL_OS === 'Darwin' && !s.minimized && (nextSizing?.macSelection || ((layout.resizeMode ?? 'scale') === 'scale' && userSize)) ? await selectionScreenSize() : undefined;
     const selectionBounds = nextSizing?.macSelection ? macBounds ?? null : undefined;
     document.documentElement.dataset.clientTimingMode = _standaloneMenu ? 'standalone' : 'connected';
-    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: 28, height: 28 } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, dispatchStreamAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
+    let size = await clientRender(single, dispatchOnClick, scale, s.minimized ? { width: MINIMIZED_OVERLAY_SIZE, height: MINIMIZED_OVERLAY_SIZE } : { width: 100, height: 50 }, saveRefinedMarkup, userSize, _previousLayoutSize, nextSizing, NL_OS === 'Darwin' ? _previousResizeRequest : undefined, NL_OS === 'Darwin', selectionBounds, NL_OS === 'Darwin' && !s.minimized && _lastSelectedLayoutId === s.layoutId ? _lastLayoutZoom : undefined, dispatchStreamAction, NL_OS === 'Darwin' && isNativeUserResize(), macBounds);
     if (size && !s.minimized && s.layoutId === BACKGROUNDS_LAYOUT_ID) {
         const container = document.querySelector<HTMLElement>('[data-background-browser]');
         if (container && !container.querySelector('.background-grid')) mountBackgroundsLayout(container, _lastData.layouts, loadBackground);
@@ -1125,7 +1130,7 @@ async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
     }
     return !!geometry;
 }
-async function closeOverlay(removeSavedData: boolean): Promise<void> {
+async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise<void>): Promise<void> {
     if (_closing) return;
     _closing = true;
     _skillScannerUi.dispose();
@@ -1138,6 +1143,7 @@ async function closeOverlay(removeSavedData: boolean): Promise<void> {
         if (NL_OS !== 'Darwin') {
             await overlayWrites.close(removeSavedData);
             if (removeSavedData) await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
+            await beforeExit?.();
             await Neutralino.app.exit();
             return;
         }
@@ -1146,6 +1152,7 @@ async function closeOverlay(removeSavedData: boolean): Promise<void> {
             if (_storeIntervalId) window.clearInterval(_storeIntervalId);
             if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
             await overlayWrites.close(removeSavedData);
+            await beforeExit?.();
             if (removeSavedData) {
                 await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
             }

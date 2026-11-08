@@ -75,14 +75,20 @@ export function excludeClosed<T extends { restorePid?: string }>(windows: T[], k
     return windows.filter(item => !item.restorePid || !closed.has(item.restorePid));
 }
 
-/** Hide only this role's windows and restore only windows hidden by role switching. */
-export async function synchronizeRoleVisibility(active: string, owner: string, hiddenByRole: boolean, api: { isVisible(): Promise<boolean>; hide(): Promise<void>; show(): Promise<void> }): Promise<boolean> {
-    if (active !== owner) {
-        if (await api.isVisible()) { await api.hide(); return true; }
-        return hiddenByRole;
-    }
-    if (hiddenByRole) { await api.show(); return false; }
-    return false;
+export const MINIMIZED_OVERLAY_SIZE = 28;
+
+/** Save the outgoing group before closing it and restoring the incoming group. */
+export async function switchRoleOverlays<T>(previous: string, next: string, groups: Record<string, T[]>, api: {
+    snapshot(): Promise<T[]>; persist(): Promise<void>; close(rows: T[]): Promise<void>;
+    activate(): Promise<void>; open(rows: T[]): Promise<void>;
+}): Promise<void> {
+    if (previous === next) return;
+    const outgoing = await api.snapshot();
+    groups[previous] = outgoing;
+    await api.persist();
+    await api.close(outgoing);
+    await api.activate();
+    await api.open(groups[next] ?? []);
 }
 
 /** A clean shutdown is authoritative; interrupted sessions recover only recent records. */

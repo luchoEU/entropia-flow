@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.3.3 | **Last modified:** 2026-11-07
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.4.0 | **Last modified:** 2026-11-08
 
 ## Scope
 
@@ -44,10 +44,15 @@ This specification defines behavior common to both desktop clients. The [Windows
 
 - Selecting a layout in the chooser responds promptly, shows progress while initialization is pending, and presents the selected layout without unnecessary waits. Preserve the selected overlay's state and remembered geometry; report initialization failures and allow retry. Test and measure chooser selection in the desktop client.
 
-- A minimized overlay is a square showing only its centered logo, with equal margins. Hover leaves the logo unchanged and shows the tooltip **Restore**. Activating the logo, including by keyboard, restores the previous size; other controls are available only after restoration.
-- Verify the minimized appearance, tooltip, keyboard activation, and size restoration on Windows and macOS.
+- A minimized overlay is an icon-sized square with equal margins and no extra transparent window area. Hover leaves the logo unchanged and shows **Restore**. Activating it, including by keyboard, restores the previous size; other controls are available after restoration.
+- Verify the actual window and content bounds, equal margins at supported display scales, tooltip, keyboard activation, and size restoration on Windows and macOS.
 
 - When hovering over the top-left control expands the overlay controls, show a visible border around the overlay. Remove the border when the pointer leaves the overlay and the controls collapse. The border must not change the overlay's size or content layout.
+
+## Background window
+
+- Keep the main process window hidden on macOS from startup onward. Keep the process and menu active, and show overlays and requested dialogs normally.
+- Verify startup and relaunch show no blank main window while overlays, menu actions, and startup errors remain usable.
 
 ## Overlay close and restoration
 

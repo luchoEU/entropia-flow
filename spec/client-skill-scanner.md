@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 5.8.1 | **Last modified:** 2026-11-07
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 5.9.0 | **Last modified:** 2026-11-08
 
 ## Layouts
 
@@ -39,16 +39,17 @@
 - Never activate the extraction confirmation button. Stop input immediately on user request, a changed or obstructed game window, invalid calibration, unexpected screen state, or a failed read that cannot be resolved safely. Report the reason and retain completed results.
 - Show current page, progress, and scan status. Allow a new scan to replace the displayed results only after the user starts it.
 
-## Calibration diagnostics
+## Diagnostics
 
 - Save a diagnostic for every automatic detection attempt without a diagnostic checkbox.
 - Save the captured game-window image, an annotated detection image on successful detection, OCR text and coordinates, detected header candidates, and the detection outcome and rejection reasons locally under the user's Documents folder. Generate the annotated image from the same detected regions used to validate the scan controls. Replace the previous diagnostic on the next diagnostic attempt.
-- Show the saved location or an actionable save error in the Skill Scanner. Do not transmit diagnostic contents. Diagnostic save failures do not cause a scan or bypass calibration checks.
+- Save a separate diagnostic for every scan, including its outcome, failing stage, page and row when known, and the relevant captured region and OCR text when a read fails. Include the page indicator image and OCR text when its read fails. Replace the previous scan diagnostic without overwriting calibration diagnostics.
+- Show the saved location or an actionable save error in the Skill Scanner. Keep diagnostics local. A diagnostic save failure does not change scan safety or discard completed results.
 
 ## Results
 
-- Do not display the skill results table. Retain completed results with skill name, skill points, maximum extraction value, and page number; distinguish unreadable values from valid zero values.
-- Automatically save a CSV when a scan ends, including on cancellation or failure, with completed rows and correct escaping. Write the header even when no rows were completed. Do not show a manual Export CSV button. Show an actionable error if saving fails and retain the results for recovery.
+- Do not display the skill results table. Retain completed results with skill name, skill points, and maximum extraction value; distinguish unreadable values from valid zero values.
+- Automatically save a CSV when a scan ends, including on cancellation or failure, with completed rows and correct escaping. Write the header even when no rows were completed. Show the saved path with consistent Windows separators. Do not show a manual Export CSV button. Show an actionable error if saving fails and retain the results for recovery.
 
 ## Validation
 
@@ -62,7 +63,7 @@
 - Test skill name header recognition with scaled and imperfect OCR, trailing sort-arrow artifacts, missing headers, and multiple plausible candidates. Test integer and decimal point values, blank entries before the first skill, and ambiguous row spacing. Test extraction values containing both light-colored and green digits.
 - Test coordinate OCR using the packaged Tesseract data without optional configuration files, and reject malformed or plain-text OCR output with an actionable error.
 - Test game-window identification and actionable calibration errors, including unrelated windows and a changing game window, and test window identity, visibility, bounds, and target obstruction checks before scan input without a focus prompt.
-- Test automatic diagnostic creation on successful and failed detection, annotated region geometry and labels, OCR coordinates and candidate explanations, replacement, and save failures.
+- Test diagnostics for detection and scanning, including a failed page-indicator read, captured image and OCR, separate replacement, and save failures. Test annotated region geometry and labels, OCR coordinates, and candidate explanations.
 - Test that Skill Scanner controls are directly visible without an expandable heading or introductory instructions, while active calibration prompts remain available.
 - Test that calibration feedback and Scanner redraws preserve the panel's scroll position without blocking later user scrolling.
 - Test independent selection and operation of both layouts and ensure the general Scanner retains its OCR behavior.

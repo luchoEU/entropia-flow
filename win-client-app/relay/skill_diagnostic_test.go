@@ -113,3 +113,36 @@ func TestSkillDiagnosticSavesAnnotatedDetectionAndRemovesStaleImage(t *testing.T
 		t.Fatalf("annotation or cleanup failed: %d %d %v %v", r, g, err, stale)
 	}
 }
+
+func TestScanDiagnosticKeepsCalibrationAndRecordsPageRead(t *testing.T) {
+	// ARRANGE
+	documents := t.TempDir()
+	calibration, err := saveSkillDiagnostic(documents, nil, skillDiagnostic{Outcome: "calibrated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 12, 8))
+	report := skillScanDiagnostic{Outcome: "could not read page indicator", Stage: "page indicator", Page: 1, OCR: "114"}
+	// ACT
+	dir, err := saveSkillScanDiagnostic(documents, img, img, report)
+	// ASSERT
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual skillScanDiagnostic
+	if err := json.Unmarshal(data, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if actual.OCR != "114" || actual.Stage != "page indicator" || actual.Page != 1 {
+		t.Fatalf("unexpected report: %+v", actual)
+	}
+	for _, path := range []string{filepath.Join(dir, "read.png"), filepath.Join(dir, "ocr-input.png"), filepath.Join(calibration, "detection.json")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

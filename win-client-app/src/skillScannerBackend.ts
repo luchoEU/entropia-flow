@@ -68,14 +68,15 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
         } finally { signal.removeEventListener('abort', abort); }
     }
 
-    async scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void): Promise<void> {
+    async scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void): Promise<void> {
         const channel = this.channel, calibration = this.calibration;
         if (!channel || !calibration) throw new Error('Calibrate the game window first.');
         const scanId = this.uuid();
         let prior: SkillScanRow[] = [], page = 0;
         let draining: Promise<void> | undefined;
-        const accept = (status: { state?: unknown; page?: unknown; rows?: unknown; error?: unknown }) => {
+        const accept = (status: { state?: unknown; page?: unknown; rows?: unknown; error?: unknown; diagnostic?: unknown }) => {
             if (!status || !['running', 'completed', 'stopped'].includes(String(status.state)) || !Number.isInteger(status.page) || (status.page as number) < 0 || (status.page as number) > 7 || !Array.isArray(status.rows)) throw new Error('Invalid scan status.');
+            if (typeof status.diagnostic === 'string' && status.diagnostic) onDiagnostic?.(status.diagnostic);
             const rows = status.rows as SkillScanRow[];
             if (rows.length < prior.length || prior.some((row, index) => JSON.stringify(row) !== JSON.stringify(rows[index])) || rows.some(row => !row || typeof row.name !== 'string' || typeof row.points !== 'string' || typeof row.maximum !== 'string' || !Number.isInteger(row.page) || row.page < 1 || row.page > 7)) throw new Error('Inconsistent scan results.');
             if (!signal.aborted && status.page !== page && status.page !== 0) { page = status.page as number; onPage(page); }
@@ -86,7 +87,7 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
                 try {
                     await channel.request('cancel', { scanId });
                     while (true) {
-                        const status = await channel.request('status', { scanId }) as { state?: unknown; page?: unknown; rows?: unknown; error?: unknown };
+                        const status = await channel.request('status', { scanId }) as { state?: unknown; page?: unknown; rows?: unknown; error?: unknown; diagnostic?: unknown };
                         accept(status);
                         if (status.state !== 'running') return;
                         await new Promise(resolve => setTimeout(resolve, 100));
@@ -102,7 +103,7 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
             signal.throwIfAborted();
             if (started?.scanId !== scanId) throw new Error('Invalid scan start response.');
             for (;;) {
-                const status = await channel.request('status', { scanId }) as { state?: unknown; page?: unknown; rows?: unknown; error?: unknown };
+                const status = await channel.request('status', { scanId }) as { state?: unknown; page?: unknown; rows?: unknown; error?: unknown; diagnostic?: unknown };
                 signal.throwIfAborted();
                 accept(status);
                 if (status.state === 'completed') return;

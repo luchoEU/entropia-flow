@@ -1,5 +1,5 @@
 # Client Hunter Items Layout Specification
-**Status:** Final contract for the client Hunter Items layout. | **Version:** 1.2.0 | **Last modified:** 2026-11-07
+**Status:** Final contract for the client Hunter Items layout. | **Version:** 1.4.0 | **Last modified:** 2026-11-08
 
 ## Contract
 
@@ -8,6 +8,7 @@ Provide a selectable, reflowing Hunter Items layout using the configured Hunter 
 | Element | Contract |
 | --- | --- |
 | Header | Show `ITEMS` as plain, non-collapsible text with the two-decimal PED total and count. Keep the list, tree, and MU controls visible. Count all hunting-difference rows before filtering. The total is the selected hunting delta, with or without markup, less manually added session PEDs. |
+| Copy | Offer the extension copy icon. Match the legacy Current Session export: copy all session item changes, including excluded items, as tab-separated name, quantity, and raw value, one item per line. Respect the decimal-separator setting. Show success or an actionable failure. |
 | Session reset | Offer Reset Session and the same five-second Undo behavior as the extension Hunter dashboard. Reset starts a new Hunter session; Undo restores its prior session snapshot. Report failures and do not claim success when an action fails. |
 | Filter | Filter item names by case-insensitive substring; offer a clear control when text is present. The header count and total remain unfiltered. With no matching rows, retain the filter and omit the table. |
 | Table | Show an inclusion-action column, Name, Qty and Value. MU adds +MU, MU and Total. Align numeric columns to the right and visually distinguish excluded rows. Default to Value descending. Sort Name, Qty, Value, +MU and Total by their headers, showing direction and matching the extension's sort rules. |
@@ -25,6 +26,7 @@ The layout owns the interface and layout-specific calculations, following the [s
 
 - Verify populated, empty, unavailable, filtered, sorted, and updating data.
 - Verify list and tree grouping, totals, markup and inclusion actions, reset and undo including expiry and failures, independent overlays, and narrow sizes.
+- Verify copy matches the legacy session export, including filtered and excluded items, decimal separators, empty data, and clipboard errors.
 
 ## Related specs
 

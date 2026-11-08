@@ -156,10 +156,6 @@ describe('default stream layouts', () => {
         expect(unrelated).toBe(false)
     })
     it.each([
-        ['entropiaflow.inventory', 'inventorySearch', 'items', [
-            { name: 'Iron', container: 'Storage', quantity: '12', value: '10.00' },
-            { name: 'Oil', container: 'Carried', quantity: '2', value: '3.00' },
-        ], 'filteredInventoryRows'],
         ['entropiaflow.variables', 'variablesSearch', 'streamVariables', {
             avatar: 'Trader', status: 'Ready',
         }, 'filteredVariableRows'],
@@ -197,32 +193,23 @@ describe('default stream layouts', () => {
         // ============================================================================
         expect(computed.totalItems).toBe(14)
         expect(computed.totalPED).toBe('13.00')
-        expect((computed.filteredInventoryRows as any[]).map(row => row.name)).toEqual(['Oil', 'Iron'])
+        expect((computed.inventoryRows as any[]).map(row => row.name)).toEqual(['Oil', 'Iron'])
         expect(computed.quantityAria).toBe('ascending')
     })
 
-    it('preserves Inventory search across all displayed cells and independent state', () => {
-        // ============================================================================
+    it('exposes all Inventory rows for filtering inside each overlay', () => {
         // ARRANGE
-        // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.inventory']
         const items = [{ name: 'Iron', container: 'Storage', quantity: '12', value: '10.00' }, { name: 'Oil', container: 'Carried', quantity: '2', value: '3.00' }]
-        const search = (value: string, source = items) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { items: source, inventorySearch: value }).map(v => [v.name, v.value]))
-        // ============================================================================
         // ACT
-        // ============================================================================
-        const byQuantity = search(' 12 ')
-        const byLocation = search('CARRIED')
-        const none = search('unknown')
-        const updated = search('iron', [...items, { name: 'Iron Ingot', container: 'Bag', quantity: '1', value: '2' }])
-        // ============================================================================
+        const computed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { items, inventorySearch: 'iron' }).map(v => [v.name, v.value]))
+        const html = renderHtmlTemplate(layout.htmlTemplate!, computed)
         // ASSERT
-        // ============================================================================
-        expect((byQuantity.filteredInventoryRows as any[]).map(row => row.name)).toEqual(['Iron'])
-        expect((byLocation.filteredInventoryRows as any[]).map(row => row.name)).toEqual(['Oil'])
-        expect(none.filteredInventoryRows).toEqual([])
-        expect((updated.filteredInventoryRows as any[]).map(row => row.name)).toEqual(['Iron', 'Iron Ingot'])
-        expect((none.inventoryRows as any[])).toHaveLength(2)
+        expect(computed.filteredInventoryRows).toBeUndefined()
+        expect((computed.inventoryRows as any[])).toHaveLength(2)
+        expect(html).toContain('data-search-scope')
+        expect(html).toContain('data-local-state="true"')
+        expect(html.match(/data-search-row/g)).toHaveLength(2)
     })
 
     it('derives sorted Variables rows from raw values and filters them per overlay', () => {

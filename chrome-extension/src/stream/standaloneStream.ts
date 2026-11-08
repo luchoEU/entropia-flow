@@ -212,8 +212,8 @@ class StandaloneStream {
         await this.builder.setOverlayBackground(id, backgroundType)
     }
 
-    async changeOverlayState(id: string, key: string | Record<string, any>, value: any, timing?: import('./itemActionTiming').ItemActionTiming): Promise<void> {
-        await this.builder.changeOverlayState(id, key, value, timing, true)
+    async changeOverlayState(id: string, key: string | Record<string, any>, value: any, timing?: import('./itemActionTiming').ItemActionTiming, localOnly = false): Promise<void> {
+        await this.builder.changeOverlayState(id, key, value, timing, true, localOnly)
     }
 
     setOverlaySaveFailure(handler: (error: unknown) => void): void { this.builder.overlaySaveFailure = handler }

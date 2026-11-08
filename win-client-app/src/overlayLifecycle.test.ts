@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { synchronizeRoleVisibility, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 describe('overlay restoration', () => {
     it('keeps the previous committed snapshot when geometry publication fails', async () => {
@@ -243,26 +243,61 @@ describe('overlay restoration', () => {
         expect(clean).toEqual([old]);
         expect(allClosed).toEqual([]);
     });
-    it('hides the previous role and restores only windows hidden by switching', async () => {
+    it('saves and closes the old role before opening the selected group', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        let visible = true;
-        const api = { isVisible: async () => visible, hide: async () => { visible = false; }, show: async () => { visible = true; } };
+        const events: string[] = [];
+        const groups: Record<string, string[]> = { trader: ['trade'] };
         // ============================================================================
         // ACT
         // ============================================================================
-        const hidden = await synchronizeRoleVisibility('trader', 'hunter', false, api);
-        const wasHidden = !visible;
-        const restored = await synchronizeRoleVisibility('hunter', 'hunter', hidden, api);
+        await switchRoleOverlays('hunter', 'trader', groups, {
+            snapshot: async () => { events.push('save'); return ['hunt']; },
+            persist: async () => { events.push('persist'); },
+            close: async () => { events.push('close'); },
+            activate: async () => { events.push('activate'); },
+            open: async rows => { events.push(`open:${rows.join(',')}`); },
+        });
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(wasHidden).toBe(true); expect(hidden).toBe(true);
-        expect(restored).toBe(false); expect(visible).toBe(true);
-        visible = false;
-        expect(await synchronizeRoleVisibility('hunter', 'hunter', false, api)).toBe(false);
-        expect(visible).toBe(false);
+        expect(groups.hunter).toEqual(['hunt']);
+        expect(events).toEqual(['save', 'persist', 'close', 'activate', 'open:trade']);
+    });
+    it('does not activate another role if closing fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const events: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const operation = switchRoleOverlays('hunter', 'trader', {}, {
+            snapshot: async () => ['hunt'], persist: async () => {},
+            close: async () => { throw new Error('close failed'); },
+            activate: async () => { events.push('activate'); },
+            open: async () => { events.push('open'); },
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(operation).rejects.toThrow('close failed');
+        expect(events).toEqual([]);
+    });
+    it('uses an icon-sized square as the native minimum', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const iconWidth = 20, margin = 4;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const nativeMinimum = MINIMIZED_OVERLAY_SIZE;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(nativeMinimum).toBe(iconWidth + 2 * margin);
     });
     it('restores every role group from a clean snapshot', () => {
         // ============================================================================

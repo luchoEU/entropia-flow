@@ -237,3 +237,15 @@ it('restores presentation state and keeps overlays independent', () => {
     expect(second.querySelector('[aria-label="Filter by name"]')).toBeNull()
     expect(JSON.parse(decodeURIComponent(save.mock.calls[0][0])).mu).toBe(true)
 })
+
+it('prepares all session changes for copying even when the list is filtered', () => {
+    // ARRANGE
+    const data = { hunterFilter: 'loot', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3.50', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-2.00', c: '', e: true }] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    // ACT
+    const vars = Object.fromEntries(executeLayoutJavaScript(hunterLayout.formulaJavaScript, data as any).map(item => [item.name, item.value])) as any
+    // ASSERT
+    expect(JSON.parse(vars.hunterView.copyRows)).toEqual([['Loot', '2', '3.50'], ['Tool', '-1', '-2.00']])
+    const root = document.createElement('div')
+    root.innerHTML = renderHtmlTemplate(hunterLayout.htmlTemplate, { hunterView: vars.hunterView })
+    expect(JSON.parse(root.querySelector<HTMLElement>('[data-copy-rows]')!.dataset.copyRows!)).toEqual([['Loot', '2', '3.50'], ['Tool', '-1', '-2.00']])
+})

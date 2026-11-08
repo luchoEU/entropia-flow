@@ -54,7 +54,7 @@ export async function scanSkills(adapter: SkillScanAdapter, signal: AbortSignal,
 
 export function skillScanCsv(rows: SkillScanRow[]): string {
     const escape = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
-    return [ ['Skill name', 'Skill points', 'Maximum extraction', 'Page'],
-        ...rows.map(row => [row.name, row.points, row.maximum, row.page])
+    return [ ['Skill name', 'Skill points', 'Maximum extraction'],
+        ...rows.map(row => [row.name, row.points, row.maximum])
     ].map(row => row.map(escape).join(',')).join('\r\n') + '\r\n';
 }

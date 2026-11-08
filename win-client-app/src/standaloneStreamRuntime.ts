@@ -49,7 +49,7 @@ interface StreamPublisher {
     initializeOverlay?(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void>;
     rememberOverlay?(id: string, definitionId: string, snapshotId: string): Promise<void>;
     unregisterOverlay?(id: string): void;
-    changeOverlayState?(id: string, key: string, value: unknown, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming): Promise<void>;
+    changeOverlayState?(id: string, key: string, value: unknown, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming, localOnly?: boolean): Promise<void>;
     setOverlaySaveFailure?(handler: (error: unknown) => void): void;
     flushOverlayWrites?(): Promise<void>;
     setOverlayBackground?(id: string, background: number): Promise<void>;
@@ -262,7 +262,7 @@ class StandaloneStreamRuntime {
                 if (typeof payload.overlayId === 'string') {
                     if (!this.publisher.registerOverlay || !this.publisher.changeOverlayState) throw new Error('Overlay state is unavailable');
                     await this.publisher.registerOverlay(payload.overlayId, payload.layoutId);
-                    await this.publisher.changeOverlayState(payload.overlayId, payload.key, payload.value, payload.timing);
+                    await this.publisher.changeOverlayState(payload.overlayId, payload.key, payload.value, payload.timing, payload.localOnly === true);
                 } else {
                     markItemActionTiming(payload?.timing, 'save-start');
                     await this.publisher.changeState(payload.layoutId, payload.key, payload.value);
@@ -374,6 +374,7 @@ class StandaloneStreamRuntime {
             case 'refresh-layouts': await this.publisher.refreshLayouts(); await this.refreshDesignStyles(); break;
             default: return false;
         }
+        if (type === 'change-state' && payload?.localOnly === true) return true;
         if (['create-layout', 'import-layout', 'clone-layout', 'delete-layout', 'restore-layout', 'permanently-delete-layout'].includes(type)) await this.refreshDesignStyles();
         const actionTiming = type === 'change-state' && payload?.timing && typeof payload.overlayId === 'string' && typeof payload.key?.ownedEditField === 'string'
             ? { ...payload.timing, editorTarget: { overlayId: payload.overlayId, field: payload.key.ownedEditField } }

@@ -240,17 +240,17 @@ async function wiring(
                 let failure: string | undefined
                 let failed = false
                 try {
-                    const { key, value, layoutId, overlayId } = msg.data
+                    const { key, value, layoutId, overlayId, localOnly } = msg.data
                     if (correlated && (typeof overlayId !== 'string' || !overlayId || typeof layoutId !== 'string' || !layoutId)) throw new Error('Overlay state is unavailable')
                     if (typeof overlayId === 'string' && typeof layoutId === 'string') {
                         await streamDataBuilder.registerOverlay(overlayId, layoutId)
-                        await streamDataBuilder.changeOverlayState(overlayId, key, value)
+                        await streamDataBuilder.changeOverlayState(overlayId, key, value, undefined, false, localOnly === true)
                     } else await streamDataBuilder.changeState(key, value, layoutId)
                 } catch (error) {
                     failed = true
                     failure = (error instanceof Error ? error.message : String(error)) || 'Overlay state update failed'
                 }
-                if (correlated && !failed) {
+                if (correlated && !failed && msg.data?.localOnly !== true) {
                     try {
                         await streamDataBuilder.publishThroughCurrentRevision()
                         if (relayGeneration !== requestGeneration) return
@@ -407,8 +407,8 @@ async function wiring(
             if (m.url !== undefined) await viewSettings.setWebSocketUrl(url)
             await webSocketClient.start(url)
         },
-        [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any, layoutId?: string }) => {
-            await streamDataBuilder.changeState(m.key, m.value, m.layoutId)
+        [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any, layoutId?: string, localOnly?: boolean }) => {
+            await streamDataBuilder.changeState(m.key, m.value, m.layoutId, m.localOnly === true)
         },
         [MSG_NAME_TRADER_ACTION]: async (m: { action: { type: string, name?: string, value?: string, timing?: ItemActionTiming }, requestId: number }) => {
             try {

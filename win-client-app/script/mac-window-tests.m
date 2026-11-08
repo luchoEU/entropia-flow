@@ -2,6 +2,7 @@
 #include <assert.h>
 
 extern NSRect FlowFitFrame(NSRect frame, NSArray<NSValue *> *screens);
+extern BOOL FlowIsBackgroundWindow(NSString *bundle, NSString *title, BOOL hasWebView);
 extern BOOL FlowCanToggleStyle(NSWindowStyleMask style);
 extern BOOL FlowCanConstrainStyle(NSWindowStyleMask style);
 extern BOOL FlowShouldClearSavedFrame(BOOL inLiveResize, BOOL adjusting);
@@ -37,6 +38,9 @@ int main(void) {
         // ============================================================================
         // ACT
         // ============================================================================
+        BOOL hideMain = FlowIsBackgroundWindow(@"com.entropia.flow.macdev", @"Entropia Flow", YES);
+        BOOL hideEditor = FlowIsBackgroundWindow(@"com.entropia.flow.macdev.editor.e123", @"Entropia Flow", YES);
+        BOOL hideDialog = FlowIsBackgroundWindow(@"com.entropia.flow.macdev", @"Entropia Flow", NO);
         NSRect fitted = FlowFitFrame(oversized, screens);
         NSRect recovered = FlowFitFrame(offscreen, screens);
         NSRect fittedHeight = FlowFitFrame(tooTall, screens);
@@ -68,6 +72,7 @@ int main(void) {
         // ============================================================================
         // ASSERT
         // ============================================================================
+        assert(hideMain && !hideEditor && !hideDialog);
         assert(NSEqualRects(fitted, NSMakeRect(700, 0, 1200, 900)));
         assert(NSEqualRects(recovered, NSMakeRect(0, 0, 200, 200)));
         assert(NSEqualRects(fittedHeight, NSMakeRect(0, 0, 500, 600)));

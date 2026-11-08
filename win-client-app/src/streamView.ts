@@ -29,6 +29,18 @@ async function respondToSaveRequest(): Promise<void> {
     } catch (error) { console.warn('Could not save overlay position', error); }
     finally { savingForShutdown = false; }
 }
+let closingForRole = false;
+async function respondToRoleClose(): Promise<void> {
+    if (closingForRole) return;
+    const key = `overlay-role-close-${NL_PID}`;
+    let token: string;
+    try { token = await Neutralino.storage.getData(key); } catch { return; }
+    if (!token || token.startsWith('done:')) return;
+    closingForRole = true;
+    try {
+        await closeOverlay(false, async () => { await Neutralino.storage.setData(key, `done:${token}`); });
+    } catch (error) { closingForRole = false; console.warn('Could not close overlay for role switch', error); }
+}
 Neutralino.events.on('ready', () => {
     setOverlayDirectChannel(directChannel);
     directChannel.start();
@@ -47,7 +59,7 @@ Neutralino.events.on('ready', () => {
     _intervalIds.push(receiveUpdates(STORE_OCR, 200, ocrResult));
     _intervalIds.push(receiveUpdates('standalone-account', 100, standaloneAccountChanged));
     _intervalIds.push(setInterval(updateLiveStatus, 200));
-    _intervalIds.push(setInterval(() => { void respondToSaveRequest(); }, 250));
+    _intervalIds.push(setInterval(() => { void respondToSaveRequest(); void respondToRoleClose(); }, 250));
 });
 Mouse.init(() => { void saveOverlayPosition().catch(error => console.warn('Could not save overlay position', error)); });
 

@@ -12,13 +12,13 @@ export interface SkillCalibrationPreview {
 export interface SkillScannerBackend {
     calibrate(signal: AbortSignal, prompt: (instruction: string) => Promise<void>): Promise<string>;
     autoCalibrate?(signal: AbortSignal, progress?: (stage: string) => void): Promise<SkillCalibrationPreview>;
-    scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void): Promise<void>;
+    scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void): Promise<void>;
     dispose?(): void;
 }
 
 type Download = (name: string, csv: string) => Promise<string | void> | string | void;
 const downloadCsv: Download = async (_name, csv) => {
-    const directory = (await Neutralino.os.getPath('downloads')).replace(/[\\/]+$/, '');
+    const directory = (await Neutralino.os.getPath('downloads')).replace(/\//g, '\\').replace(/[\\/]+$/, '');
     if (!directory) throw new Error('The Downloads folder is unavailable');
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const path = `${directory}\\skill-extraction-${stamp}-${crypto.randomUUID().slice(0, 8)}.csv`;
@@ -113,6 +113,7 @@ export class SkillScannerUi {
         const controller = new AbortController();
         this.abort = controller; this.busy = true; this.rows = []; this.page = 0; this.saveFailed = false; this.scanOutcome = '';
         this.status = 'Starting scan…'; this.paint();
+        let scanDiagnostic = '';
         try {
             await backend.scan(controller.signal, row => {
                 if (this.abort === controller) {
@@ -122,7 +123,7 @@ export class SkillScannerUi {
                 }
             }, page => {
                 if (!controller.signal.aborted) { this.page = page; this.status = `Scanning page ${page} of 7 — ${this.rows.length} skills recorded.`; this.paint(); }
-            });
+            }, message => { scanDiagnostic = message; });
             this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : 'Scan complete.';
         } catch (error) {
             this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : `Scan stopped: ${error instanceof Error ? error.message : String(error)}. Partial results are available.`;
@@ -130,7 +131,7 @@ export class SkillScannerUi {
         } finally {
             if (this.abort === controller) this.abort = undefined;
             if (controller.signal.aborted) this.calibration = '';
-            this.scanOutcome = this.status;
+            this.scanOutcome = `${this.status}${scanDiagnostic ? ` ${scanDiagnostic}` : ''}`;
             await this.exportResults();
             this.busy = false; this.paint();
         }

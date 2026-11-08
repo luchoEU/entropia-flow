@@ -1,4 +1,4 @@
-import { bindLayoutClick, restoreReplacementFocus, updateLayoutOverflow } from './layoutClick'
+import { bindLayoutClick, copyInventoryRows, restoreReplacementFocus, updateLayoutOverflow } from './layoutClick'
 
 it('shows an overflow control only when its text does not fit', () => {
     // ============================================================================
@@ -257,4 +257,47 @@ it('passes state references and success cleanup to the action handler', () => {
     // ASSERT
     // ============================================================================
     expect(action).toHaveBeenCalledWith({ type: 'markup', name: 'Oil' }, { valueState: 'draft', clearState: 'editing' })
+})
+
+
+it('copies inventory changes in the legacy format and respects decimal settings', async () => {
+    // ARRANGE
+    const write = jest.fn(async (_text: string) => {})
+    const rows = [['Loot', '2', '3.50'], ['Tool', '-1', '(1.25)']]
+    // ACT
+    await copyInventoryRows(rows, { useComma: async () => true, write })
+    // ASSERT
+    expect(write).toHaveBeenCalledWith('Loot\t2\t3,50\nTool\t-1\t(1,25)')
+})
+
+it('propagates clipboard failures so the layout can report them', async () => {
+    // ARRANGE
+    const write = jest.fn(async () => { throw new Error('Clipboard denied') })
+    // ACT
+    const copy = copyInventoryRows([['Ore', '1', '2.00']], { useComma: async () => false, write })
+    // ASSERT
+    await expect(copy).rejects.toThrow('Clipboard denied')
+})
+
+it('copies a history entry without dispatching its surrounding toggle', async () => {
+    // ARRANGE
+    const root = document.createElement('div')
+    const button = document.createElement('button')
+    button.dataset.copyRows = JSON.stringify([['Ore', '2', '5.00']])
+    root.append(button)
+    const dispatch = jest.fn()
+    const previous = (globalThis as any).Neutralino
+    const settings = jest.spyOn(chrome.storage.local, 'get').mockImplementation((_key: any, callback: any) => callback({ 'settings-features': [] }))
+    const writeText = jest.fn(async () => {})
+    ;(globalThis as any).Neutralino = { clipboard: { writeText } }
+    bindLayoutClick(root, dispatch)
+    // ACT
+    button.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    // ASSERT
+    expect(writeText).toHaveBeenCalledWith('Ore\t2\t5.00')
+    expect(button.textContent).toBe('Copied!')
+    expect(dispatch).not.toHaveBeenCalled()
+    ;(globalThis as any).Neutralino = previous
+    settings.mockRestore()
 })

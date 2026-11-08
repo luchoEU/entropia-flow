@@ -549,3 +549,29 @@ describe('standalone stream publisher', () => {
     })
 
 })
+
+it('persists an overlay-only search without recalculating or publishing the stream', async () => {
+    // ARRANGE
+    const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+    const api = new MockApiStorage()
+    api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { inventory: { name: 'Inventory', author: '', lastModified: 0, backgroundType: 0, htmlTemplate: '<input data-state-input="inventorySearch">' } } })
+    const save = jest.fn().mockResolvedValue(undefined)
+    ;(api as any).saveOverlay = save
+    const send = jest.fn(async () => {})
+    const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', send)
+    await stream.initialize()
+    await stream.registerOverlay('first', 'inventory')
+    stream.setUsedLayouts(['inventory'])
+    await stream.tick()
+    send.mockClear(); save.mockClear()
+    // ACT
+    await stream.changeOverlayState('first', 'inventorySearch', 'iron', undefined, true)
+    await stream.flushOverlayWrites()
+    await stream.tick()
+    // ASSERT
+    expect(save).toHaveBeenCalledWith('first', expect.objectContaining({ state: { inventorySearch: 'iron' } }))
+    expect(stream.overviewState('inventory', 'first')).toEqual({ inventorySearch: 'iron' })
+    expect(send).not.toHaveBeenCalled()
+})

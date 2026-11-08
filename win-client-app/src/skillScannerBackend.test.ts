@@ -101,3 +101,24 @@ it('cancels and preserves the final snapshot when a scan is stopped', async () =
     expect(rows).toEqual([{ name: 'Skill', points: '1', maximum: '2', page: 1 }]);
     expect(closed).toBe(true);
 });
+
+it('reports the saved scan diagnostic when the page indicator cannot be read', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const diagnostics: string[] = [];
+    const channel = { request: async (action: string) => action === 'start'
+        ? { scanId: 'scan-1' }
+        : { state: 'stopped', page: 1, rows: [], error: 'could not read page indicator', diagnostic: 'Scan diagnostic saved at C:\\diagnostics\\skill-scan' }, close: () => {} } as unknown as SkillScannerChannel;
+    const backend = new WindowsSkillScannerBackend(() => channel, () => 'scan-1');
+    (backend as any).channel = channel; (backend as any).calibration = {};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const scan = backend.scan(new AbortController().signal, () => {}, () => {}, message => diagnostics.push(message));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(scan).rejects.toThrow('could not read page indicator');
+    expect(diagnostics).toEqual(['Scan diagnostic saved at C:\\diagnostics\\skill-scan']);
+});

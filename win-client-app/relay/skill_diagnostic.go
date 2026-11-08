@@ -181,3 +181,67 @@ func persistSkillDiagnostic(img image.Image, report skillDiagnostic) string {
 	}
 	return "Diagnostic saved at " + path
 }
+
+type skillScanDiagnostic struct {
+	Outcome   string    `json:"outcome"`
+	Stage     string    `json:"stage,omitempty"`
+	Page      int       `json:"page,omitempty"`
+	Row       int       `json:"row,omitempty"`
+	Region    skillRect `json:"region,omitempty"`
+	OCR       string    `json:"ocr,omitempty"`
+	image     image.Image
+	processed image.Image
+}
+
+func saveSkillScanDiagnostic(documents string, img, processed image.Image, report skillScanDiagnostic) (string, error) {
+	skillDiagnosticMu.Lock()
+	defer skillDiagnosticMu.Unlock()
+	dir := filepath.Join(documents, "Entropia Flow", "diagnostics", "skill-scan")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	for _, item := range []struct {
+		name string
+		img  image.Image
+	}{{"read.png", img}, {"ocr-input.png", processed}} {
+		path := filepath.Join(dir, item.name)
+		if item.img == nil {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return "", err
+			}
+			continue
+		}
+		file, err := os.Create(path)
+		if err != nil {
+			return "", err
+		}
+		encodeErr := png.Encode(file, item.img)
+		closeErr := file.Close()
+		if encodeErr != nil {
+			return "", encodeErr
+		}
+		if closeErr != nil {
+			return "", closeErr
+		}
+	}
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scan.json"), data, 0600); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func persistSkillScanDiagnostic(report skillScanDiagnostic) string {
+	documents, err := getMyDocumentsFolder()
+	if err == nil {
+		var path string
+		path, err = saveSkillScanDiagnostic(documents, report.image, report.processed, report)
+		if err == nil {
+			return "Scan diagnostic saved at " + path
+		}
+	}
+	return fmt.Sprintf("Scan diagnostic could not be saved: %v", err)
+}

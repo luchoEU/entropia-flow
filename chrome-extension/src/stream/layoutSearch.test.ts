@@ -54,3 +54,20 @@ describe('layout search', () => {
         expect(rows[1].hidden).toBe(false)
     })
 })
+
+it('filters locally and requests persistence without recalculation', () => {
+    // ARRANGE
+    const { bindLayoutClick } = require('./layoutClick')
+    const root = document.createElement('div')
+    root.innerHTML = '<div data-search-scope><input data-search-input data-state-input="inventorySearch" data-local-state="true"><table><tbody><tr data-search-row><td>Iron</td><td>Storage</td></tr><tr data-search-row><td>Oil</td><td>Carried</td></tr></tbody></table></div>'
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    setupLayoutSearch(root)
+    const input = root.querySelector('input')!
+    // ACT
+    input.value = 'storage'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    // ASSERT
+    expect(Array.from(root.querySelectorAll('tr')).map(row => row.hidden)).toEqual([false, true])
+    expect(dispatch).toHaveBeenCalledWith('set-local-input:' + JSON.stringify({ key: 'inventorySearch', value: 'storage' }))
+})

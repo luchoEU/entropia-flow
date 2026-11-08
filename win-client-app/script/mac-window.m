@@ -24,6 +24,9 @@ NSRect FlowFitFrame(NSRect frame, NSArray<NSValue *> *screens) {
     return frame;
 }
 
+BOOL FlowIsBackgroundWindow(NSString *bundle, NSString *title, BOOL hasWebView) {
+    return hasWebView && [bundle isEqualToString:@"com.entropia.flow.macdev"] && [title isEqualToString:@"Entropia Flow"];
+}
 BOOL FlowCanToggleStyle(NSWindowStyleMask style) { return (style & NSWindowStyleMaskResizable) != 0; }
 BOOL FlowCanConstrainStyle(NSWindowStyleMask style) { return (style & (NSWindowStyleMaskTitled | NSWindowStyleMaskResizable)) != 0; }
 BOOL FlowShouldClearSavedFrame(BOOL inLiveResize, BOOL adjusting) { return inLiveResize && !adjusting; }
@@ -103,6 +106,23 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowResizeFromTopLeft"];
     return [self flow_initWithFrame:frame configuration:configuration];
 }
+@end
+
+static BOOL FlowContainsWebView(NSView *view) {
+    if ([view isKindOfClass:WKWebView.class]) return YES;
+    for (NSView *child in view.subviews) if (FlowContainsWebView(child)) return YES;
+    return NO;
+}
+@interface NSWindow (FlowBackground)
+- (void)flow_orderFront:(id)sender;
+- (void)flow_makeKeyAndOrderFront:(id)sender;
+- (void)flow_orderFrontRegardless;
+@end
+@implementation NSWindow (FlowBackground)
+- (BOOL)flow_isBackgroundWindow { return FlowIsBackgroundWindow(NSBundle.mainBundle.bundleIdentifier, self.title, FlowContainsWebView(self.contentView)); }
+- (void)flow_orderFront:(id)sender { if (![self flow_isBackgroundWindow]) [self flow_orderFront:sender]; }
+- (void)flow_makeKeyAndOrderFront:(id)sender { if (![self flow_isBackgroundWindow]) [self flow_makeKeyAndOrderFront:sender]; }
+- (void)flow_orderFrontRegardless { if (![self flow_isBackgroundWindow]) [self flow_orderFrontRegardless]; }
 @end
 
 @interface NSWindow (FlowBounds)
@@ -232,6 +252,14 @@ void FlowSetFullFrame(NSWindow *window) {
 @end
 
 __attribute__((constructor)) static void flowWindowStart(void) {
+    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.entropia.flow.macdev"]) {
+        for (NSArray<NSString *> *pair in @[@[@"orderFront:", @"flow_orderFront:"], @[@"makeKeyAndOrderFront:", @"flow_makeKeyAndOrderFront:"], @[@"orderFrontRegardless", @"flow_orderFrontRegardless"]]) {
+            Method original = class_getInstanceMethod(NSWindow.class, NSSelectorFromString(pair[0]));
+            Method replacement = class_getInstanceMethod(NSWindow.class, NSSelectorFromString(pair[1]));
+            if (original && replacement) method_exchangeImplementations(original, replacement);
+        }
+    }
+
     Method webInit = class_getInstanceMethod(WKWebView.class, @selector(initWithFrame:configuration:));
     Method flowWebInit = class_getInstanceMethod(WKWebView.class, @selector(flow_initWithFrame:configuration:));
     method_exchangeImplementations(webInit, flowWebInit);

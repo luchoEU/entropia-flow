@@ -32,31 +32,33 @@ type skillRPC struct {
 }
 
 type skillRun struct {
-	owner     *directPeer
-	ctx       context.Context
-	cancel    context.CancelFunc
-	state     string
-	page      int
-	rows      []skillScanResult
-	err       string
-	heartbeat time.Time
+	owner      *directPeer
+	ctx        context.Context
+	cancel     context.CancelFunc
+	state      string
+	page       int
+	rows       []skillScanResult
+	err        string
+	diagnostic string
+	heartbeat  time.Time
 }
 
 type skillService struct {
-	mu              sync.Mutex
-	captures        map[*directPeer]skillWindow
-	runs            map[string]*skillRun
-	active          *skillRun
-	newMouse        func() (skillMouse, error)
-	readPixel       func(skillPoint) (skillColor, error)
-	autoCapture     func(skillRect) (image.Image, error)
-	autoEnvironment func(context.Context, string) skillCaptureEnvironment
-	autoDetect      func(context.Context, image.Image, skillWindow, skillMouse) (skillVisionCalibration, skillCalibrationPreview, error)
-	saveDiagnostic  func(image.Image, skillDiagnostic) string
+	mu                 sync.Mutex
+	captures           map[*directPeer]skillWindow
+	runs               map[string]*skillRun
+	active             *skillRun
+	newMouse           func() (skillMouse, error)
+	readPixel          func(skillPoint) (skillColor, error)
+	autoCapture        func(skillRect) (image.Image, error)
+	autoEnvironment    func(context.Context, string) skillCaptureEnvironment
+	autoDetect         func(context.Context, image.Image, skillWindow, skillMouse) (skillVisionCalibration, skillCalibrationPreview, error)
+	saveDiagnostic     func(image.Image, skillDiagnostic) string
+	saveScanDiagnostic func(skillScanDiagnostic) string
 }
 
 func newSkillService() *skillService {
-	return &skillService{captures: map[*directPeer]skillWindow{}, runs: map[string]*skillRun{}, newMouse: newPlatformSkillMouse, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, autoDetect: detectAutomaticSkillCalibration, saveDiagnostic: persistSkillDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
+	return &skillService{captures: map[*directPeer]skillWindow{}, runs: map[string]*skillRun{}, newMouse: newPlatformSkillMouse, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, autoDetect: detectAutomaticSkillCalibration, saveDiagnostic: persistSkillDiagnostic, saveScanDiagnostic: persistSkillScanDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
 		return screenshot.CaptureRect(image.Rect(r.Left, r.Top, r.Right, r.Bottom))
 	}, readPixel: func(p skillPoint) (skillColor, error) {
 		img, err := screenshot.CaptureRect(image.Rect(p.X, p.Y, p.X+1, p.Y+1))
@@ -276,7 +278,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			return
 		}
 		run.heartbeat = time.Now()
-		result := map[string]interface{}{"state": run.state, "page": run.page, "rows": append([]skillScanResult{}, run.rows...), "error": run.err}
+		result := map[string]interface{}{"state": run.state, "page": run.page, "rows": append([]skillScanResult{}, run.rows...), "error": run.err, "diagnostic": run.diagnostic}
 		s.mu.Unlock()
 		skillRespond(owner, request.RequestID, result, nil)
 	case "cancel":
@@ -317,13 +319,30 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 			}
 		}
 	}()
+	report := &skillScanDiagnostic{Stage: "starting"}
+	vision.diagnostic = report
 	err := skillWait(run.ctx, delay)
 	if err == nil {
-		err = traverseSkills(run.ctx, vision, func(row skillScanResult) { s.mu.Lock(); run.rows = append(run.rows, row); s.mu.Unlock() }, func(page int) { s.mu.Lock(); run.page = page; s.mu.Unlock() })
+		err = traverseSkills(run.ctx, vision, func(row skillScanResult) { s.mu.Lock(); run.rows = append(run.rows, row); s.mu.Unlock() }, func(page int) { report.Page = page; s.mu.Lock(); run.page = page; s.mu.Unlock() })
 	}
 	close(done)
+	if err != nil {
+		report.Outcome = err.Error()
+	} else {
+		report.Outcome = "Scan completed"
+		report.Stage = "completed"
+		report.image = nil
+		report.processed = nil
+		report.OCR = ""
+	}
+	diagnostic := persistSkillScanDiagnostic
+	if s.saveScanDiagnostic != nil {
+		diagnostic = s.saveScanDiagnostic
+	}
+	saved := diagnostic(*report)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	run.diagnostic = saved
 	if err != nil {
 		run.state = "stopped"
 		run.err = err.Error()

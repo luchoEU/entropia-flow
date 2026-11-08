@@ -3,6 +3,13 @@ import { createNewSessionAtom } from "../atoms/activity";
 import messagesApi from "../../services/api/messages";
 
 export const executeStreamClickAction = (click: string, layoutId?: string) => {
+    if (click.startsWith('set-local-input:')) {
+        try {
+            const { key, value } = JSON.parse(click.slice('set-local-input:'.length))
+            if (typeof key === 'string' && typeof value === 'string') messagesApi.changeLayoutState(key, value, layoutId, true)
+        } catch { /* Ignore malformed input actions. */ }
+        return
+    }
     if (click.startsWith('set-input:') || click.startsWith('set-state:')) {
         try {
             const isInput = click.startsWith('set-input:')

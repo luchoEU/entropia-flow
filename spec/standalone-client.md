@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.7.6 | **Last modified:** 2026-11-07
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.8.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -78,9 +78,9 @@ The chooser assigns each layout to one individual role. **All** shows every layo
 | Design | Create and style layouts. | Layout Chooser, Variables, Layout Definition, Backgrounds, Design Systems. |
 | Tools | Use scanning utilities. | Scanner, Skill Scanner where available. |
 
-- Each role, including All, has its own group of open overlays. Selecting a role hides the previous group's overlays and restores the selected group's overlays, preserving each overlay's layout, state, position, and size. All has its own group; it does not automatically show the other roles' overlays.
+- Each role, including All, has its own overlay group. Selecting a role closes the previous group’s overlay windows and opens the selected group’s windows with their saved layouts, state, positions, and sizes. Keep the chooser open. All has its own group.
 - Opening or closing an overlay changes the active role's group. Remember the selected role and its groups across client restarts. Report failures to switch or restore overlays.
-- Test role switching, independent All overlays, open and close actions, preserved overlay state and geometry, and restart restoration.
+- Test role switching closes rather than hides old windows, restores the selected group, preserves state and geometry, and keeps All independent across restarts.
 
 - Show the extension's existing role icons beside matching chooser role labels. Give Design a distinct design-related icon, and keep every label readable.
 - Give unselected role tabs a background visibly distinct from the selected tab, while retaining clear hover and keyboard-focus states. The selected role remains identifiable by more than color alone.

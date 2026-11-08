@@ -55,3 +55,7 @@ export function requestOverlayInstance(action: InstanceAction, payload: Instance
 export function requestOverlayGeometry<T>(action: GeometryAction, payload: GeometryPayload): Promise<T> {
     return requestOverlayResult<T>('overlay-geometry-request', 'og-r', { action, ...payload }, transport());
 }
+
+export function requestRoleSwitch(role: string, pid: number): Promise<void> {
+    return requestOverlayResult('overlay-role-request', 'or-r', { role, pid }, transport());
+}

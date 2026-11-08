@@ -8,6 +8,9 @@ import { StandaloneStorage } from './standaloneStorage';
 import { resetStandaloneDefinitions } from './resetStandaloneDefinitions';
 
 Neutralino.init();
+if (NL_OS === 'Darwin') Neutralino.events.on('ready', () => {
+    void Neutralino.window.hide().catch(error => console.error('Could not hide the background window', error));
+});
 async function start(): Promise<void> {
     const native = {
         getData: (key: string) => Neutralino.storage.getData(key),

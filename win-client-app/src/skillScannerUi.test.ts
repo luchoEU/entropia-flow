@@ -43,7 +43,7 @@ it('shows controls directly and automatically exports completed scan results', a
     expect(document.querySelector('[data-skill-diagnostic]')).toBeNull();
     expect([...document.querySelectorAll('button')].some((button: any) => button.textContent === 'Export CSV')).toBe(false);
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toContain('"Skill","12","3","1"');
+    expect(saved[0]).toContain('"Skill","12","3"');
     expect(document.querySelector('[role=status]')!.textContent).toContain('Downloads/skills.csv');
 });
 
@@ -69,7 +69,7 @@ it('exports an empty partial scan and permits retry when saving fails', async ()
     // ASSERT
     // ============================================================================
     expect(attempts).toHaveLength(2);
-    expect(attempts[0]).toContain('"Skill name","Skill points","Maximum extraction","Page"');
+    expect(attempts[0]).toContain('"Skill name","Skill points","Maximum extraction"');
     expect(failed).toContain('disk unavailable');
     expect(document.querySelector('[role=status]')!.textContent).toContain('Downloads/retry.csv');
 });
@@ -82,7 +82,7 @@ it('saves completed results to the Windows Downloads folder', async () => {
     const document = new JSDOM('<div id="root"></div>').window.document;
     const previous = (globalThis as any).Neutralino;
     const writes: Array<{ path: string; csv: string }> = [];
-    (globalThis as any).Neutralino = { os: { getPath: async () => 'C:\\Users\\Tester\\Downloads' }, filesystem: { writeFile: async (path: string, csv: string) => { writes.push({ path, csv }); } } };
+    (globalThis as any).Neutralino = { os: { getPath: async () => 'C:/Users/Tester/Downloads' }, filesystem: { writeFile: async (path: string, csv: string) => { writes.push({ path, csv }); } } };
     try {
         const ui = new SkillScannerUi();
         ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async (_signal, onRow) => { onRow({ name: 'Skill', points: '12', maximum: '3', page: 1 }); } });
@@ -99,7 +99,7 @@ it('saves completed results to the Windows Downloads folder', async () => {
         expect(writes).toHaveLength(1);
         expect(writes[0].path).toStartWith('C:\\Users\\Tester\\Downloads\\skill-extraction-');
         expect(writes[0].path).toEndWith('.csv');
-        expect(writes[0].csv).toContain('"Skill","12","3","1"');
+        expect(writes[0].csv).toContain('"Skill","12","3"');
     } finally { (globalThis as any).Neutralino = previous; }
 });
 
@@ -211,8 +211,8 @@ it('enables scanning after detection and retains partial results after stop and 
     expect(beforeConfirmation).toBe(false);
     expect(replacement.querySelector('table')).toBeNull();
     expect(replacement.querySelector('[role=status]').textContent).toContain('stopped');
-    expect(downloads[0]).toContain('"Skill","1,234.50","16","1"');
-    expect(downloads[0]).toContain('"Final skill","22","3","1"');
+    expect(downloads[0]).toContain('"Skill","1,234.50","16"');
+    expect(downloads[0]).toContain('"Final skill","22","3"');
 });
 
 it('shows the actual automatic detection stage and elapsed time', async () => {

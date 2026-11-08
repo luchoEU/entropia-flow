@@ -9,7 +9,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { identifyWindow, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
+import { switchOverlayRole, identifyWindow, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -527,6 +527,7 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
 function forwardDirectState(payload: unknown): Promise<void> {
     const directRequestId = crypto.randomUUID();
     const pending = pendingDirectState.wait(directRequestId);
+    if ((payload as { localOnly?: unknown })?.localOnly === true) pendingDirectState.published(directRequestId);
     try {
         if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The extension is disconnected');
         ws.send(JSON.stringify({ type: 'change-state', from: clientId, to: 'chrome-extension', data: { ...(payload as object), directRequestId } }));
@@ -537,6 +538,17 @@ function forwardDirectState(payload: unknown): Promise<void> {
 async function processWindowMessage(message: any, key: string): Promise<void> {
             if (message.to === clientId) {
                 switch (message.type) {
+                    case 'overlay-role-request': {
+                        const { requestId, role, pid } = message.payload ?? {};
+                        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        const resultKey = `or-r-${requestId.replace(/-/g, '')}`;
+                        try {
+                            if (typeof role !== 'string') throw new Error('Invalid role request.');
+                            await switchOverlayRole(role, pid);
+                            await Neutralino.storage.setData(resultKey, JSON.stringify({ ok: true }));
+                        } catch (error) { await Neutralino.storage.setData(resultKey, JSON.stringify({ error: error instanceof Error ? error.message : 'Role switch failed.' })); }
+                        break;
+                    }
                     case 'overlay-instance-request': {
                         const { requestId, action, overlayId, layoutId, sourceOverlayId, snapshotId } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;

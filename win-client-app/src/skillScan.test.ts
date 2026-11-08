@@ -57,7 +57,7 @@ it('escapes CSV fields and preserves zero values', () => {
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(csv).toBe('"Skill name","Skill points","Maximum extraction","Page"\r\n"A, ""B""","1,234.50","0","1"\r\n');
+    expect(csv).toBe('"Skill name","Skill points","Maximum extraction"\r\n"A, ""B""","1,234.50","0"\r\n');
 });
 
 it('does not request another row after the result callback cancels', async () => {

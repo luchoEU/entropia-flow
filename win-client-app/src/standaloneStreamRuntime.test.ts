@@ -1050,3 +1050,19 @@ it('routes Hunter session reset and undo to the owning overlay', async () => {
     // ============================================================================
     expect(calls).toEqual(['reset:overlay-a', 'undo:overlay-a']);
 });
+
+it('saves overlay-only filter state without scheduling a stream tick', async () => {
+    // ARRANGE
+    const writes: unknown[] = [];
+    let ticks = 0;
+    const publisher = { initialize: async () => {}, tick: async () => { ticks++; return true; }, registerOverlay: async () => {}, changeOverlayState: async (...args: unknown[]) => { writes.push(args); } };
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {});
+    await runtime.start();
+    const before = ticks;
+    // ACT
+    try { await runtime.command('change-state', { overlayId: 'first', layoutId: 'inventory', key: 'inventorySearch', value: 'iron', localOnly: true }); }
+    finally { await runtime.stop(); }
+    // ASSERT
+    expect(writes).toEqual([['first', 'inventorySearch', 'iron', undefined, true]]);
+    expect(ticks).toBe(before);
+});

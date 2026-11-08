@@ -38,8 +38,9 @@ type skillColor struct {
 }
 
 type skillVision struct {
-	input *skillInput
-	cal   skillVisionCalibration
+	input      *skillInput
+	cal        skillVisionCalibration
+	diagnostic *skillScanDiagnostic
 }
 
 func newSkillVision(mouse skillMouse, cal skillVisionCalibration) (*skillVision, error) {
@@ -94,9 +95,18 @@ func (s *skillVision) capture(ctx context.Context, r skillRect) (*image.RGBA, er
 // OCR uses isolated temporary files so concurrent scans cannot overwrite the
 // ordinary Scanner's input or one another. Bright text is converted to black.
 func (s *skillVision) recognize(ctx context.Context, r skillRect, numeric bool) (string, error) {
+	if s.diagnostic != nil {
+		s.diagnostic.Region = r
+		s.diagnostic.OCR = ""
+		s.diagnostic.image = nil
+		s.diagnostic.processed = nil
+	}
 	img, err := s.capture(ctx, r)
 	if err != nil {
 		return "", err
+	}
+	if s.diagnostic != nil {
+		s.diagnostic.image = img
 	}
 	bounds := img.Bounds()
 	const scale = 3
@@ -114,6 +124,9 @@ func (s *skillVision) recognize(ctx context.Context, r skillRect, numeric bool) 
 				}
 			}
 		}
+	}
+	if s.diagnostic != nil {
+		s.diagnostic.processed = mono
 	}
 	dir, err := os.MkdirTemp("", "entropia-skill-ocr-")
 	if err != nil {
@@ -143,12 +156,20 @@ func (s *skillVision) recognize(ctx context.Context, r skillRect, numeric bool) 
 	if err := s.input.check(ctx); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(output)), nil
+	text := strings.TrimSpace(string(output))
+	if s.diagnostic != nil {
+		s.diagnostic.OCR = text
+	}
+	return text, nil
 }
 
 var skillPagePattern = regexp.MustCompile(`^\s*(\d+)\s*/\s*(\d+)\s*$`)
 
 func (s *skillVision) page(ctx context.Context) (int, error) {
+	if s.diagnostic != nil {
+		s.diagnostic.Stage = "page indicator"
+		s.diagnostic.Row = 0
+	}
 	text, err := s.recognize(ctx, s.cal.PageIndicator, true)
 	if err != nil {
 		return 0, err
@@ -231,9 +252,16 @@ func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
 	view := skillViewport{Page: page, AtTop: top, AtBottom: bottom}
 	blank := false
 	for i := 0; i < s.cal.RowCount; i++ {
+		if s.diagnostic != nil {
+			s.diagnostic.Stage = "skill name"
+			s.diagnostic.Row = i + 1
+		}
 		name, err := s.recognize(ctx, shiftSkillRect(s.cal.Name, i*s.cal.RowHeight), false)
 		if err != nil {
 			return skillViewport{}, err
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.Stage = "skill points"
 		}
 		points, err := s.recognize(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight), true)
 		if err != nil {
@@ -311,6 +339,10 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err = skillWait(ctx, 400*time.Millisecond); err != nil {
 		return "", err
 	}
+	if s.diagnostic != nil {
+		s.diagnostic.Stage = "extraction panel"
+		s.diagnostic.Row = i + 1
+	}
 	title, err := s.recognize(ctx, s.cal.PanelTitle, false)
 	if err != nil {
 		return "", err
@@ -334,6 +366,9 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		if err = skillWait(ctx, 150*time.Millisecond); err != nil {
 			return "", err
 		}
+	}
+	if s.diagnostic != nil {
+		s.diagnostic.Stage = "maximum value"
 	}
 	a, err := s.recognize(ctx, s.cal.Maximum, true)
 	if err != nil {
@@ -373,12 +408,20 @@ func skillTitleMatches(title, name string) bool {
 }
 
 func (s *skillVision) scrollDown(ctx context.Context) error {
+	if s.diagnostic != nil {
+		s.diagnostic.Stage = "scroll"
+		s.diagnostic.Row = 0
+	}
 	if err := s.input.scroll(ctx, s.cal.ScrollPoint, -120); err != nil {
 		return err
 	}
 	return skillWait(ctx, 400*time.Millisecond)
 }
 func (s *skillVision) nextPage(ctx context.Context) error {
+	if s.diagnostic != nil {
+		s.diagnostic.Stage = "next page"
+		s.diagnostic.Row = 0
+	}
 	if err := s.input.click(ctx, "next-page", skillPoint{}); err != nil {
 		return err
 	}

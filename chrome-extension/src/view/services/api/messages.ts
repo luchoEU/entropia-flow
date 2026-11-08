@@ -62,8 +62,8 @@ function retryWebSocket(url?: string) {
     return messagesClient.send(MSG_NAME_RETRY_WEB_SOCKET, url === undefined ? undefined : { url: url.trim() })
 }
 
-function changeLayoutState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string): boolean {
-    return messagesClient.send(MSG_NAME_CHANGE_LAYOUT_STATE, { key: keyOrUpdates, value, ...(layoutId ? { layoutId } : {}) })
+function changeLayoutState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string, localOnly = false): boolean {
+    return messagesClient.send(MSG_NAME_CHANGE_LAYOUT_STATE, { key: keyOrUpdates, value, ...(layoutId ? { layoutId } : {}), ...(localOnly ? { localOnly: true } : {}) })
 }
 
 function restoreGameLog(gameLog: GameLogData): boolean {
