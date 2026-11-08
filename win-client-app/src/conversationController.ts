@@ -100,14 +100,14 @@ export class ConversationController {
             const [messages, status] = layout ? await Promise.all([storage.loadLayoutConversation(id), storage.loadLayoutAgentStatus(id)]) : [[], undefined];
             if (generation !== this.generation || root !== this.root) return;
             const select = root.querySelector<HTMLSelectElement>('[data-conversation-target]')!;
-            const options = Object.entries(stream.layouts).sort((a, b) => a[1].name.localeCompare(b[1].name));
+            const options = Object.entries(stream.layouts).filter(([, item]) => !item.readonly).sort((a, b) => a[1].name.localeCompare(b[1].name));
             const key = JSON.stringify(options.map(([key, value]) => [key, value.name]));
             if (select.dataset.options !== key) {
                 select.replaceChildren(); const blank = root.ownerDocument.createElement('option'); blank.value = ''; blank.textContent = 'Choose a layout'; select.append(blank);
                 for (const [value, item] of options) { const option = root.ownerDocument.createElement('option'); option.value = value; option.textContent = item.name; select.append(option); }
                 select.dataset.options = key;
             }
-            select.value = layout ? id : '';
+            select.value = layout && !layout.readonly ? id : '';
             const editable = !!layout && !layout.readonly;
             root.querySelector<HTMLElement>('[data-conversation-readonly]')!.hidden = !layout?.readonly;
             root.querySelector<HTMLButtonElement>('[data-conversation-definition]')!.disabled = !layout;

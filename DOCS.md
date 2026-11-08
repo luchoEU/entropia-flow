@@ -305,6 +305,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/conversationLayout.ts](win-client-app/src/conversationLayout.ts) | Built-in layout conversation template |
 | [win-client-app/src/conversationController.ts](win-client-app/src/conversationController.ts) | Overlay conversation and voice integration |
 | [win-client-app/src/conversationController.test.ts](win-client-app/src/conversationController.test.ts) | Conversation overlay and voice coverage |
+| [win-client-app/src/conversationRender.test.ts](win-client-app/src/conversationRender.test.ts) | Conversation overlay redraw coverage |
 | [win-client-app/src/definitionLayout.ts](win-client-app/src/definitionLayout.ts) | Bundled Definition layout JavaScript, HTML, and CSS |
 | [win-client-app/src/legacyDefinitionTemplate.json](win-client-app/src/legacyDefinitionTemplate.json) | Identifies unmodified legacy Definition copies for migration |
 | [win-client-app/src/definitionLayout.test.ts](win-client-app/src/definitionLayout.test.ts) | Definition layout rendering and independent state coverage |

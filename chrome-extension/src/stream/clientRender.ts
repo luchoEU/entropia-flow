@@ -58,7 +58,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         if (!single.layout) {
             throw new Error('Undefined layout!');
         }
-        const preserveChildren = single.viewId === 'entropiaflow.client.menu' || single.viewId === 'entropiaflow.backgrounds';
+        const preserveChildren = single.viewId === 'entropiaflow.client.menu' || single.viewId === 'entropiaflow.backgrounds' || !!single.layout.htmlTemplate?.includes('data-layout-conversation');
 
         // render
         let streamElement: HTMLElement | null = document.getElementById(STREAM_ID);
