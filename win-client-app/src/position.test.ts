@@ -436,6 +436,40 @@ describe('window content sizing', () => {
         expect(requests.every(size => size.width <= 700 && size.height <= 460)).toBe(true);
     });
 
+    it('keeps the displayed size when an automatically sized Mac window moves to a larger screen', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize } = await import('./position');
+        const viewport = { innerWidth: 300, innerHeight: 200 };
+        let screen = { x: 0, y: 0, width: 580, height: 358 };
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).window = viewport;
+        (globalThis as any).Neutralino = { window: {
+            getSize: async () => ({ width: viewport.innerWidth, height: viewport.innerHeight }),
+            getPosition: async () => ({ x: 0, y: 0 }),
+            setSize: async (size: { width: number; height: number }) => { viewport.innerWidth = Math.min(size.width, screen.width); viewport.innerHeight = Math.min(size.height, screen.height); },
+            move: async () => {},
+        } };
+        restoreUserContentSize();
+        screensChanged([screen]);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await setContentSize({ width: 1160, height: 716 });
+        await new Promise(resolve => setTimeout(resolve, 250));
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        screen = { x: 0, y: 0, width: 1600, height: 1000 };
+        screensChanged([screen]);
+        await new Promise(resolve => setTimeout(resolve, 250));
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(viewport).toEqual({ innerWidth: 580, innerHeight: 358 });
+    });
+
     it('does not reset a user resize when content redraws', async () => {
         // ============================================================================
         // ARRANGE

@@ -127,7 +127,7 @@ function captureUserResize(): void {
 function nativeResizeChanged(active: boolean): void {
     if (_nativeResizeEndTimer) clearTimeout(_nativeResizeEndTimer);
     if (active) {
-        _nativeUserResize = true; _resizeEpoch++; _screenResizeGeneration++; _screenResizing = false; _pendingResize = undefined; _programmaticResize = false;
+        _nativeUserResize = true; _resizeEpoch++; _screenResizeGeneration++; _screenResizing = false; _pendingResize = undefined; _programmaticResize = false; _screenConstraint = undefined;
     }
     else if (_nativeUserResize) _nativeResizeEndTimer = setTimeout(() => {
         captureUserResize(); _nativeUserResize = false; _nativeResizeEndTimer = undefined;
@@ -181,6 +181,7 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
 
     const guessSize = { width: size.width + _deltaW, height: size.height + _deltaH };
     let screenLimited = false;
+    let adoptLimitedSize = false;
     const epoch = _resizeEpoch;
     _programmaticResize = true;
     try {
@@ -192,7 +193,8 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
             const screen = _screens.reduce((best, candidate) => overlap(candidate) > overlap(best) ? candidate : best, _screens[0]);
             if (guessSize.width > screen.width || guessSize.height > screen.height) {
                 screenLimited = true;
-                _screenConstraint = { original: { ...guessSize }, applied: { width: Math.min(guessSize.width, screen.width), height: Math.min(guessSize.height, screen.height) } };
+                adoptLimitedSize = !_sizePreference.saved();
+                _screenConstraint = adoptLimitedSize ? undefined : { original: { ...guessSize }, applied: { width: Math.min(guessSize.width, screen.width), height: Math.min(guessSize.height, screen.height) } };
             }
         }
         await resizeContentWindow(guessSize, epoch);
@@ -210,6 +212,7 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
                 const current = viewport();
                 if (screenLimited) {
                     _deltaW = 0; _deltaH = 0;
+                    if (adoptLimitedSize) _sizePreference.restore(current);
                 } else if (current.width !== size.width || current.height !== size.height) {
                     _deltaW = guessSize.width - current.width;
                     _deltaH = guessSize.height - current.height;
