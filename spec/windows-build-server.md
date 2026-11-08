@@ -1,7 +1,9 @@
 # Windows Build Server Specification
-**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.0.1 | **Last modified:** 2026-11-02
+**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.2.0 | **Last modified:** 2026-11-08
 
 ## Contract
+
+- Start the build server without creating or checking `.build-server.lock`. Remove any existing file with that name; only one server should be run at a time. Keep the publication safeguards for update artifacts.
 
 - The macOS trigger starts one identified Windows build and waits for that build's result. A separate explicit cancel command requests cancellation of that identified build without relying on interrupting the waiting trigger process.
 - The server remains responsive to cancellation while building. It stops the build and its child processes, waits until they have exited, and reports `CANCELLED` only when they can no longer write build outputs. It remains available for later builds.
@@ -9,6 +11,7 @@
 - Results distinguish success, failure, cancellation, and cancellation failure or unknown status. The trigger and cancel command must not report a successful cancellation merely because a request was sent or a wait timed out. Match requests and results by build identity so stale files cannot determine a new build's outcome.
 - A cancelled or failed build must not publish a partial package or manifest, or replace the last successful update artifacts. Only a completed successful build may publish its verified outputs. The update server must not expose files while they are being replaced.
 - A new update uses one client version across the package metadata, lockfile, Neutralino configuration, client version constant, and generated update manifest. The manifest's binary URL identifies the package for that same version. Start serving a new update only after the Windows build reports success and those values match; the executable/relay binary version is independent.
+- Normal Windows builds use the locally available Neutralino binary and client library pinned to the configured version. Verify both against recorded hashes before packaging; fail with an actionable error if either is missing or mismatched. Updating the pinned Neutralino files is an explicit separate step, not part of each build.
 - The isolated build snapshot must provide the Chrome extension dependencies to the Windows client compilation when it imports extension source files, as well as to the separate stream build. Dependency installation must remain isolated from the shared checkout.
 - Cancellation must not stop the Windows VM, the game, the installed client, unrelated processes, or delete source files, account data, or prior successful packages.
 
@@ -16,8 +19,8 @@
 
 - Cancel a queued build and a running build during dependency installation and packaging. Verify the matching result, process-tree termination, no subsequent output writes, preserved prior artifacts, and successful execution of a later build.
 - Exercise repeated, stale, unknown, and late cancellation requests, a cancellation failure, a disconnected or stopped server, and a wait timeout. Verify each reports its actual or unknown state and does not affect another build.
-- Verify a successful build publishes a matching versioned package and manifest and that neither partial nor cancelled output is served.
-- Verify a clean snapshot builds the Windows client when imported extension sources require extension dependencies such as `lzutf8`, `mustache`, and `@babel/standalone`.
+- Verify startup does not depend on a build-server lock, an existing lock file is removed, and a successful build publishes a matching package and manifest without exposing partial or cancelled output.
+- Verify a clean snapshot builds the Windows client when imported extension sources require extension dependencies such as `lzutf8`, `mustache`, and `@babel/standalone`. Verify pinned Neutralino files build without a download and missing or modified files stop publication.
 
 ## Related specs
 

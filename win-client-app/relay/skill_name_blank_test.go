@@ -3,6 +3,8 @@ package main
 import (
 	"image"
 	"image/color"
+	"image/png"
+	"os"
 	"testing"
 )
 
@@ -25,5 +27,30 @@ func TestSkillNameAreaIsBlank(t *testing.T) {
 	// ============================================================================
 	if !blankResult || inkResult {
 		t.Fatalf("blank=%t ink=%t", blankResult, inkResult)
+	}
+}
+
+func TestSkillNameAreaSavedBlank(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/skill-name-blank.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	blank := skillNameAreaIsBlank(img)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !blank {
+		t.Fatal("saved blank row was not recognized as blank")
 	}
 }

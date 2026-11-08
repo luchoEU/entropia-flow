@@ -237,7 +237,10 @@ func detectSkillPanel(img image.Image, origin skillPoint, lines []skillOCRLine, 
 	}
 	value := values[0].bounds
 	height := value.Bottom - value.Top
-	greenComponents, err := skillPanelComponents(img, origin, value, skillPanelDigit)
+	// OCR may identify only one digit of a multi-column control. Inspect its
+	// surrounding value row before selecting the leftmost increment arrow.
+	digitSearch := skillRect{max(anchors.PanelTitle.Left, value.Left-4*height), value.Top, min(window.Right, value.Right+4*height), value.Bottom}
+	greenComponents, err := skillPanelComponents(img, origin, digitSearch, skillPanelDigit)
 	if err != nil {
 		return skillPanelDetection{}, fmt.Errorf("extraction digits: %w", err)
 	}
@@ -265,6 +268,7 @@ func detectSkillPanel(img image.Image, origin skillPoint, lines []skillOCRLine, 
 	if len(digits) < 1 || len(digits) > 8 {
 		return skillPanelDetection{}, fmt.Errorf("could not uniquely identify each extraction digit")
 	}
+	value.Left, value.Right = digits[0].box.Left, digits[len(digits)-1].box.Right
 	arrowRegion := skillRect{value.Left - 2*height, value.Top - 3*height, value.Right + 2*height, value.Top}
 	if arrowRegion.Left < window.Left {
 		arrowRegion.Left = window.Left

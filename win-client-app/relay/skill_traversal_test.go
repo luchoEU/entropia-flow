@@ -77,3 +77,32 @@ func TestSkillThumbAndPanelRecognition(t *testing.T) {
 		t.Fatalf("unexpected recognition result %v %v %v %v %v", top, bottom, err, matched, wrong)
 	}
 }
+
+func TestPageIndicatorRetriesAndRejectsAmbiguousReads(t *testing.T) {
+	// ARRANGE
+	img := image.NewRGBA(image.Rect(0, 0, 30, 9))
+	calls := 0
+	read := func(_ context.Context, actual image.Image) (string, error) {
+		calls++
+		if calls == 1 {
+			if actual != img {
+				t.Fatal("first read must use original crop")
+			}
+			return "", nil
+		}
+		if actual.Bounds().Dx() != 90 {
+			t.Fatal("retry must enlarge the crop")
+		}
+		return "1/14", nil
+	}
+	// ACT
+	page, err := readSkillPage(context.Background(), img, read)
+	_, ambiguous := readSkillPage(context.Background(), img, func(context.Context, image.Image) (string, error) { return "1/1?", nil })
+	// ASSERT
+	if err != nil || page != 1 || calls != 2 {
+		t.Fatalf("page=%d calls=%d err=%v", page, calls, err)
+	}
+	if ambiguous == nil {
+		t.Fatal("ambiguous indicator must stop the scan")
+	}
+}

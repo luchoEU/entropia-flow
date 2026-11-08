@@ -1,0 +1,186 @@
+Agility
+Aim
+Alertness
+Analysis
+Anatomy
+Angler Intuition
+Angling
+Animal Lore
+Animal Taming
+Archaeological Lore
+Armor Technology
+Artefact Preservation
+Athletics
+Attachments Technology
+Avoidance
+Baitfishing
+Beauty Sense
+Biology
+Bioregenesis
+BLP Weaponry Technology
+Blueprint Comprehension
+Body Sculpting
+Botany
+Bravado
+Butchering
+Carpentry
+Casting
+Clubs
+Color Matching
+Coloring
+Coloring Methodology
+Combat Reflexes
+Combat Sense
+Commando
+Computer
+Concentration
+Cooking
+Coolness
+Courage
+Cryogenics
+Deep Ocean Fishing
+Deep Space Knowledge
+Dexterity
+Diagnosis
+Dispense Decoy
+Doctor
+Dodge
+Drilling
+Drilling Expertise
+Electrokinesis
+Electronics
+Engineering
+Enhancer Technology
+Equipment Methodology
+Ethereal Soul Language
+Evade
+Explosive Projectile Weaponry Technology
+Extraction
+Face Sculpting
+False Casting
+Fashion Design
+Filleting
+First Aid
+Fisherman's Sense
+Fishing
+Fishing Attachment Technology
+Fishing Rod Technology
+Fly Fishing
+Force Merge
+Gastronomy
+Gauss Weaponry Technology
+Genetics
+Geology
+Glamor
+Ground Assessment
+Gutting
+Hair Stylist
+Handgun
+Health
+Heavy Melee Weapons
+Heavy Weapons
+Industrialist
+Inflict Melee Damage
+Inflict Ranged Damage
+Intelligence
+Intuition
+Jamming
+Kill Strike
+Laser Weaponry Technology
+Light Melee Weapons
+Longblades
+Lure Mastery
+Machinery
+Make Textile
+Manufacture Armor
+Manufacture Attachments
+Manufacture Electronic Equipment
+Manufacture Enhancers
+Manufacture Mechanical Equipment
+Manufacture Metal Equipment
+Manufacture Methodology
+Manufacture Tools
+Manufacture Vehicle
+Manufacture Weapons
+Marksmanship
+Martial Arts
+Matching the Hatch
+Material Comprehension
+Material Extraction Methodology
+Mechanics
+Medical Therapy
+Medicine
+Melee Combat
+Melee Damage Assessment
+Mentor
+Metallurgy
+Mindforce Harmony
+Miner
+Mineral Sense
+Mining
+Nutrition
+Particle Beamer Technology
+Perception
+Plasma Weaponry Technology
+Plastic Surgery
+Power Catalyst
+Power Fist
+Precision Artefact Extraction
+Probing
+Promoter Rating
+Prospecting
+Provisioning
+Psyche
+Pyrokinesis
+Quality Sense
+Quickness
+Ranged Damage Assessment
+Reaping
+Reclaiming
+Reputation
+Resource Gathering
+Rifle
+Robotology
+Salvaging
+Scan Animal
+Scan Human
+Scan Mutant
+Scan Robot
+Scan Technology
+Scavenging
+Scientist
+Scourging
+Sea Eyes
+Serendipity
+Shortblades
+Skinning
+Spacecraft Engineering
+Spacecraft Pilot
+Spacecraft Systems
+Spacecraft Weaponry
+Stamina
+Strength
+Support Weapon Systems
+Surface Composition
+Surveying
+Sweat Gatherer
+Tailoring
+Telepathy
+Texture Engineering
+Texture Pattern Matching
+Tier Upgrading
+Tools Technology
+Translocation
+Treasure Sense
+Treatment
+Vehicle Repairing
+Vehicle Technology
+Water Reading
+Weapon Technology
+Weapons Handling
+Whip
+Wood Carving
+Wood Processing
+Wounding
+Xenobiology
+Zoology

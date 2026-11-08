@@ -3,6 +3,7 @@ import { markItemActionTiming, markMarkupEditorTransport, markDirectTransportTim
 type Credentials = { port: number; token: string };
 type Snapshot = { epoch: string; sequence: number; snapshot: Record<string, unknown>; subscriptionId?: string };
 type Pending = { resolve(): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> };
+export type OverlayConnectionDiagnostic = { step: string; failure?: string };
 
 /** Read the protected relay bootstrap afresh after every disconnect. */
 export async function readDirectRelayCredentials(): Promise<Credentials> {
@@ -30,6 +31,9 @@ export class DirectOverlayChannel {
     private transitionTimer?: ReturnType<typeof setTimeout>;
     private readonly transitionWaiters: Array<() => void> = [];
     private clientId = '';
+    private connectionStep = 'not-started';
+    private connectionFailure?: string;
+    get connectionDiagnostic(): OverlayConnectionDiagnostic { return { step: this.connectionStep, ...(this.connectionFailure ? { failure: this.connectionFailure } : {}) }; }
     private subscriptionId = '';
     private subscriptionSent = false;
     private epoch?: string;
@@ -128,17 +132,19 @@ export class DirectOverlayChannel {
     }
 
     private async open(generation: number): Promise<void> {
+        this.connectionStep = 'credentials';
         try {
             const credentials = await this.credentials();
             if (this.stopped || generation !== this.generation) return;
+            this.connectionStep = 'socket';
             const socket = this.connect(`ws://127.0.0.1:${credentials.port}/overlay`);
             this.socket = socket;
             this.clientId = `overlay-${this.uuid()}`;
-            socket.onopen = () => { try { socket.send(JSON.stringify({ type: 'auth', token: credentials.token, clientId: this.clientId })); } catch { socket.close(); } };
+            socket.onopen = () => { this.connectionStep = 'authentication'; try { socket.send(JSON.stringify({ type: 'auth', token: credentials.token, clientId: this.clientId })); } catch { this.connectionFailure = 'authentication-send-failed'; socket.close(); } };
             socket.onmessage = event => this.receive(socket, event.data);
-            socket.onerror = () => socket.close();
-            socket.onclose = () => { if (this.socket !== socket) return; this.disconnect(); this.schedule(); };
-        } catch { if (generation === this.generation) this.schedule(); }
+            socket.onerror = () => { this.connectionFailure = this.connectionStep === 'authentication' ? 'authentication-connection-error' : 'socket-error'; socket.close(); };
+            socket.onclose = () => { if (this.socket !== socket) return; if (!this.stopped && !this.connectionFailure) this.connectionFailure = this.authenticated ? 'connection-closed' : this.connectionStep === 'authentication' ? 'authentication-closed' : 'socket-closed'; this.disconnect(); this.schedule(); };
+        } catch { if (generation === this.generation) { this.connectionFailure = this.connectionStep === 'credentials' ? 'credentials-unavailable' : 'socket-open-failed'; this.schedule(); } }
     }
     private schedule(): void { if (!this.stopped && !this.retry) this.retry = setTimeout(() => { this.retry = undefined; void this.open(this.generation); }, 1000); }
     private disconnect(): void {
@@ -158,6 +164,7 @@ export class DirectOverlayChannel {
         if (!this.authenticated) {
             if (message?.type !== 'authenticated' || message.clientId !== this.clientId) return;
             this.authenticated = true;
+            this.connectionStep = 'authenticated'; this.connectionFailure = undefined;
             try { socket.send(JSON.stringify({ type: 'visibility-register', to: 'relay' })); } catch { socket.close(); return; }
             this.subscribe(socket);
             return;

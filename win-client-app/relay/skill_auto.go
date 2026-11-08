@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"strings"
+
+	"golang.org/x/image/draw"
 )
 
 type skillPreviewRegion struct {
@@ -29,37 +29,22 @@ type skillCalibrationPreview struct {
 // OCR the captured game image in a private temporary directory. Cancellation
 // also terminates the OCR process when the requesting overlay disconnects.
 func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
-	dir, err := os.MkdirTemp("", "entropia-skill-detect-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
 	run := func(source image.Image, scale int) ([]skillOCRLine, error) {
-		path := filepath.Join(dir, "screen.png")
-		f, err := os.Create(path)
-		if err != nil {
-			return nil, err
-		}
-		err = png.Encode(f, source)
-		closeErr := f.Close()
-		if err != nil {
-			return nil, err
-		}
-		if closeErr != nil {
-			return nil, closeErr
-		}
-		cmd := exec.CommandContext(ctx, tesseractPath(), path, "stdout", "--tessdata-dir", tessDataPath(), "-l", "eng", "--psm", "11", "-c", "tessedit_create_tsv=1")
-		output, err := cmd.Output()
+		lines, _, err := runRapidSkillOCR(ctx, source)
 		if err != nil {
 			return nil, fmt.Errorf("automatic calibration OCR failed: %w", err)
 		}
-		lines, err := parseSkillOCRLines(string(output), skillPoint{})
+		var tsv strings.Builder
+		tsv.WriteString("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n")
+		for i, l := range lines {
+			fmt.Fprintf(&tsv, "5\t1\t%d\t1\t1\t1\t%d\t%d\t%d\t%d\t0\t%s\n", i+1, l.bounds.Left, l.bounds.Top, l.bounds.Right-l.bounds.Left, l.bounds.Bottom-l.bounds.Top, strings.ReplaceAll(l.text, "\t", " "))
+		}
 		for i := range lines {
 			r := &lines[i].bounds
 			*r = skillRect{origin.X + r.Left/scale, origin.Y + r.Top/scale, origin.X + (r.Right+scale-1)/scale, origin.Y + (r.Bottom+scale-1)/scale}
 		}
 		if report := skillDiagnosticFromContext(ctx); report != nil {
-			report.OCR = string(output)
+			report.OCR = tsv.String()
 			report.OCRScale = scale
 			report.Lines = lines
 		}
@@ -71,19 +56,10 @@ func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]sk
 		return nil, fmt.Errorf("game screenshot is too large for double-size OCR")
 	}
 	scaled := image.NewRGBA(image.Rect(0, 0, b.Dx()*2, b.Dy()*2))
-	for y := 0; y < b.Dy(); y++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		for x := 0; x < b.Dx(); x++ {
-			c := img.At(b.Min.X+x, b.Min.Y+y)
-			for dy := 0; dy < 2; dy++ {
-				for dx := 0; dx < 2; dx++ {
-					scaled.Set(x*2+dx, y*2+dy, c)
-				}
-			}
-		}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, b, draw.Over, nil)
 	return run(scaled, 2)
 }
 

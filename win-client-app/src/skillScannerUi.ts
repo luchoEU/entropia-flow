@@ -16,6 +16,11 @@ export interface SkillScannerBackend {
     dispose?(): void;
 }
 
+function sentence(value: unknown): string {
+    const text = (value instanceof Error ? value.message : String(value)).trim();
+    return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 type Download = (name: string, csv: string) => Promise<string | void> | string | void;
 const downloadCsv: Download = async (_name, csv) => {
     const directory = (await Neutralino.os.getPath('downloads')).replace(/\//g, '\\').replace(/[\\/]+$/, '');
@@ -89,8 +94,8 @@ export class SkillScannerUi {
         this.status = 'Detecting the game window. Overlays will hide briefly.';
         this.paint();
         const started = Date.now();
-        let stage = 'Connecting to scanner';
-        const update = () => { if (!controller.signal.aborted && this.abort === controller) { this.status = `${stage}… ${Math.floor((Date.now() - started) / 1000)}s`; this.paint(); } };
+        let stage = 'Connecting to relay';
+        const update = () => { if (!controller.signal.aborted && this.abort === controller) { this.status = `${stage}... ${Math.floor((Date.now() - started) / 1000)}s`; this.paint(); } };
         const timer = setInterval(update, 1000);
         try {
             const preview = await backend.autoCalibrate(controller.signal, value => { stage = value; update(); });
@@ -99,7 +104,7 @@ export class SkillScannerUi {
             this.calibration = 'Automatic calibration';
             this.status = `Detection complete. Ready to start scanning.${preview.diagnostic ? ` ${preview.diagnostic}` : ''}`;
         } catch (error) {
-            if (backend === this.backend) this.status = controller.signal.aborted ? 'Calibration stopped.' : `Automatic detection failed during ${stage.toLowerCase()}: ${error instanceof Error ? error.message : String(error)}. Try detection again.`;
+            if (backend === this.backend) this.status = controller.signal.aborted ? 'Calibration stopped.' : `Automatic detection failed during ${stage.toLowerCase()}: ${sentence(error)} Try detection again.`;
         } finally {
             clearInterval(timer);
             if (this.abort === controller) this.abort = undefined;
@@ -126,7 +131,7 @@ export class SkillScannerUi {
             }, message => { scanDiagnostic = message; });
             this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : 'Scan complete.';
         } catch (error) {
-            this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : `Scan stopped: ${error instanceof Error ? error.message : String(error)}. Partial results are available.`;
+            this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : `Scan stopped: ${sentence(error)} Partial results are available.`;
             this.calibration = '';
         } finally {
             if (this.abort === controller) this.abort = undefined;

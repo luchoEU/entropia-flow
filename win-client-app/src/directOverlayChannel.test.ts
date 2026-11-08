@@ -15,6 +15,24 @@ class FakeSocket {
 }
 
 describe('direct overlay channel', () => {
+    it('retains a safe connection failure across retries without exposing credentials', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const channel = new DirectOverlayChannel(async () => { throw new Error('secret-token'); }, () => new FakeSocket() as unknown as WebSocket, () => {});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        channel.start(); await Promise.resolve(); await Promise.resolve();
+        const diagnostic = channel.connectionDiagnostic;
+        channel.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(diagnostic).toEqual({ step: 'credentials', failure: 'credentials-unavailable' });
+        expect(JSON.stringify(diagnostic)).not.toContain('secret-token');
+    });
+
     it('hides on relay request and restores only windows that were visible, including on disconnect', async () => {
         // ============================================================================
         // ARRANGE

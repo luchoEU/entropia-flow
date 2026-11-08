@@ -26,7 +26,6 @@ relay/login/
 .build-result
 .build-log
 .build-jobs/
-.build-server.lock
 .build-publishing
 .build-publishing.*.tmp
 .build-publish-*/

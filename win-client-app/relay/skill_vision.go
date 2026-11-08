@@ -5,11 +5,8 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/png"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -108,82 +105,170 @@ func (s *skillVision) recognize(ctx context.Context, r skillRect, numeric bool) 
 	if s.diagnostic != nil {
 		s.diagnostic.image = img
 	}
-	bounds := img.Bounds()
-	const scale = 3
-	mono := image.NewGray(image.Rect(0, 0, bounds.Dx()*scale, bounds.Dy()*scale))
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			value := uint8(255)
-			if (r+g+b)/3 > 0x9000 {
-				value = 0
-			}
-			for dy := 0; dy < scale; dy++ {
-				for dx := 0; dx < scale; dx++ {
-					mono.SetGray((x-bounds.Min.X)*scale+dx, (y-bounds.Min.Y)*scale+dy, color.Gray{Y: value})
-				}
-			}
+	if s.diagnostic != nil {
+		s.diagnostic.processed = prepareRapidSkillCrop(img)
+	}
+	return s.recognizeCaptured(ctx, img, numeric)
+}
+
+func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string, error) {
+	if s.diagnostic != nil {
+		s.diagnostic.Region = r
+		s.diagnostic.OCR = ""
+		s.diagnostic.image = nil
+		s.diagnostic.processed = nil
+	}
+	img, err := s.capture(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	if s.diagnostic != nil {
+		s.diagnostic.image = img
+	}
+	var readings []string
+	for range 2 {
+		text, err := s.recognizeCaptured(ctx, img, true)
+		if err != nil {
+			return "", err
 		}
+		readings = append(readings, text)
 	}
 	if s.diagnostic != nil {
-		s.diagnostic.processed = mono
+		s.diagnostic.OCR = strings.Join(readings, " | ")
 	}
-	dir, err := os.MkdirTemp("", "entropia-skill-ocr-")
+	if readings[0] == "" && readings[1] == "" && skillNameAreaIsBlank(img) {
+		return "", nil
+	}
+	value, err := skillPointsConsensus(readings)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, strings.Join(readings, " | "))
+	}
+	return value, nil
+}
+
+// recognizeSkillImage recognizes an isolated screen region using RapidOCR.
+func recognizeSkillImage(ctx context.Context, img image.Image, numeric bool) (string, error) {
+	lines, output, err := runRapidSkillOCR(ctx, prepareRapidSkillCrop(img))
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
-	file, err := os.Create(filepath.Join(dir, "input.png"))
-	if err != nil {
-		return "", err
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].bounds.Left < lines[j].bounds.Left })
+	var result []string
+	for _, line := range lines {
+		result = append(result, line.text)
 	}
-	encodeErr := png.Encode(file, mono)
-	closeErr := file.Close()
-	if encodeErr != nil {
-		return "", encodeErr
-	}
-	if closeErr != nil {
-		return "", closeErr
-	}
-	args := []string{filepath.Join(dir, "input.png"), "stdout", "--tessdata-dir", tessDataPath(), "-l", "eng", "--psm", "7"}
+	text := strings.Join(result, " ")
 	if numeric {
-		args = append(args, "-c", "tessedit_char_whitelist=0123456789,./")
+		text = strings.Join(strings.Fields(text), "")
 	}
-	output, err := exec.CommandContext(ctx, tesseractPath(), args...).Output()
-	if err != nil {
-		return "", fmt.Errorf("skill OCR failed: %w", err)
-	}
-	if err := s.input.check(ctx); err != nil {
-		return "", err
-	}
-	text := strings.TrimSpace(string(output))
-	if s.diagnostic != nil {
-		s.diagnostic.OCR = text
+	if numeric && text != "" && !rapidSkillNumericConfidence(output) {
+		return text, fmt.Errorf("uncertain numeric OCR")
 	}
 	return text, nil
 }
 
 var skillPagePattern = regexp.MustCompile(`^\s*(\d+)\s*/\s*(\d+)\s*$`)
 
+func (s *skillVision) recognizeCaptured(ctx context.Context, img image.Image, numeric bool) (string, error) {
+	if s.diagnostic != nil {
+		s.diagnostic.processed = prepareRapidSkillCrop(img)
+		s.diagnostic.OCR = ""
+	}
+	if err := s.input.check(ctx); err != nil {
+		return "", err
+	}
+	text, err := recognizeSkillImage(ctx, img, numeric)
+	if err != nil {
+		if s.diagnostic != nil {
+			s.diagnostic.OCR = text
+		}
+		return "", err
+	}
+	if err := s.input.check(ctx); err != nil {
+		return "", err
+	}
+	if s.diagnostic != nil {
+		s.diagnostic.OCR = text
+	}
+	return text, nil
+}
+
+// Preserve dim glyphs when a page crop needs more contrast or size.
+func enhanceSkillPage(img image.Image) image.Image {
+	b := img.Bounds()
+	lowest, highest := uint32(0xffff), uint32(0)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, blue, _ := img.At(x, y).RGBA()
+			v := (r + g + blue) / 3
+			if v < lowest {
+				lowest = v
+			}
+			if v > highest {
+				highest = v
+			}
+		}
+	}
+	result := image.NewGray(image.Rect(0, 0, b.Dx()*3, b.Dy()*3))
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			r, g, blue, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			v := (r + g + blue) / 3
+			level := uint8(v >> 8)
+			if highest > lowest {
+				level = uint8((v - lowest) * 255 / (highest - lowest))
+			}
+			for dy := 0; dy < 3; dy++ {
+				for dx := 0; dx < 3; dx++ {
+					result.SetGray(x*3+dx, y*3+dy, color.Gray{Y: level})
+				}
+			}
+		}
+	}
+	return result
+}
+
+func readSkillPage(ctx context.Context, img image.Image, read func(context.Context, image.Image) (string, error)) (int, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		input := img
+		if attempt == 1 {
+			input = enhanceSkillPage(img)
+		}
+		text, err := read(ctx, input)
+		if err != nil {
+			return 0, err
+		}
+		parts := skillPagePattern.FindStringSubmatch(text)
+		if parts != nil {
+			page, pageErr := strconv.Atoi(parts[1])
+			total, totalErr := strconv.Atoi(parts[2])
+			if pageErr == nil && totalErr == nil && page >= 1 && total >= 7 && page <= total {
+				return page, nil
+			}
+		}
+	}
+	return 0, fmt.Errorf("could not read page indicator")
+}
+
 func (s *skillVision) page(ctx context.Context) (int, error) {
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "page indicator"
 		s.diagnostic.Row = 0
+		s.diagnostic.Region = s.cal.PageIndicator
+		s.diagnostic.OCR = ""
+		s.diagnostic.image = nil
+		s.diagnostic.processed = nil
 	}
-	text, err := s.recognize(ctx, s.cal.PageIndicator, true)
+	img, err := s.capture(ctx, s.cal.PageIndicator)
 	if err != nil {
 		return 0, err
 	}
-	parts := skillPagePattern.FindStringSubmatch(text)
-	if parts == nil {
-		return 0, fmt.Errorf("could not read page indicator")
+	if s.diagnostic != nil {
+		s.diagnostic.image = img
 	}
-	page, _ := strconv.Atoi(parts[1])
-	total, _ := strconv.Atoi(parts[2])
-	if page < 1 || total < 7 || page > total {
-		return 0, fmt.Errorf("invalid page indicator")
-	}
-	return page, nil
+	return readSkillPage(ctx, img, func(ctx context.Context, input image.Image) (string, error) {
+		return s.recognizeCaptured(ctx, input, true)
+	})
 }
 
 // The thumb is calibrated from its solid center color. A single contiguous
@@ -256,14 +341,31 @@ func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
 			s.diagnostic.Stage = "skill name"
 			s.diagnostic.Row = i + 1
 		}
-		name, err := s.recognize(ctx, shiftSkillRect(s.cal.Name, i*s.cal.RowHeight), false)
+		nameRegion := shiftSkillRect(s.cal.Name, i*s.cal.RowHeight)
+		nameImage, err := s.capture(ctx, nameRegion)
 		if err != nil {
 			return skillViewport{}, err
+		}
+		nameBlank := skillNameAreaIsBlank(nameImage)
+		name := ""
+		if !nameBlank {
+			if s.diagnostic != nil {
+				s.diagnostic.Region = nameRegion
+				s.diagnostic.image = nameImage
+			}
+			name, err = s.recognizeCaptured(ctx, nameImage, false)
+			if err != nil {
+				return skillViewport{}, err
+			}
+			name, err = resolveSkillName(name)
+			if err != nil {
+				return skillViewport{}, fmt.Errorf("row %d: %w", i+1, err)
+			}
 		}
 		if s.diagnostic != nil {
 			s.diagnostic.Stage = "skill points"
 		}
-		points, err := s.recognize(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight), true)
+		points, err := s.recognizePoints(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight))
 		if err != nil {
 			return skillViewport{}, err
 		}
@@ -271,14 +373,8 @@ func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
 			blank = true
 			continue
 		}
-		if name == "" && skillPointsPattern.MatchString(points) && !blank {
-			crop, err := s.capture(ctx, shiftSkillRect(s.cal.Name, i*s.cal.RowHeight))
-			if err != nil {
-				return skillViewport{}, err
-			}
-			if skillNameAreaIsBlank(crop) {
-				continue
-			}
+		if nameBlank && skillPointsPattern.MatchString(points) && !blank {
+			continue
 		}
 		if blank || name == "" || !skillPointsPattern.MatchString(points) {
 			return skillViewport{}, fmt.Errorf("unreadable row %d", i+1)
@@ -300,6 +396,38 @@ func skillWait(ctx context.Context, d time.Duration) error {
 	}
 }
 
+func waitSkillPanel(ctx context.Context, name string, timeout, interval time.Duration, read func(context.Context) (string, error)) error {
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if waitCtx.Err() != nil {
+			return fmt.Errorf("timed out waiting for the extraction panel for %s", name)
+		}
+		title, err := read(waitCtx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if waitCtx.Err() != nil {
+			return fmt.Errorf("timed out waiting for the extraction panel for %s", name)
+		}
+		if err != nil {
+			return err
+		}
+		if skillTitleMatches(title, name) {
+			return nil
+		}
+		if err := skillWait(waitCtx, interval); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("timed out waiting for the extraction panel for %s", name)
+		}
+	}
+}
+
 func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string, error) {
 	// Verify that the row still occupies its calibrated position before clicking.
 	i := (row.Position.Y - s.cal.Name.Top) / s.cal.RowHeight
@@ -317,10 +445,11 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err != nil {
 		return "", err
 	}
-	if name != row.Name {
+	name, err = resolveSkillName(name)
+	if err != nil || name != row.Name {
 		return "", fmt.Errorf("row changed before selection")
 	}
-	points, err := s.recognize(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight), true)
+	points, err := s.recognizePoints(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight))
 	if err != nil {
 		return "", err
 	}
@@ -336,20 +465,15 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err = s.input.click(ctx, "extract", skillPoint{}); err != nil {
 		return "", err
 	}
-	if err = skillWait(ctx, 400*time.Millisecond); err != nil {
-		return "", err
-	}
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "extraction panel"
 		s.diagnostic.Row = i + 1
 	}
-	title, err := s.recognize(ctx, s.cal.PanelTitle, false)
+	err = waitSkillPanel(ctx, row.Name, 5*time.Second, 200*time.Millisecond, func(waitCtx context.Context) (string, error) { return s.recognize(waitCtx, s.cal.PanelTitle, false) })
 	if err != nil {
 		return "", err
 	}
-	if !skillTitleMatches(title, row.Name) {
-		return "", fmt.Errorf("extraction panel does not match selected skill")
-	}
+	var title string
 	for i := 0; i < 10; i++ {
 		if i > 0 {
 			title, err = s.recognize(ctx, s.cal.PanelTitle, false)
@@ -390,6 +514,20 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 func skillTitleMatches(title, name string) bool {
 	title = strings.ToLower(strings.Join(strings.Fields(title), " "))
 	name = strings.ToLower(strings.Join(strings.Fields(name), " "))
+	compact := normalizeSkillName(title)
+	if start := strings.Index(compact, "selecttheamountof"); start >= 0 {
+		value := compact[start+len("selecttheamountof"):]
+		if end := strings.Index(value, "skill"); end > 0 {
+			if canonical, err := resolveSkillName(value[:end]); err == nil && strings.EqualFold(canonical, name) {
+				return true
+			}
+		}
+	}
+	if match := regexp.MustCompile(`\bof\s+(.+?)\s+sk[i1l]`).FindStringSubmatch(title); len(match) == 2 {
+		if canonical, err := resolveSkillName(match[1]); err == nil && strings.EqualFold(canonical, name) {
+			return true
+		}
+	}
 	const prefix = "select the amount of "
 	index := strings.Index(title, prefix)
 	if index < 0 || len(name) < 3 {

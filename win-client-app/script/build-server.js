@@ -95,11 +95,9 @@ class BuildServer {
 }
 if (require.main === module) {
     const root = path.resolve(__dirname, '..');
-    const lock = path.join(root, '.build-server.lock');
-    let lockFd;
-    try { lockFd = fs.openSync(lock, 'wx'); fs.writeFileSync(lockFd, String(process.pid)); }
-    catch (error) { console.error('Build server lock exists or cannot be created:', error.message); process.exit(1); }
-    process.on('exit', () => { try { fs.closeSync(lockFd); fs.rmSync(lock); } catch {} });
+    // Remove the obsolete marker without making it a startup prerequisite.
+    try { fs.unlinkSync(path.join(root, '.build-server.lock')); }
+    catch (error) { if (error.code !== 'ENOENT') console.warn('Could not remove obsolete build-server marker:', error.message); }
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
     const server = new BuildServer(root);
     server.initialize().then(() => {

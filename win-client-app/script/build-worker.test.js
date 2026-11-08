@@ -49,3 +49,35 @@ test('worker installs extension dependencies in the snapshot before packaging th
     assert.ok(!fs.existsSync(path.join(repo, 'chrome-extension', 'node_modules')));
     fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('normal builds verify pinned Neutralino files and reject missing or altered files', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { verifyNeutralino } = require('./neutralino-deps');
+    const { createHash } = require('node:crypto');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neutralino-pins-'));
+    fs.mkdirSync(path.join(root, 'bin')); fs.mkdirSync(path.join(root, 'resources', 'js'), { recursive: true });
+    const files = { 'bin/neutralino-win_x64.exe': Buffer.from('MZ verified binary'), 'resources/js/neutralino.js': Buffer.from('Neutralino client 6.10.0') };
+    for (const [name, value] of Object.entries(files)) fs.writeFileSync(path.join(root, name), value);
+    const pins = { binaryVersion: '6.10.0', clientVersion: '6.10.0', files: Object.fromEntries(Object.entries(files).map(([name, value]) => [name, createHash('sha256').update(value).digest('hex')])) };
+    fs.writeFileSync(path.join(root, 'neutralino.config.json'), JSON.stringify({ cli: { binaryVersion: '6.10.0', clientVersion: '6.10.0' } }));
+    fs.writeFileSync(path.join(root, 'neutralino-deps.json'), JSON.stringify(pins));
+    try {
+        // ========================================================================
+        // ACT
+        // ========================================================================
+        verifyNeutralino(root);
+        fs.appendFileSync(path.join(root, 'bin/neutralino-win_x64.exe'), 'altered');
+        // ========================================================================
+        // ASSERT
+        // ========================================================================
+        assert.throws(() => verifyNeutralino(root), /hash|mismatch/i);
+        fs.writeFileSync(path.join(root, 'bin/neutralino-win_x64.exe'), files['bin/neutralino-win_x64.exe']);
+        fs.unlinkSync(path.join(root, 'resources/js/neutralino.js'));
+        assert.throws(() => verifyNeutralino(root), /missing/i);
+        fs.writeFileSync(path.join(root, 'resources/js/neutralino.js'), files['resources/js/neutralino.js']);
+        fs.writeFileSync(path.join(root, 'neutralino.config.json'), JSON.stringify({ cli: { binaryVersion: '7.0.0', clientVersion: '6.10.0' } }));
+        assert.throws(() => verifyNeutralino(root), /version mismatch/i);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

@@ -1,8 +1,30 @@
 import { expect, it } from 'bun:test';
-import { WindowsSkillScannerBackend } from './skillScannerBackend';
+import { WindowsSkillScannerBackend, saveScannerPreflightFailure, waitForScannerOverlayId } from './skillScannerBackend';
 import type { SkillScannerChannel } from './skillScannerChannel';
 
 const regionLabels = ['Grid', 'Skill name', 'Points', 'Page indicator', 'Scrollbar', 'Scroll point', 'Next page', 'Extract button', 'Panel title', 'Increment arrow', 'Maximum value', 'Confirm protected area'];
+
+it('saves the connection category when the overlay identity times out', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const saved: unknown[] = [];
+    const channel = { close: () => {} } as unknown as SkillScannerChannel;
+    const backend = new WindowsSkillScannerBackend(() => channel, undefined, () => undefined, {
+        waitMs: 1, intervalMs: 1,
+        connectionDiagnostic: () => ({ step: 'credentials', failure: 'credentials-unavailable' }),
+        saveFailure: async (...args) => { saved.push(args); return 'Diagnostic saved'; },
+    });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = backend.autoCalibrate(new AbortController().signal);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('credentials-unavailable');
+    expect(saved).toEqual([['overlay-identity', 'overlay-not-connected', { step: 'credentials', failure: 'credentials-unavailable' }]]);
+});
 
 it('accepts a complete authenticated detection response and retains its calibration', async () => {
     // ============================================================================
@@ -121,4 +143,85 @@ it('reports the saved scan diagnostic when the page indicator cannot be read', a
     // ============================================================================
     await expect(scan).rejects.toThrow('could not read page indicator');
     expect(diagnostics).toEqual(['Scan diagnostic saved at C:\\diagnostics\\skill-scan']);
+});
+
+it('waits for the overlay identity before starting detection', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let reads = 0, selected = '';
+    const calibration = { input: { window: { id: 12 } } };
+    const preview = { image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: regionLabels.map(label => ({ label, left: 1, top: 1, right: 5, bottom: 5 })) };
+    const channel = { open: async () => {}, request: async (_action: string, data: any) => { selected = data.overlayId; return { calibration, preview }; }, close: () => {} } as unknown as SkillScannerChannel;
+    const backend = new WindowsSkillScannerBackend(() => channel, undefined, () => ++reads > 1 ? 'overlay-ready' : undefined, { waitMs: 1000, intervalMs: 1 });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await backend.autoCalibrate(new AbortController().signal);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(selected).toBe('overlay-ready'); expect(reads).toBeGreaterThan(1);
+});
+
+it('saves an identity failure and permits a subsequent detection', async () => {
+    // ==========================================================================
+    // ARRANGE
+    // ==========================================================================
+    let available = false, closed = 0, saved = 0;
+    const calibration = { input: { window: { id: 12 } } };
+    const preview = { image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: regionLabels.map(label => ({ label, left: 1, top: 1, right: 5, bottom: 5 })) };
+    const makeChannel = () => ({ open: async () => {}, request: async () => ({ calibration, preview }), close: () => { closed++; } } as unknown as SkillScannerChannel);
+    const backend = new WindowsSkillScannerBackend(makeChannel, undefined, () => available ? 'overlay-ready' : undefined, { waitMs: 5, intervalMs: 1, saveFailure: async () => { saved++; return 'Diagnostic saved: test'; } });
+    // ==========================================================================
+    // ACT
+    // ==========================================================================
+    const failed = backend.autoCalibrate(new AbortController().signal);
+    await expect(failed).rejects.toThrow('Diagnostic saved: test');
+    available = true;
+    const retried = await backend.autoCalibrate(new AbortController().signal);
+    // ==========================================================================
+    // ASSERT
+    // ==========================================================================
+    expect(saved).toBe(1); expect(closed).toBeGreaterThan(0); expect(retried).toEqual(preview);
+});
+
+
+it('saves the pre-request failure locally and reports write failures', async () => {
+    // ==========================================================================
+    // ARRANGE
+    // ==========================================================================
+    const previous = (globalThis as any).Neutralino;
+    const writes: Array<{ path: string; value: string }> = [];
+    (globalThis as any).Neutralino = { os: { getPath: async () => 'C:/Users/Tester/Documents' }, filesystem: { createDirectory: async () => {}, writeFile: async (path: string, value: string) => { writes.push({ path, value }); } } };
+    try {
+        // ======================================================================
+        // ACT
+        // ======================================================================
+        const saved = await saveScannerPreflightFailure('overlay-identity', 'overlay-not-connected');
+        (globalThis as any).Neutralino.filesystem.writeFile = async () => { throw new Error('disk unavailable'); };
+        const failed = await saveScannerPreflightFailure('overlay-identity', 'overlay-not-connected');
+        // ======================================================================
+        // ASSERT
+        // ======================================================================
+        expect(saved).toContain('client-failure.json'); expect(writes).toHaveLength(1);
+        expect(JSON.parse(writes[0].value)).toMatchObject({ stage: 'overlay-identity', reason: 'overlay-not-connected' });
+        expect(failed).toContain('could not be saved');
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
+it('stops waiting for an overlay identity when detection is cancelled', async () => {
+    // ==========================================================================
+    // ARRANGE
+    // ==========================================================================
+    const controller = new AbortController();
+    // ==========================================================================
+    // ACT
+    // ==========================================================================
+    const waiting = waitForScannerOverlayId(controller.signal, () => undefined, 10000, 100);
+    controller.abort();
+    // ==========================================================================
+    // ASSERT
+    // ==========================================================================
+    await expect(waiting).rejects.toBeDefined();
 });

@@ -9,6 +9,7 @@ import { isDirectOverlayCommand } from './directOverlayCommands';
 
 let overlayDirectChannel: DirectOverlayChannel | undefined;
 export function getOverlayDirectId(): string | undefined { return overlayDirectChannel?.visibilityId; }
+export function getOverlayConnectionDiagnostic(): { step: string; failure?: string } { return overlayDirectChannel?.connectionDiagnostic ?? { step: 'channel-not-initialized', failure: 'channel-unavailable' }; }
 function setOverlayDirectChannel(channel?: DirectOverlayChannel): void { overlayDirectChannel = channel; }
 
 const windowWake = new WindowWake(async () => {

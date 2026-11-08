@@ -19,18 +19,18 @@ type skillCalibrationAnchors struct {
 
 var skillAutoPagePattern = regexp.MustCompile(`^1\s*/\s*\d+$`)
 
-// Accept S*ll Name while requiring matching Points and geometry separately.
+// Allow limited OCR errors while requiring matching Points and geometry separately.
 func skillNameHeaderText(text string) bool {
 	words := strings.Fields(strings.ToLower(text))
 	if len(words) == 3 {
 		switch words[2] {
-		case "1", "l", "i", "|", "^", "v", "↑", "↓":
+		case "1", "l", "i", "t", "|", "^", "v", "↑", "↓":
 			words = words[:2]
 		default:
 			return false
 		}
 	}
-	return len(words) == 2 && words[1] == "name" && strings.HasPrefix(words[0], "s") && strings.HasSuffix(words[0], "ll") && len(words[0]) >= 3
+	return len(words) == 2 && strings.HasPrefix(words[0], "s") && skillEditDistance(words[0], "skill") <= 2 && skillEditDistance(words[1], "name") <= 1
 }
 
 // findSkillCalibrationAnchors detects only textual anchors. It does not infer
@@ -61,7 +61,7 @@ func findSkillCalibrationAnchors(lines []skillOCRLine) (skillCalibrationAnchors,
 	if err != nil {
 		return skillCalibrationAnchors{}, err
 	}
-	panel, err := uniqueSkillOCRLine(lines, func(s string) bool { return strings.HasPrefix(s, "select the amount of ") }, "extraction panel title")
+	panel, err := uniqueSkillOCRLine(lines, func(s string) bool { return strings.HasPrefix(normalizeSkillName(s), "selecttheamountof") }, "extraction panel title")
 	if err != nil {
 		return skillCalibrationAnchors{}, err
 	}

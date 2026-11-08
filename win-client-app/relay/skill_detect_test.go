@@ -149,6 +149,55 @@ func TestSkillNameHeaderAcceptsObservedShallOCR(t *testing.T) {
 	}
 }
 
+func TestSkillNameHeaderToleratesOCRVariations(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	accepted := []string{"Skilt Name", "Skitt Name", "Shall Name", "Sidll Name", "Skill Nane", "Shill Name T"}
+	rejected := []string{"Skill Points", "Skill Name additional", "Select Name"}
+	// ============================================================================
+	// ACT AND ASSERT
+	// ============================================================================
+	for _, text := range accepted {
+		if !skillNameHeaderText(text) {
+			t.Errorf("rejected %q", text)
+		}
+	}
+	for _, text := range rejected {
+		if skillNameHeaderText(text) {
+			t.Errorf("accepted %q", text)
+		}
+	}
+}
+
+func TestSkillLatestSavedHeader(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_LATEST_OCR")
+	if path == "" {
+		t.Skip("latest saved OCR not supplied")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := parseSkillOCRLines(string(data), skillPoint{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	anchors, err := findSkillCalibrationAnchors(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !anchors.NameHeader.valid() || !anchors.PointsHeader.valid() {
+		t.Fatalf("anchors=%+v error=%v", anchors, err)
+	}
+}
+
 func TestSkillHeaderWithSortArrowArtifact(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -163,6 +212,24 @@ func TestSkillHeaderWithSortArrowArtifact(t *testing.T) {
 	// ASSERT
 	// ============================================================================
 	if err != nil || anchors.NameHeader != lines[0].bounds || ambiguous == nil || skillNameHeaderText("Skill Name 1 extra") {
+		t.Fatalf("unexpected header result: %+v %v %v", anchors, err, ambiguous)
+	}
+}
+
+func TestSkillHeaderWithObservedSortArrowT(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{"Shill Name T", skillRect{34, 181, 94, 188}}, {"Points", skillRect{1052, 180, 1079, 188}}, {"1/14", skillRect{1038, 134, 1068, 144}}, {"Select the amount of Angling", skillRect{1117, 554, 1441, 570}}, {"CONFIRM", skillRect{1404, 762, 1465, 772}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	anchors, err := findSkillCalibrationAnchors(lines)
+	_, ambiguous := findSkillCalibrationAnchors(append(lines, lines[0]))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || anchors.NameHeader != lines[0].bounds || ambiguous == nil {
 		t.Fatalf("unexpected header result: %+v %v %v", anchors, err, ambiguous)
 	}
 }

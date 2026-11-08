@@ -1,0 +1,8 @@
+{
+  "binaryVersion": "6.10.0",
+  "clientVersion": "6.10.0",
+  "files": {
+    "bin/neutralino-win_x64.exe": "1b3f87c0dd1b53015f8b33aae17ea2fa806cceba18afe2737b9f522438ed043d",
+    "resources/js/neutralino.js": "3b435cf313fbb92a7faaf18fb2dec94571903885b506c5ec378612843ddf7351"
+  }
+}

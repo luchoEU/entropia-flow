@@ -1,6 +1,6 @@
 {
   "name": "entropia-flow-client",
-  "version": "0.2.0-dev.131",
+  "version": "0.2.0-dev.141",
   "description": "Entropia Flow Client",
   "main": "index.js",
   "scripts": {
@@ -10,11 +10,12 @@
     "mac-dev": "node script/mac-dev.js",
     "build": "webpack",
     "test": "bun test",
-    "build-all": "npm run build-stream && npm run build-relay && npm run build-login && npm run build && neu update && neu build --release",
+    "build-all": "node script/neutralino-deps.js && npm run build-stream && npm run build-relay && npm run build-login && npm run build && neu build --release",
     "zip": "node script/zip.js",
     "serve-update": "node script/serve-update.js",
     "prepare-tesseract": "node script/prepare-tesseract.js",
-    "pack": "npm run build-all && npm run prepare-tesseract && npm run zip"
+    "pack": "npm run build-all && npm run prepare-tesseract && npm run zip",
+    "update-neutralino": "neu update && node script/neutralino-deps.js --record"
   },
   "author": "Lucho MUCHO Ireton",
   "license": "MIT",
@@ -25,6 +26,5 @@
     "webpack": "^5.100.2",
     "webpack-cli": "^6.0.1"
   },
-  "dependencies": {
-  }
+  "dependencies": {}
 }

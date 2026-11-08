@@ -112,6 +112,24 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_service.go](win-client-app/relay/skill_service.go) | Authenticated skill scan service |
 | [win-client-app/relay/skill_service_test.go](win-client-app/relay/skill_service_test.go) | Skill scan service ownership and cancellation tests |
 | [win-client-app/relay/skill_vision.go](win-client-app/relay/skill_vision.go) | Skill scanner screenshot and OCR recognition |
+| [win-client-app/relay/skill_panel_wait_test.go](win-client-app/relay/skill_panel_wait_test.go) | Extraction panel readiness and cancellation coverage |
+| [win-client-app/relay/skill_rapidocr.go](win-client-app/relay/skill_rapidocr.go) | RapidOCR process and coordinate parsing |
+| [win-client-app/relay/skill_rapidocr_test.go](win-client-app/relay/skill_rapidocr_test.go) | RapidOCR output validation coverage |
+| [win-client-app/relay/rapid_proc_windows.go](win-client-app/relay/rapid_proc_windows.go) | Hidden RapidOCR process on Windows |
+| [win-client-app/relay/rapid_proc_nonwindows.go](win-client-app/relay/rapid_proc_nonwindows.go) | RapidOCR process settings on other platforms |
+| [win-client-app/relay/rapidocr/README.md](win-client-app/relay/rapidocr/README.md) | Offline RapidOCR runtime and model sources |
+| [win-client-app/relay/rapidocr/LICENSE](win-client-app/relay/rapidocr/LICENSE) | RapidOCR Apache 2.0 license |
+| [win-client-app/relay/rapidocr/RapidOcrOnnx.exe](win-client-app/relay/rapidocr/RapidOcrOnnx.exe) | Offline Windows RapidOCR executable |
+| [win-client-app/relay/rapidocr/models/ch_PP-OCRv4_det_infer.onnx](win-client-app/relay/rapidocr/models/ch_PP-OCRv4_det_infer.onnx) | RapidOCR text detection model |
+| [win-client-app/relay/rapidocr/models/ch_PP-OCRv4_rec_infer.onnx](win-client-app/relay/rapidocr/models/ch_PP-OCRv4_rec_infer.onnx) | RapidOCR text recognition model |
+| [win-client-app/relay/rapidocr/models/ch_ppocr_mobile_v2.0_cls_infer.onnx](win-client-app/relay/rapidocr/models/ch_ppocr_mobile_v2.0_cls_infer.onnx) | RapidOCR orientation model |
+| [win-client-app/relay/rapidocr/models/ppocr_keys_v1.txt](win-client-app/relay/rapidocr/models/ppocr_keys_v1.txt) | RapidOCR character dictionary |
+| [win-client-app/relay/skill_names.go](win-client-app/relay/skill_names.go) | Skill name matching for scanner OCR |
+| [win-client-app/relay/skill_names_test.go](win-client-app/relay/skill_names_test.go) | Skill name and numeric consensus coverage |
+| [win-client-app/relay/skill_names.txt](win-client-app/relay/skill_names.txt) | Offline skill and attribute name catalog |
+| [win-client-app/relay/testdata/skill-points-one.png](win-client-app/relay/testdata/skill-points-one.png) | Small skill-points OCR regression capture |
+| [win-client-app/relay/testdata/skill-points-agility.png](win-client-app/relay/testdata/skill-points-agility.png) | Decimal skill-points OCR regression capture |
+| [win-client-app/relay/testdata/skill-name-blank.png](win-client-app/relay/testdata/skill-name-blank.png) | Blank skill-name OCR regression capture |
 | [win-client-app/relay/skill_detect.go](win-client-app/relay/skill_detect.go) | Skill calibration OCR line and label detection |
 | [win-client-app/relay/skill_detect_test.go](win-client-app/relay/skill_detect_test.go) | Skill calibration OCR detection tests |
 | [win-client-app/relay/skill_detect_grid.go](win-client-app/relay/skill_detect_grid.go) | Automatic skill grid, row, and pagination detection |
@@ -196,6 +214,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/build-worker.js](win-client-app/script/build-worker.js) | Isolated Windows package worker |
 | [win-client-app/script/build-worker.test.js](win-client-app/script/build-worker.test.js) | Snapshot worker isolation test |
 | [win-client-app/script/snapshot.js](win-client-app/script/snapshot.js) | Isolated build source snapshot creation |
+| [win-client-app/script/neutralino-deps.js](win-client-app/script/neutralino-deps.js) | Verify and record pinned Neutralino files |
+| [win-client-app/neutralino-deps.json](win-client-app/neutralino-deps.json) | Neutralino versions and file hashes |
 | [win-client-app/script/snapshot.test.js](win-client-app/script/snapshot.test.js) | Build snapshot isolation coverage |
 | [win-client-app/script/publication.js](win-client-app/script/publication.js) | Recoverable update artifact publication |
 | [win-client-app/script/publication.test.js](win-client-app/script/publication.test.js) | Artifact publication and recovery coverage |

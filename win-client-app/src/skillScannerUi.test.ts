@@ -237,3 +237,28 @@ it('shows the actual automatic detection stage and elapsed time', async () => {
     // ============================================================================
     expect(status).toContain('Reading text'); expect(status).toContain('0s');
 });
+
+it('allows detection retry and avoids double punctuation after an identification error', async () => {
+    // ==========================================================================
+    // ARRANGE
+    // ==========================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    let calls = 0;
+    const ui = new SkillScannerUi();
+    ui.setBackend({ calibrate: async () => '', autoCalibrate: async () => { calls++; if (calls === 1) throw new Error('Could not identify the Skill Scanner window.'); return { image: '', width: 1, height: 1, regions: [] }; }, scan: async () => {} });
+    ui.mount(document.getElementById('root'));
+    const detect = () => [...document.querySelectorAll('button')].find((b: any) => b.textContent === 'Detect automatically') as HTMLButtonElement;
+    // ==========================================================================
+    // ACT
+    // ==========================================================================
+    detect().click(); await new Promise(resolve => setTimeout(resolve, 0));
+    const message = document.querySelector('[role=status]')!.textContent!;
+    const enabled = !detect().disabled;
+    detect().click(); await new Promise(resolve => setTimeout(resolve, 0));
+    // ==========================================================================
+    // ASSERT
+    // ==========================================================================
+    expect(enabled).toBe(true); expect(message).not.toContain('..'); expect(calls).toBe(2);
+    expect(document.querySelector('[role=status]')!.textContent).toContain('Detection complete');
+});

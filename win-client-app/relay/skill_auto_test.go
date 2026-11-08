@@ -5,44 +5,101 @@ import (
 	"image"
 	"image/png"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
-func TestSkillOCRWorksWithoutTesseractConfigFiles(t *testing.T) {
+func TestSkillOCRReportsMissingRapidRuntime(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
 	// ============================================================================
-	if runtime.GOOS == "windows" {
-		t.Skip("isolated TESSDATA_PREFIX test requires the non-Windows adapter")
-	}
-	if _, err := exec.LookPath("tesseract"); err != nil {
-		t.Skip("Tesseract not installed")
-	}
-	data, err := os.ReadFile(filepath.Join("tessdata", "eng.traineddata"))
-	if os.IsNotExist(err) {
-		t.Skip("English OCR data unavailable")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "eng.traineddata"), data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TESSDATA_PREFIX", dir)
+	t.Setenv("ENTROPIA_RAPIDOCR_EXECUTABLE", filepath.Join(dir, "missing"))
+	t.Setenv("ENTROPIA_RAPIDOCR_MODELS", dir)
 	// ============================================================================
 	// ACT
 	// ============================================================================
-	_, err = autoSkillOCR(context.Background(), image.NewRGBA(image.Rect(0, 0, 100, 50)), skillPoint{})
+	_, err := autoSkillOCR(context.Background(), image.NewRGBA(image.Rect(0, 0, 100, 50)), skillPoint{})
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
+	if err == nil || !strings.Contains(err.Error(), "RapidOCR") {
+		t.Fatalf("expected a clear RapidOCR error: %v", err)
+	}
+}
+
+func requireRapidOCR(t *testing.T) {
+	t.Helper()
+	exe, models, err := rapidSkillPaths()
 	if err != nil {
-		t.Fatalf("coordinate OCR needs no external tsv config: %v", err)
+		t.Skip("RapidOCR unavailable")
+	}
+	if _, err := os.Stat(exe); err != nil {
+		t.Skip("RapidOCR executable unavailable")
+	}
+	if _, err := os.Stat(filepath.Join(models, "ch_PP-OCRv4_rec_infer.onnx")); err != nil {
+		t.Skip("RapidOCR models unavailable")
+	}
+}
+
+func TestSkillPointsOCRReadsSmallOne(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	requireRapidOCR(t)
+	f, err := os.Open(filepath.Join("testdata", "skill-points-one.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	text, err := recognizeSkillImage(context.Background(), img, true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || text != "1" {
+		t.Fatalf("small points OCR = %q, error %v", text, err)
+	}
+}
+
+func TestSkillPointsOCRRejectsUncertainSavedDecimal(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	requireRapidOCR(t)
+	f, err := os.Open(filepath.Join("testdata", "skill-points-agility.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	var readings []string
+	for range 2 {
+		value, err := recognizeSkillImage(context.Background(), img, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		readings = append(readings, value)
+	}
+	value, consensusErr := skillPointsConsensus(readings)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if consensusErr == nil && value != "95.19" {
+		t.Fatalf("accepted incorrect value %q from %q", value, readings)
 	}
 }
 
@@ -110,6 +167,55 @@ func TestSkillAutomaticCalibrationReference(t *testing.T) {
 	}
 	if cal.RowCount < 1 || len(preview.Regions) != 12 || cal.Input.Forbidden.contains(cal.Input.Increment) || cal.Input.Forbidden.contains(cal.Input.Extract) {
 		t.Fatalf("invalid detected calibration: %+v", cal)
+	}
+}
+
+func TestSkillRapidSavedCaptureReads(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_RAPID_REFERENCE")
+	if path == "" {
+		t.Skip("RapidOCR saved capture not supplied")
+	}
+	requireRapidOCR(t)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, img.Bounds().Dx(), img.Bounds().Dy()}}
+	cal, _, err := detectAutomaticSkillCalibration(context.Background(), img, window, &fakeSkillMouse{window: window})
+	if err != nil {
+		t.Fatal(err)
+	}
+	crop := func(r skillRect) image.Image {
+		return img.(interface {
+			SubImage(image.Rectangle) image.Image
+		}).SubImage(image.Rect(r.Left, r.Top, r.Right, r.Bottom))
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	page, pageErr := readSkillPage(context.Background(), crop(cal.PageIndicator), func(ctx context.Context, input image.Image) (string, error) {
+		return recognizeSkillImage(ctx, input, true)
+	})
+	maximum, maxErr := recognizeSkillImage(context.Background(), crop(cal.Maximum), true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if pageErr != nil || page != 1 || maxErr != nil || maximum != "001" || cal.Input.Increment.X < 1269 || cal.Input.Increment.X > 1280 {
+		t.Fatalf("page=%d %v maximum=%q %v increment=%+v", page, pageErr, maximum, maxErr, cal.Input.Increment)
+	}
+	for i, want := range []string{"1", "95.19", "5,957.51", "3,445.21", "2,236.04"} {
+		value, err := recognizeSkillImage(context.Background(), crop(shiftSkillRect(cal.Points, i*cal.RowHeight)), true)
+		if err != nil || value != want {
+			t.Fatalf("row %d = %q, %v; want %q", i+1, value, err, want)
+		}
 	}
 }
 
@@ -237,5 +343,82 @@ func TestSkillCalibrationSavedWindowsCapture(t *testing.T) {
 			}
 		}
 		t.Fatalf("saved name area not blank: %d bright pixels crop %+v", count, cal.Name)
+	}
+}
+
+func TestSkillCalibrationObservedHeaderCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path, ocrPath := os.Getenv("ENTROPIA_SKILL_OBSERVED_IMAGE"), os.Getenv("ENTROPIA_SKILL_OBSERVED_OCR")
+	if path == "" || ocrPath == "" {
+		t.Skip("observed capture and OCR not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tsv, err := os.ReadFile(ocrPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := parseSkillOCRLines(string(tsv), skillPoint{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range lines {
+		r := &lines[i].bounds
+		*r = skillRect{r.Left / 2, r.Top / 2, (r.Right + 1) / 2, (r.Bottom + 1) / 2}
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, img.Bounds().Dx(), img.Bounds().Dy()}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cal, preview, err := detectSkillCalibrationFromLines(context.Background(), img, window, &fakeSkillMouse{window: window}, lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cal.Name.contains(skillPoint{X: 90, Y: 227}) || !shiftSkillRect(cal.Name, cal.RowHeight).contains(skillPoint{X: 90, Y: 281}) || cal.RowCount < 5 || len(preview.Regions) != 12 || cal.Input.Forbidden.contains(cal.Input.Increment) || cal.Input.Forbidden.contains(cal.Input.Extract) {
+		t.Fatalf("invalid observed capture calibration: %+v", cal)
+	}
+	anchors, err := findSkillCalibrationAnchors(lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySkillCalibration(img, skillPoint{}, lines, anchors, cal); err != nil {
+		t.Fatalf("observed capture verification: %v", err)
+	}
+}
+
+func TestPageIndicatorSavedCrop(t *testing.T) {
+	// ARRANGE
+	path := os.Getenv("ENTROPIA_SKILL_PAGE_CROP")
+	if path == "" {
+		t.Skip("saved page crop not supplied")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	img, err := png.Decode(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ACT
+	page, err := readSkillPage(context.Background(), img, func(ctx context.Context, input image.Image) (string, error) {
+		return recognizeSkillImage(ctx, input, true)
+	})
+	// ASSERT
+	if err != nil || page != 1 {
+		t.Fatalf("page=%d error=%v", page, err)
 	}
 }

@@ -1,6 +1,6 @@
 import { collectSkillCalibration, type SkillCalibration, type SkillCapture, type SkillWindow } from './skillScannerCalibration';
 import { SkillScannerChannel } from './skillScannerChannel';
-import { getOverlayDirectId } from './messages';
+import { getOverlayConnectionDiagnostic, getOverlayDirectId } from './messages';
 import type { SkillCalibrationPreview, SkillScannerBackend } from './skillScannerUi';
 import type { SkillScanRow } from './skillScan';
 
@@ -18,12 +18,49 @@ function validPreview(value: unknown): value is SkillCalibrationPreview {
     return seen.size === REQUIRED_PREVIEW_REGIONS.length;
 }
 
+type ConnectionDiagnostic = { step: string; failure?: string };
+type ScannerPreflight = { waitMs?: number; intervalMs?: number; connectionDiagnostic?: () => ConnectionDiagnostic; saveFailure?: (stage: string, reason: string, connection?: ConnectionDiagnostic) => Promise<string> };
+
+/** Save failures that occur before the relay can write its own diagnostic. */
+export async function saveScannerPreflightFailure(stage: string, reason: string, connection?: ConnectionDiagnostic): Promise<string> {
+    try {
+        const docs = (await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '');
+        if (!docs) throw new Error('Documents unavailable');
+        const sep = docs.includes('\\') ? '\\' : '/';
+        const fs = Neutralino.filesystem as any;
+        const base = `${docs}${sep}Entropia Flow`, diagnostics = `${base}${sep}diagnostics`, dir = `${diagnostics}${sep}skill-calibration`;
+        for (const path of [base, diagnostics, dir]) {
+            try { await fs.createDirectory(path); }
+            catch (error) { const stat = await fs.getStats(path).catch(() => null); if (!stat || stat.isDirectory !== true) throw error; }
+        }
+        const path = `${dir}${sep}client-failure.json`;
+        await fs.writeFile(path, JSON.stringify({ timestamp: new Date().toISOString(), stage, reason, ...(connection ? { connection } : {}) }, null, 2));
+        return `Diagnostic saved: ${path}`;
+    } catch { return 'Diagnostic could not be saved'; }
+}
+
+export async function waitForScannerOverlayId(signal: AbortSignal, getId: () => string | undefined, waitMs = 10000, intervalMs = 100): Promise<string> {
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+        signal.throwIfAborted();
+        const id = getId(); if (id) return id;
+        if (Date.now() >= deadline) throw new Error('The scanner overlay is not connected. Wait for it to reconnect, then try detection again');
+        await new Promise<void>((resolve, reject) => {
+            const finish = () => { signal.removeEventListener('abort', abort); resolve(); };
+            const timer = setTimeout(finish, Math.min(intervalMs, Math.max(1, deadline - Date.now())));
+            const abort = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); reject(signal.reason); };
+            signal.addEventListener('abort', abort, { once: true });
+            if (signal.aborted) abort();
+        });
+    }
+}
+
 /** Uses only the authenticated relay channel. Disconnecting cancels the relay run. */
 export class WindowsSkillScannerBackend implements SkillScannerBackend {
     private channel?: SkillScannerChannel;
     private calibration?: SkillCalibration;
 
-    constructor(private readonly makeChannel: () => SkillScannerChannel = () => new SkillScannerChannel(), private readonly uuid: () => string = () => crypto.randomUUID(), private readonly overlayID: () => string | undefined = getOverlayDirectId) {}
+    constructor(private readonly makeChannel: () => SkillScannerChannel = () => new SkillScannerChannel(), private readonly uuid: () => string = () => crypto.randomUUID(), private readonly overlayID: () => string | undefined = getOverlayDirectId, private readonly preflight: ScannerPreflight = {}) {}
 
     dispose(): void { this.channel?.close(); this.channel = undefined; this.calibration = undefined; }
 
@@ -50,11 +87,17 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
         this.channel?.close(); this.channel = undefined; this.calibration = undefined;
         const channel = this.makeChannel(); this.channel = channel;
         const abort = () => channel.close(); signal.addEventListener('abort', abort, { once: true });
+        let stage = 'overlay-identity';
+        let requested = false;
         try {
-            const overlayId = this.overlayID();
-            if (!overlayId) throw new Error('Could not identify the Skill Scanner window.');
+            progress?.('Connecting to relay');
+            const overlayId = await waitForScannerOverlayId(signal, this.overlayID, this.preflight.waitMs, this.preflight.intervalMs);
+            stage = 'scanner-connection';
+            progress?.('Connecting to relay');
             await channel.open(signal);
             signal.throwIfAborted();
+            stage = 'detection-request';
+            requested = true;
             const result = await channel.request('auto-calibrate', { delayMs: 5000, overlayId }, progress) as { calibration?: SkillCalibration; preview?: unknown; diagnostic?: unknown };
             signal.throwIfAborted();
             if (!result?.calibration?.input?.window || !validPreview(result.preview)) throw new Error('The detection result is incomplete or invalid.');
@@ -64,6 +107,17 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
             channel.close();
             if (this.channel === channel) this.channel = undefined;
             this.calibration = undefined;
+            const message = error instanceof Error ? error.message : signal.aborted ? 'Detection cancelled' : 'Scanner connection failed';
+            const disconnected = /^Scanner connection (?:is unavailable|closed)/.test(message);
+            if (!requested || disconnected) {
+                const reason = signal.aborted ? 'cancelled' : stage === 'overlay-identity' ? 'overlay-not-connected' : 'scanner-connection-failed';
+                let diagnostic: string;
+                const connection = stage === 'overlay-identity' ? (this.preflight.connectionDiagnostic ?? getOverlayConnectionDiagnostic)() : undefined;
+                try { diagnostic = await (this.preflight.saveFailure ?? saveScannerPreflightFailure)(stage, reason, connection); }
+                catch { diagnostic = 'Diagnostic could not be saved'; }
+                const detail = connection?.failure ? ` Connection issue: ${connection.failure}. Restart the client and try again.` : '';
+                throw new Error(`${message.replace(/[.\s]+$/, '')}.${detail} ${diagnostic}`);
+            }
             throw error;
         } finally { signal.removeEventListener('abort', abort); }
     }

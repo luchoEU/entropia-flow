@@ -18,6 +18,10 @@ zip.addLocalFile(path.join(distDir, exeFiles[0]), "/", "EntropiaFlowClient.exe")
 zip.addLocalFile(path.join(distDir, "resources.neu"), "/");
 zip.addLocalFile("relay/EntropiaFlowClient-relay.exe", "/relay");
 zip.addLocalFolder("relay/login", "/relay/login");
+for (const file of ["RapidOcrOnnx.exe", "models/ch_PP-OCRv4_det_infer.onnx", "models/ch_PP-OCRv4_rec_infer.onnx", "models/ch_ppocr_mobile_v2.0_cls_infer.onnx", "models/ppocr_keys_v1.txt"]) {
+    if (!fs.existsSync(path.join("relay/rapidocr", file))) throw new Error(`Missing RapidOCR runtime file: ${file}`);
+}
+zip.addLocalFolder("relay/rapidocr", "/relay/rapidocr");
 if (fs.existsSync("relay/tesseract.exe")) {
     zip.addLocalFile("relay/tesseract.exe", "/relay");
     zip.addLocalFolder("relay/tessdata", "/relay/tessdata");
