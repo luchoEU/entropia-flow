@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.10.0 | **Last modified:** 2026-11-08
+**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.11.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -63,6 +63,13 @@ The client provides Settings, a tray menu, an overlay layout menu, and overlay w
 - Settings lets the user choose which chooser layout the client opens. The selection persists across restarts and applies wherever the chooser is opened. If the selected layout is unavailable, use the built-in chooser and report the issue.
 - Test cloning, editing, selecting and reopening a custom chooser, role and overlay-group actions, restart, and fallback when the selected chooser is unavailable.
 
+### Layouts used for customization
+
+- Settings provides separate **Customization chat** and **Layout Definition** selectors alongside the Layout Chooser selector. List compatible layouts as `name - author`, including built-ins and compatible user-created copies. Persist each selection independently.
+- Default to **Customization chat - Entropia Flow** and **Layout Definition - Entropia Flow**. If a saved choice is unavailable or no longer compatible, use its built-in default and report the issue. If no compatible default is available, report the issue and do not claim the view opened.
+- Every action that opens chat or a Definition uses the corresponding selected layout. Preserve the requested target, associated overlay, readiness and error behavior, and independent overlay state. Changing a setting affects subsequent openings.
+- Compatible copies retain their respective capabilities through cloning, export, import, and restoration. Test both selectors, defaults, copies, restart, unavailable choices, failures, and all opening actions.
+
 ### Layout chooser roles
 
 The chooser supports assigning a layout to multiple roles. **All** shows every layout once; Default appears only in All. Role assignments also apply to user-created layouts. A layout without an assigned role appears under Tools. Layout availability follows platform and mode restrictions.
@@ -76,7 +83,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 | Collector | Inspect inventory and its history. | Inventory, Inventory History. |
 | Angler | Support fishing activity. | Layouts assigned to the fishing role. |
 | Crafter | Support crafting activity. | Layouts assigned to the crafter role. |
-| Design | Create and style layouts. | Layout Chooser, Variables, Layout Definition, Backgrounds, Design Systems. |
+| Design | Create and style layouts. | Layout Chooser, Variables, Layout Definition, Customization chat, Backgrounds, Design Systems. |
 | Tools | Use scanning utilities. | Scanner, Skill Scanner where available. |
 
 - Each role, including All, has its own overlay group. Selecting a role closes the previous group’s overlay windows and opens the selected group’s windows with their saved layouts, state, positions, and sizes. Keep the chooser open. All has its own group.
@@ -93,6 +100,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 - Provide a built-in client layout showing vehicle damage received in the last rolling second as DPS, seconds since the latest vehicle hit to one decimal place, the elapsed time between the two latest vehicle hits, and the number of vehicle hits in a configurable rolling interval. Game-log timestamps have one-second precision.
 - Present each statistic in its own labeled panel, using the Hunting layout's compact typography, rounded translucent backgrounds, and spacing. Keep every value readable as the layout is resized.
 - Default the hit-count interval to one second. Show its value in seconds alongside the hit count. Show a pencil on hover or keyboard focus; activating it edits the interval in place. Save a finite positive number with Enter or a save control, cancel with Escape or a cancel control, and reject invalid values without replacing the saved interval. Persist the interval independently for each overlay.
+- In the editable **Received Damage copy**, hide the hit-count label and number while editing the interval. Restore both after saving or cancelling. Preserve the copy's other customizations and record the edit as an undoable layout change.
 - Refresh elapsed time and rolling values as time passes, including when no new hit arrives. Show an unavailable state when there is insufficient hit history for a value.
 - Test panel presentation and resizing, interval editing and persistence, hit timing and interval boundaries, multiple hits in the same second, idle updates, unavailable values, and role filtering in both client modes.
 

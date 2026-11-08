@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from 'bun:test';
 import { ConversationController } from './conversationController';
 import { conversationSystemLayout, CONVERSATION_LAYOUT_ID } from './conversationLayout';
-import { conversationWindowData } from './editorOpen';
+import { ConversationOpenHandshake, conversationWindowData } from './editorOpen';
 
 const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
 const flush = () => new Promise(resolve => setTimeout(resolve, 10));
@@ -69,6 +69,144 @@ describe('layout conversation overlay', () => {
         expect(picker.value).toBe('');
         controller.dispose(); dom.window.close();
     });
+    it('keeps an initialized target visible and reports readiness without a matching stream snapshot', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const results: string[] = [];
+        const handshake = new ConversationOpenHandshake('a', error => results.push(error ?? 'ready'));
+        const ready = mock((id: string, error?: string) => { if (error) handshake.fail(error); else handshake.ready(id); });
+        const storage = { loadStream: async () => { await gate; return { layouts: { a: { name: 'Alpha' } } }; }, loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => {}, select: async () => {}, openDefinition: async () => {}, ready } as any);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        controller.setInitialTarget('a');
+        controller.mount(root, '');
+        expect(controller.confirmInitialTarget('a')).toBe(true);
+        handshake.saved();
+        await flush();
+        const readyBeforeLoad = ready.mock.calls.length;
+        const resultBeforeLoad = [...results];
+        release(); await flush();
+        controller.mount(root, ''); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(readyBeforeLoad).toBe(0);
+        expect(resultBeforeLoad).toEqual([]);
+        expect(results).toEqual(['ready']);
+        expect(ready).toHaveBeenCalledWith('a', undefined);
+        expect(root.querySelector<HTMLSelectElement>('select')!.value).toBe('a');
+        expect(root.querySelector<HTMLElement>('[data-conversation-form]')!.hidden).toBe(false);
+        controller.dispose(); dom.window.close();
+    });
+    it('does not report a conversation ready after its view has disappeared', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const ready = mock(() => {});
+        const storage = { loadStream: async () => { await gate; return { layouts: { a: { name: 'Alpha' } } }; }, loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => {}, select: async () => {}, openDefinition: async () => {}, ready } as any);
+        controller.setInitialTarget('a'); controller.mount(root, '');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        root.remove(); release(); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ready).not.toHaveBeenCalled();
+        controller.dispose(); dom.window.close();
+    });
+    it('reports a missing initial target without claiming the conversation is ready', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        const ready = mock(() => {});
+        const storage = { loadStream: async () => ({ layouts: {} }) };
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => {}, select: async () => {}, openDefinition: async () => {}, ready } as any);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        controller.setInitialTarget('missing'); controller.mount(root, ''); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ready).toHaveBeenCalledWith('missing', 'This layout is no longer available.');
+        expect(root.querySelector<HTMLElement>('[data-conversation-form]')!.hidden).toBe(true);
+        controller.dispose(); dom.window.close();
+    });
+    it('reproduces a stale overlay refresh arriving after a local selection', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } } }), loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
+        let confirm!: () => void;
+        const pending = new Promise<void>(resolve => { confirm = resolve; });
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => {}, select: () => pending, openDefinition: async () => {} });
+        controller.mount(root, ''); await flush();
+        const picker = root.querySelector<HTMLSelectElement>('select')!;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        picker.value = 'a'; picker.dispatchEvent(new dom.window.Event('change')); await flush();
+        controller.mount(root, ''); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(picker.value).toBe('a');
+        expect(root.querySelector<HTMLElement>('[data-conversation-form]')!.hidden).toBe(false);
+        confirm(); await flush(); controller.mount(root, ''); await flush();
+        expect(picker.value).toBe('a');
+        controller.mount(root, 'a'); await flush();
+        expect(picker.value).toBe('a');
+        controller.dispose(); dom.window.close();
+    });
+    it('keeps the latest selection across delayed confirmations and reports save failures', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' }, b: { name: 'Beta' } } }), loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
+        let complete!: () => void;
+        let attempts = 0;
+        const select = mock((id: string) => id === 'a' ? new Promise<void>(resolve => { complete = resolve; }) : ++attempts === 1 ? Promise.reject(new Error('Disk full')) : Promise.resolve());
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => {}, select, openDefinition: async () => {} });
+        controller.mount(root, ''); await flush();
+        const picker = root.querySelector<HTMLSelectElement>('select')!;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        picker.value = 'a'; picker.dispatchEvent(new dom.window.Event('change')); await flush();
+        picker.value = 'b'; picker.dispatchEvent(new dom.window.Event('change')); await flush();
+        controller.mount(root, '');
+        complete(); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(select.mock.calls.map(call => call[0])).toEqual(['a', 'b']);
+        expect(root.querySelector('[data-conversation-status]')!.textContent).toContain('Disk full');
+        expect(picker.value).toBe('');
+        expect(root.querySelector<HTMLElement>('[data-conversation-form]')!.hidden).toBe(false);
+        picker.value = 'b'; picker.dispatchEvent(new dom.window.Event('change')); await flush();
+        expect(picker.value).toBe('b');
+        expect(root.querySelector('[data-conversation-status]')!.textContent).toBe('Ready');
+        controller.dispose(); dom.window.close();
+    });
     it('loads, sends, switches targets, and stops voice for read-only layouts', async () => {
         // ============================================================================
         // ARRANGE
@@ -88,7 +226,7 @@ describe('layout conversation overlay', () => {
         root.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { cancelable: true })); await flush();
         root.querySelector<HTMLButtonElement>('[data-conversation-voice]')!.click();
         const picker = root.querySelector<HTMLSelectElement>('select')!; picker.value = 'c'; picker.dispatchEvent(new dom.window.Event('change')); await flush();
-        controller.mount(root, 'b'); await flush();
+        controller.mount(root, 'c'); controller.mount(root, 'b'); await flush();
         // ============================================================================
         // ASSERT
         // ============================================================================

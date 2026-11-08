@@ -1,3 +1,6 @@
+import { customizationLayoutChoices } from './menuLayout';
+import { StandaloneStorage } from './standaloneStorage';
+import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { definitionWindowData, conversationWindowData } from './editorOpen';
 import { designSystemWindowOptions, designSystemWindowUrl } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
@@ -114,9 +117,16 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
 }
 
 async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number, mode?: 'chat') {
-    return openGameWindow(undefined, undefined, mode === 'chat'
-        ? conversationWindowData(id, requestId, originPid)
-        : definitionWindowData(id, requestId, originPid, originPid ? overlayForOrigin(originPid, id) : undefined));
+    const settings = await readClientSettings();
+    const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
+    const layouts = (await new StandaloneStreamStorage(new StandaloneStorage(native, 'stream')).loadStream()).layouts;
+    const kind = mode === 'chat' ? 'chat' : 'definition';
+    const choices = customizationLayoutChoices(layouts, (kind === 'chat' ? settings.conversationLayoutId : settings.definitionLayoutId) ?? '', kind);
+    if (!choices.selected) throw new Error(`No compatible ${kind === 'chat' ? 'Customization chat' : 'Layout Definition'} layout is available.`);
+    if (choices.unavailable) void Neutralino.os.showMessageBox('Layout unavailable', 'The selected layout is unavailable. Using the built-in layout.').catch(() => {});
+    return openGameWindow(settings, undefined, kind === 'chat'
+        ? conversationWindowData(id, requestId, originPid, choices.selected)
+        : definitionWindowData(id, requestId, originPid, originPid ? overlayForOrigin(originPid, id) : undefined, choices.selected));
 }
 
 async function openLayoutManagerWindow() {

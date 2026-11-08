@@ -61,6 +61,47 @@ describe('standalone layout Gemini generator', () => {
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
     });
 
+    it('records the failing request stage and sanitized provider error', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+        const records = new Map<string, string>();
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
+        globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded for secret-key' } }), { status: 429 })) as typeof fetch;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            await expect(createLayoutGenerator('secret-key', 'model', '')({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [], 'Change it', new AbortController().signal, 'one')).rejects.toThrow();
+            const record = JSON.parse([...records.values()][0]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(record).toMatchObject({ status: 'failed', stage: 'request', error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded for [redacted]' } });
+            expect(JSON.stringify(record)).not.toContain('secret-key');
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
+    it('records response parsing failures rather than marking the request complete', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+        const records = new Map<string, string>();
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
+        globalThis.fetch = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'not JSON' }] } }] }))) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await expect(createLayoutGenerator('key', 'model', '')({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [], 'Change', new AbortController().signal, 'one')).rejects.toThrow('JSON');
+            const record = JSON.parse([...records.values()][0]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(record).toMatchObject({ status: 'failed', stage: 'response parsing', error: { name: 'Error' } });
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
     it('does not send custom component definitions without approval', async () => {
         // ============================================================================
         // ARRANGE

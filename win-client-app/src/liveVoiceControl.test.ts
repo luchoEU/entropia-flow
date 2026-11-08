@@ -43,19 +43,23 @@ describe('live voice control', () => {
         const button = dom.window.document.querySelector('button') as HTMLButtonElement;
         const status = dom.window.document.querySelector('div') as HTMLElement;
         const old = (globalThis as any).Neutralino;
-        (globalThis as any).Neutralino = { storage: { getData: async () => { throw new Error('Missing settings'); } } };
+        const records = new Map<string, string>();
+        (globalThis as any).Neutralino = { storage: { getData: async () => { throw new Error('Missing settings'); }, setData: async (key: string, value: string) => records.set(key, value) } };
         const stop = setupLiveVoice(button, status, 'layout', () => 'layout', async () => []);
 
         // ============================================================================
         // ACT
         // ============================================================================
-        button.click(); await new Promise(resolve => setTimeout(resolve, 0));
+        button.click(); await new Promise(resolve => setTimeout(resolve, 20));
 
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(status.textContent).toContain('Gemini API key');
         expect(button.disabled).toBe(false);
+        const diagnostic = JSON.parse([...records.values()][0]);
+        expect(diagnostic).toMatchObject({ source: 'voice', stage: 'voice setup', status: 'failed' });
+        expect(diagnostic.error).toContain('Gemini API key');
         expect(button.getAttribute('aria-pressed')).toBe('false');
         stop(); (globalThis as any).Neutralino = old; dom.window.close();
     });

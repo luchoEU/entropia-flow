@@ -80,3 +80,83 @@ describe('Mac background configuration', () => {
         expect(source.applicationId).toBe('original');
     });
 });
+
+describe('Documents storage migration', () => {
+    it('copies storage and moves diagnostics to the adjacent directory without losing the source', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-documents-'));
+        const output = runtimePath(root), source = path.join(output, '.storage');
+        const diagnostic = `ld_${'a'.repeat(20)}_e_${'b'.repeat(20)}`;
+        fs.mkdirSync(source, { recursive: true });
+        fs.writeFileSync(path.join(source, 'settings.neustorage'), 'saved');
+        fs.writeFileSync(path.join(source, `${diagnostic}.neustorage`), '{"status":"failed"}');
+        const existingDiagnostics = path.join(root, 'Documents', 'Entropia Flow', 'diagnostics');
+        fs.mkdirSync(existingDiagnostics, { recursive: true }); fs.writeFileSync(path.join(existingDiagnostics, 'existing.txt'), 'keep');
+        const { migrateDocumentsStorage } = require('./mac-runtime');
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            migrateDocumentsStorage(root, output, () => false);
+            fs.writeFileSync(path.join(source, 'settings.neustorage'), 'updated');
+            migrateDocumentsStorage(root, output, () => { throw new Error('must not remigrate'); });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(fs.readFileSync(path.join(root, 'Documents', 'Entropia Flow', 'storage', 'settings.neustorage'), 'utf8')).toBe('updated');
+            expect(fs.readFileSync(path.join(output, '.storage-before-documents', 'settings.neustorage'), 'utf8')).toBe('saved');
+            expect(fs.readFileSync(path.join(root, 'Documents', 'Entropia Flow', 'diagnostics', `${diagnostic}.json`), 'utf8')).toContain('failed');
+            expect(fs.existsSync(path.join(source, `${diagnostic}.neustorage`))).toBe(false);
+            expect(fs.readFileSync(path.join(existingDiagnostics, 'existing.txt'), 'utf8')).toBe('keep');
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+    it('leaves source and existing diagnostics intact on a filename conflict', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-documents-'));
+        const output = runtimePath(root), source = path.join(output, '.storage');
+        const diagnostic = `ld_${'a'.repeat(20)}_e_${'b'.repeat(20)}`;
+        const diagnostics = path.join(root, 'Documents', 'Entropia Flow', 'diagnostics');
+        fs.mkdirSync(source, { recursive: true }); fs.mkdirSync(diagnostics, { recursive: true });
+        fs.writeFileSync(path.join(source, `${diagnostic}.neustorage`), 'original');
+        fs.writeFileSync(path.join(diagnostics, `${diagnostic}.json`), 'existing');
+        const { migrateDocumentsStorage } = require('./mac-runtime');
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            expect(() => migrateDocumentsStorage(root, output, () => false)).toThrow(/already exists/);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(fs.readFileSync(path.join(source, `${diagnostic}.neustorage`), 'utf8')).toBe('original');
+            expect(fs.readFileSync(path.join(diagnostics, `${diagnostic}.json`), 'utf8')).toBe('existing');
+            expect(fs.existsSync(path.join(root, 'Documents', 'Entropia Flow', 'storage'))).toBe(false);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+    it('refuses a running client or an existing destination without changing either', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-documents-'));
+        const output = runtimePath(root), source = path.join(output, '.storage');
+        fs.mkdirSync(source, { recursive: true }); fs.writeFileSync(path.join(source, 'settings'), 'old');
+        const { migrateDocumentsStorage } = require('./mac-runtime');
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            expect(() => migrateDocumentsStorage(root, output, () => true)).toThrow(/running/);
+            fs.mkdirSync(path.join(root, 'Documents', 'Entropia Flow', 'storage'), { recursive: true });
+            expect(() => migrateDocumentsStorage(root, output, () => false)).toThrow(/already exists/);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(fs.readFileSync(path.join(source, 'settings'), 'utf8')).toBe('old');
+            expect(fs.lstatSync(source).isSymbolicLink()).toBe(false);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+});

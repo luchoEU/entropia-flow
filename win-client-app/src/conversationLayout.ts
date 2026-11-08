@@ -3,17 +3,16 @@ export const CONVERSATION_LAYOUT_ID = 'entropiaflow.layout-conversation';
 
 export function conversationSystemLayout() {
     return {
-        name: 'Layout Conversation', author: 'Entropia Flow', lastModified: 0, readonly: true,
+        name: 'Customization chat', author: 'Entropia Flow', lastModified: 0, readonly: true,
         description: 'Chat with the layout editing agent.', resizeMode: 'reflow' as const,
         htmlTemplate: `<section class="conversation flow-panel flow-text" data-layout-conversation>
-  <h2 class="flow-heading">Layout conversation</h2>
-  <label>Layout <select class="flow-select" data-conversation-target aria-label="Layout"></select></label>
+  <label class="conversation-selector" style="display:flex;align-items:center;gap:.5rem">Layout <select class="flow-select" data-conversation-target aria-label="Layout"></select></label>
   <div class="conversation-toolbar"><button class="flow-button" data-conversation-definition disabled>Open Definition</button><button class="flow-button" data-conversation-voice hidden>Start voice</button><button class="flow-button" data-conversation-clear hidden>Clear conversation</button></div>
   <p data-conversation-readonly hidden>Read-only. Clone this layout to edit it.</p>
   <div role="status" data-conversation-status>Choose a layout.</div><div role="status" data-conversation-voice-status hidden></div>
   <div class="conversation-messages" data-conversation-messages aria-label="Conversation"></div>
   <form data-conversation-form hidden><textarea aria-label="Message" placeholder="Describe the layout or ask for a change…"></textarea><button class="flow-button" type="submit">Send</button></form>
 </section>`,
-        cssTemplate: `.conversation{box-sizing:border-box;width:100%;height:100%;min-width:300px;min-height:250px;display:flex;flex-direction:column;gap:.5rem;overflow:hidden}.conversation h2{margin:0}.conversation-toolbar{display:flex;flex-wrap:wrap;gap:.4rem}.conversation-messages{flex:1 1 0;min-height:60px;overflow:auto;white-space:pre-wrap}.conversation-message{padding:.5rem;margin:.4rem 0;background:var(--color-surface);border:1px solid var(--color-border);border-radius:.3rem;overflow-wrap:anywhere}.conversation-message strong{display:block}.conversation form{display:flex;gap:.5rem}.conversation textarea{flex:1;min-width:0;min-height:60px;color:var(--color-text);background:var(--color-surface);border:1px solid var(--color-border);font:inherit}.conversation [hidden]{display:none!important}`,
+        cssTemplate: `.conversation{box-sizing:border-box;width:100%;height:100%;min-width:300px;min-height:250px;display:flex;flex-direction:column;gap:.5rem;overflow:hidden}.conversation-selector{display:flex;align-items:center;gap:.5rem}.conversation-selector select{min-width:0;max-width:100%}.conversation-toolbar{display:flex;flex-wrap:wrap;gap:.4rem}.conversation-messages{flex:1 1 0;min-height:60px;overflow:auto;white-space:pre-wrap}.conversation-message{padding:.5rem;margin:.4rem 0;background:var(--color-surface);border:1px solid var(--color-border);border-radius:.3rem;overflow-wrap:anywhere}.conversation-message strong{display:block}.conversation form{display:flex;gap:.5rem}.conversation textarea{flex:1;min-width:0;min-height:60px;color:var(--color-text);background:var(--color-surface);border:1px solid var(--color-border);font:inherit}.conversation [hidden]{display:none!important}`,
     };
 }

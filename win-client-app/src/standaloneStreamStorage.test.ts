@@ -175,6 +175,28 @@ describe('standalone stream storage', () => {
         expect(installed).toBe(true);
         expect(reloaded.modules!.some(module => module.id === 'traderInventory')).toBe(false);
     });
+    it('renames the built-in chat without renaming user copies or losing overlay state', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage(); const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const builtin = stream.layouts['entropiaflow.layout-conversation'];
+        builtin.name = 'Layout Conversation';
+        stream.layouts.copy = { ...builtin, name: 'My chat', readonly: false };
+        stream.overlayInstances = { test: { definitionId: 'entropiaflow.layout-conversation', state: { conversationTarget: 'copy' }, backgroundType: 1 } } as any;
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.layouts['entropiaflow.layout-conversation'].name).toBe('Customization chat');
+        expect(result.layouts.copy.name).toBe('My chat');
+        expect((result.overlayInstances as any).test.state.conversationTarget).toBe('copy');
+    });
     it('adds the conversation layout to existing streams without changing saved layouts', async () => {
         // ============================================================================
         // ARRANGE
@@ -189,7 +211,7 @@ describe('standalone stream storage', () => {
         // ACT
         // ============================================================================
         const loaded = await storage.loadStream();
-        const chooser = buildMenuData({ activeRole: 'all', searchQuery: 'conversation' }, { layouts: loaded.layouts }, true);
+        const chooser = buildMenuData({ activeRole: 'all', searchQuery: 'customization' }, { layouts: loaded.layouts }, true);
         // ============================================================================
         // ASSERT
         // ============================================================================

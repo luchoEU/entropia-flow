@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 4.9.0 | **Last modified:** 2026-11-08
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.0.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -24,10 +24,11 @@ The client is a local development build for the current Mac. Public distribution
 
 ## Runtime location and data migration
 
-- Store the Mac development runtime, generated window app bundles, shared storage, and relay state under `~/Library/Application Support/Entropia Flow Mac Dev` by default. Editor and overlay apps have independent identities for inspection. Paths containing spaces are supported.
-- Routine macOS development and isolated test apps use runtime resources, helper scripts, and working directories outside protected folders, without symlinks into the project's Documents checkout. An explicitly selected game log or other user-selected protected file can still require macOS permission. Validate that ordinary client and test startup do not prompt for Documents access.
+- Store shared client storage in `~/Documents/Entropia Flow/storage` and readable diagnostics in `~/Documents/Entropia Flow/diagnostics`. All client windows share the same storage and diagnostics. Keep runtime resources, generated window app bundles, and relay state under `~/Library/Application Support/Entropia Flow Mac Dev`. Editor and overlay apps have independent identities for inspection. Paths containing spaces are supported.
+- Migrate existing client storage and diagnostics to these directories without losing or overwriting user data. Do not migrate while an old client can write to the source. Preserve the source until migration is verified, detect destination conflicts, and report failures without switching to incomplete data. Later launches use the migrated data and do not repeat the migration.
+- Runtime resources, helper scripts, and working directories remain outside the project's Documents checkout. Access to the requested Documents storage, diagnostics, and user-selected game logs may require macOS permission; report access failures and allow retry.
 - If legacy `.mac-dev` storage or relay state exists, migrate it once without deleting the original or overwriting destination data. Prevent migration while the legacy client is writing data; report conflicts or failures and leave the data recoverable. Later builds retain destination data and do not reimport legacy copies. Session data is excluded from logs and the Windows client.
-- Verify a migrated client can access its existing settings and layouts, launch and capture separate editor and overlay windows, and restart without a Documents permission prompt for ordinary client operation. Access to a user-selected game log or other protected location may still require macOS permission. Cover location selection, migration, conflict handling, and repeated builds with automated tests.
+- Verify a migrated client can access its existing settings, layouts, conversation histories, and diagnostics; launch and capture separate editor and overlay windows; and restart using the new paths. Cover migration, conflict and permission failures, concurrent old clients, and repeated builds with automated tests.
 
 ## Acceptance and validation
 

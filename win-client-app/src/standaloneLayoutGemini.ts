@@ -15,21 +15,28 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
             .map(message => ({ role: message.role === 'user' ? 'user' : 'model', parts: [{ text: message.text }] }));
         const requestId = crypto.randomUUID();
         const snapshot = { layoutId, model, time: Date.now(), status: 'pending', system, history, input };
-        await writeDebug(layoutId, 'editing', requestId, snapshot, apiKey).catch(() => {});
-        let raw: string;
+        const record = async (value: unknown) => {
+            try { await writeDebug(layoutId, 'editing', requestId, value, apiKey); }
+            catch { console.error('Could not save layout editing diagnostics.'); }
+        };
+        await record({ ...snapshot, stage: 'request' });
+        let stage = 'request';
         try {
-            raw = await callGemini(apiKey, system, history, input, model, signal);
-            await writeDebug(layoutId, 'editing', requestId, { ...snapshot, status: 'completed' }, apiKey).catch(() => {});
+            const raw = await callGemini(apiKey, system, history, input, model, signal);
+            stage = 'response parsing';
+            const match = raw.match(/\{[\s\S]*\}/);
+            if (!match) throw new Error('Model did not return a JSON object');
+            const result = JSON.parse(match[0]) as AgentResult;
+            stage = 'response validation';
+            if (!result || typeof result.explanation !== 'string' || (result.action !== undefined && result.action !== 'undo' && result.action !== 'redo') || (result.action && result.changes)) throw new Error('Invalid agent response');
+            if (result.changes !== undefined && (!result.changes || typeof result.changes !== 'object' || Array.isArray(result.changes))) throw new Error('Invalid layout changes');
+            await record({ ...snapshot, stage, status: 'completed' });
+            return result;
         } catch (error) {
-            await writeDebug(layoutId, 'editing', requestId, { ...snapshot, status: signal.aborted ? 'interrupted' : 'failed' }, apiKey).catch(() => {});
+            const failure = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown };
+            await record({ ...snapshot, stage: signal.aborted ? 'interruption' : stage, status: signal.aborted ? 'interrupted' : 'failed', error: { name: typeof failure?.name === 'string' ? failure.name : 'Error', message: typeof failure?.message === 'string' ? failure.message : String(error), code: failure?.code, status: failure?.status } });
             throw error;
         }
-        const match = raw.match(/\{[\s\S]*\}/);
-        if (!match) throw new Error('Model did not return a JSON object');
-        const result = JSON.parse(match[0]) as AgentResult;
-        if (!result || typeof result.explanation !== 'string' || (result.action !== undefined && result.action !== 'undo' && result.action !== 'redo') || (result.action && result.changes)) throw new Error('Invalid agent response');
-        if (result.changes !== undefined && (!result.changes || typeof result.changes !== 'object' || Array.isArray(result.changes))) throw new Error('Invalid layout changes');
-        return result;
     };
 }
 

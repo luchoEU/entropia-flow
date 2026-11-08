@@ -565,6 +565,18 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); }
                         break;
                     }
+                    case 'conversation-target-request': {
+                        const { requestId, overlayId, layoutId, target, allowReadonly } = message.payload ?? {};
+                        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        const resultKey = `ct-r-${requestId.replace(/-/g, '')}`;
+                        try {
+                            await standaloneOverlayCommands.run('change-state', async () => {
+                                if (operatingMode !== 'standalone' || !standaloneStream || !await standaloneStream.command('select-conversation-target', { overlayId, layoutId, target, allowReadonly })) throw new Error('Conversation selection is unavailable.');
+                            });
+                            await Neutralino.storage.setData(resultKey, JSON.stringify({ ok: true }));
+                        } catch (error) { await Neutralino.storage.setData(resultKey, JSON.stringify({ error: error instanceof Error ? error.message : 'Could not save the selection.' })); }
+                        break;
+                    }
                     case 'overlay-geometry-request': {
                         const { requestId, action, layoutId, pid, chooserPosition, geometry, overlayId } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;

@@ -1,4 +1,6 @@
 import { historyIntent } from './conversationalHistory';
+import { writeDebug } from './layoutDebug';
+import { readClientSettings } from './clientSettings';
 import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import type { StandaloneStreamStorage } from './standaloneStreamStorage';
 
@@ -52,6 +54,7 @@ class StandaloneLayoutAgent {
         this.status('updating');
         const current = () => generation === this.generation && !abort.signal.aborted;
 
+        let stage = 'conversation persistence';
         try {
             const conversation = await this.serialize(async () => {
                 const messages = await this.storage.loadLayoutConversation(this.id);
@@ -61,14 +64,18 @@ class StandaloneLayoutAgent {
                 return messages;
             });
             if (!current()) return;
+            stage = 'layout loading';
             const layout = (await this.storage.loadStream()).layouts[this.id];
             if (!layout || layout.readonly) throw new Error('Layout is missing or read-only');
             const intent = historyIntent(input);
+            stage = 'request';
             const result: AgentResult = intent ? { action: intent, explanation: intent === 'undo' ? 'Undone.' : 'Redone.' } : await this.generate(layout, conversation, input, abort.signal, this.id);
             if (!current()) return;
             if (typeof result.explanation !== 'string' || (result.action && result.changes)) throw new Error('Invalid agent response');
+            stage = 'layout validation';
             if (result.changes) await this.validate(this.id, { ...layout, ...result.changes });
             if (!current()) return;
+            stage = 'layout persistence';
             await this.serialize(async () => {
                 if (!current()) return;
                 if (result.action === 'undo') await this.storage.undoLayout(this.id, current);
@@ -84,7 +91,16 @@ class StandaloneLayoutAgent {
             if (current()) this.status('ready');
             return current() ? result : undefined;
         } catch (error) {
-            if (current()) this.status('error', error instanceof Error ? error.message : String(error));
+            if (current()) {
+                const message = error instanceof Error ? error.message : String(error);
+                let diagnosticFailed = false;
+                try {
+                    const settings = await readClientSettings();
+                    const failure = error as { code?: unknown; status?: unknown };
+                    await writeDebug(this.id, 'activity', crypto.randomUUID(), { time: Date.now(), source: 'agent', model: settings.geminiModel, stage, status: 'failed', error: { name: error instanceof Error ? error.name : 'Error', message, code: failure?.code, status: failure?.status } }, settings.geminiApiKey ?? '');
+                } catch { diagnosticFailed = true; console.error('Could not save layout failure diagnostics.'); }
+                if (current()) this.status('error', diagnosticFailed ? `${message} (Could not save diagnostics.)` : message);
+            }
         } finally {
             if (current()) this.current = undefined;
         }

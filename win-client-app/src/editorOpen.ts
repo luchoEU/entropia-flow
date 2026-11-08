@@ -10,17 +10,17 @@ import { CONVERSATION_LAYOUT_ID } from './conversationLayout';
 const DEFINITION_LAYOUT_ID = 'entropiaflow.layout-definition';
 
 /** Initial state for an independent overlay inspecting a particular definition. */
-function definitionWindowData(id: string, requestId?: string, originPid?: number, originOverlayId?: string) {
+function definitionWindowData(id: string, requestId?: string, originPid?: number, originOverlayId?: string, viewId = DEFINITION_LAYOUT_ID) {
     return {
-        layoutId: DEFINITION_LAYOUT_ID, minimized: false, time: Date.now(), x: 100, y: 100, width: 800, height: 650,
+        layoutId: viewId, minimized: false, time: Date.now(), x: 100, y: 100, width: 800, height: 650,
         initialState: { layoutSnapshotIds: id, ...(originOverlayId ? { layoutSnapshotKey: `overlay:${originOverlayId}` } : {}) },
         ...(requestId ? { openRequest: requestId } : {}),
         ...(Number.isSafeInteger(originPid) && originPid! > 0 ? { originPid } : {}),
     };
 }
 
-function conversationWindowData(id: string, requestId?: string, originPid?: number) {
-    return { ...definitionWindowData(id, requestId, originPid), layoutId: CONVERSATION_LAYOUT_ID, width: 480, height: 650, initialState: { conversationTarget: id } };
+function conversationWindowData(id: string, requestId?: string, originPid?: number, viewId = CONVERSATION_LAYOUT_ID) {
+    return { ...definitionWindowData(id, requestId, originPid), layoutId: viewId, width: 480, height: 650, initialState: { conversationTarget: id } };
 }
 
 function layoutEditorUrl(id: string, requestId?: string, originPid?: number, mode?: 'chat'): string {
@@ -28,6 +28,18 @@ function layoutEditorUrl(id: string, requestId?: string, originPid?: number, mod
 }
 
 function editorOpenResultKey(requestId: string): string { return `eor-${requestId}`; }
+
+/** Confirm only the requested chat after both persistence and view initialization. */
+class ConversationOpenHandshake {
+    private persisted = false;
+    private visible = false;
+    private finished = false;
+    constructor(private readonly target: string, private readonly complete: (error?: string) => void) {}
+    saved(): void { if (this.finished) return; this.persisted = true; this.finishIfReady(); }
+    ready(id: string): void { if (this.finished || id !== this.target) return; this.visible = true; this.finishIfReady(); }
+    fail(error: string): void { if (this.finished) return; this.finished = true; this.complete(error); }
+    private finishIfReady(): void { if (this.persisted && this.visible && !this.finished) { this.finished = true; this.complete(); } }
+}
 
 /** Wait for the editor itself to report readiness; queueing a launch is not success. */
 async function requestEditorOpen(id: string, requestId: string, api: EditorOpenApi, timeoutMs = 15000, timeoutMessage = 'The layout editor did not open in time'): Promise<void> {
@@ -61,4 +73,4 @@ async function openEditorForSelection(id: string, handlers: {
     catch (error) { if (handlers.isCurrent()) handlers.error(error); }
 }
 
-export { DEFINITION_LAYOUT_ID, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };
+export { ConversationOpenHandshake, DEFINITION_LAYOUT_ID, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };

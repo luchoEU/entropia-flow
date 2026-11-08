@@ -16,6 +16,16 @@ export function resolveChooserLayout(id: string | undefined, layouts: Record<str
     return layouts[id]?.builtinDataSources?.includes('layoutChooser') ? { id, unavailable: false } : { id: MENU_LAYOUT_ID, unavailable: true };
 }
 
+/** A layout retains its role when cloned or transferred with its template. */
+export function customizationLayoutChoices(layouts: Record<string, { name?: string; author?: string; htmlTemplate?: string }>, selected: string, kind: 'chat' | 'definition') {
+    const fallback = kind === 'chat' ? 'entropiaflow.layout-conversation' : 'entropiaflow.layout-definition';
+    const compatible = (html: string) => kind === 'chat' ? html.includes('data-layout-conversation') : html.includes('data-state-key="definitionChoosing"');
+    const options = Object.entries(layouts).filter(([, layout]) => compatible(layout.htmlTemplate ?? ''))
+        .map(([id, layout]) => ({ id, label: `${layout.name || id} - ${layout.author?.trim() || 'Unknown author'}` }));
+    const found = !!selected && options.some(option => option.id === selected);
+    return { options, selected: found ? selected : options.some(option => option.id === fallback) ? fallback : '', unavailable: !!selected && !found };
+}
+
 /** A chooser remains fresh until an ordinary layout is selected. */
 export function shouldPrepareChooserSelection(fresh: boolean, layoutId: string, isChooser: boolean): boolean {
     return fresh && !layoutId.startsWith(PREFIX_LAYOUT_ID) && !isChooser;

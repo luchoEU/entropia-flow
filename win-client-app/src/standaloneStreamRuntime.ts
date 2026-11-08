@@ -49,6 +49,7 @@ interface StreamPublisher {
     initializeOverlay?(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void>;
     rememberOverlay?(id: string, definitionId: string, snapshotId: string): Promise<void>;
     unregisterOverlay?(id: string): void;
+    confirmOverlayState?(id: string, definitionId: string, key: string, value: unknown): Promise<void>;
     changeOverlayState?(id: string, key: string, value: unknown, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming, localOnly?: boolean): Promise<void>;
     setOverlaySaveFailure?(handler: (error: unknown) => void): void;
     flushOverlayWrites?(): Promise<void>;
@@ -257,6 +258,17 @@ class StandaloneStreamRuntime {
                 else throw new Error('Invalid Hunter item action');
                 break;
             case 'refined-markup': await this.api.saveRefinedMarkup(payload.name, payload.value, payload.unit); await this.publisher.refreshItems(); break;
+            case 'select-conversation-target': {
+                const { overlayId, layoutId, target, allowReadonly } = payload ?? {};
+                if (typeof overlayId !== 'string' || !overlayId || typeof layoutId !== 'string' || !layoutId || typeof target !== 'string') throw new Error('Invalid conversation selection.');
+                if (target) {
+                    const layout = (await this.api.loadStream()).layouts[target];
+                    if (!layout || (layout.readonly && allowReadonly !== true)) throw new Error('The selected layout is unavailable or read-only.');
+                }
+                if (!this.publisher.confirmOverlayState) throw new Error('Confirmed overlay state is unavailable.');
+                await this.publisher.confirmOverlayState(overlayId, layoutId, 'conversationTarget', target);
+                break;
+            }
             case 'change-state':
                 if (typeof payload?.layoutId !== 'string') throw new Error('Layout is unavailable');
                 if (typeof payload.overlayId === 'string') {

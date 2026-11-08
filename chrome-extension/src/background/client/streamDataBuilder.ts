@@ -347,6 +347,18 @@ class StreamDataBuilder {
         return Promise.resolve();
     }
 
+    /** Persist state only if the same overlay still shows the expected definition. */
+    public confirmOverlayState(id: string, definitionId: string, key: string, value: unknown): Promise<void> {
+        return this.mutateOverlay(async () => {
+            const current = this._overlayInstances[id];
+            if (!this._activeOverlays.has(id) || !current || current.definitionId !== definitionId || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable or has changed layouts');
+            const next = { ...current, state: { ...current.state, [key]: value } };
+            await this.apiStorage.saveOverlay(id, next);
+            this._overlayInstances[id] = next;
+            this._isDirty = true;
+        });
+    }
+
     public async changeState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string, localOnly = false) {
         const layouts = this._builderState.layouts
         if (!layouts) return

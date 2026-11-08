@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { publishExecutable } = require('./mac-executable');
-const { runtimePath, migrateRuntime, macRuntimeConfig } = require('./mac-runtime');
+const { runtimePath, migrateRuntime, migrateDocumentsStorage, macRuntimeConfig } = require('./mac-runtime');
 const os = require('node:os');
 
 if (process.platform !== 'darwin') throw new Error('The Mac development client must be built on macOS');
@@ -19,6 +19,7 @@ const run = (command, args, cwd, env = process.env) => {
 
 try {
     migrateRuntime(legacy, output);
+    migrateDocumentsStorage(os.homedir(), output);
     const loginBundle = path.join(output, 'relay', 'login', 'AccountLogin.app', 'Contents');
     fs.mkdirSync(path.join(loginBundle, 'MacOS'), { recursive: true });
     fs.mkdirSync(path.join(output, 'bin'), { recursive: true });

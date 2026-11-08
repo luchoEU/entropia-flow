@@ -1,7 +1,56 @@
 import { describe, expect, it } from 'bun:test';
-import { DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { ConversationOpenHandshake, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
 
 describe('opening a layout overview from management', () => {
+    it('reproduces the old readiness gate timing out when the target is absent from a stream snapshot', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const initialState = { conversationTarget: 'target' };
+        const snapshot: Record<string, string> = { __definitionId: 'entropiaflow.layout-conversation' };
+        const chatIsVisibleAndReady = true;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const oldGateAcknowledges = chatIsVisibleAndReady && Object.entries(initialState).every(([key, value]) => snapshot[key] === value);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(oldGateAcknowledges).toBe(false);
+    });
+    it('acknowledges chat only after the requested target loads and its initial state is saved', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const results: string[] = [];
+        const handshake = new ConversationOpenHandshake('target', error => results.push(error ?? 'ready'));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        handshake.ready('other'); handshake.ready('target');
+        const beforeSave = [...results];
+        handshake.saved(); handshake.ready('target');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeSave).toEqual([]);
+        expect(results).toEqual(['ready']);
+    });
+    it('reports initialization failure without later claiming readiness', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const results: string[] = [];
+        const handshake = new ConversationOpenHandshake('target', error => results.push(error ?? 'ready'));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        handshake.fail('Save failed'); handshake.ready('target'); handshake.saved();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results).toEqual(['Save failed']);
+    });
     it('opens the Definition layout in an independent overlay with its target and origin', () => {
         // ============================================================================
         // ARRANGE

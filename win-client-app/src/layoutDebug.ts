@@ -14,39 +14,107 @@ async function key(id: string, category: string, item: string): Promise<string> 
 function sanitize(value: unknown, secret = ''): string {
     let text = JSON.stringify(value, null, 2) ?? '';
     if (secret) text = text.split(secret).join('[redacted]');
-    return text.replace(/AIza[0-9A-Za-z_-]{30,}/g, '[redacted]');
+    text = text.replace(/AIza[0-9A-Za-z_-]{30,}/g, '[redacted]')
+        .replace(/([?&](?:key|api_key|token)=)[^&\s"\\]+/gi, '$1[redacted]')
+        .replace(/Bearer\s+[^\s"\\]+/gi, 'Bearer [redacted]');
+    return text.length > 200000 ? JSON.stringify({ truncated: true, preview: text.slice(0, 200000) }) : text;
 }
+async function diagnosticDirectory(): Promise<string | undefined> {
+    if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return undefined;
+    return `${(await Neutralino.os.getPath('documents')).replace(/\/$/, '')}/Entropia Flow/diagnostics`;
+}
+async function diagnosticKeys(base: string): Promise<string[]> {
+    const directory = await diagnosticDirectory();
+    if (!directory) {
+        try { return (await Neutralino.storage.getKeys()).filter(name => name.startsWith(base)); }
+        catch (error) { if ((error as { code?: string })?.code === 'NE_ST_NOSTDIR') return []; throw error; }
+    }
+    const entries = await Neutralino.filesystem.readDirectory(directory);
+    return entries.filter(entry => entry.type === 'FILE' && entry.entry.startsWith(base) && entry.entry.endsWith('.json')).map(entry => entry.entry.slice(0, -5));
+}
+async function readDiagnostic(name: string): Promise<string> {
+    const directory = await diagnosticDirectory();
+    return directory ? Neutralino.filesystem.readFile(`${directory}/${name}.json`) : Neutralino.storage.getData(name);
+}
+async function removeDiagnostic(name: string): Promise<void> {
+    const directory = await diagnosticDirectory();
+    if (directory) await Neutralino.filesystem.remove(`${directory}/${name}.json`);
+    else await Neutralino.storage.setData(name, null!);
+}
+let diagnosticFailureReported = false;
 async function writeDebug(id: string, category: string, item: string, value: unknown, secret = ''): Promise<void> {
-    await Neutralino.storage.setData(await key(id, category, item), sanitize(value, secret));
+    try {
+        const name = await key(id, category, item);
+        const directory = await diagnosticDirectory();
+        const sanitized = sanitize(value, secret);
+        if (!directory) await Neutralino.storage.setData(name, sanitized);
+        else {
+            await Neutralino.filesystem.writeFile(`${directory}/${name}.json`, sanitized);
+            const names = await diagnosticKeys(await prefix(id));
+            if (names.length > 100) {
+                const stats = await Promise.all(names.map(async item => ({ item, modified: (await Neutralino.filesystem.getStats(`${directory}/${item}.json`)).modifiedAt })));
+                stats.sort((a, b) => b.modified - a.modified);
+                await Promise.all(stats.slice(100).filter(entry => entry.item !== name).map(entry => removeDiagnostic(entry.item)));
+            }
+        }
+        diagnosticFailureReported = false;
+    } catch (error) {
+        if (!diagnosticFailureReported) {
+            diagnosticFailureReported = true;
+            console.error('Could not save layout diagnostics.');
+            if (typeof Neutralino !== 'undefined') void Neutralino.os?.showNotification?.('Diagnostics unavailable', 'Could not save layout diagnostics. Check access to the diagnostics folder.').catch(() => {});
+        }
+        throw error;
+    }
 }
+
 async function readDebug(id: string): Promise<{ category: string; item: string; value: any }[]> {
     const base = await prefix(id);
-    const keys = (await Neutralino.storage.getKeys()).filter(name => name.startsWith(base));
+    const keys = await diagnosticKeys(base);
     const values = await Promise.all(keys.map(async name => {
         const suffix = name.slice(base.length); const split = suffix.indexOf('_');
-        try { return { category: categoryNames[suffix.slice(0, split)], item: suffix.slice(split + 1), value: JSON.parse(await Neutralino.storage.getData(name)) }; }
+        try { return { category: categoryNames[suffix.slice(0, split)], item: suffix.slice(split + 1), value: JSON.parse(await readDiagnostic(name)) }; }
         catch { return undefined; }
     }));
     return values.filter((entry): entry is { category: string; item: string; value: any } => !!entry && !!entry.category);
 }
 async function clearDebug(id: string): Promise<void> {
-    const base = await prefix(id);
-    const keys = (await Neutralino.storage.getKeys()).filter(name => name.startsWith(base));
-    await Promise.all(keys.map(name => Neutralino.storage.setData(name, null!)));
+    await Promise.all((await diagnosticKeys(await prefix(id))).map(removeDiagnostic));
 }
 async function clearConversationDebug(id: string): Promise<void> {
     const base = await prefix(id);
-    const keys = (await Neutralino.storage.getKeys()).filter(name => name.startsWith(`${base}e_`) || name.startsWith(`${base}a_`));
-    await Promise.all(keys.map(name => Neutralino.storage.setData(name, null!)));
+    const keys = (await diagnosticKeys(base)).filter(name => name.startsWith(`${base}e_`) || name.startsWith(`${base}a_`));
+    await Promise.all(keys.map(removeDiagnostic));
 }
 async function clearVoiceDebug(id: string, sessionId: string): Promise<void> {
-    const base = await prefix(id);
-    const keys = (await Neutralino.storage.getKeys()).filter(name => name.startsWith(base));
+    const keys = await diagnosticKeys(await prefix(id));
     await Promise.all(keys.map(async name => {
-        try {
-            const value = JSON.parse(await Neutralino.storage.getData(name));
-            if (value?.sessionId === sessionId) await Neutralino.storage.setData(name, null!);
-        } catch { /* Missing records have already been removed. */ }
+        try { const value = JSON.parse(await readDiagnostic(name)); if (value?.sessionId === sessionId) await removeDiagnostic(name); }
+        catch (error) { if (!(error instanceof SyntaxError) && !['NE_FS_NOPAT', 'NE_ST_NOSTKEX', 'ENOENT'].includes((error as { code?: string })?.code ?? '')) throw error; }
     }));
 }
-export { writeDebug, readDebug, clearDebug, clearConversationDebug, clearVoiceDebug, sanitize, prefix as layoutDebugPrefix };
+/** Reset transactions use the same physical store as layout diagnostics. */
+function validateDiagnosticName(name: string): void {
+    if (!/^ld_[a-f0-9]{20}_[evau]_[a-f0-9]{20}$/.test(name)) throw new Error('Invalid diagnostic name.');
+}
+const diagnosticStore = {
+    keys: () => diagnosticKeys('ld_'),
+    get: async (name: string): Promise<string | undefined> => {
+        validateDiagnosticName(name);
+        try { return await readDiagnostic(name); }
+        catch (error) { if (['NE_FS_NOPAT', 'NE_ST_NOSTKEX', 'ENOENT'].includes((error as { code?: string })?.code ?? '')) return undefined; throw error; }
+    },
+    set: async (name: string, value: unknown): Promise<void> => {
+        validateDiagnosticName(name);
+        const directory = await diagnosticDirectory();
+        if (typeof value !== 'string') throw new Error('Invalid diagnostic backup.');
+        if (directory) await Neutralino.filesystem.writeFile(`${directory}/${name}.json`, value);
+        else await Neutralino.storage.setData(name, value);
+    },
+    remove: async (name: string): Promise<void> => {
+        validateDiagnosticName(name);
+        try { await removeDiagnostic(name); }
+        catch (error) { if (!['NE_FS_NOPAT', 'NE_ST_NOSTKEX', 'ENOENT'].includes((error as { code?: string })?.code ?? '')) throw error; }
+    },
+};
+export { diagnosticStore, writeDebug, readDebug, clearDebug, clearConversationDebug, clearVoiceDebug, sanitize, prefix as layoutDebugPrefix };

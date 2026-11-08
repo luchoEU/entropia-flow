@@ -216,6 +216,10 @@ class StandaloneStream {
         await this.builder.changeOverlayState(id, key, value, timing, true, localOnly)
     }
 
+    async confirmOverlayState(id: string, definitionId: string, key: string, value: unknown): Promise<void> {
+        await this.builder.confirmOverlayState(id, definitionId, key, value)
+    }
+
     setOverlaySaveFailure(handler: (error: unknown) => void): void { this.builder.overlaySaveFailure = handler }
     async flushOverlayWrites(): Promise<void> { await this.builder.flushOverlayWrites() }
 

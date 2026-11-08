@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { sanitize, writeDebug, readDebug, clearDebug, clearVoiceDebug, clearConversationDebug } from './layoutDebug';
+import { diagnosticStore, sanitize, writeDebug, readDebug, clearDebug, clearVoiceDebug, clearConversationDebug } from './layoutDebug';
 
 describe('layout diagnostics', () => {
     it('shares UUID-based layout and session records using valid Neutralino keys', async () => {
@@ -41,6 +41,41 @@ describe('layout diagnostics', () => {
         } finally { (globalThis as any).Neutralino = original; }
     });
 
+    it('stores Mac diagnostics separately and clears the requested conversation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = (globalThis as any).Neutralino, os = (globalThis as any).NL_OS;
+        const files = new Map<string, string>();
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).Neutralino = { os: { getPath: async () => '/Users/test/Documents' }, filesystem: {
+            writeFile: async (path: string, value: string) => { files.set(path, value); },
+            readFile: async (path: string) => files.get(path),
+            readDirectory: async () => [...files.keys()].map(path => ({ entry: path.split('/').pop(), path, type: 'FILE' })),
+            remove: async (path: string) => { files.delete(path); },
+        } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await writeDebug('layout', 'editing', 'request', { status: 'failed', error: 'private-key' }, 'private-key');
+            const saved = await readDebug('layout');
+            const paths = [...files.keys()];
+            const keys = await diagnosticStore.keys();
+            const backup = await diagnosticStore.get(keys[0]);
+            await clearConversationDebug('layout');
+            await diagnosticStore.set(keys[0], backup);
+            await diagnosticStore.remove(keys[0]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(paths[0]).toContain('/Documents/Entropia Flow/diagnostics/');
+            expect(saved[0].value.error).toBe('[redacted]');
+            expect(backup).toContain('[redacted]');
+            await expect(diagnosticStore.get('../outside')).rejects.toThrow('Invalid diagnostic name');
+            expect(files.size).toBe(0);
+        } finally { (globalThis as any).Neutralino = original; (globalThis as any).NL_OS = os; }
+    });
     it('redacts credentials and clears only the selected layout', async () => {
         // ============================================================================
         // ARRANGE
@@ -66,6 +101,8 @@ describe('layout diagnostics', () => {
             expect(await readDebug('one')).toEqual([]);
             expect((await readDebug('two')).length).toBe(1);
             expect(sanitize('AIza' + 'a'.repeat(35))).not.toContain('AIza');
+            expect(sanitize('https://example.invalid/?key=hidden&x=1 Bearer hidden')).not.toContain('hidden');
+            expect(JSON.parse(sanitize('x'.repeat(210000))).truncated).toBe(true);
         } finally { (globalThis as any).Neutralino = original; }
     });
 });

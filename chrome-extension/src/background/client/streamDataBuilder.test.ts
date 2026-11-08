@@ -145,6 +145,36 @@ test('correlates publication only when the requested editor is in the calculated
     expect(sent).toEqual([undefined, timing])
 })
 
+test('confirms overlay selection only after persistence and rejects a changed overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { conversation: { name: 'Conversation' }, other: { name: 'Other' } }, modules: [] } as any)
+    const saved = new Map<string, any>()
+    let fail = false
+    ;(api as any).loadOverlay = async (id: string) => saved.get(id)
+    ;(api as any).saveOverlay = async (id: string, value: any) => { if (fail) throw new Error('Disk full'); saved.set(id, value) }
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    await builder.registerOverlay('one', 'conversation')
+    await builder.registerOverlay('two', 'conversation')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.confirmOverlayState('one', 'conversation', 'conversationTarget', 'a')
+    fail = true
+    await expect(builder.confirmOverlayState('one', 'conversation', 'conversationTarget', 'b')).rejects.toThrow('Disk full')
+    fail = false
+    await builder.registerOverlay('one', 'other')
+    await expect(builder.confirmOverlayState('one', 'conversation', 'conversationTarget', 'b')).rejects.toThrow('changed layouts')
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(saved.get('one').state.conversationTarget).toBe('a')
+    expect(saved.get('two').state.conversationTarget).toBeUndefined()
+})
+
 describe('remembered overlay instances', () => {
     test('copies active state independently and restores the last closed copy', async () => {
         // ============================================================================

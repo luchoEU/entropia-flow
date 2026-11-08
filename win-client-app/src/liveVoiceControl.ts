@@ -34,6 +34,9 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
         if (starting) return;
         if (active) { stop(); status.textContent = 'Voice stopped. Starting voice sends microphone audio and this conversation to Google.'; return; }
         const current = ++generation;
+        const startingId = id();
+        let diagnosticSecret = '';
+        let diagnosticModel = '';
         starting = true; button.disabled = true;
         // WebKit requires playback to be unlocked while the click is still active.
         let audioReady: Promise<void> | undefined;
@@ -46,6 +49,8 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
         } catch { /* The session reports audio setup errors after checking settings. */ }
         void (async () => {
             const settings = await readClientSettings();
+            diagnosticSecret = settings.geminiApiKey ?? '';
+            diagnosticModel = settings.geminiVoiceModel ?? 'gemini-3.8-live';
             if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in Settings before starting voice.');
             const messages = await history();
             const layoutContext = await layout?.();
@@ -68,11 +73,25 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
                 debug: (category, item, value) => debug(category, item, value), sessionId,
                 kind: kind === 'layout' ? 'layout' : 'design system', apiKey: settings.geminiApiKey, model: settings.geminiVoiceModel, history: messages,
                 record: message => localBridge.record(message), edit: instruction => localBridge.edit(instruction), question: question => localBridge.question(question), cancelEdit: () => localBridge.cancel(),
-                status: message => { if (current !== generation) return; debug('voice', sessionId, { ...sessionSnapshot, status: message }); status.textContent = message; if (!message.startsWith('Voice active') && !message.startsWith('Connecting')) stop(); },
+                status: message => {
+                    if (current !== generation) return;
+                    debug('voice', sessionId, { ...sessionSnapshot, status: message });
+                    status.textContent = message;
+                    if (!message.startsWith('Voice active') && !message.startsWith('Connecting')) {
+                        if (kind === 'layout') debugQueue = debugQueue.then(() => writeDebug(id(), 'activity', `voice-failure-${sessionId}`, { time: Date.now(), source: 'voice', model, stage: 'voice session', status: 'failed', error: message }, settings.geminiApiKey)).catch(() => {});
+                        stop();
+                    }
+                },
             });
             button.textContent = 'Stop voice'; button.setAttribute('aria-pressed', 'true'); starting = false; button.disabled = false;
             await session.start();
-        })().catch(error => { if (current === generation) { stop(); status.textContent = error instanceof Error ? error.message : 'Could not start voice.'; } }).finally(() => { if (current === generation) { starting = false; button.disabled = false; } });
+        })().catch(error => {
+            if (current === generation) {
+                const message = error instanceof Error ? error.message : 'Could not start voice.';
+                if (kind === 'layout') void writeDebug(startingId, 'activity', crypto.randomUUID(), { time: Date.now(), source: 'voice', model: diagnosticModel, stage: 'voice setup', status: 'failed', error: message }, diagnosticSecret).catch(() => {});
+                stop(); status.textContent = message;
+            }
+        }).finally(() => { if (current === generation) { starting = false; button.disabled = false; } });
     });
     return stop;
 }

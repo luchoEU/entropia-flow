@@ -40,7 +40,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/variables-layout.md](spec/variables-layout.md) | Variables layout filtering and cloning |
 | [spec/refined-layout.md](spec/refined-layout.md) | Refined calculator editing and refresh behavior |
 | [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Layout Definition built-in layout behavior |
-| [spec/layout-conversation-layout.md](spec/layout-conversation-layout.md) | Layout conversation built-in layout behavior |
+| [spec/layout-conversation-layout.md](spec/layout-conversation-layout.md) | Customization chat built-in layout behavior |
 | [spec/backgrounds-layout.md](spec/backgrounds-layout.md) | Backgrounds built-in layout behavior |
 | [chrome-extension/src/stream/backgroundsLayout.ts](chrome-extension/src/stream/backgroundsLayout.ts) | Built-in Backgrounds layout definition |
 | [chrome-extension/src/stream/background.test.ts](chrome-extension/src/stream/background.test.ts) | Overlay and nested background preview rendering coverage |
@@ -309,10 +309,13 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/layoutWindowChrome.ts](win-client-app/src/layoutWindowChrome.ts) | Borderless layout-style window controls and sizing |
 | [win-client-app/src/layoutWindowChrome.test.ts](win-client-app/src/layoutWindowChrome.test.ts) | Layout-style window control accessibility coverage |
 | [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Legacy standalone overview and conversation windows |
-| [win-client-app/src/conversationLayout.ts](win-client-app/src/conversationLayout.ts) | Built-in layout conversation template |
+| [win-client-app/src/conversationLayout.ts](win-client-app/src/conversationLayout.ts) | Built-in Customization chat template |
 | [win-client-app/src/conversationController.ts](win-client-app/src/conversationController.ts) | Overlay conversation and voice integration |
 | [win-client-app/src/conversationController.test.ts](win-client-app/src/conversationController.test.ts) | Conversation overlay and voice coverage |
 | [win-client-app/src/conversationRender.test.ts](win-client-app/src/conversationRender.test.ts) | Conversation overlay redraw coverage |
+| [win-client-app/src/customizationSettings.test.ts](win-client-app/src/customizationSettings.test.ts) | Customization layout settings and presentation coverage |
+| [win-client-app/src/receivedDamageCopy.ts](win-client-app/src/receivedDamageCopy.ts) | Targeted Received Damage copy edit |
+| [win-client-app/src/receivedDamageCopy.test.ts](win-client-app/src/receivedDamageCopy.test.ts) | Hit-count visibility during interval editing |
 | [win-client-app/src/definitionLayout.ts](win-client-app/src/definitionLayout.ts) | Bundled Definition layout JavaScript, HTML, and CSS |
 | [win-client-app/src/legacyDefinitionTemplate.json](win-client-app/src/legacyDefinitionTemplate.json) | Identifies unmodified legacy Definition copies for migration |
 | [win-client-app/src/definitionLayout.test.ts](win-client-app/src/definitionLayout.test.ts) | Definition layout rendering and independent state coverage |

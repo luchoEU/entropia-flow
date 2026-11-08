@@ -1,5 +1,5 @@
 # Layout Definition Layout Specification
-**Status:** Final contract for the layout definition layout. | **Version:** 1.0.0 | **Last modified:** 2026-11-05
+**Status:** Final contract for the layout definition layout. | **Version:** 1.0.1 | **Last modified:** 2026-11-08
 
 ## Contract
 
@@ -9,3 +9,4 @@
 ## Related specs
 
 - [Stream layouts](stream-layout.md)
+- [Standalone client](standalone-client.md#layouts-used-for-customization)

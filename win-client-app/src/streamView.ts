@@ -3,6 +3,7 @@ import { receiveUpdates, sendMessageToMain, setOverlayDirectChannel, flushWindow
 import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverlayChannel';
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
+import { editorOpenResultKey } from './editorOpen';
 import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, standaloneAccountChanged, updateLiveStatus } from "./render";
 import { respondToOverlaySave } from './overlayLifecycle';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
@@ -80,7 +81,10 @@ const initInterval = setInterval(async () => {
         if (d.length > 0) {
             const initData: WindowData = JSON.parse(d);
             try { await setInitData(initData); }
-            catch (error) { await Neutralino.os.showMessageBox('Could not open layout', String(error)); }
+            catch (error) {
+                if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })).catch(() => {});
+                await Neutralino.os.showMessageBox('Could not open layout', String(error));
+            }
         }
     } catch {} // wait until it is there
 }, 100);

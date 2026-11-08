@@ -164,7 +164,7 @@ class StandaloneStreamStorage {
             for (const [id, builtin] of Object.entries(defaults.layouts)) {
                 const saved = existing.layouts[id];
                 if (!saved?.readonly) continue;
-                existing.layouts[id] = { ...saved, resizeMode: builtin.resizeMode ?? saved.resizeMode, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
+                existing.layouts[id] = { ...saved, ...(id === CONVERSATION_LAYOUT_ID ? { name: builtin.name } : {}), resizeMode: builtin.resizeMode ?? saved.resizeMode, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources };
             }
             // Upgrade unmodified copies of earlier built-in Definition templates.

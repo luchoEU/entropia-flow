@@ -36,6 +36,36 @@ it('correlates state persistence and refresh to the initiating editor click', as
 });
 
 describe('standalone stream runtime', () => {
+    it('confirms an editable conversation target only after the overlay save succeeds', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const writes: unknown[][] = [];
+        const publisher = { confirmOverlayState: async (...args: unknown[]) => { writes.push(args); await gate; } };
+        const api = { loadStream: async () => ({ layouts: { editable: { name: 'Editable' }, locked: { name: 'Locked', readonly: true } } }) };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), api as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = publisher; (runtime as any).tick = async () => {};
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let completed = false;
+        const save = runtime.command('select-conversation-target', { overlayId: 'one', layoutId: 'conversation', target: 'editable' }).then(() => { completed = true; });
+        await Promise.resolve(); await Promise.resolve();
+        const beforeRelease = completed;
+        release(); await save;
+        const rejected = runtime.command('select-conversation-target', { overlayId: 'one', layoutId: 'conversation', target: 'locked' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRelease).toBe(false);
+        expect(completed).toBe(true);
+        expect(writes).toEqual([['one', 'conversation', 'conversationTarget', 'editable']]);
+        await expect(rejected).rejects.toThrow('read-only');
+        await runtime.command('select-conversation-target', { overlayId: 'one', layoutId: 'conversation', target: 'locked', allowReadonly: true });
+        expect(writes.at(-1)).toEqual(['one', 'conversation', 'conversationTarget', 'locked']);
+    });
     it('waits for pending overlay saves on normal stop', async () => {
         // ============================================================================
         // ARRANGE

@@ -5,15 +5,18 @@ type VoiceStop = ReturnType<typeof setupLiveVoice>;
 type Api = {
     storage(): Promise<StandaloneStreamStorage>;
     send(type: string, payload: Record<string, unknown>): Promise<void>;
-    select(id: string): void;
+    select(id: string): Promise<void> | void;
     openDefinition(id: string): Promise<void>;
     voice?: typeof setupLiveVoice;
+    ready?(id: string, error?: string): void;
 };
 
 /** Connect a normal overlay template to the local conversation and voice services. */
 export class ConversationController {
     private root?: HTMLElement;
     private target = '';
+    private pendingSelection?: { id: string; failed: boolean; acknowledged: boolean };
+    private selectionRevision = 0;
     private draft = '';
     private error = '';
     private voice?: VoiceStop;
@@ -23,11 +26,27 @@ export class ConversationController {
     private timer?: ReturnType<typeof setInterval>;
     private generation = 0;
     private refreshing = false;
+    private refreshAgain = false;
     private messagesKey = '';
     private messagesElement?: HTMLElement;
     constructor(private readonly api: Api) {}
 
+    setInitialTarget(id: string): void {
+        this.selectionRevision++;
+        this.pendingSelection = { id, failed: false, acknowledged: false };
+    }
+    confirmInitialTarget(id: string): boolean {
+        if (!this.pendingSelection || this.pendingSelection.id !== id || this.pendingSelection.failed) return false;
+        this.pendingSelection.acknowledged = true;
+        return true;
+    }
+
     mount(root: HTMLElement, target: string): void {
+        const pending = this.pendingSelection;
+        if (pending) {
+            if (!pending.failed && pending.acknowledged && pending.id === target) this.pendingSelection = undefined;
+            else target = pending.id;
+        }
         const targetChanged = target !== this.target;
         if (targetChanged) {
             this.stopVoice(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.generation++;
@@ -41,7 +60,23 @@ export class ConversationController {
         const input = form.querySelector<HTMLTextAreaElement>('textarea')!;
         input.value = this.draft;
         input.oninput = () => { this.draft = input.value; };
-        select.onchange = () => { this.api.select(select.value); this.mount(root, select.value); };
+        select.onchange = () => {
+            const id = select.value;
+            const revision = ++this.selectionRevision;
+            this.error = '';
+            const pending: { id: string; failed: boolean; acknowledged: boolean } = { id, failed: false, acknowledged: false };
+            this.pendingSelection = pending;
+            this.mount(root, id);
+            void Promise.resolve().then(() => this.api.select(id)).then(() => {
+                if (revision !== this.selectionRevision || this.pendingSelection !== pending) return;
+                pending.acknowledged = true;
+            }, error => {
+                if (revision !== this.selectionRevision || this.pendingSelection !== pending) return;
+                pending.failed = true;
+                this.error = `Could not save layout selection: ${error instanceof Error ? error.message : String(error)}. Choose the layout again to retry.`;
+                void this.refresh();
+            });
+        };
         definition.onclick = () => { void this.run(() => this.api.openDefinition(this.target)); };
         clear.onclick = () => { void this.run(() => this.api.send('clear-layout-conversation', { id: this.target })); };
         voice.onclick = () => { this.ensureVoice(); this.voiceButton?.click(); this.syncVoice(); };
@@ -82,7 +117,7 @@ export class ConversationController {
         const button = this.root?.querySelector<HTMLButtonElement>('[data-conversation-voice]');
         const status = this.root?.querySelector<HTMLElement>('[data-conversation-voice-status]');
         if (button) { button.textContent = this.voiceButton?.textContent ?? 'Start voice'; button.disabled = this.voiceButton?.disabled ?? false; button.setAttribute('aria-pressed', this.voiceButton?.getAttribute('aria-pressed') ?? 'false'); button.title = 'Voice sends microphone audio and this conversation to Google while active.'; }
-        if (status) status.textContent = this.voiceStatus?.textContent ?? 'Starting voice sends microphone audio and this conversation to Google.';
+        if (status) { const message = this.voiceStatus?.textContent ?? ''; status.textContent = message.startsWith('Voice stopped.') ? '' : message; }
     }
     private async run(action: () => Promise<void>): Promise<void> {
         this.error = '';
@@ -90,7 +125,8 @@ export class ConversationController {
         await this.refresh();
     }
     private async refresh(): Promise<void> {
-        if (this.refreshing || !this.root) return;
+        if (!this.root) return;
+        if (this.refreshing) { this.refreshAgain = true; return; }
         this.refreshing = true;
         const generation = this.generation, root = this.root, id = this.target;
         try {
@@ -98,7 +134,7 @@ export class ConversationController {
             const stream = await storage.loadStream();
             const layout = stream.layouts[id];
             const [messages, status] = layout ? await Promise.all([storage.loadLayoutConversation(id), storage.loadLayoutAgentStatus(id)]) : [[], undefined];
-            if (generation !== this.generation || root !== this.root) return;
+            if (generation !== this.generation || root !== this.root || !root.isConnected) return;
             const select = root.querySelector<HTMLSelectElement>('[data-conversation-target]')!;
             const options = Object.entries(stream.layouts).filter(([, item]) => !item.readonly).sort((a, b) => a[1].name.localeCompare(b[1].name));
             const key = JSON.stringify(options.map(([key, value]) => [key, value.name]));
@@ -107,7 +143,7 @@ export class ConversationController {
                 for (const [value, item] of options) { const option = root.ownerDocument.createElement('option'); option.value = value; option.textContent = item.name; select.append(option); }
                 select.dataset.options = key;
             }
-            select.value = layout && !layout.readonly ? id : '';
+            select.value = layout && !layout.readonly && !this.pendingSelection?.failed ? id : '';
             const editable = !!layout && !layout.readonly;
             root.querySelector<HTMLElement>('[data-conversation-readonly]')!.hidden = !layout?.readonly;
             root.querySelector<HTMLButtonElement>('[data-conversation-definition]')!.disabled = !layout;
@@ -126,9 +162,16 @@ export class ConversationController {
                 box.scrollTop = box.scrollHeight;
             }
             this.syncVoice();
-        } catch (error) { if (generation === this.generation && root === this.root) root.querySelector<HTMLElement>('[data-conversation-status]')!.textContent = `Could not load conversation: ${error instanceof Error ? error.message : String(error)}`; }
-        finally { this.refreshing = false; }
+            if (id) this.api.ready?.(id, layout ? undefined : 'This layout is no longer available.');
+        } catch (error) {
+            if (generation === this.generation && root === this.root && root.isConnected) {
+                const message = `Could not load conversation: ${error instanceof Error ? error.message : String(error)}`;
+                root.querySelector<HTMLElement>('[data-conversation-status]')!.textContent = message;
+                if (id) this.api.ready?.(id, message);
+            }
+        }
+        finally { this.refreshing = false; if (this.refreshAgain) { this.refreshAgain = false; void this.refresh(); } }
     }
     private stopVoice(): void { this.voice?.(); this.voice = undefined; this.observer?.disconnect(); this.observer = undefined; this.voiceButton = undefined; this.voiceStatus = undefined; }
-    dispose(): void { this.generation++; this.stopVoice(); if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.target = ''; this.draft = ''; this.messagesKey = ''; this.messagesElement = undefined; }
+    dispose(): void { this.generation++; this.selectionRevision++; this.pendingSelection = undefined; this.refreshAgain = false; this.stopVoice(); if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.target = ''; this.draft = ''; this.messagesKey = ''; this.messagesElement = undefined; }
 }

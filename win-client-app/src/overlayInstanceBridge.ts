@@ -56,6 +56,10 @@ export function requestOverlayGeometry<T>(action: GeometryAction, payload: Geome
     return requestOverlayResult<T>('overlay-geometry-request', 'og-r', { action, ...payload }, transport());
 }
 
+export function requestConversationTarget(overlayId: string, layoutId: string, target: string, allowReadonly = false): Promise<void> {
+    return requestOverlayResult('conversation-target-request', 'ct-r', { overlayId, layoutId, target, allowReadonly }, transport());
+}
+
 export function requestRoleSwitch(role: string, pid: number): Promise<void> {
     return requestOverlayResult('overlay-role-request', 'or-r', { role, pid }, transport());
 }

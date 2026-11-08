@@ -6,6 +6,7 @@ import { initMacMenu } from './macMenu';
 import { reportMacStartupFailure } from './macStartup';
 import { StandaloneStorage } from './standaloneStorage';
 import { resetStandaloneDefinitions } from './resetStandaloneDefinitions';
+import { diagnosticStore } from './layoutDebug';
 
 Neutralino.init();
 if (NL_OS === 'Darwin') Neutralino.events.on('ready', () => {
@@ -18,18 +19,7 @@ async function start(): Promise<void> {
         getKeys: () => Neutralino.storage.getKeys(),
     };
     // No windows or stream readers may start until recovery and reset finish.
-    const reset = resetStandaloneDefinitions(new StandaloneStorage(native, 'stream'), {
-        keys: async () => {
-            try { return await native.getKeys(); }
-            catch (error) { if ((error as { code?: string })?.code === 'NE_ST_NOSTDIR') return []; throw error; }
-        },
-        get: async key => {
-            try { return await native.getData(key); }
-            catch (error) { if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return undefined; throw error; }
-        },
-        set: async (key, value) => { await native.setData(key, value as string); },
-        remove: async key => { await native.setData(key, null); },
-    });
+    const reset = resetStandaloneDefinitions(new StandaloneStorage(native, 'stream'), diagnosticStore);
     initMacMenu(true, Tray.canSignIn, reset);
     await reset;
     const startup = Socket.init();

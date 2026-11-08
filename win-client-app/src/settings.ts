@@ -1,3 +1,4 @@
+import { customizationLayoutChoices } from './menuLayout';
 import { initMacMenu } from './macMenu';
 import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
 import { applyAccountControls, refreshVisible } from "./accountControls";
@@ -10,10 +11,19 @@ import { formatSelectedLogPath, normalizeManifestUrl, readClientSettings, saveCl
 
 const chooserLayout = document.getElementById('chooserLayout') as HTMLSelectElement;
 const chooserStatus = document.getElementById('chooserLayoutStatus') as HTMLElement;
+let layoutSettingWrites: Promise<void> = Promise.resolve();
+function saveLayoutChoice(setting: 'chooserLayoutId' | 'conversationLayoutId' | 'definitionLayoutId', value: string): Promise<void> {
+    const write = layoutSettingWrites.then(async () => { const settings = await readClientSettings(); await saveClientSettings({ ...settings, [setting]: value }); });
+    layoutSettingWrites = write.catch(() => {});
+    return write;
+}
 let selectedChooser = '';
+let lastChooserPayload: any;
 function updateChooserChoices(payload: any): void {
     const layouts = payload?.layouts;
     if (!chooserLayout || !layouts || typeof layouts !== 'object') return;
+    lastChooserPayload = payload;
+    for (const control of customizationControls) control.refresh(layouts);
     const options = Object.entries(layouts).filter(([, value]: [string, any]) => value?.builtinDataSources?.includes('layoutChooser'));
     chooserLayout.replaceChildren(new Option('Built-in chooser', ''));
     for (const [id, value] of options) chooserLayout.add(new Option(String((value as any).name || id), id));
@@ -22,8 +32,28 @@ function updateChooserChoices(payload: any): void {
     chooserStatus.textContent = found ? '' : 'Selected chooser is unavailable; using the built-in chooser.';
 }
 chooserLayout?.addEventListener('change', async () => {
-    try { const settings = await readClientSettings(); selectedChooser = chooserLayout.value; await saveClientSettings({ ...settings, chooserLayoutId: selectedChooser }); chooserStatus.textContent = 'Chooser saved.'; }
+    try { selectedChooser = chooserLayout.value; await saveLayoutChoice('chooserLayoutId', selectedChooser); chooserStatus.textContent = 'Chooser saved.'; }
     catch { chooserStatus.textContent = 'Could not save chooser selection.'; }
+});
+
+const customizationControls = (['chat', 'definition'] as const).map(kind => {
+    const id = kind === 'chat' ? 'conversationLayout' : 'definitionLayout';
+    const field = document.getElementById(id) as HTMLSelectElement | null;
+    const status = document.getElementById(`${id}Status`);
+    const setting: 'conversationLayoutId' | 'definitionLayoutId' = kind === 'chat' ? 'conversationLayoutId' : 'definitionLayoutId';
+    let selected = '';
+    const refresh = (layouts: Record<string, any>) => {
+        if (!field || !status) return;
+        const choices = customizationLayoutChoices(layouts, selected, kind);
+        field.replaceChildren(...choices.options.map(option => new Option(option.label, option.id)));
+        field.value = choices.selected; field.disabled = !choices.options.length;
+        status.textContent = !choices.selected ? 'No compatible default is available.' : choices.unavailable ? 'Selected layout is unavailable; using the built-in layout.' : '';
+    };
+    field?.addEventListener('change', () => { void (async () => {
+        try { selected = field.value; await saveLayoutChoice(setting, selected); if (status) status.textContent = 'Layout saved.'; }
+        catch { if (status) status.textContent = 'Could not save layout selection.'; }
+    })(); });
+    return { setting, refresh, setSelected: (value: string) => { selected = value; } };
 });
 
 const logPathElement = document.getElementById('logPath');
@@ -203,6 +233,8 @@ async function loadClientSettings() {
             void voiceSelector.refresh(settings.geminiApiKey ?? '', settings.geminiVoiceModel ?? 'gemini-3.8-live');
         }
         selectedChooser = settings.chooserLayoutId ?? '';
+        for (const control of customizationControls) control.setSelected(settings[control.setting] ?? '');
+        if (lastChooserPayload) updateChooserChoices(lastChooserPayload);
         if (chooserLayout && [...chooserLayout.options].some(option => option.value === selectedChooser)) chooserLayout.value = selectedChooser;
         if (operatingMode) operatingMode.value = settings.operatingMode ?? 'extension';
         if (accountSettings) accountSettings.hidden = settings.operatingMode !== 'standalone';

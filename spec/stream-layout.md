@@ -243,6 +243,6 @@ On macOS, voice in layout and design-system windows must obtain microphone audio
 
 - [Stream formula modules](stream-formula-module.md)
 - [Overlay design systems](stream-design-system.md)
-- [Layout conversation layout](layout-conversation-layout.md)
+- [Customization chat layout](layout-conversation-layout.md)
 - [Stream](stream.md)
 - [Standalone client](standalone-client.md)

@@ -41,6 +41,72 @@ function migrateRuntime(legacy, output, isRunning = legacyClientRunning) {
     } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
+function verifyStorageCopy(source, destination) {
+    for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+        const original = path.join(source, entry.name), copy = path.join(destination, entry.name);
+        if (entry.isSymbolicLink()) throw new Error('Storage migration does not follow symbolic links.');
+        if (entry.isDirectory()) verifyStorageCopy(original, copy);
+        else if (!entry.isFile() || !fs.readFileSync(original).equals(fs.readFileSync(copy))) throw new Error('Storage migration verification failed.');
+    }
+}
+
+/** Publish a verified copy before linking Neutralino's runtime storage to Documents. */
+function migrateDocumentsStorage(home, output, isRunning = legacyClientRunning) {
+    const root = path.join(home, 'Documents', 'Entropia Flow');
+    const destination = path.join(root, 'storage');
+    const diagnostics = path.join(root, 'diagnostics');
+    const source = path.join(output, '.storage');
+    const backup = path.join(output, '.storage-before-documents');
+    const sourceExists = fs.existsSync(source) || (() => { try { fs.lstatSync(source); return true; } catch { return false; } })();
+    if (sourceExists && fs.lstatSync(source).isSymbolicLink()) {
+        if (path.resolve(path.dirname(source), fs.readlinkSync(source)) !== destination || !fs.existsSync(destination) || !fs.existsSync(diagnostics)) throw new Error('The client storage link is invalid.');
+        return;
+    }
+    if (isRunning(output)) throw new Error('The Mac client is running; exit it before migrating storage.');
+    if (fs.existsSync(destination) || fs.existsSync(backup)) throw new Error('The Documents storage destination or migration backup already exists.');
+    if (fs.existsSync(diagnostics) && !fs.statSync(diagnostics).isDirectory()) throw new Error('The diagnostics destination is not a directory.');
+    fs.mkdirSync(root, { recursive: true }); fs.mkdirSync(output, { recursive: true });
+    const stage = path.join(root, `.migration-${crypto.randomUUID()}`);
+    const stagedStorage = path.join(stage, 'storage'); const stagedDiagnostics = path.join(stage, 'diagnostics');
+    let publishedStorage = false, createdDiagnostics = false, movedSource = false, linked = false;
+    const copiedDiagnostics = [];
+    try {
+        fs.mkdirSync(stage); fs.mkdirSync(stagedDiagnostics);
+        if (sourceExists) fs.cpSync(source, stagedStorage, { recursive: true, errorOnExist: true, force: false }); else fs.mkdirSync(stagedStorage);
+        if (sourceExists) {
+            verifyStorageCopy(source, stagedStorage);
+            for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+                if (!entry.isFile()) continue;
+                const original = fs.readFileSync(path.join(source, entry.name));
+                if (/^ld_[a-f0-9]{20}_[evau]_[a-f0-9]{20}\.neustorage$/.test(entry.name)) {
+                    fs.writeFileSync(path.join(stagedDiagnostics, entry.name.replace(/\.neustorage$/, '.json')), original, { flag: 'wx' });
+                    fs.unlinkSync(path.join(stagedStorage, entry.name));
+                }
+            }
+        }
+        const diagnosticNames = fs.readdirSync(stagedDiagnostics);
+        if (fs.existsSync(diagnostics)) for (const name of diagnosticNames) {
+            if (fs.existsSync(path.join(diagnostics, name))) throw new Error(`Diagnostic destination already exists: ${name}`);
+        }
+        fs.renameSync(stagedStorage, destination); publishedStorage = true;
+        if (!fs.existsSync(diagnostics)) { fs.mkdirSync(diagnostics); createdDiagnostics = true; }
+        for (const name of diagnosticNames) {
+            const target = path.join(diagnostics, name);
+            fs.copyFileSync(path.join(stagedDiagnostics, name), target, fs.constants.COPYFILE_EXCL);
+            copiedDiagnostics.push(target);
+        }
+        if (sourceExists) { fs.renameSync(source, backup); movedSource = true; }
+        fs.symlinkSync(destination, source, 'dir'); linked = true;
+    } catch (error) {
+        if (linked) fs.unlinkSync(source);
+        if (movedSource) fs.renameSync(backup, source);
+        for (const name of copiedDiagnostics) fs.rmSync(name, { force: true });
+        if (createdDiagnostics) fs.rmdirSync(diagnostics);
+        if (publishedStorage) fs.rmSync(destination, { recursive: true, force: true });
+        throw error;
+    } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+}
+
 function macRuntimeConfig(source) {
     return {
         ...source,
@@ -50,4 +116,4 @@ function macRuntimeConfig(source) {
     };
 }
 
-module.exports = { runtimePath, legacyClientRunning, migrateRuntime, macRuntimeConfig };
+module.exports = { runtimePath, legacyClientRunning, migrateRuntime, migrateDocumentsStorage, macRuntimeConfig };
