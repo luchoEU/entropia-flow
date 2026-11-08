@@ -3,6 +3,23 @@ import { StandaloneLayoutAgent } from './standaloneLayoutAgent';
 import { buildStandaloneLayoutPrompt } from './standaloneLayoutPrompt';
 
 describe('standalone layout agent', () => {
+    it('reports only the stages performed for a layout change', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let conversation: any[] = [];
+        const events: string[] = [];
+        const storage = { loadLayoutConversation: async () => conversation, saveLayoutConversation: async (_id: string, value: any[]) => { conversation = value; }, loadStream: async () => ({ layouts: { one: { name: 'One' } } }), applyLayoutResult: async () => {} };
+        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changes: { description: 'New' } }), (state, detail) => events.push(detail ?? state));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await agent.send('Change the layout');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(events).toEqual(['loading', 'request', 'validation', 'saving', 'ready']);
+    });
     it('provides the editable information and default resize mode to the model', () => {
         // ARRANGE
         const layout = { name: 'Example', author: 'Author', lastModified: 1, description: 'Goal', roles: ['hunter'], dependencies: ['inventoryChanges'] };
@@ -104,7 +121,7 @@ describe('standalone layout agent', () => {
         // ASSERT
         // ============================================================================
         expect(applied).toBe(false);
-        expect(states).toEqual(['updating', 'error']);
+        expect(states).toEqual(['updating', 'updating', 'updating', 'error']);
     });
 
 });

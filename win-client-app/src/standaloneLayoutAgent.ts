@@ -51,7 +51,7 @@ class StandaloneLayoutAgent {
         const abort = new AbortController();
         this.current = abort;
         const generation = ++this.generation;
-        this.status('updating');
+        this.status('updating', 'loading');
         const current = () => generation === this.generation && !abort.signal.aborted;
 
         let stage = 'conversation persistence';
@@ -69,13 +69,15 @@ class StandaloneLayoutAgent {
             if (!layout || layout.readonly) throw new Error('Layout is missing or read-only');
             const intent = historyIntent(input);
             stage = 'request';
+            if (!intent) this.status('updating', 'request');
             const result: AgentResult = intent ? { action: intent, explanation: intent === 'undo' ? 'Undone.' : 'Redone.' } : await this.generate(layout, conversation, input, abort.signal, this.id);
             if (!current()) return;
             if (typeof result.explanation !== 'string' || (result.action && result.changes)) throw new Error('Invalid agent response');
             stage = 'layout validation';
-            if (result.changes) await this.validate(this.id, { ...layout, ...result.changes });
+            if (result.changes) { this.status('updating', 'validation'); await this.validate(this.id, { ...layout, ...result.changes }); }
             if (!current()) return;
             stage = 'layout persistence';
+            if (result.action || result.changes) this.status('updating', 'saving');
             await this.serialize(async () => {
                 if (!current()) return;
                 if (result.action === 'undo') await this.storage.undoLayout(this.id, current);

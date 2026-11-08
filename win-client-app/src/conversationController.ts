@@ -4,6 +4,7 @@ import type { StandaloneStreamStorage } from './standaloneStreamStorage';
 type VoiceStop = ReturnType<typeof setupLiveVoice>;
 type ConversationMessage = { role: 'user' | 'assistant' | 'system'; text: string };
 const introduction = 'Hi! Tell me what you’d like to change about this layout, and I’ll help you update it. You can also ask me questions about how the layout works.';
+const progressMessages: Record<string, string> = { loading: 'Loading the layout and conversation…', request: 'Waiting for the assistant’s response…', validation: 'Validating the proposed changes…', saving: 'Saving the updated layout…' };
 type Api = {
     storage(): Promise<StandaloneStreamStorage>;
     send(type: string, payload: Record<string, unknown>): Promise<void>;
@@ -32,7 +33,7 @@ export class ConversationController {
     private messagesKey = '';
     private messagesElement?: HTMLElement;
     private lastMessages: ConversationMessage[] = [];
-    private progress?: { started: number; seenUpdating: boolean; assistantCount: number };
+    private progress?: { started: number; seenUpdating: boolean; assistantCount: number; stage: string };
     constructor(private readonly api: Api) {}
 
     setInitialTarget(id: string): void {
@@ -94,7 +95,7 @@ export class ConversationController {
             event.preventDefault(); const text = input.value.trim(); if (!text || !this.target) return;
             const targetId = this.target;
             input.value = ''; this.draft = '';
-            this.progress = { started: Date.now(), seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length };
+            this.progress = { started: Date.now(), seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length, stage: 'loading' };
             this.renderMessages(root, this.lastMessages, '', true);
             void this.run(async () => { try { await this.api.send('layout-agent-message', { id: targetId, input: text }); } catch (error) { if (this.target === targetId) this.progress = undefined; throw error; } });
         };
@@ -161,7 +162,7 @@ export class ConversationController {
         const row = root.querySelector<HTMLElement>('[data-conversation-progress]');
         if (!row || !this.progress) return;
         const seconds = Math.floor((Date.now() - this.progress.started) / 1000);
-        row.textContent = `Working on your request… ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        row.textContent = `${progressMessages[this.progress.stage] ?? 'Working on your request…'} ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     }
     private async refresh(): Promise<void> {
         if (!this.root) return;
@@ -194,8 +195,9 @@ export class ConversationController {
             if (editable && layout) this.voice?.updateLayout({ name: layout.name, description: layout.description ?? '', author: layout.author ?? '', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], resizeMode: layout.resizeMode ?? 'scale' });
             const error = this.error || (!layout && id ? 'This layout is no longer available. Choose another layout.' : status?.state === 'error' ? `${status.detail ?? 'Something went wrong.'} Please try again.` : '');
             if (status?.state === 'updating') {
-                this.progress ??= { started: Date.now(), seenUpdating: true, assistantCount: messages.filter(message => message.role === 'assistant').length };
+                this.progress ??= { started: Date.now(), seenUpdating: true, assistantCount: messages.filter(message => message.role === 'assistant').length, stage: status.detail ?? '' };
                 this.progress.seenUpdating = true;
+                this.progress.stage = status.detail ?? '';
             } else if (this.progress && (error || (status?.state === 'ready' && (this.progress.seenUpdating || messages.filter(message => message.role === 'assistant').length > this.progress.assistantCount)))) this.progress = undefined;
             this.lastMessages = messages;
             this.renderMessages(root, messages, error, !!id);

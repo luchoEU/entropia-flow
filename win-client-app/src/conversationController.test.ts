@@ -13,7 +13,7 @@ describe('layout conversation overlay', () => {
         // ============================================================================
         const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
         const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
-        let status = { state: 'ready' }, messages: { role: 'user' | 'assistant'; text: string }[] = [];
+        let status: { state: string; detail?: string } = { state: 'ready' }, messages: { role: 'user' | 'assistant'; text: string }[] = [];
         const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } } }), loadLayoutConversation: async () => messages, loadLayoutAgentStatus: async () => status };
         const controller = new ConversationController({ storage: async () => storage as any, send: async () => {}, select: () => {}, openDefinition: async () => {} });
         controller.mount(root, 'a'); await flush();
@@ -23,7 +23,7 @@ describe('layout conversation overlay', () => {
         // ============================================================================
         root.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
         const initial = root.querySelector('[data-conversation-progress]')?.textContent;
-        status = { state: 'updating' }; controller.mount(root, 'a'); await flush();
+        status = { state: 'updating', detail: 'request' }; controller.mount(root, 'a'); await flush();
         const started = Date.now;
         Date.now = () => started() + 65000;
         try { controller.mount(root, 'a'); await flush(); } finally { Date.now = started; }
@@ -34,6 +34,8 @@ describe('layout conversation overlay', () => {
         // ASSERT
         // ============================================================================
         expect(initial).toContain('0:00');
+        expect(initial).toContain('Loading the layout and conversation');
+        expect(elapsed).toContain('Waiting for the assistant’s response');
         expect(elapsed).toContain('1:05');
         expect(root.querySelector('[data-conversation-progress]')).toBeNull();
         expect(root.querySelector('[data-conversation-messages]')!.textContent).toContain('Done');
