@@ -1,7 +1,26 @@
 import { describe, expect, it } from 'bun:test';
-import { dispatchMacMenuCommand, menuAvailability, selectWindowMessages, startMacMenuAfterReady, validMenuSession, validOverviewRequest } from './macMenu';
+import { dispatchMacMenuCommand, menuAvailability, routeNativeQuit, selectWindowMessages, startMacMenuAfterReady, validMenuSession, validOverviewRequest } from './macMenu';
 
 describe('Mac menu state', () => {
+    it('routes native quit to client shutdown or independent window cleanup', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const calls: string[] = [];
+        const quit = () => { calls.push('quit'); };
+        const close = async () => { calls.push('close'); };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await routeNativeQuit(true, true, quit, close);
+        await routeNativeQuit(false, false, quit, close);
+        const unavailable = routeNativeQuit(true, false, quit, close);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(unavailable).rejects.toThrow('not ready');
+        expect(calls).toEqual(['quit', 'close']);
+    });
     it('starts the menu after reset when native readiness arrives first', async () => {
         // ARRANGE
         let signalReady = () => {};

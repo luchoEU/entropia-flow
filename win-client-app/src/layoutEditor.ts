@@ -13,7 +13,7 @@ import { CloneOutcomeUnknown, OverviewClone, overlayCloneSwitchKey } from './ove
 import { initMacMenu, currentMacSession } from './macMenu';
 
 Neutralino.init();
-initMacMenu(false);
+initMacMenu(false, undefined, undefined, () => closeThisEditor());
 const params = new URLSearchParams(location.search);
 const id = params.get('id') ?? '';
 const chat = params.get('mode') === 'chat';

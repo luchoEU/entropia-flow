@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #include <signal.h>
 #include <unistd.h>
+#import <objc/runtime.h>
 
 static WKWebView *findWebView(NSView *view) {
     if ([view isKindOfClass:[WKWebView class]]) return (WKWebView *)view;
@@ -23,6 +24,11 @@ static WKWebView *findWebView(NSView *view) {
     if (!view) { NSBeep(); return; }
     NSString *source = [NSString stringWithFormat:@"window.__flowMenuCommand && window.__flowMenuCommand('%@')", item.representedObject];
     [view evaluateJavaScript:source completionHandler:^(id result, NSError *error) { if (error) NSBeep(); }];
+}
+- (void)nativeQuit {
+    WKWebView *view = [self webView];
+    if (!view) { NSBeep(); return; }
+    [view evaluateJavaScript:@"window.__flowNativeQuit && window.__flowNativeQuit()" completionHandler:^(id result, NSError *error) { if (error) NSBeep(); }];
 }
 - (NSMenuItem *)item:(NSString *)title action:(NSString *)action {
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:@selector(command:) keyEquivalent:@""];
@@ -65,6 +71,12 @@ static WKWebView *findWebView(NSView *view) {
 }
 @end
 
+static FlowMenu *flowController;
+static void flowTerminate(id app, SEL selector, id sender) {
+    if (flowController) [flowController nativeQuit];
+    else NSBeep();
+}
+
 __attribute__((constructor)) static void flowMenuStart(void) {
     // Shared client cleanup finishes before SIGUSR1. Neutralino's process
     // finalizer drains an invalid tray pool, so bypass finalizers on exit.
@@ -74,8 +86,9 @@ __attribute__((constructor)) static void flowMenuStart(void) {
     dispatch_source_set_event_handler(shutdownSource, ^{ _exit(0); });
     dispatch_resume(shutdownSource);
     dispatch_async(dispatch_get_main_queue(), ^{
-        static FlowMenu *controller;
-        controller = [FlowMenu new];
-        [NSTimer scheduledTimerWithTimeInterval:0.5 target:controller selector:@selector(refresh:) userInfo:nil repeats:YES];
+        flowController = [FlowMenu new];
+        Method terminate = class_getInstanceMethod([NSApplication class], @selector(terminate:));
+        class_replaceMethod([NSApplication class], @selector(terminate:), (IMP)flowTerminate, method_getTypeEncoding(terminate));
+        [NSTimer scheduledTimerWithTimeInterval:0.5 target:flowController selector:@selector(refresh:) userInfo:nil repeats:YES];
     });
 }

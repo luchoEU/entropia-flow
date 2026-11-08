@@ -12,7 +12,7 @@ import { WindowData } from "./windows";
 import { initMacMenu } from './macMenu';
 
 Neutralino.init();
-initMacMenu(false);
+initMacMenu(false, undefined, undefined, () => closeOverlay(true));
 if (NL_OS === 'Darwin') Neutralino.events.on('windowClose', () => { void closeOverlay(true).catch(error => console.error('Could not close overlay', error)); });
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
 const directChannel = new DirectOverlayChannel(readDirectRelayCredentials, url => new WebSocket(url), snapshot => streamChanged(snapshot), () => crypto.randomUUID(), () => flushWindowMessages());

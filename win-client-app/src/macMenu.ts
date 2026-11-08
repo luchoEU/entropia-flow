@@ -1,4 +1,5 @@
 import { sendMessageToMain } from './messages';
+import { closeEditorWindow } from './clientPlatform';
 
 const stateKey = 'mac-menu-state';
 const maxAge = 5000;
@@ -39,7 +40,13 @@ export function startMacMenuAfterReady(onReady: (callback: () => void) => void, 
     void gate.then(() => { safe = true; maybeStart(); }, () => {});
 }
 
-export function initMacMenu(main: boolean, signIn: () => boolean = () => false, gate: Promise<void> = Promise.resolve()): void {
+export async function routeNativeQuit(main: boolean, available: boolean, quit: () => void, close: () => Promise<void>): Promise<void> {
+    if (!main) { await close(); return; }
+    if (!available) throw new Error('The client is not ready to quit. Please retry.');
+    quit();
+}
+
+export function initMacMenu(main: boolean, signIn: () => boolean = () => false, gate: Promise<void> = Promise.resolve(), closeWindow?: () => Promise<void>): void {
     if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return;
     const target = window as any;
     target.__flowMenuState = { available: false, signIn: false };
@@ -49,6 +56,15 @@ export function initMacMenu(main: boolean, signIn: () => boolean = () => false, 
         void sendMessageToMain('mac-menu-command', { command, session: observedSession }).catch(() => {
             target.__flowMenuState = { available: false, signIn: false };
             void Neutralino.os.showMessageBox('Client action failed', 'The client could not receive this command. Please retry.', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
+        });
+    };
+    target.__flowNativeQuit = () => {
+        const close = closeWindow ?? (() => closeEditorWindow(NL_OS, Number(NL_PID), async () => {}, async command => {
+            const result = await Neutralino.os.execCommand(command);
+            if (typeof result.exitCode === 'number' && result.exitCode !== 0) throw new Error('Could not terminate the client process');
+        }, () => Neutralino.app.exit()));
+        void routeNativeQuit(main, target.__flowMenuState.available, () => target.__flowMenuCommand('QUIT'), close).catch(error => {
+            void Neutralino.os.showMessageBox('Could not close window', String(error)).catch(() => {});
         });
     };
     let busy = false;

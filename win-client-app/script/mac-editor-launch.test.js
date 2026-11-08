@@ -18,6 +18,27 @@ function runShutdownHarness(legacy) {
 }
 
 describe.skipIf(process.platform !== 'darwin')('Mac native shutdown', () => {
+    it('routes native termination to the web view without running process finalizers', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-native-quit-'));
+        const source = path.join(root, 'main.m');
+        const executable = path.join(root, 'quit-test');
+        fs.writeFileSync(source, `#import <AppKit/AppKit.h>\n#import <WebKit/WebKit.h>\n#include <unistd.h>\n@interface FlowMenu : NSObject\n- (void)nativeQuit;\n- (WKWebView *)webView;\n@end\n@interface FakeView : NSObject @end\n@implementation FakeView\n- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))handler { _exit([script containsString:@"__flowNativeQuit"] ? 0 : 3); }\n@end\n@interface TestMenu : FlowMenu @end\n@implementation TestMenu\n- (WKWebView *)webView { return (WKWebView *)[FakeView new]; }\n@end\nint main(void) { [[TestMenu new] nativeQuit]; return 4; }\n`);
+        try {
+            const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', source, path.join(__dirname, 'mac-menu.m'), '-o', executable], { encoding: 'utf8' });
+            expect(compile.status).toBe(0);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = spawnSync(executable, [], { timeout: 5000 });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.status).toBe(0);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
     it('reproduces process finalization when exit is called', () => {
         // ============================================================================
         // ARRANGE
