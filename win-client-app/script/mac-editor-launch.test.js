@@ -3,6 +3,51 @@ const { createEditorBundle, editorLaunchArguments } = require('./mac-editor-laun
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+function runShutdownHarness(legacy) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-shutdown-test-'));
+    try {
+        const source = path.join(root, 'main.m');
+        const executable = path.join(root, 'shutdown-test');
+        fs.writeFileSync(source, `#include <dispatch/dispatch.h>\n#include <signal.h>\n#include <stdlib.h>\n#include <unistd.h>\nstatic void finalizer(void) { _exit(42); }\nint main(void) { atexit(finalizer); dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100000000), dispatch_get_main_queue(), ^{ ${legacy ? 'exit(0)' : 'kill(getpid(), SIGUSR1)'}; }); dispatch_main(); }\n`);
+        const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', source, path.join(__dirname, 'mac-menu.m'), '-o', executable], { encoding: 'utf8' });
+        if (compile.status !== 0) throw new Error(compile.stderr);
+        return spawnSync(executable, [], { timeout: 5000 });
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+describe.skipIf(process.platform !== 'darwin')('Mac native shutdown', () => {
+    it('reproduces process finalization when exit is called', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const legacy = true;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = runShutdownHarness(legacy);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.status).toBe(42);
+    });
+    it('terminates after the shutdown signal without running process finalizers', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const legacy = false;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = runShutdownHarness(legacy);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.error).toBeUndefined();
+        expect(result.status).toBe(0);
+    });
+});
 
 describe('Mac editor launcher', () => {
     it('creates separate addressable application identities for overlay windows', () => {

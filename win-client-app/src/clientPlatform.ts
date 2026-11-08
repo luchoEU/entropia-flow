@@ -50,11 +50,11 @@ async function openOverlayWindow(os: string, options: Neutralino.window.WindowOp
     await (os === 'Darwin' ? mac : native)(url, os === 'Darwin' ? { ...options, exitProcessOnClose: false } : options);
 }
 
-/** Neutralino's macOS app.exit closes AppKit windows from its background API thread. */
+/** The Mac helper handles SIGUSR1 on the main queue after application cleanup. */
 async function closeEditorWindow(os: string, pid: number, cleanup: () => Promise<void>, terminate: (command: string) => Promise<void>, nativeExit: () => Promise<void>): Promise<void> {
     if (os === 'Darwin' && (!Number.isSafeInteger(pid) || pid <= 1)) throw new Error('Invalid editor process ID');
     await cleanup();
-    if (os === 'Darwin') await terminate(`/bin/kill -TERM -- ${pid}`);
+    if (os === 'Darwin') await terminate(`/bin/kill -USR1 -- ${pid}`);
     else await nativeExit();
 }
 

@@ -43,7 +43,7 @@ describe('tray menu updates', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(events).toEqual(['cleanup', '/bin/kill -TERM -- 12345']);
+            expect(events).toEqual(['cleanup', '/bin/kill -USR1 -- 12345']);
         } finally {
             Socket.exit = originalExit;
             (globalThis as any).NL_OS = originalOS;

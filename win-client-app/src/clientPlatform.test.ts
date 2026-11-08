@@ -78,7 +78,7 @@ describe('client platform adapters', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(events).toEqual(['cleanup', '/bin/kill -TERM -- 12345']);
+        expect(events).toEqual(['cleanup', '/bin/kill -USR1 -- 12345']);
     });
 
     it('uses the existing native exit path for Windows editor windows', async () => {

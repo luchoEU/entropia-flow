@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
+#include <signal.h>
+#include <unistd.h>
 
 static WKWebView *findWebView(NSView *view) {
     if ([view isKindOfClass:[WKWebView class]]) return (WKWebView *)view;
@@ -55,6 +57,13 @@ static WKWebView *findWebView(NSView *view) {
 @end
 
 __attribute__((constructor)) static void flowMenuStart(void) {
+    // Shared client cleanup finishes before SIGUSR1. Neutralino's process
+    // finalizer drains an invalid tray pool, so bypass finalizers on exit.
+    signal(SIGUSR1, SIG_IGN);
+    static dispatch_source_t shutdownSource;
+    shutdownSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(shutdownSource, ^{ _exit(0); });
+    dispatch_resume(shutdownSource);
     dispatch_async(dispatch_get_main_queue(), ^{
         static FlowMenu *controller;
         controller = [FlowMenu new];
