@@ -1,7 +1,38 @@
 import { describe, expect, it } from 'bun:test';
 import { MacRelayPlatform, WindowsRelayPlatform, createOverlayTitleUpdater, openMacEditorWindow, openOverlayWindow, closeEditorWindow, type ProcessAPI } from './clientPlatform';
+import { openSettingsWindow } from './windows';
 
 describe('client platform adapters', () => {
+    it('opens Mac Settings with the native close handler and can open it again', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = { os: (globalThis as any).NL_OS, path: (globalThis as any).NL_PATH, api: (globalThis as any).Neutralino };
+        const commands: string[] = [];
+        let nativeCalls = 0;
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).NL_PATH = '/tmp/flow';
+        (globalThis as any).Neutralino = { storage: { getData: async () => { throw new Error('missing'); } }, os: { spawnProcess: async (command: string) => { commands.push(command); } }, window: { create: async () => { nativeCalls++; } } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await openSettingsWindow();
+            await openSettingsWindow();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(nativeCalls).toBe(0);
+            expect(commands).toHaveLength(2);
+            expect(commands[0]).toContain('launch-editor');
+            expect(commands[0]).toContain('/settings.html');
+            expect(commands[0]).toContain('"exitProcessOnClose":false');
+        } finally {
+            (globalThis as any).NL_OS = previous.os;
+            (globalThis as any).NL_PATH = previous.path;
+            (globalThis as any).Neutralino = previous.api;
+        }
+    });
     it('updates each Mac overlay title as its layout changes and leaves Windows unchanged', async () => {
         // ============================================================================
         // ARRANGE

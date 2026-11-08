@@ -144,7 +144,7 @@ async function openDesignSystemsWindow(id?: string) {
 
 async function openSettingsWindow() {
     const clientSettings = await readClientSettings();
-    await Neutralino.window.create('/settings.html', withInspectorEnabled({
+    const options = withInspectorEnabled({
         title: 'Entropia Flow Client Settings',
         icon: '/resources/img/appIcon.png',
         width: 700,
@@ -154,7 +154,9 @@ async function openSettingsWindow() {
         center: true,
         hidden: false,
         exitProcessOnClose: true,
-    } as any, clientSettings)); // use any since the definition is wrong in center, x, y
+    } as any, clientSettings); // use any since the definition is wrong in center, x, y
+    await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
+        (url, windowOptions) => Neutralino.window.create(url, windowOptions), '/settings.html');
 }
 
 const _pendingWindowData = new PendingOverlayLaunches<WindowData>();

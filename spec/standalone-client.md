@@ -57,6 +57,8 @@ The client provides Settings, a tray menu, an overlay layout menu, and overlay w
 | Layouts | Keep the overlay menu, role tabs, search, favorites, and layout selection; populate from the selected mode and present standalone data through layouts. |
 | Login window | Open the account site's login page, show verified status and the finish-early control in the [common sign-in contract](client-common.md#sign-in-and-remembered-credentials); cancellation returns to Settings. |
 
+On macOS, Settings runs with the native close handling needed to avoid Neutralino's main-queue close crash. Closing Settings using its window control closes only Settings, keeps the main client and its other windows running, and allows Settings to be reopened. Client-initiated closure follows the same safe process shutdown. Test the native close path, client-initiated closure, and reopening, including a macOS integration check that exercises the window close control.
+
 ### Layout chooser
 
 - The chooser is a normal layout. The built-in chooser can be cloned and the clone edited using the same layout tools as other layouts. Clones retain the data and actions needed to list and select layouts, filter by role, and switch overlay groups.

@@ -1,5 +1,6 @@
 import { customizationLayoutChoices } from './menuLayout';
 import { initMacMenu } from './macMenu';
+import { closeEditorWindow } from './clientPlatform';
 import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
 import { applyAccountControls, refreshVisible } from "./accountControls";
 import { GeminiKeyAutosave, GeminiModelSelector, listGeminiModels } from "./geminiModels";
@@ -153,7 +154,10 @@ Neutralino.events.on('ready', () => {
     _chooserIntervalId = receiveUpdates(STORE_STREAM, 500, updateChooserChoices);
     _settingsIntervalId = receiveUpdates(STORE_SETTINGS, 500, (payload: any) => {
         if (payload?.kill) {
-            Neutralino.app.exit();
+            void closeEditorWindow(NL_OS, Number(NL_PID), async () => {}, async command => {
+                const result = await Neutralino.os.execCommand(command);
+                if (typeof result.exitCode === 'number' && result.exitCode !== 0) throw new Error('Could not terminate Settings');
+            }, () => Neutralino.app.exit()).catch(error => console.error('Could not close Settings', error));
         } else {
             loadSettings(payload);
         }
