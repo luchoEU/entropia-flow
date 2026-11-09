@@ -118,6 +118,7 @@ class StandaloneStreamRuntime {
         private readonly onOperation?: (stage: string, event: string, index: number) => void,
         private readonly answerLayoutQuestion?: (id: string, layout: StreamSavedLayout, question: string, signal: AbortSignal) => Promise<string>,
         private readonly onOverlaySaveFailure?: (diagnostic: string) => void,
+        private readonly onTick?: (event: 'started' | 'finished', calculated?: boolean) => void,
     ) {}
 
     async start(): Promise<void> {
@@ -488,7 +489,11 @@ class StandaloneStreamRuntime {
         const publisher = this.publisher;
         this.calculationEvents = this.logTiming.beginCalculation();
         const pending = (async () => {
-            const calculated = await publisher.tick(undefined, itemTiming);
+            this.onTick?.('started');
+            let calculated: boolean;
+            try { calculated = await publisher.tick(undefined, itemTiming); }
+            catch (error) { this.onTick?.('finished', false); throw error; }
+            this.onTick?.('finished', calculated);
             if (calculated) { markItemActionTiming(itemTiming, 'publication'); this.logTiming.published(this.calculationEvents); this.calculationEvents = []; }
         })();
         this.tickPending = pending;

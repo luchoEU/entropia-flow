@@ -146,7 +146,7 @@ export class DirectOverlayChannel {
             markItemActionTiming(action.timing, 'direct-send');
         }
         return new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => { this.pending.delete(id); this.uncertain = true; this.synced = false; this.socket?.close(); reject(new Error('The direct command outcome is unknown.')); }, 20000);
+            const timer = setTimeout(() => { void Neutralino.debug?.log?.(`Direct command timeout: ${JSON.stringify({ id, type })}`).catch(() => {}); this.pending.delete(id); this.uncertain = true; this.synced = false; this.socket?.close(); reject(new Error('The direct command outcome is unknown.')); }, 20000);
             this.pending.set(id, { resolve, reject, timer });
             try { this.socket!.send(JSON.stringify({ type: 'overlay-command', to: 'main', data: { id, type, payload, to } })); }
             catch { clearTimeout(timer); this.pending.delete(id); this.uncertain = true; this.synced = false; this.socket?.close(); reject(new Error('The direct command outcome is unknown.')); }

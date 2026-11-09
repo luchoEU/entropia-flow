@@ -60,9 +60,9 @@ describe('direct relay main client', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const sent: any[] = [], calls: unknown[] = [];
+        const sent: any[] = [], calls: unknown[] = [], ids: string[] = [];
         const socket: any = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value)), close: () => {} };
-        const endpoint = new DirectRelayMain(async () => ({ port: 1234, token: 'secret' }), () => socket, () => ({ sequence: 0, snapshot: {} }), async (_type, payload) => { calls.push(payload); });
+        const endpoint = new DirectRelayMain(async () => ({ port: 1234, token: 'secret' }), () => socket, () => ({ sequence: 0, snapshot: {} }), async (_type, payload, _to, id) => { calls.push(payload); ids.push(id); });
         endpoint.start(); await Promise.resolve(); await Promise.resolve();
         socket.onopen(); socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
         const message = JSON.stringify({ type: 'overlay-command', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { id: '22222222-2222-4222-8222-222222222222', type: 'change-state', to: 'chrome-extension', payload: { key: 'edit' } } });
@@ -75,6 +75,7 @@ describe('direct relay main client', () => {
         // ASSERT
         // ============================================================================
         expect(calls).toEqual([{ key: 'edit' }]);
+        expect(ids).toEqual(['22222222-2222-4222-8222-222222222222']);
         expect(sent.filter(value => value.type === 'overlay-command-result')).toHaveLength(2);
         endpoint.stop();
     });

@@ -2,6 +2,31 @@ import { describe, expect, it } from 'bun:test';
 import { LayoutOpeningTiming, LayoutTiming, LogEventTiming, openingContentStatus } from './layoutTiming';
 
 describe('standalone layout timing', () => {
+    it('records first matching receipt and render queue delays without exposing the layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let now = 0;
+        const messages: string[] = [];
+        const timing = new LayoutOpeningTiming(async message => { messages.push(message); }, () => now);
+        timing.begin('private layout', 'data');
+        const traceId = timing.traceId();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        now = 100; timing.mark('matching-data-received', 'direct');
+        now = 200; timing.mark('matching-data-received', 'storage');
+        timing.mark('render-queued');
+        now = 350; timing.mark('render-started');
+        timing.finish('complete');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const report = JSON.parse(messages[0].replace('Layout opening timing: ', ''));
+        expect(report.traceId).toBe(traceId);
+        expect(report.details).toEqual({ 'matching-data-received': 100, 'matching-data-received-source': 'direct', 'render-queued': 200, 'render-started': 350 });
+        expect(messages[0]).not.toContain('private layout');
+    });
     it('keeps an opening pending after the shell until matching calculated data arrives', async () => {
         // ============================================================================
         // ARRANGE

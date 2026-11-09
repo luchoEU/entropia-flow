@@ -54,7 +54,7 @@ export class DirectRelayMain {
         private readonly credentials: () => Promise<{ port: number; token: string }>,
         private readonly open: (url: string) => DirectSocket,
         private readonly snapshot: () => { sequence: number; snapshot: unknown },
-        private readonly execute: (type: string, payload: unknown, destination: string) => Promise<void>,
+        private readonly execute: (type: string, payload: unknown, destination: string, id: string) => Promise<void>,
         private readonly prepare: () => Promise<void> = async () => {},
         private readonly reportFailure: (type: string, payload: unknown, error: unknown) => Promise<string | undefined> = async () => undefined,
     ) {}
@@ -155,7 +155,7 @@ export class DirectRelayMain {
         let result = this.commands.get(commandKey);
         if (!result) {
             if (this.commands.size >= 10000) { this.send(from, 'overlay-command-result', { id, ok: false, error: 'The direct command session is full.' }); return; }
-            result = Promise.resolve().then(() => this.execute(type, payload, to)).then(() => ({ id, ok: true }), error => error instanceof UnknownDirectOutcome ? { id, ok: false, unknown: true, error: 'The command outcome is unknown.' } : this.reportFailure(type, payload, error).catch(() => 'Diagnostic could not be saved.').then(diagnostic => ({ id, ok: false, error: `${directCommandError(error)}${diagnostic ? ` ${diagnostic}` : ''}` })));
+            result = Promise.resolve().then(() => this.execute(type, payload, to, id)).then(() => ({ id, ok: true }), error => error instanceof UnknownDirectOutcome ? { id, ok: false, unknown: true, error: 'The command outcome is unknown.' } : this.reportFailure(type, payload, error).catch(() => 'Diagnostic could not be saved.').then(diagnostic => ({ id, ok: false, error: `${directCommandError(error)}${diagnostic ? ` ${diagnostic}` : ''}` })));
             this.commands.set(commandKey, result);
             this.inflight.add(result);
             void result.finally(() => this.inflight.delete(result!));

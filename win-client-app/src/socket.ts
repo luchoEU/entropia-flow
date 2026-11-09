@@ -1,3 +1,4 @@
+import { showPopupError } from './popupDiagnostics';
 import { LAYOUT_DIFF_ID } from './layoutDiffLayout';
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { overlayFocusKey } from './overviewClone';
@@ -31,7 +32,7 @@ import { StreamStartup } from './streamAvailability';
 import { saveRefinedFailure, DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
 import { readDirectRelayCredentials } from './directOverlayChannel';
 import { StatePublicationGate } from './statePublicationGate';
-import { WindowDispatchQueue } from './directOverlayCommands';
+import { RoleSwitchDispatcher, WindowDispatchQueue } from './directOverlayCommands';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
@@ -58,12 +59,16 @@ function rejectPendingDirectStates(): void {
     pendingDirectState.rejectAll();
 }
 const standaloneOverlayCommands = new OverlayCommandQueue();
+const openingTraces = new Map<string, { traceId: string; layoutId: string; started: number; published: boolean; tickCount: number; tickActive: boolean; operations: number; registrationObserved: boolean }>();
+function openingTraceLog(traceId: string, event: string, elapsedMs: number): void {
+    void Neutralino.debug.log(`Layout opening backend: ${JSON.stringify({ traceId, event, elapsedMs: Math.round(elapsedMs) })}`).catch(() => {});
+}
 
 async function requestOverlayBackend(action: 'initialize-overlay' | 'remember-overlay', payload: { overlayId: string; layoutId: string; sourceOverlayId?: string; snapshotId?: string }): Promise<void> {
     if (operatingMode === 'standalone') {
         await standaloneOverlayCommands.run(action, async () => {
             if (!standaloneStream || !await standaloneStream.command(action, payload)) throw new Error('Overlay backend is unavailable.');
-        });
+        }, payload.overlayId, payload.sourceOverlayId ? [payload.sourceOverlayId] : []);
         return;
     }
     if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The extension is disconnected.');
@@ -128,13 +133,25 @@ const directRelay = new DirectRelayMain(async () => {
     return credentials;
 }, url => new WebSocket(url),
     () => ({ sequence: _streamVer, snapshot: _streamData }),
-    async (type, payload, destination) => runWindowDispatch(async () => {
+    async (type, payload, destination, id) => {
+      const started = performance.now();
+      let phase = 'queued';
+      const report = (state: string) => { void Neutralino.debug.log(`Direct command wait: ${JSON.stringify({ id, type, state, elapsedMs: Math.round(performance.now() - started) })}`).catch(() => {}); };
+      const timer = setTimeout(() => report(phase), 5000);
+      let deferred: Promise<void> | undefined;
+      try { await runWindowDispatch(async () => {
+        phase = 'executing';
         if (destination === clientId) {
             await processWindowMessage({ type, payload, to: destination }, 'direct');
         } else if (!allowRelayDestination(operatingMode, destination)) {
-            await standaloneOverlayCommands.run(type, async () => {
+            phase = 'backend-queued';
+            const overlayId = (payload as { overlayId?: unknown })?.overlayId;
+            const execute = () => standaloneOverlayCommands.run(type, async () => {
+                phase = 'backend-executing';
                 if (!standaloneStream || !await standaloneStream.command(type, payload)) throw new Error('Standalone stream is unavailable');
-            });
+            }, typeof overlayId === 'string' ? overlayId : undefined);
+            if (type === 'change-state' && typeof overlayId === 'string') deferred = execute();
+            else await execute();
         } else {
             if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The relay is disconnected');
             if (type === 'change-state') {
@@ -143,11 +160,12 @@ const directRelay = new DirectRelayMain(async () => {
             }
             else sendMessageToRelay(type, payload, destination);
         }
-    }),
+      }); if (deferred) await deferred; } finally { clearTimeout(timer); if (performance.now() - started >= 5000) report('finished'); }
+    },
     async () => {
         if (operatingMode === 'extension' && !extensionDirectCapable) throw new DirectUnavailable();
         await pollWindowMessages();
-        await standaloneOverlayCommands.run('change-state', async () => {});
+        await standaloneOverlayCommands.drain();
         if (operatingMode === 'extension' && !extensionDirectCapable) throw new DirectUnavailable();
     }, async (type, payload, error) => {
         const id = (payload as any)?.layoutId;
@@ -204,6 +222,13 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             if (exiting || generation !== streamGeneration) return;
             const snapshotStarted = performance.now();
             _streamData = applyDelta(_streamData, delta);
+            for (const [overlayId, trace] of openingTraces) {
+                if (performance.now() - trace.started > 120000) { openingTraces.delete(overlayId); continue; }
+                if (!trace.published && (_streamData as any).layoutData?.[`overlay:${overlayId}`]?.__definitionId === trace.layoutId) {
+                    trace.published = true;
+                    openingTraceLog(trace.traceId, 'matching-snapshot-publication', performance.now() - trace.started);
+                }
+            }
             if (events?.length) (_streamData as any).__logTiming = { generation, events };
             markPublicationTiming(timing, 'client-snapshot', performance.now() - snapshotStarted);
             const started = performance.now();
@@ -231,7 +256,16 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         viewSettings,
         stage => { if (generation === streamGeneration) streamStartup.stage(attempt, stage, stage !== 'Calculating and publishing stream data'); },
         (stage, diagnostic) => { if (generation === streamGeneration) streamFailed(stage, diagnostic); },
-        (stage, event, index) => { if (generation === streamGeneration) recordStreamOperation(stage, event, index); },
+        (stage, event, index) => {
+            if (generation !== streamGeneration) return;
+            recordStreamOperation(stage, event, index);
+            if (!['builder', 'temporal', 'common', 'module', 'layout', 'publish'].includes(stage) || !['start', 'complete'].includes(event) || !Number.isSafeInteger(index) || index < 0 || index > 10000) return;
+            for (const trace of openingTraces.values()) {
+                if (trace.published || trace.operations >= 64 || performance.now() - trace.started > 120000) continue;
+                trace.operations++;
+                openingTraceLog(trace.traceId, `shared-${stage}-${event}-${index}`, performance.now() - trace.started);
+            }
+        },
         async (layoutId, layout, question, signal) => {
             const settings = await readClientSettings();
             if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
@@ -244,6 +278,15 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             void Neutralino.debug.log(`Overlay state save failed: ${diagnostic}`).catch(() => {});
             _settingsData.streamError = 'Overlay state could not be saved. Changes remain in memory; retry or check storage.';
             void sendDataToWindow('settings', ++_settingsVer, _settingsData);
+        },
+        (event, calculated) => {
+            for (const [overlayId, trace] of openingTraces) {
+                if (performance.now() - trace.started > 120000) { openingTraces.delete(overlayId); continue; }
+                if (event === 'started' && !trace.published && trace.tickCount < 4) { trace.tickCount++; trace.tickActive = true; }
+                else if (event === 'started' || !trace.tickActive) continue;
+                openingTraceLog(trace.traceId, event === 'started' ? 'shared-tick-started' : calculated ? 'shared-tick-finished-calculated' : 'shared-tick-finished-no-calculation', performance.now() - trace.started);
+                if (event === 'finished') trace.tickActive = false;
+            }
         },
     );
     standaloneStream = stream;
@@ -431,7 +474,7 @@ async function connectWebSocket() {
                 sendDataToWindow(STORE_OCR, ++_ocrVer, message.data);
                 break;
             case "layout-action-error":
-                void Neutralino.os.showMessageBox('Layout action failed', String(message.data?.error ?? 'The action could not be completed.'));
+                void showPopupError('Layout action failed', String(message.data?.error ?? 'The action could not be completed.'), 'main');
                 break;
             case "disconnect":
                 if (operatingMode === 'extension') { extensionDirectCapable = false; rejectPendingDirectStates(); directRelay.suspend(); }
@@ -515,15 +558,22 @@ async function sendDesktopPaths(): Promise<void> {
 // This is the "sender" part of the loop
 function sendMessageToRelay(type: string, payload: any, to = "chrome-extension") {
     if (!allowRelayDestination(operatingMode, to)) {
+        const candidate = type === 'register-overlay' ? openingTraces.get(payload?.overlayId) : undefined;
+        const trace = candidate && !candidate.registrationObserved && candidate.layoutId === payload?.layoutId ? candidate : undefined;
+        if (trace) trace.registrationObserved = true;
+        const registrationStarted = performance.now();
+        if (trace) openingTraceLog(trace.traceId, 'registration-queued', registrationStarted - trace.started);
         void standaloneOverlayCommands.run(type, async () => {
+            if (trace) openingTraceLog(trace.traceId, 'registration-started', performance.now() - trace.started);
             const handled = await standaloneStream?.command(type, payload);
+            if (trace) openingTraceLog(trace.traceId, 'registration-finished', performance.now() - trace.started);
             if ((type === 'dispatch' || type === 'change-state' || type === 'set-background') && !handled) throw new Error('Standalone stream is unavailable');
-        }).catch(error => {
+        }, typeof payload?.overlayId === 'string' ? payload.overlayId : undefined).catch(error => {
             console.error('Standalone stream action failed', error);
             const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
             if (type.includes('design')) void new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems')).setNotice(message);
             else if (type.includes('layout')) void new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')).setLayoutManagerNotice(message);
-            else if (type === 'dispatch' || type === 'change-state' || type === 'set-background') void Neutralino.os.showMessageBox('Layout action failed', message, 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon);
+            else if (type === 'dispatch' || type === 'change-state' || type === 'set-background') void showPopupError('Layout action failed', message, 'main', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon);
         });
         return;
     }
@@ -538,7 +588,7 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
         if (DEBUG) console.log(`Sent '${type}' to '${to}':`, payload);
     } else {
         console.error('WebSocket is not open.');
-        if (type === 'change-state' || type === 'set-background') void Neutralino.os.showMessageBox('Layout action failed', 'The extension is disconnected.');
+        if (type === 'change-state' || type === 'set-background') void showPopupError('Layout action failed', 'The extension is disconnected.', 'main');
     }
 }
 
@@ -560,41 +610,44 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         const { requestId, role, pid } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         const resultKey = `or-r-${requestId.replace(/-/g, '')}`;
+                        roleSwitchDispatcher.schedule(async () => {
                         try {
                             if (typeof role !== 'string') throw new Error('Invalid role request.');
                             await switchOverlayRole(role, pid);
                             await Neutralino.storage.setData(resultKey, JSON.stringify({ ok: true }));
                         } catch (error) { await Neutralino.storage.setData(resultKey, JSON.stringify({ error: error instanceof Error ? error.message : 'Role switch failed.' })); }
+                        });
                         break;
                     }
                     case 'overlay-instance-request': {
                         const { requestId, action, overlayId, layoutId, sourceOverlayId, snapshotId } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         const key = `oi-r-${requestId.replace(/-/g, '')}`;
-                        try {
+                        void (async () => { try {
                             if (action !== 'initialize-overlay' || typeof overlayId !== 'string' || !overlayId || typeof layoutId !== 'string' || !layoutId || (sourceOverlayId !== undefined && typeof sourceOverlayId !== 'string') || (snapshotId !== undefined && (typeof snapshotId !== 'string' || !/^[a-f0-9-]{36}$/.test(snapshotId)))) throw new Error('Invalid overlay request.');
                             await requestOverlayBackend(action, { overlayId, layoutId, sourceOverlayId, snapshotId });
                             await Neutralino.storage.setData(key, JSON.stringify({ ok: true }));
-                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); }
+                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); } })().catch(error => console.error('Could not report overlay initialization', error));
                         break;
                     }
                     case 'conversation-target-request': {
                         const { requestId, overlayId, layoutId, target, allowReadonly } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         const resultKey = `ct-r-${requestId.replace(/-/g, '')}`;
-                        try {
-                            await standaloneOverlayCommands.run('change-state', async () => {
-                                if (operatingMode !== 'standalone' || !standaloneStream || !await standaloneStream.command('select-conversation-target', { overlayId, layoutId, target, allowReadonly })) throw new Error('Conversation selection is unavailable.');
-                            });
-                            await Neutralino.storage.setData(resultKey, JSON.stringify({ ok: true }));
-                        } catch (error) { await Neutralino.storage.setData(resultKey, JSON.stringify({ error: error instanceof Error ? error.message : 'Could not save the selection.' })); }
+                        const pending = standaloneOverlayCommands.run('change-state', async () => {
+                            if (operatingMode !== 'standalone' || !standaloneStream || !await standaloneStream.command('select-conversation-target', { overlayId, layoutId, target, allowReadonly })) throw new Error('Conversation selection is unavailable.');
+                        }, typeof overlayId === 'string' ? overlayId : undefined);
+                        void pending.then(
+                            () => Neutralino.storage.setData(resultKey, JSON.stringify({ ok: true })),
+                            error => Neutralino.storage.setData(resultKey, JSON.stringify({ error: error instanceof Error ? error.message : 'Could not save the selection.' })),
+                        ).catch(error => console.error('Could not report conversation selection', error));
                         break;
                     }
                     case 'overlay-geometry-request': {
                         const { requestId, action, layoutId, pid, chooserPosition, geometry, overlayId } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         const key = `og-r-${requestId.replace(/-/g, '')}`;
-                        try {
+                        void (async () => { try {
                             if (typeof layoutId !== 'string' || !layoutId || !Number.isSafeInteger(pid) || pid <= 0) throw new Error('Invalid overlay request.');
                             let result: unknown;
                             if (action === 'prepare') {
@@ -605,7 +658,7 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                                 await rememberOverlayGeometry(layoutId, geometry, snapshotId => requestOverlayBackend('remember-overlay', { overlayId, layoutId, snapshotId }));
                             } else throw new Error('Invalid overlay request.');
                             await Neutralino.storage.setData(key, JSON.stringify({ ok: true, result }));
-                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); }
+                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); } })().catch(error => console.error('Could not report overlay geometry', error));
                         break;
                     }
                     case 'mac-menu-command':
@@ -867,6 +920,11 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         if (Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) overlayFocused(message.payload.pid);
                         break;
                     case 'layout-changed':
+                        if (typeof message.payload?.openingTraceId === 'string' && /^[0-9a-f-]{36}$/i.test(message.payload.openingTraceId) && typeof message.payload.overlayId === 'string' && typeof message.payload.layoutId === 'string' && openingTraces.get(message.payload.overlayId)?.traceId !== message.payload.openingTraceId) {
+                            if (openingTraces.size >= 256) openingTraces.delete(openingTraces.keys().next().value!);
+                            openingTraces.set(message.payload.overlayId, { traceId: message.payload.openingTraceId, layoutId: message.payload.layoutId, started: performance.now(), published: false, tickCount: 0, tickActive: false, operations: 0, registrationObserved: false });
+                            openingTraceLog(message.payload.openingTraceId, 'target-received', 0);
+                        }
                         layoutChanged(message.payload.pid, message.payload.layoutId, message.payload.overlayId);
                         break;
                     case 'layout-closed':
@@ -948,6 +1006,7 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
 let waitingForIdentify = false;
 const voiceRequestOrder = new VoiceRequestOrder();
 const _windowDispatch = new WindowDispatchQueue();
+const roleSwitchDispatcher = new RoleSwitchDispatcher();
 function runWindowDispatch<T>(operation: () => Promise<T>): Promise<T> { return _windowDispatch.run(operation); }
 let _pollingMessages: Promise<void> | undefined;
 let _pollMessagesAgain = false;

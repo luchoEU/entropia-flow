@@ -1,5 +1,9 @@
 import type { SettingsData } from './data';
 
+function requestedLayoutReady(layouts: Record<string, unknown>, layoutId: string): boolean {
+    return !!layouts[layoutId];
+}
+
 /** Tracks real work stages and prevents timed-out attempts from reporting progress. */
 class StreamStartup {
     private generation = 0;
@@ -85,4 +89,4 @@ class LatestRenderQueue<T> {
         }
     }
 }
-export { StreamAvailability, StreamStartup, LatestRenderQueue, waitingPresentation };
+export { requestedLayoutReady, StreamAvailability, StreamStartup, LatestRenderQueue, waitingPresentation };

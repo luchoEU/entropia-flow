@@ -210,6 +210,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/macStartup.test.ts](win-client-app/src/macStartup.test.ts) | Mac startup failure reporting coverage |
 | [win-client-app/src/layoutDebug.test.ts](win-client-app/src/layoutDebug.test.ts) | Layout diagnostic privacy and lifecycle tests |
 | [win-client-app/src/layoutDebug.ts](win-client-app/src/layoutDebug.ts) | Sanitized per-layout model context and activity records |
+| [win-client-app/src/popupDiagnostics.ts](win-client-app/src/popupDiagnostics.ts) | Bounded client error popup diagnostics |
+| [win-client-app/src/popupDiagnostics.test.ts](win-client-app/src/popupDiagnostics.test.ts) | Popup diagnostic fidelity, retention, and failure tests |
 | [win-client-app/src/layoutTiming.ts](win-client-app/src/layoutTiming.ts) | Bounded standalone timing summaries and game-event snapshot correlation |
 | [win-client-app/src/layoutTiming.test.ts](win-client-app/src/layoutTiming.test.ts) | Timing aggregation, event correlation, and bounded logging coverage |
 | [win-client-app/src/trayMenu.test.ts](win-client-app/src/trayMenu.test.ts) | Tray menu transition and duplicate-entry regression tests |

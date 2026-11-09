@@ -1,10 +1,48 @@
 import { describe, expect, it } from 'bun:test';
-import { LatestRenderQueue, StreamAvailability, StreamStartup, waitingPresentation } from './streamAvailability';
+import { LatestRenderQueue, StreamAvailability, StreamStartup, waitingPresentation, requestedLayoutReady } from './streamAvailability';
 
 const ready = { layouts: { hunt: { name: 'Hunt' } } };
 const standaloneSettings = { ws: { port: 1, uri: 'ws://example', clientStatus: 'Connected', extensionStatus: 'Not used in standalone mode' } };
 
 describe('stream window availability', () => {
+    it('reproduces a missing restored definition despite another layout being available', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = new StreamAvailability();
+        state.onStream({ layouts: { chooser: {} } });
+        const layouts: Record<string, { resizeMode?: string }> = { chooser: {} };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const oldRender = () => layouts.hunt.resizeMode;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(state.waiting).toBe(false);
+        expect(oldRender).toThrow();
+    });
+    it('waits for the requested definition independently for each restored overlay', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const first = { chooser: { resizeMode: 'reflow' } };
+        const later = { ...first, hunt: { resizeMode: 'scale' } };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = requestedLayoutReady(first, 'hunt');
+        const other = requestedLayoutReady(first, 'chooser');
+        const arrived = requestedLayoutReady(later, 'hunt');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([initial, other, arrived, requestedLayoutReady(later, 'missing')]).toEqual([false, true, true, false]);
+    });
     it('does not time out an in-progress startup calculation', async () => {
         // ARRANGE
         const reports: string[] = [];

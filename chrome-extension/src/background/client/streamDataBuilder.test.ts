@@ -2,6 +2,7 @@ import { describe, expect, test } from "@jest/globals"
 import MockApiStorage from "../../chrome/mockApiStorage"
 import { emptyTemporalValue } from "../../common/state"
 import { StreamDataBuilder, IApiStorage } from "./streamDataBuilder"
+
 import { WebSocketStateCode } from './webSocketInterface'
 import { Feature } from "../../view/application/state/settings"
 import { exportToSavedLayout, savedToExportLayout } from '../../stream/data.convert'
@@ -16,6 +17,26 @@ import { serialize, deserialize } from 'v8'
 import * as nativeLayoutEvaluator from './nativeLayoutEvaluator'
 import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 const { definitionSystemLayout } = require('../../../../win-client-app/src/definitionLayout')
+
+test('does not recalculate when the set of open layout definitions is unchanged', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState.usedLayouts = ['one', 'two']
+    builder._isDirty = false
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    builder.setUsedLayouts(['two', 'one'])
+    const unchanged = builder._isDirty
+    builder.setUsedLayouts(['one', 'three'])
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(unchanged).toBe(false)
+    expect(builder._isDirty).toBe(true)
+})
 
 test('reproduces the former generic failure when a stream reconnects during publication', async () => {
     // ============================================================================

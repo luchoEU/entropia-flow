@@ -1,10 +1,11 @@
+import { showPopupError } from './popupDiagnostics';
 import { layoutVersionDiff } from '../../chrome-extension/src/stream/layoutVersionDiff';
 import { readClientSettings } from './clientSettings';
 import { BACKGROUNDS_LAYOUT_ID, mountBackgroundsLayout } from './backgroundsLayout';
 import { watchBackgroundFavorites } from './backgroundFavorites';
 import { sendHunterItemAction } from './hunterItemActionBridge';
 import { saveRefinedMarkup } from './refinedMarkupBridge';
-import { LatestRenderQueue, StreamAvailability, waitingPresentation } from './streamAvailability';
+import { LatestRenderQueue, requestedLayoutReady, StreamAvailability, waitingPresentation } from './streamAvailability';
 import { buildClientTheme, paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
 import { render as clientRender, applyDelta, loadBackground } from "clientStream";
@@ -67,7 +68,7 @@ async function synchronizeOverlayRole(): Promise<void> {
         _roleFailureReported = false;
     } catch (error) {
         console.error('Could not switch overlay role', error);
-        if (!_roleFailureReported) { _roleFailureReported = true; void Neutralino.os.showMessageBox('Could not switch overlay role', 'An overlay role could not be updated.'); }
+        if (!_roleFailureReported) { _roleFailureReported = true; void showPopupError('Could not switch overlay role', 'An overlay role could not be updated.', 'overlay'); }
     } finally { _roleSyncBusy = false; }
 }
 
@@ -537,11 +538,11 @@ function _setupButtons() {
         openingTiming.begin('', 'settings');
         void readClientSettings().then(settings => {
             _selectedChooserId = settings.chooserLayoutId || '';
-            if (_selectedChooserId && !isChooserLayout(_selectedChooserId)) void Neutralino.os.showMessageBox('Layout unavailable', 'Select an available layout in Settings.');
+            if (_selectedChooserId && !isChooserLayout(_selectedChooserId)) void showPopupError('Layout unavailable', 'Select an available layout in Settings.', 'overlay');
             const target = chooserId();
             openingTiming.retarget(target);
             return selectLayout(target, false, true);
-        }).catch(error => { openingTiming.finish('failed'); return Neutralino.os.showMessageBox('Could not open chooser', String(error)); });
+        }).catch(error => { openingTiming.finish('failed'); return showPopupError('Could not open chooser', String(error), 'overlay'); });
     });
 
     nextButton?.addEventListener('click', (e) => {
@@ -565,7 +566,7 @@ function _setupButtons() {
         }), error => {
             const detail = error instanceof Error ? error.message : String(error);
             const view = readonly ? 'Definition' : 'chat';
-            void Neutralino.os.showMessageBox(`Layout ${view}`, `Could not open the layout ${view}: ${detail}`).catch(console.error);
+            void showPopupError(`Layout ${view}`, `Could not open the layout ${view}: ${detail}`, 'overlay').catch(console.error);
         }).finally(() => { overviewOpening = false; updateOverviewControl(); });
     });
 
@@ -579,7 +580,7 @@ function _setupButtons() {
             const layoutId = _layoutId;
             setTimeout(() => { if (_desiredBackgrounds.get(layoutId) === next) _desiredBackgrounds.delete(layoutId); }, 5000);
             void sendMessageToMain('set-background', { overlayId: _overlayId, layoutId, backgroundType: next }, 'chrome-extension')
-                .catch(error => { _desiredBackgrounds.delete(layoutId); void Neutralino.os.showMessageBox('Layout action failed', String(error)); });
+                .catch(error => { _desiredBackgrounds.delete(layoutId); void showPopupError('Layout action failed', String(error), 'overlay'); });
         }
     });
 
@@ -618,7 +619,7 @@ function nextLayout() {
 function changeState(keyOrUpdates: string | Record<string, any>, value?: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming, localOnly = false) {
     _lastActionLayoutId = undefined;
     void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value, ...(timing ? { timing } : {}), ...(localOnly ? { localOnly: true } : {}) }, 'chrome-extension')
-        .catch(error => { void Neutralino.os.showMessageBox('Layout action failed', String(error)); });
+        .catch(error => { void showPopupError('Layout action failed', String(error), 'overlay'); });
 }
 
 function dispatchOnClick(action: string) {
@@ -676,7 +677,7 @@ function dispatchOnClick(action: string) {
         });
         return;
     }
-    void sendMessageToMain('dispatch', action, 'chrome-extension').catch(error => Neutralino.os.showMessageBox('Layout action failed', String(error)));
+    void sendMessageToMain('dispatch', action, 'chrome-extension').catch(error => showPopupError('Layout action failed', String(error), 'overlay'));
 }
 
 let _requestedLayout: string | undefined = undefined;
@@ -734,12 +735,19 @@ let conversationView = '';
 type RenderRequest = { layoutId: string, scale?: number, minimized?: boolean };
 const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
     const started = performance.now();
-    if (!_availability.waiting && openingTiming.matches(request.layoutId) && openingContentStatus(overlayDataForLayout(_lastData.layoutData, _overlayId, request.layoutId), request.layoutId) === 'ready') openingTiming.stage('render');
+    if (!_availability.waiting && openingTiming.matches(request.layoutId) && openingContentStatus(overlayDataForLayout(_lastData.layoutData, _overlayId, request.layoutId), request.layoutId) === 'ready') {
+        openingTiming.mark('matching-data-received', 'existing');
+        openingTiming.mark('render-started');
+        openingTiming.stage('render');
+    }
     try { await renderNow(request); }
     catch (error) { if (openingTiming.matches(request.layoutId)) openingTiming.finish('failed'); throw error; }
     finally { if (_standaloneMenu) recordLayoutTiming('overlay.render', performance.now() - started); }
 });
-function render(s: RenderRequest): Promise<void> { return renderQueue.request(s); }
+function render(s: RenderRequest): Promise<void> {
+    if (openingTiming.matches(s.layoutId) && openingContentStatus(overlayDataForLayout(_lastData.layoutData, _overlayId, s.layoutId), s.layoutId) === 'ready') openingTiming.mark('render-queued');
+    return renderQueue.request(s);
+}
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
     if (s.layoutId !== SKILL_SCANNER_LAYOUT_ID) _skillScannerUi.dispose();
@@ -747,11 +755,17 @@ async function renderNow(s: RenderRequest) {
     conversationView = s.layoutId;
     if (_requestedLayout !== s.layoutId) {
         _requestedLayout = s.layoutId;
-        sendMessageToMain('layout-changed', { pid: NL_PID, overlayId: _overlayId, layoutId: s.layoutId });
+        openingTiming.mark('target-sent');
+        sendMessageToMain('layout-changed', { pid: NL_PID, overlayId: _overlayId, layoutId: s.layoutId, openingTraceId: openingTiming.traceId() });
     }
 
     const d = _lastData;
     let layout = d.layouts[s.layoutId];
+    if (!requestedLayoutReady(d.layouts, s.layoutId)) {
+        const waiting = d.layouts[WAITING_LAYOUT_ID];
+        await clientRender({ viewId: WAITING_LAYOUT_ID, layout: waiting as any, data: { waitingMessage: 'Loading layout…', startupProgress: true, img: { logo: '/img/flow128.svg', loading: '/img/loading.gif' } } } as any, dispatchOnClick);
+        return;
+    }
     try { await updateOverlayTitle(layout?.name); } catch (error) { console.warn('Could not update overlay window title', error); }
     const instanceData = overlayDataForLayout(d.layoutData, _overlayId, s.layoutId);
     const deferSizing = deferLayoutSizing(s.layoutId, !!s.minimized, instanceData);
@@ -956,7 +970,7 @@ async function renderWaiting() {
     await render({ layoutId: WAITING_LAYOUT_ID });
 }
 
-function streamChanged(payload: any) {
+function streamChanged(payload: any, source?: 'direct' | 'storage') {
     const started = performance.now();
     try {
     payload = stripDirectSnapshotMetadata(payload);
@@ -972,11 +986,12 @@ function streamChanged(payload: any) {
     const previousLayoutId = _layoutId;
     if (payload.layouts) payload = { ...payload, layouts: replaceRemoteLayouts(_lastData.layouts, payload.layouts) };
     receive(payload, true);
+    if (openingTiming.matches(_layoutId) && openingContentStatus(overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId), _layoutId) === 'ready') openingTiming.mark('matching-data-received', source);
     if (payload.layouts) {
         const resolved = resolveChooserLayout(_selectedChooserId, _lastData.layouts);
         if (resolved.unavailable && !_chooserFallbackReported) {
             _chooserFallbackReported = true;
-            void Neutralino.os.showMessageBox('Layout unavailable', 'Select an available layout in Settings.');
+            void showPopupError('Layout unavailable', 'Select an available layout in Settings.', 'overlay');
         }
         if (!resolved.unavailable) _chooserFallbackReported = false;
         if (_layoutId === UNAVAILABLE_LAYOUT_ID || (resolved.unavailable && _layoutId === _selectedChooserId)) _layoutId = resolved.id;
@@ -1043,7 +1058,7 @@ async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise
         }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
     } catch (error) {
         _closing = false;
-        void Neutralino.os.showMessageBox('Could not close layout', String(error));
+        void showPopupError('Could not close layout', String(error), 'overlay');
         throw error;
     }
 }
@@ -1124,9 +1139,11 @@ async function setInitData(initData: WindowData) {
     _layoutId = initData.layoutId;
     _minimized = initData.minimized;
     await restoreOverlayGeometry(initData, Neutralino.window);
+    openingTiming.mark('geometry-restored');
     if (!initData.overlayId && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) await prepareLayoutOpening(_layoutId);
     await initializeOverlayContext(initData);
-    if (_storeReady) await storeWindowData();
+    openingTiming.mark('context-ready');
+    if (_storeReady) { await storeWindowData(); openingTiming.mark('initial-save-complete'); }
     openingTiming.stage('data');
     if (!_availability.waiting) {
         await render({ layoutId: _layoutId, minimized: _minimized });
@@ -1144,7 +1161,7 @@ async function selectLayout(layoutId: string, initialize = false, timingStarted 
         _openingLayout = true;
         let restored: boolean;
         try { restored = await prepareLayoutOpening(layoutId); }
-        catch (error) { openingTiming.finish('failed'); await Neutralino.os.showMessageBox('Could not open layout', String(error)); return; }
+        catch (error) { openingTiming.finish('failed'); await showPopupError('Could not open layout', String(error), 'overlay'); return; }
         finally { _openingLayout = false; }
         _nextLayoutSizing = !restored && NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
             ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }

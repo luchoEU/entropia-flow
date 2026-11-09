@@ -23,3 +23,12 @@ export class WindowDispatchQueue {
         return current;
     }
 }
+
+/** Keep role changes ordered without blocking independent window commands. */
+export class RoleSwitchDispatcher {
+    private pending: Promise<void> = Promise.resolve();
+    schedule(operation: () => Promise<void>): void {
+        this.pending = this.pending.catch(() => {}).then(operation).catch(error => { console.error('Role switch dispatch failed', error); });
+    }
+    settled(): Promise<void> { return this.pending; }
+}

@@ -2,6 +2,80 @@ import { describe, expect, it } from 'bun:test';
 import { requestOverlayResult, type OverlayRequestTransport } from './overlayInstanceBridge';
 import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
 
+it('lets independent overlay state updates proceed while preserving per-overlay and barrier order', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const queue = new OverlayCommandQueue();
+    const events: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = queue.run('register-overlay', async () => { events.push('a-start'); await gate; events.push('a-end'); }, 'a');
+    const same = queue.run('change-state', async () => { events.push('a-state'); }, 'a');
+    const other = queue.run('change-state', async () => { events.push('b-state'); }, 'b');
+    await other;
+    const before = [...events];
+    const barrier = queue.run('remember-overlay', async () => { events.push('barrier'); });
+    const after = queue.run('change-state', async () => { events.push('b-after'); }, 'b');
+    release();
+    await Promise.all([first, same, barrier, after]);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(before).toEqual(['a-start', 'b-state']);
+    expect(events).toEqual(['a-start', 'b-state', 'a-end', 'a-state', 'barrier', 'b-after']);
+});
+
+it('waits for earlier overlay commands without blocking later independent work', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const queue = new OverlayCommandQueue();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let drained = false, other = false;
+    const first = queue.run('change-state', async () => { await gate; }, 'a');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const drain = queue.drain().then(() => { drained = true; });
+    await queue.run('change-state', async () => { other = true; }, 'b');
+    const beforeRelease = [other, drained];
+    release(); await Promise.all([first, drain]);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(beforeRelease).toEqual([true, false]);
+    expect(drained).toBe(true);
+});
+
+it('orders initialization after its source while leaving unrelated overlays unblocked', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const queue = new OverlayCommandQueue();
+    const events: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const source = queue.run('change-state', async () => { events.push('source-start'); await gate; events.push('source-end'); }, 'source');
+    const copy = queue.run('initialize-overlay', async () => { events.push('copy'); }, 'target', ['source']);
+    const target = queue.run('change-state', async () => { events.push('target'); }, 'target');
+    await queue.run('change-state', async () => { events.push('independent'); }, 'other');
+    const before = [...events];
+    release(); await Promise.all([source, copy, target]);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(before).toEqual(['source-start', 'independent']);
+    expect(events).toEqual(['source-start', 'independent', 'source-end', 'copy', 'target']);
+});
+
 describe('overlay request acknowledgement', () => {
     it('waits for the result and removes the reply after success', async () => {
         // ============================================================================

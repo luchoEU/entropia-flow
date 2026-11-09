@@ -20,6 +20,24 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('saves overlay state without rebuilding the layout catalog when the definition is already stored', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        await storage.loadStream();
+        storage.loadStream = async () => { throw new Error('Catalog rebuild should not be needed'); };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.saveOverlay('test-overlay', { definitionId: 'entropiaflow.hunt', state: { value: 'saved' }, backgroundType: 0 });
+        const saved = await storage.loadOverlay('test-overlay');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved?.state).toEqual({ value: 'saved' });
+    });
     it('updates the previous unmodified chooser role styling and preserves copies', async () => {
         // ============================================================================
         // ARRANGE

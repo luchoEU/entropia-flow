@@ -1,3 +1,4 @@
+import { showPopupError } from './popupDiagnostics';
 import { STORE_INIT, STORE_OCR, STORE_SCREENS, STORE_SETTINGS, STORE_STREAM } from "./const";
 import { receiveUpdates, sendMessageToMain, setOverlayDirectChannel, flushWindowMessages } from "./messages";
 import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverlayChannel';
@@ -16,7 +17,7 @@ Neutralino.init();
 initMacMenu(false, undefined, undefined, () => closeOverlay(true));
 if (NL_OS === 'Darwin') Neutralino.events.on('windowClose', () => { void closeOverlay(true).catch(error => console.error('Could not close overlay', error)); });
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
-const directChannel = new DirectOverlayChannel(readDirectRelayCredentials, url => new WebSocket(url), snapshot => streamChanged(snapshot), () => crypto.randomUUID(), () => flushWindowMessages());
+const directChannel = new DirectOverlayChannel(readDirectRelayCredentials, url => new WebSocket(url), snapshot => streamChanged(snapshot, 'direct'), () => crypto.randomUUID(), () => flushWindowMessages());
 let savingForShutdown = false;
 async function respondToSaveRequest(): Promise<void> {
     if (savingForShutdown) return;
@@ -51,7 +52,7 @@ Neutralino.events.on('ready', () => {
         setChooserLayout(settings.chooserLayoutId);
         if (standalone) startLayoutTiming('overlay');
     });
-    _intervalIds.push(receiveUpdates(STORE_STREAM, 50, streamChanged, (read, gap) => {
+    _intervalIds.push(receiveUpdates(STORE_STREAM, 50, snapshot => streamChanged(snapshot, 'storage'), (read, gap) => {
         recordLayoutTiming('overlay.poll', read);
         recordLayoutTiming('overlay.poll-gap', gap);
     }, (version, snapshot) => directChannel.acceptsStorageSnapshot(version, snapshot), () => !directChannel.ready));
@@ -83,7 +84,7 @@ const initInterval = setInterval(async () => {
             try { await setInitData(initData); }
             catch (error) {
                 if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })).catch(() => {});
-                await Neutralino.os.showMessageBox('Could not open layout', String(error));
+                await showPopupError('Could not open layout', String(error), 'overlay');
             }
         }
     } catch {} // wait until it is there

@@ -1,3 +1,4 @@
+import { showPopupError } from './popupDiagnostics';
 import { installResourceUpdate } from './resourceUpdater';
 import { bounded, prepareBinaryUpdate } from './binaryUpdate';
 import { clientVersion, clientBinaryVersion, UPDATE_CHECK_INTERVAL, UPDATE_CHECK_INTERVAL_DEV, STORE_WINDOW, STORE_STREAM, STORE_SETTINGS, STORE_VER, STORE_UPDATE_PROGRESS } from './const';
@@ -143,7 +144,7 @@ async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise
             'Could not open update progress', 'Could not read update settings', 'Could not save update settings']);
         const message = error instanceof Error && allowed.has(error.message) ? error.message : 'The update could not be prepared. Check the update server and retry.';
         await safeProgress(0, `Failed: ${message}`).catch(() => {});
-        await Neutralino.os.showMessageBox('Update Failed', `${message}\n\n${handoffStarted ? 'Restart the client and retry.' : 'The current application remains available.'}`,
+        await showPopupError('Update Failed', `${message}\n\n${handoffStarted ? 'Restart the client and retry.' : 'The current application remains available.'}`, 'updater',
             'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
         try { if ((await bounded(readClientSettings(), operationMs, 'Could not read update settings')).autoUpdateEnabled) startPeriodicChecks(); } catch { /* A manual retry remains available. */ }
         throw new Error(message);
@@ -160,8 +161,8 @@ async function installResourcesUpdate(manifest: UpdateManifest): Promise<void> {
         const settings = await readClientSettings();
         if (settings.autoUpdateEnabled) startPeriodicChecks();
         const reason = err?.message || err?.code || String(err);
-        await Neutralino.os.showMessageBox('Update Failed',
-            `The update could not be installed. The current application is still running.\n\n${reason}`,
+        await showPopupError('Update Failed',
+            `The update could not be installed. The current application is still running.\n\n${reason}`, 'updater',
             'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
         throw err;
     }

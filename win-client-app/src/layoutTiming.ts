@@ -7,13 +7,13 @@ function openingContentStatus(data: Record<string, unknown> | undefined, layoutI
     return data['!error'] ? 'failed' : 'ready';
 }
 class LayoutOpeningTiming {
-    private active?: { id: number; target: string; started: number; stage: OpeningStage; marks: Partial<Record<OpeningStage, number>>; shellMs?: number; timer: ReturnType<typeof setTimeout> };
+    private active?: { id: number; traceId: string; target: string; started: number; stage: OpeningStage; marks: Partial<Record<OpeningStage, number>>; details: Record<string, number | string>; shellMs?: number; timer: ReturnType<typeof setTimeout> };
     private sequence = 0;
     private writing = false;
     constructor(private readonly write: (message: string) => Promise<void>, private readonly now: () => number = () => performance.now()) {}
     begin(target: string, stage: OpeningStage): void {
         this.finish('superseded');
-        const active = { id: ++this.sequence, target, started: this.now(), stage, marks: {}, timer: undefined as unknown as ReturnType<typeof setTimeout> };
+        const active = { id: ++this.sequence, traceId: crypto.randomUUID(), target, started: this.now(), stage, marks: {}, details: {}, timer: undefined as unknown as ReturnType<typeof setTimeout> };
         this.active = active;
         active.timer = setTimeout(() => { if (this.active === active) this.report(active, 'pending'); }, 10000);
     }
@@ -25,6 +25,12 @@ class LayoutOpeningTiming {
     }
     matches(target: string): boolean { return this.active?.target === target; }
     current(): number | undefined { return this.active?.id; }
+    traceId(): string | undefined { return this.active?.traceId; }
+    mark(name: 'geometry-restored' | 'context-ready' | 'initial-save-complete' | 'target-sent' | 'matching-data-received' | 'render-queued' | 'render-started', source?: 'direct' | 'storage' | 'existing'): void {
+        if (!this.active || Object.prototype.hasOwnProperty.call(this.active.details, name)) return;
+        this.active.details[name] = Math.round(this.now() - this.active.started);
+        if (source) this.active.details[`${name}-source`] = source;
+    }
     retarget(target: string): void { if (this.active) this.active.target = target; }
     shell(): void { if (this.active && this.active.shellMs === undefined) this.active.shellMs = Math.round(this.now() - this.active.started); }
     finish(status: 'complete' | 'failed' | 'superseded'): void {
@@ -36,7 +42,7 @@ class LayoutOpeningTiming {
     }
     private report(active: NonNullable<LayoutOpeningTiming['active']>, status: string): void {
         if (this.writing) return;
-        const message = `Layout opening timing: ${JSON.stringify({ id: active.id, status, stage: active.stage, elapsedMs: Math.round(this.now() - active.started), shellMs: active.shellMs, completedAtMs: active.marks })}`;
+        const message = `Layout opening timing: ${JSON.stringify({ id: active.id, traceId: active.traceId, status, stage: active.stage, elapsedMs: Math.round(this.now() - active.started), shellMs: active.shellMs, completedAtMs: active.marks, details: active.details })}`;
         this.writing = true;
         try { void Promise.resolve(this.write(message)).catch(() => {}).finally(() => { this.writing = false; }); }
         catch { this.writing = false; }

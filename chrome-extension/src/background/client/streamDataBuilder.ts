@@ -458,6 +458,9 @@ class StreamDataBuilder {
     }
 
     public setUsedLayouts(usedLayouts: string[]) {
+        const previous = new Set(this._builderState.usedLayouts ?? []);
+        const next = new Set(usedLayouts);
+        if (previous.size === next.size && [...next].every(id => previous.has(id))) return;
         this._builderState.usedLayouts = usedLayouts
         this._isDirty = true
     }

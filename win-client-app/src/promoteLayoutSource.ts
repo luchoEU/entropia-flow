@@ -1,3 +1,4 @@
+import { showPopupError } from './popupDiagnostics';
 import { developmentCheckout, developmentClient, developmentNode } from './buildMode';
 import targets from './builtinSourceTargets.json';
 
@@ -38,7 +39,7 @@ export function mountPromoteLayoutSource(root: HTMLElement, api: Api): void {
     if (!toolbar || !id || !layout || layout.readonly) return;
     const button = root.ownerDocument.createElement('button');
     button.type = 'button'; button.className = 'flow-button'; button.dataset.promoteSource = ''; button.dataset.layout = id; button.textContent = 'Replace built-in source';
-    button.onclick = () => { button.disabled = true; void chooseAndPromote(root.ownerDocument, id, layout.name, api).catch(error => Neutralino.os.showMessageBox('Could not replace built-in source', error instanceof Error ? error.message : 'Source replacement failed.')).finally(() => { button.disabled = false; }); };
+    button.onclick = () => { button.disabled = true; void chooseAndPromote(root.ownerDocument, id, layout.name, api).catch(error => showPopupError('Could not replace built-in source', error instanceof Error ? error.message : 'Source replacement failed.', 'layout-definition')).finally(() => { button.disabled = false; }); };
     toolbar.append(button);
 }
 

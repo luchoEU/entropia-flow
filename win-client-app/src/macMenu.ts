@@ -1,3 +1,4 @@
+import { showPopupError } from './popupDiagnostics';
 import { sendMessageToMain } from './messages';
 import { closeEditorWindow } from './clientPlatform';
 
@@ -70,7 +71,7 @@ export function initMacMenu(main: boolean, signIn: () => boolean = () => false, 
         if (command === 'SIGN_IN' && !target.__flowMenuState.signIn) return;
         return sendMessageToMain('mac-menu-command', { command, session: observedSession }).catch(() => {
             target.__flowMenuState = { available: false, signIn: false };
-            void Neutralino.os.showMessageBox('Client action failed', 'The client could not receive this command. Please retry.', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
+            void showPopupError('Client action failed', 'The client could not receive this command. Please retry.', 'mac-menu', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
         });
     };
     const nativeQuit = singleNativeClose(async () => {
@@ -82,7 +83,7 @@ export function initMacMenu(main: boolean, signIn: () => boolean = () => false, 
     });
     target.__flowNativeQuit = () => {
         void nativeQuit().catch(error => {
-            void Neutralino.os.showMessageBox('Could not close window', String(error)).catch(() => {});
+            void showPopupError('Could not close window', String(error), 'mac-menu').catch(() => {});
         });
     };
     let busy = false;

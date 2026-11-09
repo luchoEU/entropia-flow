@@ -1,3 +1,4 @@
+import { showPopupError } from './popupDiagnostics';
 import { clientVersion } from "./const";
 import { Socket } from "./socket";
 import { Updater } from "./updater";
@@ -100,9 +101,9 @@ async function handleCheckForUpdates() {
             break;
         }
         case 'error': {
-            const result = await Neutralino.os.showMessageBox(
+            const result = await showPopupError(
                 'Update Check Failed',
-                `Could not check for updates:\n${status.message}\n\nCopy error details to clipboard?`,
+                `Could not check for updates:\n${status.message}\n\nCopy error details to clipboard?`, 'updater',
                 'YES_NO' as Neutralino.os.MessageBoxChoice,
                 'ERROR' as Neutralino.os.Icon
             );

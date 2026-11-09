@@ -1,3 +1,4 @@
+import { showPopupError } from './popupDiagnostics';
 import { Socket } from "./socket";
 import { Tray } from "./tray";
 import { Updater } from "./updater";
@@ -36,9 +37,9 @@ async function start(): Promise<void> {
 void start().catch(error => {
     console.error('Client startup failed:', error);
     if (NL_OS === 'Darwin') {
-        void reportMacStartupFailure(async (title, message) => { await Neutralino.os.showMessageBox(title, message); });
+        void reportMacStartupFailure(async (title, message) => { await showPopupError(title, message, 'startup'); });
     } else {
         const message = error instanceof Error && error.message.startsWith('Could not prepare Windows storage.') ? error.message : 'The client could not start. Check the development log and restart the client.';
-        void Neutralino.os.showMessageBox('Client startup failed', message);
+        void showPopupError('Client startup failed', message, 'startup');
     }
 });

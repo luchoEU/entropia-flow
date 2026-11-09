@@ -442,7 +442,8 @@ class StandaloneStreamStorage {
 
     async saveOverlay(id: string, overlay: import('../../chrome-extension/src/stream/data').OverlayInstance): Promise<void> {
         return this.mutate(async () => {
-            const stream = await this.loadStream();
+            const stored = await this.area.get(STORAGE_VIEW_STREAM) as StreamStateIn | undefined;
+            const stream = stored?.definitionVersion === 2 && stored.layouts?.[overlay.definitionId] ? stored : await this.loadStream();
             if (!stream.layouts[overlay.definitionId]) throw new Error('Overlay definition is unavailable');
             await this.area.set(`overlay-instance:${id}`, overlay);
         });
