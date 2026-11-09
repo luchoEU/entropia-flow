@@ -7,6 +7,8 @@
 - Provide a **Layout** label and adjacent combo box like the Customization chat selector. List all available layouts, including read-only and editable layouts, alphabetically by name. Show the current target as selected; when there is no available target, show a prompt to choose a layout. Selecting an entry displays its definition and preserves the selection for that overlay across refreshes and restoration.
 - Verify chooser access, visible content, normal menus, controls, updates, accessibility, theming, and independent overlay state.
 
+- Place the status after the layout selector. Show it for action progress and errors, including an unavailable selected layout. Otherwise hide it without reserving space; the selector prompt indicates when no layout is selected.
+
 ## Related specs
 
 - [Stream layouts](stream-layout.md)

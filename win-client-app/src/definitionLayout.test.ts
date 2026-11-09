@@ -9,6 +9,29 @@ function calculate(context: Record<string, unknown>) {
 }
 
 describe('Layout Definition', () => {
+    it('shows status after the selector only for progress or errors', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'A' }], layoutSnapshots: {}, layoutSnapshotIds: 'a' };
+        const render = (context: Record<string, unknown>) => new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(context))).window.document;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const ready = render(input);
+        const empty = render({ ...input, layoutSnapshotIds: '' });
+        const busy = render({ ...input, layoutActionBusy: '1' });
+        const error = render({ ...input, streamActionError: 'Save failed' });
+        const missing = render({ ...input, layoutSnapshotIds: 'missing' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ready.querySelector('.definition-status')).toBeNull();
+        expect(empty.querySelector('.definition-status')).toBeNull();
+        expect(busy.querySelector('.definition-selector')?.nextElementSibling?.textContent).toBe('Updating…');
+        expect(error.querySelector('.definition-selector')?.nextElementSibling?.textContent).toBe('Save failed');
+        expect(missing.querySelector('.definition-status')?.textContent).toContain('no longer available');
+    });
     it('lists targets and uses ordinary overlay state for selection', () => {
         // ============================================================================
         // ARRANGE
