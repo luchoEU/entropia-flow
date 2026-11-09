@@ -48,6 +48,7 @@ type skillRun struct {
 type skillService struct {
 	mu                 sync.Mutex
 	captures           map[*directPeer]skillWindow
+	captureOverlays    map[*directPeer]string
 	runs               map[string]*skillRun
 	active             *skillRun
 	newMouse           func() (skillMouse, error)
@@ -60,7 +61,7 @@ type skillService struct {
 }
 
 func newSkillService() *skillService {
-	return &skillService{captures: map[*directPeer]skillWindow{}, runs: map[string]*skillRun{}, newMouse: newPlatformSkillMouse, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, autoDetect: detectAutomaticSkillCalibration, saveDiagnostic: persistSkillDiagnostic, saveScanDiagnostic: persistSkillScanDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
+	return &skillService{captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, newMouse: newPlatformSkillMouse, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, autoDetect: detectAutomaticSkillCalibration, saveDiagnostic: persistSkillDiagnostic, saveScanDiagnostic: persistSkillScanDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
 		return screenshot.CaptureRect(image.Rect(r.Left, r.Top, r.Right, r.Bottom))
 	}, readPixel: func(p skillPoint) (skillColor, error) {
 		img, err := screenshot.CaptureRect(image.Rect(p.X, p.Y, p.X+1, p.Y+1))
@@ -76,6 +77,7 @@ func (s *skillService) closeOwner(owner *directPeer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.captures, owner)
+	delete(s.captureOverlays, owner)
 	for id, run := range s.runs {
 		if run.owner == owner {
 			run.cancel()
@@ -114,6 +116,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		}
 		s.mu.Lock()
 		delete(s.captures, owner)
+		delete(s.captureOverlays, owner)
 		s.mu.Unlock()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
@@ -177,6 +180,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			default:
 			}
 			s.captures[owner] = window
+			s.captureOverlays[owner] = request.OverlayID
 			s.mu.Unlock()
 			response := map[string]interface{}{"calibration": cal, "preview": preview}
 			report.Outcome = "Detection succeeded"
@@ -259,12 +263,16 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		}
 		s.mu.Lock()
 		window, ok := s.captures[owner]
-		if !ok || window != request.Calibration.Input.Window || !isSkillGameWindow(window) || s.active != nil || s.runs[request.ScanID] != nil {
+		overlayID := s.captureOverlays[owner]
+		if !ok || overlayID == "" || window != request.Calibration.Input.Window || !isSkillGameWindow(window) || s.active != nil || s.runs[request.ScanID] != nil {
 			s.mu.Unlock()
 			skillRespond(owner, request.RequestID, nil, fmt.Errorf("calibration is unavailable or a scan is already active"))
 			return
 		}
 		ctx, cancel := context.WithCancel(context.Background())
+		vision.input.withHidden = func(operationCtx context.Context, action func() error) error {
+			return withSkillScanOverlaysHidden(operationCtx, s.autoEnvironment(operationCtx, overlayID), window, action)
+		}
 		run := &skillRun{owner: owner, ctx: ctx, cancel: cancel, state: "running", rows: []skillScanResult{}, heartbeat: time.Now(), resume: make(chan struct{}, 1)}
 		s.runs[request.ScanID] = run
 		s.active = run

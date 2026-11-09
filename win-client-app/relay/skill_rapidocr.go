@@ -21,6 +21,19 @@ import (
 var rapidBoxPattern = regexp.MustCompile(`^TextBox\[(\d+)\].*\[x: (-?\d+), y: (-?\d+)\], \[x: (-?\d+), y: (-?\d+)\], \[x: (-?\d+), y: (-?\d+)\], \[x: (-?\d+), y: (-?\d+)\]`)
 var rapidTextPattern = regexp.MustCompile(`^textLine\[(\d+)\]\((.*)\)$`)
 var rapidScoresPattern = regexp.MustCompile(`(?m)^textScores\[(\d+)\]\{([^}]*)\}`)
+var rapidRecognitionTimingPattern = regexp.MustCompile(`FullDetectTime\(([0-9]+(?:\.[0-9]+)?)ms\)`)
+
+func rapidSkillRecognitionTime(output string) *float64 {
+	match := rapidRecognitionTimingPattern.FindStringSubmatch(output)
+	if len(match) != 2 {
+		return nil
+	}
+	value, err := strconv.ParseFloat(match[1], 64)
+	if err != nil {
+		return nil
+	}
+	return &value
+}
 
 func rapidSkillNumericConfidence(output string) bool {
 	matches := rapidScoresPattern.FindAllStringSubmatch(output, -1)
@@ -164,6 +177,7 @@ func runRapidSkillOCR(ctx context.Context, img image.Image) ([]skillOCRLine, str
 	started = time.Now()
 	output, err := cmd.Output()
 	timing.ProcessMs = float64(time.Since(started).Microseconds()) / 1000
+	timing.RecognitionMs = rapidSkillRecognitionTime(string(output))
 	if err != nil {
 		return nil, "", fmt.Errorf("RapidOCR failed: %w", err)
 	}

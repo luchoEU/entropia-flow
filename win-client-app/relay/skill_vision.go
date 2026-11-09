@@ -80,7 +80,18 @@ func shiftSkillRect(r skillRect, y int) skillRect {
 	return skillRect{r.Left, r.Top + y, r.Right, r.Bottom + y}
 }
 
-func (s *skillVision) capture(ctx context.Context, r skillRect) (*image.RGBA, error) {
+func (s *skillVision) capture(ctx context.Context, r skillRect) (img *image.RGBA, err error) {
+	err = s.input.hidden(ctx, func() error {
+		img, err = s.captureHidden(ctx, r)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return img, nil
+}
+
+func (s *skillVision) captureHidden(ctx context.Context, r skillRect) (*image.RGBA, error) {
 	if !s.cal.Input.Window.Bounds.containsRect(r) {
 		return nil, fmt.Errorf("capture outside game window")
 	}

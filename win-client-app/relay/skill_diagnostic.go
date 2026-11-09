@@ -22,9 +22,11 @@ import (
 
 type skillDiagnosticKey struct{}
 type skillOCRProcessTiming struct {
-	Engine    string  `json:"engine"`
-	EncodeMs  float64 `json:"encodeMs,omitempty"`
-	ProcessMs float64 `json:"processMs,omitempty"`
+	Engine        string   `json:"engine"`
+	EncodeMs      float64  `json:"encodeMs,omitempty"`
+	ProcessMs     float64  `json:"processMs,omitempty"`
+	ModelLoadMs   *float64 `json:"modelLoadMs"`
+	RecognitionMs *float64 `json:"recognitionMs"`
 }
 type skillOCRTiming struct {
 	ResizeMs         float64                 `json:"resizeMs,omitempty"`

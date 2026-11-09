@@ -15,6 +15,45 @@ type fakeCaptureEnv struct {
 	restoreErr    error
 }
 
+func TestScanOperationRestoresOverlaysAndRejectsChangedWindow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &fakeCaptureEnv{game: game, current: game}
+	called := 0
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := withSkillScanOverlaysHidden(context.Background(), env, game, func() error { called++; return nil })
+	env.current.ID = 2
+	errChanged := withSkillScanOverlaysHidden(context.Background(), env, game, func() error { called++; return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || errChanged == nil || called != 1 || env.restores != 2 {
+		t.Fatalf("err=%v changed=%v called=%d restores=%d", err, errChanged, called, env.restores)
+	}
+}
+
+func TestScanOperationStopsOnRestoreFailure(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &fakeCaptureEnv{game: game, current: game, restoreErr: errors.New("restore failed")}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := withSkillScanOverlaysHidden(context.Background(), env, game, func() error { return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || env.restores != 1 {
+		t.Fatalf("err=%v restores=%d", err, env.restores)
+	}
+}
+
 func (e *fakeCaptureEnv) prepare() (skillWindow, func() error, error) {
 	return e.game, func() error { e.restores++; return e.restoreErr }, nil
 }

@@ -15,6 +15,44 @@ type skillCaptureEnvironment interface {
 
 var skillCaptureGate = make(chan struct{}, 1)
 
+func withSkillScanOverlaysHidden(ctx context.Context, env skillCaptureEnvironment, expected skillWindow, action func() error) (err error) {
+	select {
+	case skillCaptureGate <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-skillCaptureGate }()
+	window, restore, err := env.prepare()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if restoreErr := restore(); restoreErr != nil {
+			if err != nil {
+				err = fmt.Errorf("%v; could not restore overlays: %w", err, restoreErr)
+			} else {
+				err = fmt.Errorf("could not restore overlays: %w", restoreErr)
+			}
+		}
+	}()
+	if window != expected {
+		return fmt.Errorf("game window changed before scan operation")
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if current, inspectErr := env.inspect(expected); inspectErr != nil || current != expected {
+		return fmt.Errorf("game window or overlays changed before scan operation")
+	}
+	if err = action(); err != nil {
+		return err
+	}
+	if current, inspectErr := env.inspect(expected); inspectErr != nil || current != expected {
+		return fmt.Errorf("game window or overlays changed during scan operation")
+	}
+	return ctx.Err()
+}
+
 func captureSkillGame(ctx context.Context, env skillCaptureEnvironment, _ time.Duration, capture func(skillRect) (image.Image, error)) (window skillWindow, img image.Image, err error) {
 	if err := ctx.Err(); err != nil {
 		return window, nil, err

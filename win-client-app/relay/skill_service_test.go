@@ -167,6 +167,7 @@ func TestSkillServiceBindsScanToCalibrationOwnerAndCancels(t *testing.T) {
 	service := newSkillService()
 	service.newMouse = func() (skillMouse, error) { return mouse, nil }
 	service.captures[owner] = window
+	service.captureOverlays[owner] = "test-overlay"
 	cal := skillVisionCalibration{
 		Input: skillInputCalibration{Window: window, Grid: skillRect{0, 0, 500, 500}, Forbidden: skillRect{800, 700, 950, 780}, Extract: skillPoint{600, 600}, Increment: skillPoint{700, 650}, NextPage: skillPoint{490, 40}},
 		Name:  skillRect{10, 10, 100, 30}, Points: skillRect{200, 10, 300, 30}, PageIndicator: skillRect{400, 500, 450, 520}, PanelTitle: skillRect{600, 520, 800, 550}, SelectedName: skillRect{10, 520, 300, 550}, ExtractButton: skillRect{590, 590, 610, 610}, EnabledButton: make([]byte, 400), Maximum: skillRect{650, 600, 700, 620}, Scrollbar: skillRect{480, 0, 490, 500}, RowHeight: 40, RowCount: 5, ScrollPoint: skillPoint{300, 300},

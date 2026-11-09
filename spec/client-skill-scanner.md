@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.12.0 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.13.0 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -37,6 +37,7 @@
 - Before enabling a scan, cross-check the grid, rows, navigation and extraction controls against the capture. Verify click targets are in the right places and outside the protected Confirm area. If checks disagree or a control is unclear, report the problem and do not allow scanning. Verification sends no game input.
 - When detection is ambiguous or incomplete, identify the affected controls and do not permit a scan. Keep the existing input guards and screen-state checks active. Manual calibration is not offered.
 - Start scanning without a focus prompt or five-second delay. Send screen mouse input only while the detected game window remains visible, at the calibrated bounds, and unobstructed at each target. Stop with a clear error if the game window changes, a target is covered, or the game does not respond as expected.
+- During scanning, hide all Entropia Flow overlays before each screenshot and click, then restore their previous visibility. Stop safely if hiding or restoration fails.
 - If the scanner overlay is not connected, wait for its authenticated identity and offer retry after failure or cancellation. Keep detection controls usable and avoid repeated punctuation in errors.
 - During automatic detection, show the current stage: locating the game, hiding overlays, capturing the screen, restoring overlays, reading text, locating controls, and saving diagnostics. Update only when the stage begins; show elapsed time without estimating completion. Show Stop only during detection or scanning. Report success, cancellation, or the failing stage.
 - Show “Connecting to relay...” while connecting to the relay.
@@ -53,7 +54,7 @@
 - Save a diagnostic for every automatic detection attempt without a diagnostic checkbox. Record failures before the relay request locally, including the connection stage and a safe reason.
 - When the overlay cannot connect, record the last connection step and a safe failure category without saving credentials. Show an actionable error and allow retry.
 - Save the captured game-window image, an annotated detection image on successful detection, OCR text and coordinates, detected header candidates, and the detection outcome and rejection reasons locally in the platform-specific diagnostics directory defined by the [common desktop client specification](client-common.md#storage-and-diagnostics-locations). Generate the annotated image from the same detected regions used to validate the scan controls. Replace the previous diagnostic on the next diagnostic attempt.
-- Record detection OCR timings for image resizing, PNG encoding, and OCR process execution, including fallback. Report model loading and recognition separately only when the OCR runtime provides those timings.
+- Record detection OCR timings for image resizing, PNG encoding, model loading, and text recognition, including fallback. Distinguish unavailable timings from zero.
 - Package the RapidOCR and Tesseract runtimes, dependencies, and models needed by the skill scanner for offline use. Report missing or failed runtime components clearly; do not download them during a scan.
 - Save a separate diagnostic for every scan with its outcome, failing stage, page, row, click position, receiving and foreground windows around each selection attempt, and relevant image and OCR text when known. Capture the game window after selecting a row and after clicking the extraction button; on failure, save the latest pair to show whether selection and panel changed. Replace the previous scan diagnostic without overwriting calibration diagnostics.
 - Show the saved location or an actionable save error in the Skill Scanner. Keep diagnostics local. A diagnostic save failure does not change scan safety or discard completed results.

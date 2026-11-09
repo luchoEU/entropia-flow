@@ -10,6 +10,24 @@ import (
 	"testing"
 )
 
+func TestRapidOCRRecognitionTiming(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	output := "dbNetTime(12.000000ms)\nFullDetectTime(123.456000ms)\n"
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	timing := rapidSkillRecognitionTime(output)
+	missing := rapidSkillRecognitionTime("no timings")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if timing == nil || *timing != 123.456 || missing != nil {
+		t.Fatalf("timing=%v missing=%v", timing, missing)
+	}
+}
+
 func TestRapidOCRRecordsEncodingAndProcessTime(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

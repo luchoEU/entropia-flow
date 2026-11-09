@@ -15,6 +15,26 @@ type fakeSkillMouse struct {
 	covered         bool
 }
 
+func TestScanInputHidesOverlaysForClickAndScroll(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	s, mouse := testSkillInput(t)
+	calls := 0
+	s.withHidden = func(_ context.Context, action func() error) error { calls++; return action() }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	clickErr := s.click(context.Background(), "row", skillPoint{100, 200})
+	scrollErr := s.scroll(context.Background(), skillPoint{100, 200}, 120)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if clickErr != nil || scrollErr != nil || calls != 2 || mouse.clicks != 1 || mouse.scrolls != 1 {
+		t.Fatalf("click=%v scroll=%v calls=%d clicks=%d scrolls=%d", clickErr, scrollErr, calls, mouse.clicks, mouse.scrolls)
+	}
+}
+
 func (m *fakeSkillMouse) foreground() (skillWindow, error) {
 	if m.otherForeground {
 		return skillWindow{ID: 999}, nil

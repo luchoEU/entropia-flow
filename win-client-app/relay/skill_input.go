@@ -59,6 +59,14 @@ type skillInput struct {
 	lastPosition    skillPoint
 	hasLastPosition bool
 	diagnostic      *skillScanDiagnostic
+	withHidden      func(context.Context, func() error) error
+}
+
+func (s *skillInput) hidden(ctx context.Context, action func() error) error {
+	if s.withHidden != nil {
+		return s.withHidden(ctx, action)
+	}
+	return action()
 }
 
 var errSkillPointerMoved = errors.New("pointer moved during scan")
@@ -107,6 +115,10 @@ func (s *skillInput) check(ctx context.Context) error {
 }
 
 func (s *skillInput) checkRegion(ctx context.Context, r skillRect) error {
+	return s.hidden(ctx, func() error { return s.checkRegionHidden(ctx, r) })
+}
+
+func (s *skillInput) checkRegionHidden(ctx context.Context, r skillRect) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.cal.Window.Bounds.containsRect(r) {
@@ -172,6 +184,10 @@ func (s *skillInput) move(ctx context.Context, p skillPoint) error {
 
 // Only named calibrated controls and points inside the calibrated grid are accepted.
 func (s *skillInput) click(ctx context.Context, target string, row skillPoint) error {
+	return s.hidden(ctx, func() error { return s.clickHidden(ctx, target, row) })
+}
+
+func (s *skillInput) clickHidden(ctx context.Context, target string, row skillPoint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var p skillPoint
@@ -221,12 +237,18 @@ func (s *skillInput) clickExtractAndPark(ctx context.Context, neutral skillPoint
 	if err := s.click(ctx, "extract", skillPoint{}); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.move(ctx, neutral)
+	return s.hidden(ctx, func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.move(ctx, neutral)
+	})
 }
 
 func (s *skillInput) scroll(ctx context.Context, p skillPoint, delta int) error {
+	return s.hidden(ctx, func() error { return s.scrollHidden(ctx, p, delta) })
+}
+
+func (s *skillInput) scrollHidden(ctx context.Context, p skillPoint, delta int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.cal.Grid.contains(p) || s.cal.Forbidden.contains(p) || delta == 0 || delta > 120 || delta < -120 {
