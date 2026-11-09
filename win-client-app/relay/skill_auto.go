@@ -27,9 +27,229 @@ type skillCalibrationPreview struct {
 	Regions []skillPreviewRegion `json:"regions"`
 }
 
+// findSkillOCRRegions locates the visible skill window and extraction panel
+// using their borders and the aligned extraction buttons, before reading text.
+func findSkillOCRRegions(img image.Image, origin skillPoint) (skillRect, skillRect, error) {
+	b := img.Bounds()
+	w := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
+	components, err := skillPanelComponents(img, origin, w, skillPanelPurple)
+	if err != nil {
+		return skillRect{}, skillRect{}, err
+	}
+	var buttons []skillRect
+	for _, c := range components {
+		cw, ch := c.box.Right-c.box.Left, c.box.Bottom-c.box.Top
+		if cw >= 8 && ch >= 8 && cw <= 120 && ch <= 120 && cw*2 >= ch && ch*2 >= cw && c.pixels >= cw*ch/4 {
+			buttons = append(buttons, c.box)
+		}
+	}
+	var pairs [][2]skillRect
+	for _, a := range buttons {
+		for _, b := range buttons {
+			aw, ah, bw, bh := a.Right-a.Left, a.Bottom-a.Top, b.Right-b.Left, b.Bottom-b.Top
+			if b.Left > a.Right && b.Left-a.Right <= 3*aw && absPanel(aw-bw) <= aw/2 && absPanel(ah-bh) <= ah/2 && absPanel(skillPanelCenter(a).Y-skillPanelCenter(b).Y) <= ah/2 {
+				pairs = append(pairs, [2]skillRect{a, b})
+			}
+		}
+	}
+	if len(pairs) != 1 {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not uniquely identify extraction buttons before OCR")
+	}
+	button := pairs[0][1]
+	buttonWidth, buttonHeight := button.Right-button.Left, button.Bottom-button.Top
+	centerY := skillPanelCenter(button).Y
+	gray := func(x, y int) int {
+		r, g, b, _ := img.At(img.Bounds().Min.X+x-origin.X, img.Bounds().Min.Y+y-origin.Y).RGBA()
+		return int((r + g + b) / (3 * 257))
+	}
+	vedge := func(x, y int) bool { return x-2 >= w.Left && x+2 < w.Right && absPanel(gray(x+2, y)-gray(x-2, y)) > 15 }
+	hedge := func(x, y int) bool { return y-2 >= w.Top && y+2 < w.Bottom && absPanel(gray(x, y+2)-gray(x, y-2)) > 15 }
+	// Find an edge run crossing the selected button, allowing short breaks.
+	run := func(x int) (int, int) {
+		start := -1
+		for y := max(w.Top, centerY-8); y < min(w.Bottom, centerY+9); y++ {
+			if vedge(x, y) {
+				start = y
+				break
+			}
+		}
+		if start < 0 {
+			return 0, 0
+		}
+		lo, hi, gap := start, start+1, 0
+		for y := start - 1; y >= w.Top; y-- {
+			if vedge(x, y) {
+				lo = y
+				gap = 0
+			} else {
+				gap++
+				if gap > max(8, buttonHeight) {
+					break
+				}
+			}
+		}
+		gap = 0
+		for y := start + 1; y < w.Bottom; y++ {
+			if vedge(x, y) {
+				hi = y + 1
+				gap = 0
+			} else {
+				gap++
+				if gap > max(8, buttonHeight) {
+					break
+				}
+			}
+		}
+		return lo, hi
+	}
+	gridRight, gridTop, gridEnd := -1, 0, 0
+	for x := button.Right; x < min(w.Right-2, button.Right+5*buttonWidth); x++ {
+		top, end := run(x)
+		if end-top > gridEnd-gridTop {
+			gridRight, gridTop, gridEnd = x, top, end
+		}
+	}
+	if gridRight < 0 || gridEnd-gridTop < 8*buttonHeight {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not identify skill window border")
+	}
+	panelLeft, panelTop, panelEnd := -1, 0, 0
+	for x := gridRight + 4; x < min(w.Right-2, gridRight+5*buttonWidth); x++ {
+		top, end := run(x)
+		if end-top > panelEnd-panelTop && end-top >= 6*buttonHeight {
+			panelLeft, panelTop, panelEnd = x, top, end
+		}
+	}
+	if panelLeft < 0 {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel border")
+	}
+	panelRight := -1
+	for x := panelLeft + 4*buttonWidth; x < w.Right-2; x++ {
+		matches := 0
+		for y := panelTop; y < panelEnd; y++ {
+			if vedge(x, y) {
+				matches++
+			}
+		}
+		if matches*10 >= (panelEnd-panelTop)*9 {
+			if panelRight >= 0 && x-panelRight > max(8, buttonWidth/2) {
+				return skillRect{}, skillRect{}, fmt.Errorf("ambiguous extraction panel borders")
+			}
+			if panelRight < 0 {
+				panelRight = x
+			}
+		}
+	}
+	if panelRight < 0 {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel width")
+	}
+	panelEdge := func(expected int) int {
+		best, distance := -1, 2*buttonHeight+1
+		for y := max(w.Top+2, expected-2*buttonHeight); y < min(w.Bottom-2, expected+2*buttonHeight+1); y++ {
+			matches := 0
+			for x := panelLeft; x < panelRight; x++ {
+				if hedge(x, y) {
+					matches++
+				}
+			}
+			if matches*10 >= (panelRight-panelLeft)*9 && absPanel(y-expected) < distance {
+				best, distance = y, absPanel(y-expected)
+			}
+		}
+		return best
+	}
+	panelTopEdge, panelBottomEdge := panelEdge(panelTop), panelEdge(panelEnd)
+	if panelTopEdge < 0 || panelBottomEdge <= panelTopEdge || centerY <= panelTopEdge || centerY >= panelBottomEdge {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel top and bottom")
+	}
+	// The grid's lower edge spans its footer; the vertical edge may continue
+	// into game controls below, so use the widest horizontal edge instead.
+	bestLeft, bottom, bestWidth := 0, -1, 0
+	for y := button.Bottom; y < min(w.Bottom-2, gridEnd); y++ {
+		last, gap := gridRight, 0
+		for x := gridRight - 1; x >= w.Left; x-- {
+			if hedge(x, y) {
+				last = x
+				gap = 0
+			} else {
+				gap++
+				if gap > 8 {
+					break
+				}
+			}
+		}
+		if gridRight-last > bestWidth {
+			bestLeft, bottom, bestWidth = last, y, gridRight-last
+		}
+	}
+	if bottom < 0 || bestWidth < 8*buttonWidth {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not identify skill window bottom")
+	}
+	top := -1
+	for y := max(w.Top+2, gridTop-3*buttonHeight); y < min(bottom, gridTop+3*buttonHeight); y++ {
+		matches := 0
+		for x := bestLeft; x < gridRight; x++ {
+			if hedge(x, y) {
+				matches++
+			}
+		}
+		if matches*10 >= bestWidth*8 {
+			top = y
+			break
+		}
+	}
+	if top < 0 {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not identify skill window top")
+	}
+	grid := skillRect{bestLeft, top, gridRight, bottom + 1}
+	panel := skillRect{panelLeft, panelTopEdge, panelRight, panelBottomEdge + 1}
+	if !grid.containsRect(button) || !w.containsRect(panel) || panel.Right-panel.Left < 4*buttonWidth {
+		return skillRect{}, skillRect{}, fmt.Errorf("invalid detected window regions")
+	}
+	return grid, panel, nil
+}
+
 func rapidSkillPageRetryRegion(window, header, points skillRect) skillRect {
 	height := points.Bottom - points.Top
 	return skillRect{max(window.Left, points.Left-3*height), max(window.Top, header.Top-6*height), min(window.Right, points.Right+3*height), min(window.Bottom, header.Top)}
+}
+
+// Pack only the detected windows into one image so the OCR model is loaded once.
+func packSkillOCRRegions(img image.Image, origin skillPoint, grid, panel skillRect) (*image.RGBA, skillRect, skillRect, error) {
+	b := img.Bounds()
+	window := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
+	if !window.containsRect(grid) || !window.containsRect(panel) || grid.Left >= grid.Right || grid.Top >= grid.Bottom || panel.Left >= panel.Right || panel.Top >= panel.Bottom {
+		return nil, skillRect{}, skillRect{}, fmt.Errorf("invalid OCR regions")
+	}
+	gw, gh := grid.Right-grid.Left, grid.Bottom-grid.Top
+	pw, ph := panel.Right-panel.Left, panel.Bottom-panel.Top
+	packed := image.NewRGBA(image.Rect(0, 0, max(gw, pw), gh+32+ph))
+	draw.Draw(packed, packed.Bounds(), image.Black, image.Point{}, draw.Src)
+	gridArea := skillRect{0, 0, gw, gh}
+	panelArea := skillRect{0, gh + 32, pw, gh + 32 + ph}
+	draw.Draw(packed, image.Rect(gridArea.Left, gridArea.Top, gridArea.Right, gridArea.Bottom), img, image.Pt(b.Min.X+grid.Left-origin.X, b.Min.Y+grid.Top-origin.Y), draw.Src)
+	draw.Draw(packed, image.Rect(panelArea.Left, panelArea.Top, panelArea.Right, panelArea.Bottom), img, image.Pt(b.Min.X+panel.Left-origin.X, b.Min.Y+panel.Top-origin.Y), draw.Src)
+	return packed, gridArea, panelArea, nil
+}
+
+func restoreSkillOCRCoordinates(lines []skillOCRLine, grid, panel, gridArea, panelArea skillRect) ([]skillOCRLine, error) {
+	result := make([]skillOCRLine, 0, len(lines))
+	for _, line := range lines {
+		var source, area skillRect
+		switch {
+		case gridArea.containsRect(line.bounds):
+			source, area = grid, gridArea
+		case panelArea.containsRect(line.bounds):
+			source, area = panel, panelArea
+		default:
+			return nil, fmt.Errorf("OCR text crossed detected window boundaries")
+		}
+		line.bounds.Left += source.Left - area.Left
+		line.bounds.Right += source.Left - area.Left
+		line.bounds.Top += source.Top - area.Top
+		line.bounds.Bottom += source.Top - area.Top
+		result = append(result, line)
+	}
+	return result, nil
 }
 
 // OCR the captured game image in a private temporary directory. Cancellation
@@ -207,9 +427,36 @@ func skillPreviewPoint(label string, p skillPoint, bounds skillRect) skillPrevie
 // existing input and vision safety checks accept the resulting geometry.
 func detectAutomaticSkillCalibration(ctx context.Context, img image.Image, window skillWindow, mouse skillMouse) (skillVisionCalibration, skillCalibrationPreview, error) {
 	origin := skillPoint{window.Bounds.Left, window.Bounds.Top}
-	lines, err := autoSkillOCR(ctx, img, origin)
+	grid, panel, err := findSkillOCRRegions(img, origin)
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	packed, gridArea, panelArea, err := packSkillOCRRegions(img, origin, grid, panel)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	lines, ocrErr := autoSkillOCR(ctx, packed, skillPoint{})
+	if report := skillDiagnosticFromContext(ctx); report != nil && len(report.Lines) > 0 {
+		if restored, e := restoreSkillOCRCoordinates(report.Lines, grid, panel, gridArea, panelArea); e == nil {
+			report.Lines = restored
+			var tsv strings.Builder
+			tsv.WriteString("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n")
+			for i, line := range restored {
+				r, scale := line.bounds, report.OCRScale
+				fmt.Fprintf(&tsv, "5\t1\t%d\t1\t1\t1\t%d\t%d\t%d\t%d\t0\t%s\n", i+1, (r.Left-origin.X)*scale, (r.Top-origin.Y)*scale, (r.Right-r.Left)*scale, (r.Bottom-r.Top)*scale, strings.ReplaceAll(line.text, "\t", " "))
+			}
+			report.OCR = tsv.String()
+		}
+	}
+	if ocrErr != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, ocrErr
+	}
+	lines, err = restoreSkillOCRCoordinates(lines, grid, panel, gridArea, panelArea)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
+	}
+	if report := skillDiagnosticFromContext(ctx); report != nil {
+		report.Lines = lines
 	}
 	return detectSkillCalibrationWithPanelFallback(ctx, img, window, mouse, lines, tesseractSkillPanelLines)
 }

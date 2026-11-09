@@ -83,6 +83,67 @@ func skillPanelGreen(r, g, b uint32) bool {
 	return g >= 28000 && uint64(g)*100 >= uint64(r)*120 && uint64(g)*100 >= uint64(b)*140
 }
 func skillPanelWhite(r, g, b uint32) bool { return r >= 35000 && g >= 35000 && b >= 35000 }
+
+// skillPanelProtection verifies the panel's side and lower edges before
+// constructing a protected area around Confirm. Coordinates are physical.
+func skillPanelProtection(img image.Image, origin skillPoint, title, confirm skillRect) (skillRect, error) {
+	b := img.Bounds()
+	window := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
+	if !window.containsRect(title) || !window.containsRect(confirm) || confirm.Top <= title.Bottom {
+		return skillRect{}, fmt.Errorf("invalid extraction panel anchors")
+	}
+	height := confirm.Bottom - confirm.Top
+	gray := func(x, y int) int {
+		r, g, b, _ := img.At(img.Bounds().Min.X+x-origin.X, img.Bounds().Min.Y+y-origin.Y).RGBA()
+		return int((r + g + b) / (3 * 257))
+	}
+	vertical := func(x int) bool {
+		if x-2 < window.Left || x+2 >= window.Right {
+			return false
+		}
+		matches := 0
+		for y := title.Top; y < confirm.Bottom; y++ {
+			if absPanel(gray(x+2, y)-gray(x-2, y)) > 15 {
+				matches++
+			}
+		}
+		return matches*10 >= (confirm.Bottom-title.Top)*9
+	}
+	left, right := -1, -1
+	for x := title.Left; x >= max(window.Left+2, title.Left-8*height); x-- {
+		if vertical(x) {
+			left = x
+			break
+		}
+	}
+	for x := max(title.Right, confirm.Right); x < min(window.Right-2, max(title.Right, confirm.Right)+8*height); x++ {
+		if vertical(x) {
+			right = x
+			break
+		}
+	}
+	if left < 0 || right < 0 || left >= right || confirm.Left <= left || confirm.Right >= right {
+		return skillRect{}, fmt.Errorf("could not uniquely identify extraction panel sides")
+	}
+	bottom := -1
+	for y := confirm.Bottom + 2; y < min(window.Bottom-2, confirm.Bottom+8*height); y++ {
+		matches := 0
+		for x := left; x < right; x++ {
+			if absPanel(gray(x, y+2)-gray(x, y-2)) > 15 {
+				matches++
+			}
+		}
+		if matches*10 >= (right-left)*9 {
+			bottom = y
+			break
+		}
+	}
+	top := confirm.Top - 3*height
+	if bottom < 0 || top <= title.Bottom || top >= confirm.Top {
+		return skillRect{}, fmt.Errorf("could not uniquely identify extraction panel bottom")
+	}
+	return skillRect{left, top, right, bottom}, nil
+}
 func skillPanelDigit(r, g, b uint32) bool {
 	return skillPanelGreen(r, g, b) || skillPanelWhite(r, g, b)
 }
@@ -307,7 +368,7 @@ func detectSkillPanel(img image.Image, origin skillPoint, lines []skillOCRLine, 
 	height := value.Bottom - value.Top
 	// OCR may identify only one digit of a multi-column control. Inspect its
 	// surrounding value row before selecting the leftmost increment arrow.
-	digitSearch := skillRect{max(anchors.PanelTitle.Left, value.Left-4*height), value.Top, min(window.Right, value.Right+4*height), value.Bottom}
+	digitSearch := skillRect{max(anchors.PanelTitle.Left, value.Left-20*height), value.Top, min(window.Right, value.Right+20*height), value.Bottom}
 	greenComponents, err := skillPanelComponents(img, origin, digitSearch, skillPanelDigit)
 	if err != nil {
 		return skillPanelDetection{}, fmt.Errorf("extraction digits: %w", err)
@@ -368,10 +429,10 @@ func detectSkillPanel(img image.Image, origin skillPoint, lines []skillOCRLine, 
 			return skillPanelDetection{}, fmt.Errorf("increment arrows do not align with the value")
 		}
 	}
-	// Protect the entire window from the amount display downward. This covers
-	// the Confirm button and its margins, even when OCR sees only its label. If
-	// this intersects the grid, newSkillInput will reject the calibration.
-	forbidden := skillRect{window.Left, value.Top, window.Right, window.Bottom}
+	forbidden, err := skillPanelProtection(img, origin, anchors.PanelTitle, anchors.Confirm)
+	if err != nil {
+		return skillPanelDetection{}, err
+	}
 	increment, extract := skillPanelCenter(arrows[0].box), skillPanelCenter(r)
 	if forbidden.contains(increment) || forbidden.contains(extract) {
 		return skillPanelDetection{}, fmt.Errorf("detected action overlaps protected Confirm area")

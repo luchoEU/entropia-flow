@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	xdraw "golang.org/x/image/draw"
 )
 
 func TestSkillCalibrationOverlappingReadingsCapture(t *testing.T) {
@@ -60,6 +62,124 @@ func TestSkillCalibrationOverlappingReadingsCapture(t *testing.T) {
 	}
 	if !cal.Maximum.contains(skillPoint{X: 1269, Y: 685}) || cal.Input.Increment.X < 1260 || cal.Input.Increment.X > 1278 || cal.Input.Forbidden.contains(cal.Input.Increment) {
 		t.Fatalf("incorrect maximum or increment: %+v", cal)
+	}
+}
+
+func TestSkillOCRRegionsCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_OVERLAP_IMAGE")
+	if path == "" {
+		t.Skip("saved diagnostic not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, panel, err := findSkillOCRRegions(img, skillPoint{})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []skillPoint{{20, 220}, {1045, 177}, {1073, 698}, {80, 685}} {
+		if !grid.contains(p) {
+			t.Fatalf("grid %+v does not contain %+v", grid, p)
+		}
+	}
+	for _, p := range []skillPoint{{1130, 550}, {1270, 685}, {1440, 755}} {
+		if !panel.contains(p) {
+			t.Fatalf("panel %+v does not contain %+v", panel, p)
+		}
+	}
+	if grid.contains(skillPoint{1400, 300}) || panel.contains(skillPoint{1073, 698}) {
+		t.Fatalf("regions include unrelated controls: grid=%+v panel=%+v", grid, panel)
+	}
+	covered := image.NewRGBA(img.Bounds())
+	draw.Draw(covered, covered.Bounds(), img, img.Bounds().Min, draw.Src)
+	draw.Draw(covered, image.Rect(1485, 475, 1512, 800), image.Black, image.Point{}, draw.Src)
+	if _, _, err := findSkillOCRRegions(covered, skillPoint{}); err == nil {
+		t.Fatal("accepted an extraction panel without a visible right border")
+	}
+	for _, scale := range []int{75, 150} {
+		scaled := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx()*scale/100, img.Bounds().Dy()*scale/100))
+		xdraw.NearestNeighbor.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+		origin := skillPoint{50, 100}
+		g, p, err := findSkillOCRRegions(scaled, origin)
+		if err != nil || !g.contains(skillPoint{origin.X + 1073*scale/100, origin.Y + 698*scale/100}) || !p.contains(skillPoint{origin.X + 1440*scale/100, origin.Y + 755*scale/100}) {
+			t.Fatalf("scale %d: grid=%+v panel=%+v error=%v", scale, g, p, err)
+		}
+	}
+}
+
+func TestSkillOCRRegionCoordinateMapping(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 500, 300))
+	origin := skillPoint{100, 200}
+	grid, panel := skillRect{110, 210, 390, 450}, skillRect{410, 250, 590, 490}
+	packed, gridArea, panelArea, err := packSkillOCRRegions(img, origin, grid, panel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := []skillOCRLine{{text: "grid", bounds: skillRect{5, 6, 30, 18}}, {text: "panel", bounds: skillRect{7, panelArea.Top + 8, 40, panelArea.Top + 20}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := restoreSkillOCRCoordinates(lines, grid, panel, gridArea, panelArea)
+	_, crossing := restoreSkillOCRCoordinates([]skillOCRLine{{text: "bad", bounds: skillRect{0, gridArea.Bottom - 1, 10, panelArea.Top + 1}}}, grid, panel, gridArea, panelArea)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || crossing == nil || packed.Bounds().Dx() != 280 || got[0].bounds != (skillRect{115, 216, 140, 228}) || got[1].bounds != (skillRect{417, 258, 450, 270}) {
+		t.Fatalf("unexpected OCR mapping: %+v, error %v, crossing %v", got, err, crossing)
+	}
+}
+
+func TestSkillLatestCaptureFullDetection(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_OVERLAP_IMAGE")
+	if path == "" {
+		t.Skip("saved diagnostic not supplied")
+	}
+	requireRapidOCR(t)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, img.Bounds().Dx(), img.Bounds().Dy()}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	report := &skillDiagnostic{}
+	ctx := context.WithValue(context.Background(), skillDiagnosticKey{}, report)
+	cal, _, err := detectAutomaticSkillCalibration(ctx, img, window, &fakeSkillMouse{window: window})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatalf("%v; OCR lines: %+v", err, report.Lines)
+	}
+	if cal.Input.Increment.X < 1262 || cal.Input.Increment.X > 1277 || !cal.Maximum.contains(skillPoint{1269, 685}) || !cal.Input.Forbidden.contains(skillPoint{1440, 755}) || cal.Input.Forbidden.contains(cal.Input.Extract) {
+		t.Fatalf("wrong controls: increment=%+v maximum=%+v forbidden=%+v extract=%+v", cal.Input.Increment, cal.Maximum, cal.Input.Forbidden, cal.Input.Extract)
 	}
 }
 

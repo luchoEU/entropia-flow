@@ -25,7 +25,7 @@ func skillNameHeaderText(text string) bool {
 	words := strings.Fields(strings.ToLower(text))
 	if len(words) == 3 {
 		switch words[2] {
-		case "1", "l", "i", "t", "|", "^", "v", "↑", "↓":
+		case "1", "l", "i", "t", "|", "^", "v", "↑", "↓", "个":
 			words = words[:2]
 		default:
 			return false

@@ -16,6 +16,10 @@ func panelFixture(scale int, origin skillPoint) (*image.RGBA, []skillOCRLine, sk
 	physical := func(x1, y1, x2, y2 int) skillRect {
 		return skillRect{origin.X + x1*scale, origin.Y + y1*scale, origin.X + x2*scale, origin.Y + y2*scale}
 	}
+	frame := color.RGBA{R: 90, G: 90, B: 90, A: 255}
+	fill(515, 310, 518, 650, frame)
+	fill(875, 310, 878, 650, frame)
+	fill(515, 647, 878, 650, frame)
 	fill(440, 390, 460, 410, color.RGBA{R: 200, G: 140, B: 190, A: 255})
 	fill(490, 390, 510, 410, color.RGBA{R: 200, G: 140, B: 190, A: 255})
 	fill(615, 510, 622, 524, color.RGBA{R: 100, G: 230, B: 50, A: 255})
@@ -77,13 +81,59 @@ func TestDetectSkillPanelAtDifferentScales(t *testing.T) {
 			if result.Extract.X != origin.X+500*scale || result.Increment.X != origin.X+(613*scale+11*scale/2) {
 				t.Fatalf("unexpected controls: %+v", result)
 			}
-			if result.Forbidden != (skillRect{origin.X, origin.Y + 510*scale, origin.X + 900*scale, origin.Y + 700*scale}) {
+			if !result.Forbidden.contains(skillPanelCenter(anchors.Confirm)) || result.Forbidden.contains(result.Extract) || result.Forbidden.contains(result.Increment) {
 				t.Fatalf("unexpected protected region: %+v", result.Forbidden)
 			}
 			if !result.Maximum.contains(skillPoint{X: origin.X + 615*scale, Y: origin.Y + 510*scale}) {
 				t.Fatal("value is outside OCR region")
 			}
 		})
+	}
+}
+
+func TestDetectSkillPanelAllowsExtractButtonBelowAmount(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, lines, anchors := panelFixture(1, skillPoint{})
+	for _, x := range []int{440, 490} {
+		draw.Draw(img, image.Rect(x, 530, x+20, 550), img, image.Pt(x, 390), draw.Src)
+		draw.Draw(img, image.Rect(x, 390, x+20, 410), &image.Uniform{C: color.RGBA{A: 255}}, image.Point{}, draw.Src)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result, err := detectSkillPanel(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Forbidden.contains(result.Extract) || !result.Forbidden.contains(skillPanelCenter(anchors.Confirm)) {
+		t.Fatalf("incorrect Confirm protection: %+v", result)
+	}
+}
+
+func TestDetectSkillPanelFindsLeftmostDigitOutsideOCRReading(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, _, anchors := panelFixture(1, skillPoint{})
+	for _, offset := range []int{-66, -33} {
+		draw.Draw(img, image.Rect(615+offset, 510, 622+offset, 524), img, image.Pt(615, 510), draw.Src)
+		draw.Draw(img, image.Rect(613+offset, 490, 624+offset, 496), img, image.Pt(613, 490), draw.Src)
+	}
+	lines := []skillOCRLine{{text: "6", bounds: skillRect{648, 510, 655, 524}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result, err := detectSkillPanel(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || result.Increment.X != 552 || result.Maximum.Left > 549 {
+		t.Fatalf("missed first digit: %+v, %v", result, err)
 	}
 }
 
