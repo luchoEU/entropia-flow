@@ -102,6 +102,68 @@ describe('window content sizing', () => {
     const originalOS = (globalThis as any).NL_OS;
     afterEach(() => { (globalThis as any).Neutralino = originalNeutralino; (globalThis as any).window = originalWindow; (globalThis as any).NL_OS = originalOS; });
 
+    it('shrinks a Windows overlay even when minimized content measures at the previous size, then restores its saved size', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize, getUserContentSize } = await import('./position');
+        const viewport = { innerWidth: 400, innerHeight: 250, addEventListener: () => {} };
+        const sizes: Array<{ width: number; height: number }> = [];
+        (globalThis as any).window = viewport;
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { window: {
+            setSize: async (size: { width: number; height: number }) => { sizes.push({ ...size }); viewport.innerWidth = size.width; viewport.innerHeight = size.height; },
+            getSize: async () => ({ width: viewport.innerWidth, height: viewport.innerHeight }),
+            getPosition: async () => ({ x: 0, y: 0 }),
+            move: async () => {},
+        } };
+        restoreUserContentSize({ width: 400, height: 250 });
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await setContentSize({ width: 400, height: 250 }, true);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        await setContentSize({ width: 100, height: 50 }, false);
+        await new Promise(resolve => setTimeout(resolve, 250));
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sizes).toEqual([{ width: 28, height: 28 }, { width: 400, height: 250 }]);
+        expect(getUserContentSize()).toEqual({ width: 400, height: 250 });
+    });
+
+    it('applies Windows minimization after an earlier native resize settles', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { setContentSize, restoreUserContentSize } = await import('./position');
+        const viewport = { innerWidth: 400, innerHeight: 250, addEventListener: () => {} };
+        const sizes: Array<{ width: number; height: number }> = [];
+        (globalThis as any).window = viewport;
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { window: {
+            setSize: async (size: { width: number; height: number }) => { sizes.push({ ...size }); viewport.innerWidth = size.width; viewport.innerHeight = size.height; },
+            getSize: async () => ({ width: viewport.innerWidth, height: viewport.innerHeight }),
+            getPosition: async () => ({ x: 0, y: 0 }),
+            move: async () => {},
+        } };
+        restoreUserContentSize();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await setContentSize({ width: 500, height: 300 });
+        await setContentSize({ width: 500, height: 300 }, true);
+        await new Promise(resolve => setTimeout(resolve, 350));
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sizes).toEqual([{ width: 500, height: 300 }, { width: 28, height: 28 }]);
+    });
+
     it('resizes a Mac overlay without a temporary position change', async () => {
         // ============================================================================
         // ARRANGE

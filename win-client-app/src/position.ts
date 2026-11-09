@@ -1,4 +1,5 @@
 import { WindowSizePreference, type ViewportSize } from "./windowSizePreference";
+import { MINIMIZED_OVERLAY_SIZE } from './overlayLifecycle';
 
 interface OneScreen {
     x: number
@@ -168,7 +169,8 @@ async function setContentSize(content: ViewportSize, minimized = false, constrai
     if (!minimized && !_minimizedSize) captureUserResize();
     _minimizedSize = minimized;
     if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && _nativeUserResize) return viewport();
-    const size = constrained && !minimized ? content : _sizePreference.target(content, minimized);
+    const size = minimized ? { width: MINIMIZED_OVERLAY_SIZE, height: MINIMIZED_OVERLAY_SIZE }
+        : constrained ? content : _sizePreference.target(content, false);
     if (constrained && !minimized && (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin')) _sizePreference.constrain(size);
     if (_programmaticResize) { _pendingResize = { content, minimized, constrained, onSettled }; return size; }
     const last = _lastSettled;
