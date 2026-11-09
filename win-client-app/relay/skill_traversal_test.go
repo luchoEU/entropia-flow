@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 )
 
@@ -90,6 +91,71 @@ func TestSkillPointsCaptureIncludesFullRowHeight(t *testing.T) {
 	// ============================================================================
 	if got != (skillRect{400, 110, 480, 160}) {
 		t.Fatalf("unexpected points region: %+v", got)
+	}
+}
+
+func TestUnnamedRowSkipsPointsWithoutShiftingLaterRows(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	var reads []int
+	read := func(i int) (string, error) { reads = append(reads, i); return "95.19", nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	blankPoints, skipped, blankErr := readNamedSkillPoints(true, 0, read)
+	namedPoints, namedSkipped, namedErr := readNamedSkillPoints(false, 1, read)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if blankErr != nil || !skipped || blankPoints != "" || namedErr != nil || namedSkipped || namedPoints != "95.19" || len(reads) != 1 || reads[0] != 1 {
+		t.Fatalf("blank=%q/%v/%v named=%q/%v/%v reads=%v", blankPoints, skipped, blankErr, namedPoints, namedSkipped, namedErr, reads)
+	}
+}
+
+func TestFailedPointsAttemptsKeepReadingsAndErrors(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	report := &skillScanDiagnostic{}
+	calls := 0
+	read := func() (string, error) {
+		calls++
+		return "7", fmt.Errorf("OCR readings disagree: RapidOCR %q, Tesseract %q", "7", "1")
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	values, err := readSkillPointsAttempts(context.Background(), report, read)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || calls != 2 || len(values) != 2 || !strings.Contains(report.OCR, `RapidOCR "7"`) || !strings.Contains(report.OCR, `Tesseract "1"`) {
+		t.Fatalf("values=%v calls=%d OCR=%q err=%v", values, calls, report.OCR, err)
+	}
+}
+
+func TestConflictingPointsAttemptIsNotSilentlyOverridden(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	attempt := 0
+	read := func() (string, error) {
+		attempt++
+		if attempt == 1 {
+			return "7", fmt.Errorf("OCR readings disagree: RapidOCR %q, Tesseract %q", "7", "1")
+		}
+		return "1", nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := readSkillPointsAttempts(context.Background(), &skillScanDiagnostic{}, read)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || !strings.Contains(err.Error(), "disagree") {
+		t.Fatalf("expected conflict, got %v", err)
 	}
 }
 

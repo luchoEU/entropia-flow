@@ -157,6 +157,46 @@ func fullSkillPointsRegion(r, grid skillRect, rowHeight int) skillRect {
 	return r
 }
 
+func readNamedSkillPoints(blank bool, index int, read func(int) (string, error)) (string, bool, error) {
+	if blank {
+		return "", true, nil
+	}
+	points, err := read(index)
+	return points, false, err
+}
+
+func readSkillPointsAttempts(ctx context.Context, report *skillScanDiagnostic, read func() (string, error)) ([]string, error) {
+	var readings, details []string
+	var lastErr, conflictErr error
+	for range 2 {
+		text, err := read()
+		if err != nil {
+			lastErr = err
+			if strings.Contains(err.Error(), "OCR readings disagree") {
+				conflictErr = err
+			}
+			details = append(details, fmt.Sprintf("%q: %v", text, err))
+			readings = append(readings, "")
+		} else {
+			details = append(details, text)
+			readings = append(readings, text)
+		}
+		if report != nil {
+			report.OCR = strings.Join(details, " | ")
+		}
+		if ctx.Err() != nil {
+			return readings, ctx.Err()
+		}
+	}
+	if conflictErr != nil {
+		return readings, conflictErr
+	}
+	if readings[0] == "" && readings[1] == "" && lastErr != nil {
+		return readings, lastErr
+	}
+	return readings, nil
+}
+
 func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string, error) {
 	r = fullSkillPointsRegion(r, s.cal.Input.Grid, s.cal.RowHeight)
 	if s.diagnostic != nil {
@@ -172,28 +212,12 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 	if s.diagnostic != nil {
 		s.diagnostic.image = img
 	}
-	var readings []string
-	var readErr error
-	for range 2 {
-		text, err := s.recognizeCaptured(ctx, img, true)
-		if err != nil {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			readErr = err
-			readings = append(readings, "")
-			continue
-		}
-		readings = append(readings, text)
-	}
-	if s.diagnostic != nil {
-		s.diagnostic.OCR = strings.Join(readings, " | ")
+	readings, readErr := readSkillPointsAttempts(ctx, s.diagnostic, func() (string, error) { return s.recognizeCaptured(ctx, img, true) })
+	if readErr != nil {
+		return "", readErr
 	}
 	if readings[0] == "" && readings[1] == "" && skillNameAreaIsBlank(img) {
 		return "", nil
-	}
-	if readings[0] == "" && readings[1] == "" && readErr != nil {
-		return "", readErr
 	}
 	value, err := skillPointsConsensus(readings)
 	if err != nil {
@@ -202,7 +226,7 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 		}
 		fallback, fallbackErr := tesseractSkillText(ctx, img, true)
 		if s.diagnostic != nil {
-			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", strings.Join(readings, " | "), fallback)
+			s.diagnostic.OCR = fmt.Sprintf("%s | Tesseract: %s", s.diagnostic.OCR, fallback)
 		}
 		if fallbackErr != nil {
 			return "", fallbackErr
@@ -268,9 +292,9 @@ func (s *skillVision) recognizeCaptured(ctx context.Context, img image.Image, nu
 	text, err := recognizeSkillImage(ctx, img, numeric)
 	if err != nil {
 		if s.diagnostic != nil {
-			s.diagnostic.OCR = text
+			s.diagnostic.OCR = fmt.Sprintf("%q: %v", text, err)
 		}
-		return "", err
+		return text, err
 	}
 	if err := s.input.check(ctx); err != nil {
 		return "", err
@@ -472,7 +496,6 @@ func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
 		return skillViewport{}, err
 	}
 	view := skillViewport{Page: page, AtTop: top, AtBottom: bottom}
-	blank := false
 	for i := 0; i < s.cal.RowCount; i++ {
 		skillProgress(ctx, fmt.Sprintf("Reading row %d of %d: name", i+1, s.cal.RowCount))
 		if s.diagnostic != nil {
@@ -516,22 +539,20 @@ func (s *skillVision) viewport(ctx context.Context) (skillViewport, error) {
 				}
 			}
 		}
-		if s.diagnostic != nil {
-			s.diagnostic.Stage = "skill points"
-		}
-		skillProgress(ctx, fmt.Sprintf("Reading row %d of %d: points", i+1, s.cal.RowCount))
-		points, err := s.recognizePoints(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight))
+		points, skipped, err := readNamedSkillPoints(nameBlank, i, func(index int) (string, error) {
+			if s.diagnostic != nil {
+				s.diagnostic.Stage = "skill points"
+			}
+			skillProgress(ctx, fmt.Sprintf("Reading row %d of %d: points", index+1, s.cal.RowCount))
+			return s.recognizePoints(ctx, shiftSkillRect(s.cal.Points, index*s.cal.RowHeight))
+		})
 		if err != nil {
 			return skillViewport{}, err
 		}
-		if name == "" && points == "" && bottom {
-			blank = true
+		if skipped {
 			continue
 		}
-		if nameBlank && skillPointsPattern.MatchString(points) && !blank {
-			continue
-		}
-		if blank || name == "" || !skillPointsPattern.MatchString(points) {
+		if name == "" || !skillPointsPattern.MatchString(points) {
 			return skillViewport{}, fmt.Errorf("unreadable row %d", i+1)
 		}
 		r := shiftSkillRect(s.cal.Name, i*s.cal.RowHeight)

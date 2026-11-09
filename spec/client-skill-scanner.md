@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.15.0 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.16.0 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -29,10 +29,10 @@
 - Identify skill rows from aligned names and point values within the grid, accepting integers and decimals. Ignore OCR outside the grid and artifacts in the icon area. Derive spacing from multiple rows and include every visible position, including an unnamed first row that may contain a skill on another page. Reject ambiguous geometry.
 - Preserve small, dim digits when preparing point values for OCR; verify reading the saved single-digit capture.
 - Use a local catalog of known skill and attribute names to correct OCR and check the extraction panel. Accept only an unambiguous match; stop and save a diagnostic for unknown or ambiguous names.
-- Check the name image for a blank row, ignoring horizontal line artifacts while preserving faint text. Skip a blank name with valid points and keep its position available on other pages.
+- Check the name image for a blank row, ignoring horizontal line artifacts while preserving faint text. Skip a confirmed unnamed row without requiring points OCR; keep its position available on other pages.
 - Capture the full height of point values without clipping digits or including adjacent rows. Read points using RapidOCR and verify uncertain values, retrying incomplete reads. Stop and save the image and candidate readings when evidence is inconclusive.
 - Read the page indicator from its captured image without discarding dim colored text. If the first OCR read fails, retry with contrast-preserving preprocessing; accept only an unambiguous page and total, and stop if the result remains unclear.
-- During scanning, process every calibrated row position on every page. If the name is genuinely absent after checking the name area, do not export that unnamed entry, even if it displays points; do not remove or shift its position. Stop with an actionable error when a name or points value cannot be read reliably rather than silently treating an unreadable named skill as empty.
+- During scanning, process every calibrated row position on every page. Stop with an actionable error when a name or a named skill's points cannot be read reliably rather than treating an unreadable named skill as empty.
 - Detect light and green extraction digits using their positions and aligned arrows. Treat overlapping OCR readings of one value as one candidate; reject distinct or ambiguous candidates.
 - Save the captured game-window image and an annotated image showing the detected regions and control labels to the diagnostics folder rather than displaying either image in the layout. Show detection status and saved paths. After verification succeeds, enable Start scan without a confirmation checkbox; start only when the user clicks it. Require a new detection when the game window no longer matches. Never click Confirm during detection or scanning.
 - Before enabling a scan, cross-check the grid, rows, navigation and extraction controls against the capture. Verify click targets are in the right places and outside the protected Confirm area. If checks disagree or a control is unclear, report the problem and do not allow scanning. Verification sends no game input.
@@ -56,7 +56,7 @@
 - Save the captured game-window image, an annotated detection image on successful detection, OCR text and coordinates, detected header candidates, and the detection outcome and rejection reasons locally in the platform-specific diagnostics directory defined by the [common desktop client specification](client-common.md#storage-and-diagnostics-locations). Generate the annotated image from the same detected regions used to validate the scan controls. Replace the previous diagnostic on the next diagnostic attempt.
 - Record detection OCR timings for image resizing, PNG encoding, model loading, and text recognition, including fallback. Distinguish unavailable timings from zero.
 - Package the RapidOCR and Tesseract runtimes, dependencies, and models needed by the skill scanner for offline use. Report missing or failed runtime components clearly; do not download them during a scan.
-- Save a separate diagnostic for every scan with its outcome, failing stage, page, row, click position, receiving and foreground windows around each selection attempt, and relevant image and OCR text when known. Capture the game window after selecting a row and after clicking the extraction button; on failure, save the latest pair to show whether selection and panel changed. Replace the previous scan diagnostic without overwriting calibration diagnostics.
+- Save a separate diagnostic for every scan with its outcome, failing stage, page, row, click position, receiving and foreground windows around each selection attempt, and relevant image, OCR candidates, and errors when known. Capture the game window after selecting a row and after clicking the extraction button; on failure, save the latest pair to show whether selection and panel changed. Replace the previous scan diagnostic without overwriting calibration diagnostics.
 - Show the saved location or an actionable save error in the Skill Scanner. Keep diagnostics local. A diagnostic save failure does not change scan safety or discard completed results.
 
 ## Results
@@ -77,7 +77,7 @@
 - Test scrollbar detection against the saved capture, including scrollbar-like game background outside the skill window and ambiguous tracks.
 - Test coordinate OCR with the packaged RapidOCR and Tesseract runtimes, and reject malformed output with an actionable error.
 - Test game-window identification and actionable calibration errors, including unrelated windows and a changing game window, and test window identity, visibility, bounds, and target obstruction checks before scan input without a focus prompt.
-- Test diagnostics for detection and scanning, including a failed page-indicator read, captured image and OCR, separate replacement, and save failures. Test annotated region geometry and labels, OCR coordinates, and candidate explanations.
+- Test diagnostics for detection and scanning, including captured images, OCR candidates and errors, separate replacement, and save failures. Test unnamed-row skipping without points OCR and preserve its position on later pages. Test annotated region geometry and labels, OCR coordinates, and candidate explanations.
 - Test that Skill Scanner controls are directly visible without an expandable heading or introductory instructions, while active calibration prompts remain available.
 - Test that calibration feedback and Scanner redraws preserve the panel's scroll position without blocking later user scrolling.
 - Test independent selection and operation of both layouts and ensure the general Scanner retains its OCR behavior.
