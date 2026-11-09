@@ -16,20 +16,20 @@ $mutex = [Threading.Mutex]::new($false, 'Local\\EntropiaFlowStorageMigration')
 $acquired = $false
 try {
     $acquired = $mutex.WaitOne(30000)
-    if (-not $acquired) { throw 'Another client is migrating storage.' }
+    if (-not $acquired) { throw 'EF_STORAGE_BUSY' }
     if (Test-Path -LiteralPath $source) {
         $item = Get-Item -LiteralPath $source -Force
         if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             $target = @($item.Target)[0]
-            if (-not $target -or -not [IO.Path]::IsPathRooted($target) -or ([IO.Path]::GetFullPath($target)).TrimEnd('\\') -ne ([IO.Path]::GetFullPath($storage)).TrimEnd('\\')) { throw 'The storage link points to a different location.' }
-            if (-not (Test-Path -LiteralPath $diagnostics -PathType Container)) { throw 'The diagnostics directory is unavailable.' }
+            if (-not $target -or -not [IO.Path]::IsPathRooted($target) -or ([IO.Path]::GetFullPath($target)).TrimEnd('\\') -ne ([IO.Path]::GetFullPath($storage)).TrimEnd('\\')) { throw 'EF_STORAGE_LINK_CONFLICT' }
+            if (-not (Test-Path -LiteralPath $diagnostics -PathType Container)) { throw 'EF_STORAGE_DIAGNOSTICS_UNAVAILABLE' }
             return
         }
     }
     $otherClients = @(Get-Process -Name 'EntropiaFlowClient','EntropiaFlowClient-win_x64','neutralino-win_x64' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $clientPid })
-    if ($otherClients.Count -gt 0) { throw 'Exit other Entropia Flow windows before migrating storage.' }
-    if ((Test-Path -LiteralPath $storage) -or (Test-Path -LiteralPath $backup)) { throw 'The storage destination or migration backup already exists.' }
-    if ((Test-Path -LiteralPath $diagnostics) -and -not (Test-Path -LiteralPath $diagnostics -PathType Container)) { throw 'The diagnostics path is not a directory.' }
+    if ($otherClients.Count -gt 0) { throw 'EF_STORAGE_OTHER_CLIENT' }
+    if ((Test-Path -LiteralPath $storage) -or (Test-Path -LiteralPath $backup)) { throw 'EF_STORAGE_DESTINATION_CONFLICT' }
+    if ((Test-Path -LiteralPath $diagnostics) -and -not (Test-Path -LiteralPath $diagnostics -PathType Container)) { throw 'EF_STORAGE_DIAGNOSTICS_UNAVAILABLE' }
     [IO.Directory]::CreateDirectory($base) | Out-Null
     $stage = Join-Path $base ('.migration-' + [guid]::NewGuid().ToString())
     $stagedStorage = Join-Path $stage 'storage'
@@ -41,10 +41,10 @@ try {
         [IO.Directory]::CreateDirectory($stagedDiagnostics) | Out-Null
         if (Test-Path -LiteralPath $source) {
             foreach ($file in @(Get-ChildItem -LiteralPath $source -Force)) {
-                if ($file.PSIsContainer -or (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw 'Unexpected item in client storage.' }
+                if ($file.PSIsContainer -or (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw 'EF_STORAGE_UNEXPECTED_ITEM' }
                 $copy = Join-Path $stagedStorage $file.Name
                 [IO.File]::Copy($file.FullName, $copy, $false)
-                if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) { throw 'Storage copy verification failed.' }
+                if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) { throw 'EF_STORAGE_COPY_FAILED' }
                 if ($file.Name -cmatch '^ld_[a-f0-9]{20}_[evau]_[a-f0-9]{20}\\.neustorage$') {
                     $name = [IO.Path]::GetFileNameWithoutExtension($file.Name) + '.json'
                     [IO.File]::Copy($copy, (Join-Path $stagedDiagnostics $name), $false)
@@ -53,7 +53,7 @@ try {
             }
         }
         foreach ($file in @(Get-ChildItem -LiteralPath $stagedDiagnostics -File)) {
-            if (Test-Path -LiteralPath (Join-Path $diagnostics $file.Name)) { throw 'A diagnostic destination already exists.' }
+            if (Test-Path -LiteralPath (Join-Path $diagnostics $file.Name)) { throw 'EF_STORAGE_DIAGNOSTIC_CONFLICT' }
         }
         [IO.Directory]::Move($stagedStorage, $storage); $published = $true
         if (-not (Test-Path -LiteralPath $diagnostics)) { [IO.Directory]::CreateDirectory($diagnostics) | Out-Null; $createdDiagnostics = $true }
@@ -91,7 +91,21 @@ async function prepareWindowsStorage(root: string, documents: string, pid: numbe
         const escaped = file.replace(/'/g, "''");
         const encoded = powershellEncoded(`Invoke-Expression ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([IO.File]::ReadAllText('${escaped}'))))`);
         const result = await exec(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`);
-        if (result.exitCode !== 0) throw new Error('Could not prepare Windows storage. Close other client windows and check the storage and diagnostics directories.');
+        if (result.exitCode !== 0) {
+            const reasons: Record<string, string> = {
+                EF_STORAGE_BUSY: 'Another client is preparing storage. Wait for it to finish and retry.',
+                EF_STORAGE_OTHER_CLIENT: 'Another client is running. Close its windows and retry.',
+                EF_STORAGE_LINK_CONFLICT: 'The existing storage link points elsewhere. Inspect it before retrying.',
+                EF_STORAGE_DESTINATION_CONFLICT: 'The storage destination or migration backup already exists. Inspect both locations before retrying; existing data has not been overwritten.',
+                EF_STORAGE_DIAGNOSTICS_UNAVAILABLE: 'The diagnostics directory is unavailable. Check its location and permissions before retrying.',
+                EF_STORAGE_UNEXPECTED_ITEM: 'The existing storage contains an unexpected directory or link. Inspect it before retrying.',
+                EF_STORAGE_COPY_FAILED: 'Storage copy verification failed. Check disk access and retry.',
+                EF_STORAGE_DIAGNOSTIC_CONFLICT: 'A diagnostic destination already exists. Inspect the existing files before retrying.',
+            };
+            const reason = Object.entries(reasons).find(([marker]) => result.stdErr?.includes(marker))?.[1]
+                ?? 'The storage preparation command failed. Check access to the client, Documents, and temporary directories and retry.';
+            throw new Error(`Could not prepare Windows storage. ${reason}`);
+        }
     } finally { await remove(file).catch(() => {}); }
 }
 export { migrationScript, powershellEncoded, prepareWindowsStorage };

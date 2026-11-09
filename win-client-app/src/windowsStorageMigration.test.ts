@@ -49,11 +49,12 @@ const hasPwsh = process.platform !== 'win32' && spawnSync('pwsh', ['-NoProfile',
         // ============================================================================
         // ACT
         // ============================================================================
-        const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', powershellEncoded(migrationScript(app, docs, process.pid))]);
+        const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', powershellEncoded(migrationScript(app, docs, process.pid))], { encoding: 'utf8' });
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('EF_STORAGE_DESTINATION_CONFLICT');
         expect(readFileSync(join(source, 'settings.neustorage'), 'utf8')).toBe('old');
         expect(readFileSync(join(destination, 'existing'), 'utf8')).toBe('keep');
     } finally { rmSync(root, { recursive: true, force: true }); }
@@ -99,4 +100,34 @@ it('reports a failed migration before startup can continue', async () => {
         // ============================================================================
         expect(readFileSync(join(docs, 'Entropia Flow', 'storage', 'settings.neustorage'), 'utf8')).toBe('saved');
     } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+it('reports the actual storage conflict instead of blaming other windows', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const exec = async () => ({ exitCode: 1, stdErr: 'EF_STORAGE_DESTINATION_CONFLICT' });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = prepareWindowsStorage('C:\\App', 'C:\\Documents', 123, 'C:\\Temp', async () => {}, async () => {}, exec);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('storage destination or migration backup already exists');
+});
+
+it('does not expose command output or misidentify an unknown failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const exec = async () => ({ exitCode: 1, stdErr: 'sensitive path or unexpected failure' });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = prepareWindowsStorage('C:\\App', 'C:\\Documents', 123, 'C:\\Temp', async () => {}, async () => {}, exec);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('The storage preparation command failed');
 });

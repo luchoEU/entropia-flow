@@ -18,6 +18,8 @@ This specification defines behavior common to both desktop clients. The [Windows
 
 - On macOS, keep shared `storage` and `diagnostics` directories alongside the main app, in the directory containing the app. On Windows, keep them under the user’s Documents folder in `Entropia Flow/storage` and `Entropia Flow/diagnostics`. All client windows and the relay use the same platform-specific locations, independent of their working directories. Preserve existing data when changing locations, report conflicts and access failures, and do not overwrite user data.
 - Verify storage and each diagnostic producer use the correct location on both platforms, including paths with spaces, migration, conflicts, and access failures.
+- On Windows, prepare storage safely before client storage access. A startup failure identifies the actual failure category and provides an appropriate recovery action; preserve existing storage and diagnostics and do not discard or overwrite conflicting data. Do not present a generic instruction to close other windows when another condition caused the failure.
+- Cover Windows storage preparation success, repeat startup, concurrent clients, existing destinations and backups, inaccessible paths, and command failures with regression tests. Validate startup and recovery on Windows, including the reported failure.
 
 ## Relay and game-log monitoring
 
