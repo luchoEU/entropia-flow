@@ -403,9 +403,9 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 		skillProgress(ctx, "Verifying saved detection")
 		report.Stage = "detection verification"
 		err = verifySkillBeforeScan(ctx, env, window, vision.cal, report, s.autoCapture, func(ctx context.Context, pageImg image.Image) (int, error) {
-			return readSkillPage(ctx, pageImg, func(ctx context.Context, input image.Image) (string, error) {
-				return recognizeSkillImage(ctx, input, true)
-			})
+			return readSkillPageWithFallback(ctx, pageImg, func(ctx context.Context, input image.Image) (string, error) {
+				return recognizeSkillImageRapid(ctx, input, true)
+			}, tesseractSkillText)
 		})
 		if err != nil && ctx.Err() == nil {
 			err = fmt.Errorf("saved detection verification failed: %w; detect again", err)

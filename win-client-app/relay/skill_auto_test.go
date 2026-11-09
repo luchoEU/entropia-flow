@@ -630,6 +630,57 @@ func TestSavedCaptureQuickVerification(t *testing.T) {
 	}
 }
 
+func TestSavedDetectionUsesCroppedExtractionFallback(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	imagePath, diagnosticPath := os.Getenv("ENTROPIA_SKILL_PANEL_IMAGE"), os.Getenv("ENTROPIA_SKILL_PANEL_DIAGNOSTIC")
+	if imagePath == "" || diagnosticPath == "" {
+		t.Skip("saved capture not supplied")
+	}
+	f, err := os.Open(imagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(diagnosticPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diagnostic struct {
+		OCRLines []struct {
+			Text   string    `json:"text"`
+			Bounds skillRect `json:"bounds"`
+		} `json:"ocrLines"`
+	}
+	if err := json.Unmarshal(data, &diagnostic); err != nil {
+		t.Fatal(err)
+	}
+	var lines []skillOCRLine
+	for _, line := range diagnostic.OCRLines {
+		lines = append(lines, skillOCRLine{text: line.Text, bounds: line.Bounds})
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, img.Bounds().Dx(), img.Bounds().Dy()}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	calls := 0
+	cal, _, err := detectSkillCalibrationWithPanelFallback(context.Background(), img, window, &fakeSkillMouse{window: window}, lines, func(ctx context.Context, img image.Image, origin skillPoint, anchors skillCalibrationAnchors) ([]skillOCRLine, error) {
+		calls++
+		return tesseractSkillPanelLines(ctx, img, origin, anchors)
+	})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || calls != 1 || cal.RowCount < 2 || !cal.Maximum.contains(skillPoint{1295, 685}) || cal.Input.Increment.X < 1288 || cal.Input.Increment.X > 1301 || cal.Input.Forbidden.contains(cal.Input.Increment) {
+		t.Fatalf("cal=%+v err=%v fallbackCalls=%d", cal, err, calls)
+	}
+}
+
 func TestSkillCalibrationPreviewScalesPhysicalCoordinates(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

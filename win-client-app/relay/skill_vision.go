@@ -204,6 +204,32 @@ func readSkillPointsAttempts(ctx context.Context, report *skillScanDiagnostic, r
 	return readings, nil
 }
 
+func resolveSkillPoints(readings []string, fallback func() (string, error)) (string, error) {
+	var candidate string
+	for _, reading := range readings {
+		reading = strings.TrimSpace(reading)
+		if !skillPointsPattern.MatchString(reading) {
+			continue
+		}
+		reading = strings.ReplaceAll(reading, ",", "")
+		if candidate != "" && candidate != reading {
+			return "", fmt.Errorf("RapidOCR points readings disagree")
+		}
+		candidate = reading
+	}
+	if candidate != "" {
+		return candidate, nil
+	}
+	value, err := fallback()
+	if err != nil {
+		return "", err
+	}
+	if !skillPointsPattern.MatchString(strings.TrimSpace(value)) {
+		return "", fmt.Errorf("could not reliably read skill points")
+	}
+	return strings.ReplaceAll(strings.TrimSpace(value), ",", ""), nil
+}
+
 func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string, error) {
 	r = fullSkillPointsRegion(r, s.cal.Input.Grid, s.cal.RowHeight)
 	if s.diagnostic != nil {
@@ -219,27 +245,69 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 	if s.diagnostic != nil {
 		s.diagnostic.image = img
 	}
-	readings, readErr := readSkillPointsAttempts(ctx, s.diagnostic, func() (string, error) { return s.recognizeCaptured(ctx, img, true) })
-	if readErr != nil {
-		return "", readErr
+	readings, readErr := readSkillPointsAttempts(ctx, s.diagnostic, func() (string, error) {
+		if err := s.input.check(ctx); err != nil {
+			return "", err
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.processed = prepareRapidSkillCrop(img)
+		}
+		text, err := recognizeSkillImageRapid(ctx, img, true)
+		if err == nil {
+			err = s.input.check(ctx)
+		}
+		return text, err
+	})
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err := s.input.check(ctx); err != nil {
+		return "", err
 	}
 	if readings[0] == "" && readings[1] == "" && skillNameAreaIsBlank(img) {
 		return "", nil
 	}
-	return skillPointsConsensus(readings)
+	return resolveSkillPoints(readings, func() (string, error) {
+		if err := s.input.check(ctx); err != nil {
+			return "", err
+		}
+		value, err := tesseractSkillText(ctx, img, true)
+		if s.diagnostic != nil {
+			s.diagnostic.OCR = fmt.Sprintf("%s | Tesseract: %s", s.diagnostic.OCR, value)
+			if err != nil {
+				s.diagnostic.OCR += ": " + err.Error()
+			}
+		}
+		if err != nil && readErr != nil {
+			return "", fmt.Errorf("RapidOCR failed: %v; Tesseract failed: %w", readErr, err)
+		}
+		if err == nil {
+			err = s.input.check(ctx)
+		}
+		return value, err
+	})
 }
 
 // recognizeSkillImage recognizes an isolated screen region using RapidOCR.
 func recognizeSkillImage(ctx context.Context, img image.Image, numeric bool) (string, error) {
+	text, err := recognizeSkillImageRapid(ctx, img, numeric)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil || (text == "" && !skillNameAreaIsBlank(img)) || (numeric && text != "" && !validSkillNumericReading(text)) {
+		value, fallbackErr := acceptSkillFallback(ctx, img, numeric, text, tesseractSkillText)
+		if err != nil && fallbackErr != nil {
+			return "", fmt.Errorf("RapidOCR failed: %v; Tesseract failed: %w", err, fallbackErr)
+		}
+		return value, fallbackErr
+	}
+	return text, nil
+}
+
+func recognizeSkillImageRapid(ctx context.Context, img image.Image, numeric bool) (string, error) {
 	lines, _, err := runRapidSkillOCR(ctx, prepareRapidSkillCrop(img))
 	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		if numeric {
-			return "", fmt.Errorf("numeric RapidOCR failed: %w", err)
-		}
-		return acceptSkillFallback(ctx, img, numeric, "", tesseractSkillText)
+		return "", err
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].bounds.Left < lines[j].bounds.Left })
 	var result []string
@@ -249,9 +317,6 @@ func recognizeSkillImage(ctx context.Context, img image.Image, numeric bool) (st
 	text := strings.Join(result, " ")
 	if numeric {
 		text = strings.Join(strings.Fields(text), "")
-	}
-	if !numeric && text == "" && !skillNameAreaIsBlank(img) {
-		return acceptSkillFallback(ctx, img, numeric, "", tesseractSkillText)
 	}
 	return text, nil
 }
@@ -347,6 +412,35 @@ func readSkillPage(ctx context.Context, img image.Image, read func(context.Conte
 	return 0, fmt.Errorf("could not read page indicator")
 }
 
+func readSkillPageWithFallback(ctx context.Context, img image.Image, read func(context.Context, image.Image) (string, error), fallback func(context.Context, image.Image, bool) (string, error)) (int, error) {
+	var readings []string
+	page, err := readSkillPage(ctx, img, func(ctx context.Context, input image.Image) (string, error) {
+		text, err := read(ctx, input)
+		readings = append(readings, text)
+		return text, err
+	})
+	if err == nil {
+		return page, nil
+	}
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	value, fallbackErr := fallback(ctx, img, true)
+	if fallbackErr != nil {
+		return 0, fmt.Errorf("RapidOCR page read failed: %v; Tesseract failed: %w", err, fallbackErr)
+	}
+	for _, reading := range readings {
+		page, fallbackErr = acceptSkillPageFallback(reading, value)
+		if fallbackErr != nil {
+			return 0, fallbackErr
+		}
+	}
+	if len(readings) == 0 {
+		return acceptSkillPageFallback("", value)
+	}
+	return page, nil
+}
+
 func (s *skillVision) page(ctx context.Context) (int, error) {
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "page indicator"
@@ -364,15 +458,30 @@ func (s *skillVision) page(ctx context.Context) (int, error) {
 		s.diagnostic.image = img
 	}
 	var readings []string
-	page, readErr := readSkillPage(ctx, img, func(ctx context.Context, input image.Image) (string, error) {
-		text, err := s.recognizeCaptured(ctx, input, true)
+	page, readErr := readSkillPageWithFallback(ctx, img, func(ctx context.Context, input image.Image) (string, error) {
+		if err := s.input.check(ctx); err != nil {
+			return "", err
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.processed = prepareRapidSkillCrop(input)
+		}
+		text, err := recognizeSkillImageRapid(ctx, input, true)
+		if err == nil {
+			err = s.input.check(ctx)
+		}
 		readings = append(readings, text)
 		return text, err
+	}, func(ctx context.Context, img image.Image, numeric bool) (string, error) {
+		value, err := tesseractSkillText(ctx, img, numeric)
+		if s.diagnostic != nil {
+			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", strings.Join(readings, " | "), value)
+		}
+		return value, err
 	})
 	if readErr == nil {
 		return page, nil
 	}
-	if s.diagnostic != nil {
+	if s.diagnostic != nil && !strings.Contains(s.diagnostic.OCR, "Tesseract:") {
 		s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s", strings.Join(readings, " | "))
 	}
 	return 0, readErr
@@ -888,6 +997,9 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		if err != nil || skillTitleMatches(title, row.Name) {
 			return title, err
 		}
+		if _, err := skillTitleName(title); err == nil {
+			return title, nil
+		}
 		img, err := s.capture(waitCtx, s.cal.PanelTitle)
 		if err != nil {
 			return "", err
@@ -901,11 +1013,6 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		}
 		if s.diagnostic != nil {
 			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", title, fallback)
-		}
-		if first, firstErr := skillTitleName(title); firstErr == nil {
-			if second, secondErr := skillTitleName(fallback); secondErr == nil && first != second {
-				return "", fmt.Errorf("extraction panel OCR readings disagree")
-			}
 		}
 		return fallback, nil
 	}

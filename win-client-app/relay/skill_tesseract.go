@@ -107,6 +107,10 @@ func acceptSkillFallback(ctx context.Context, img image.Image, numeric bool, pri
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	prior = strings.TrimSpace(prior)
+	if prior != "" && ((!numeric) || validSkillNumericReading(prior)) {
+		return prior, nil
+	}
 	value, err := read(ctx, img, numeric)
 	if err != nil {
 		return "", err
@@ -114,7 +118,6 @@ func acceptSkillFallback(ctx context.Context, img image.Image, numeric bool, pri
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	prior = strings.TrimSpace(prior)
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return "", fmt.Errorf("Tesseract fallback could not read the value")
@@ -122,17 +125,38 @@ func acceptSkillFallback(ctx context.Context, img image.Image, numeric bool, pri
 	if numeric {
 		partial := partialSkillPagePattern.FindStringSubmatch(prior)
 		page := skillPagePattern.FindStringSubmatch(value)
-		if partial != nil && page != nil && partial[1] == page[2] {
-			return value, nil
+		if partial != nil && page != nil && partial[1] != page[2] {
+			return "", fmt.Errorf("incomplete page readings disagree")
 		}
-	}
-	if prior != "" && strings.ReplaceAll(prior, ",", "") != strings.ReplaceAll(value, ",", "") {
-		return "", fmt.Errorf("OCR readings disagree: RapidOCR %q, Tesseract %q", prior, value)
+		if !validSkillNumericReading(value) {
+			return "", fmt.Errorf("Tesseract fallback returned an invalid number")
+		}
 	}
 	return value, nil
 }
 
+func validSkillNumericReading(value string) bool {
+	value = strings.TrimSpace(value)
+	if skillPointsPattern.MatchString(value) {
+		return true
+	}
+	parts := skillPagePattern.FindStringSubmatch(value)
+	if parts == nil {
+		return false
+	}
+	page, errPage := strconv.Atoi(parts[1])
+	total, errTotal := strconv.Atoi(parts[2])
+	return errPage == nil && errTotal == nil && page >= 1 && total >= 7 && page <= total
+}
+
 func acceptSkillPageFallback(prior, fallback string) (int, error) {
+	if previous := skillPagePattern.FindStringSubmatch(prior); previous != nil {
+		page, errPage := strconv.Atoi(previous[1])
+		total, errTotal := strconv.Atoi(previous[2])
+		if errPage == nil && errTotal == nil && page >= 1 && total >= 7 && page <= total {
+			return page, nil
+		}
+	}
 	parts := skillPagePattern.FindStringSubmatch(fallback)
 	if parts == nil {
 		return 0, fmt.Errorf("could not read page indicator with either OCR engine")
@@ -141,9 +165,6 @@ func acceptSkillPageFallback(prior, fallback string) (int, error) {
 	total, totalErr := strconv.Atoi(parts[2])
 	if pageErr != nil || totalErr != nil || page < 1 || total < 7 || page > total {
 		return 0, fmt.Errorf("invalid fallback page indicator")
-	}
-	if previous := skillPagePattern.FindStringSubmatch(prior); previous != nil && (previous[1] != parts[1] || previous[2] != parts[2]) {
-		return 0, fmt.Errorf("page indicator OCR readings disagree: RapidOCR %q, Tesseract %q", prior, fallback)
 	}
 	if partial := partialSkillPagePattern.FindStringSubmatch(prior); partial != nil && partial[1] != parts[2] {
 		return 0, fmt.Errorf("page indicator OCR readings disagree: RapidOCR %q, Tesseract %q", prior, fallback)

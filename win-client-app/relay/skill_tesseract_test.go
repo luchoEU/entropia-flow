@@ -69,7 +69,47 @@ func TestTesseractReadsSavedPage(t *testing.T) {
 	}
 }
 
-func TestFallbackReadRejectsDisagreementAndCancellation(t *testing.T) {
+func TestPointsFallbackPrefersUnambiguousRapid(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	calls := 0
+	fallback := func() (string, error) { calls++; return "3,645.59", nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	preferred, err := resolveSkillPoints([]string{"3,445.59", ""}, fallback)
+	fallbackValue, fallbackErr := resolveSkillPoints([]string{"", "?"}, fallback)
+	_, ambiguous := resolveSkillPoints([]string{"3,445.59", "3,545.59"}, fallback)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || preferred != "3445.59" || fallbackErr != nil || fallbackValue != "3645.59" || ambiguous == nil || calls != 1 {
+		t.Fatalf("preferred=%q err=%v fallback=%q fallbackErr=%v ambiguous=%v calls=%d", preferred, err, fallbackValue, fallbackErr, ambiguous, calls)
+	}
+}
+
+func TestPageReadFallsBackOnlyWhenRapidIsIncomplete(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 20, 10))
+	calls := 0
+	fallback := func(context.Context, image.Image, bool) (string, error) { calls++; return "1/14", nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	rapid, rapidErr := readSkillPageWithFallback(context.Background(), img, func(context.Context, image.Image) (string, error) { return "2/14", nil }, fallback)
+	usedFallback, fallbackErr := readSkillPageWithFallback(context.Background(), img, func(context.Context, image.Image) (string, error) { return "/14", nil }, fallback)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if rapidErr != nil || rapid != 2 || fallbackErr != nil || usedFallback != 1 || calls != 1 {
+		t.Fatalf("rapid=%d/%v fallback=%d/%v calls=%d", rapid, rapidErr, usedFallback, fallbackErr, calls)
+	}
+}
+
+func TestFallbackReadPrefersRapidAndHonorsCancellation(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
 	// ============================================================================
@@ -80,7 +120,7 @@ func TestFallbackReadRejectsDisagreementAndCancellation(t *testing.T) {
 	// ACT
 	// ============================================================================
 	got, err := acceptSkillFallback(context.Background(), img, true, "", fallback)
-	_, conflict := acceptSkillFallback(context.Background(), img, true, "93.19", fallback)
+	preferred, conflict := acceptSkillFallback(context.Background(), img, true, "93.19", fallback)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	before := calls
@@ -89,8 +129,8 @@ func TestFallbackReadRejectsDisagreementAndCancellation(t *testing.T) {
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
-	if err != nil || got != "95.19" || conflict == nil || !errors.Is(cancelErr, context.Canceled) || calls != before || pageErr != nil || page != "1/14" {
-		t.Fatalf("got=%q err=%v conflict=%v canceled=%v", got, err, conflict, cancelErr)
+	if err != nil || got != "95.19" || conflict != nil || preferred != "93.19" || !errors.Is(cancelErr, context.Canceled) || calls != before || pageErr != nil || page != "1/14" {
+		t.Fatalf("got=%q err=%v preferred=%q conflict=%v canceled=%v", got, err, preferred, conflict, cancelErr)
 	}
 }
 
@@ -105,12 +145,12 @@ func TestPageFallbackRequiresAgreement(t *testing.T) {
 	page, err := acceptSkillPageFallback(partial, fallback)
 	_, conflict := acceptSkillPageFallback("/13", fallback)
 	_, missing := acceptSkillPageFallback(partial, "/14")
-	_, wrongPage := acceptSkillPageFallback("2/14", fallback)
+	preferred, wrongPage := acceptSkillPageFallback("2/14", fallback)
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
-	if err != nil || page != 1 || conflict == nil || missing == nil || wrongPage == nil {
-		t.Fatalf("page=%d err=%v conflict=%v missing=%v wrong=%v", page, err, conflict, missing, wrongPage)
+	if err != nil || page != 1 || conflict == nil || missing == nil || wrongPage != nil || preferred != 2 {
+		t.Fatalf("page=%d err=%v conflict=%v missing=%v preferred=%d wrong=%v", page, err, conflict, missing, preferred, wrongPage)
 	}
 }
 
