@@ -4,6 +4,7 @@ import { callGemini, type GeminiMessage } from '../../chrome-extension/src/view/
 import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import type { DesignSystem } from './overlayDesignSystems';
 import type { AgentResult, GenerateLayout } from './standaloneLayoutAgent';
+import { clientVersion } from './const';
 
 /** Construct a generator using type descriptions, never live stream values. */
 function createLayoutGenerator(apiKey: string, model: string, variableTypes: string, design?: DesignSystem): GenerateLayout {
@@ -21,8 +22,10 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
         };
         await record({ ...snapshot, stage: 'request' });
         let stage = 'request';
+        const requestStarted = Date.now();
+        let httpStatus: number | undefined;
         try {
-            const raw = await callGemini(apiKey, system, history, input, model, signal);
+            const raw = await callGemini(apiKey, system, history, input, model, signal, status => { httpStatus = status; });
             stage = 'response parsing';
             const match = raw.match(/\{[\s\S]*\}/);
             if (!match) throw new Error('Model did not return a JSON object');
@@ -33,8 +36,9 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
             await record({ ...snapshot, stage, status: 'completed' });
             return result;
         } catch (error) {
-            const failure = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown };
-            await record({ ...snapshot, stage: signal.aborted ? 'interruption' : stage, status: signal.aborted ? 'interrupted' : 'failed', error: { name: typeof failure?.name === 'string' ? failure.name : 'Error', message: typeof failure?.message === 'string' ? failure.message : String(error), code: failure?.code, status: failure?.status } });
+            const failure = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; cause?: unknown };
+            const cause = failure?.cause as { name?: unknown; message?: unknown; code?: unknown } | undefined;
+            await record({ ...snapshot, stage: signal.aborted ? 'interruption' : stage, status: signal.aborted ? 'interrupted' : 'failed', request: { durationMs: Date.now() - requestStarted, serviceHost: 'generativelanguage.googleapis.com', operation: 'generateContent', responseReceived: httpStatus !== undefined, httpStatus: httpStatus ?? null, interrupted: signal.aborted, online: typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : null, platform: typeof NL_OS !== 'undefined' ? NL_OS : null, runtimeVersion: typeof NL_VERSION !== 'undefined' ? NL_VERSION : null, clientVersion }, error: { name: typeof failure?.name === 'string' ? failure.name : 'Error', message: typeof failure?.message === 'string' ? failure.message : String(error), code: failure?.code, status: failure?.status, cause: cause ? { name: cause.name, message: cause.message ?? (typeof cause === 'string' ? cause : undefined), code: cause.code } : undefined } });
             throw error;
         }
     };

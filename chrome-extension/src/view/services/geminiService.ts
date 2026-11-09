@@ -42,7 +42,8 @@ export async function callGemini(
     history: GeminiMessage[],
     userMessage: string,
     modelName: string = 'gemini-3.5-flash',
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onResponse?: (status: number) => void
 ): Promise<string> {
     const url = `${GEMINI_API_BASE}/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`
 
@@ -64,6 +65,7 @@ export async function callGemini(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
     })
+    onResponse?.(response.status)
 
     if (!response.ok) {
         const err = await response.json().catch(() => ({})) as { error?: GeminiError }

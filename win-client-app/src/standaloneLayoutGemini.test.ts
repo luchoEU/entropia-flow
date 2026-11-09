@@ -3,6 +3,29 @@ import { createLayoutGenerator } from './standaloneLayoutGemini';
 import { OverlayDesignSystems, DEFAULT_SYSTEM_ID } from './overlayDesignSystems';
 
 describe('standalone layout Gemini generator', () => {
+    it('records available transport context when no response is received', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+        const records = new Map<string, string>();
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
+        globalThis.fetch = (async () => { throw new TypeError('Load failed', { cause: Object.assign(new Error('connection failed secret-key'), { code: 'ECONNRESET' }) }); }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await expect(createLayoutGenerator('secret-key', 'model', '')({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [], 'Change', new AbortController().signal, 'one')).rejects.toThrow('Load failed');
+            const record = JSON.parse([...records.values()][0]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(record.request).toMatchObject({ serviceHost: 'generativelanguage.googleapis.com', operation: 'generateContent', responseReceived: false, httpStatus: null, interrupted: false });
+            expect(record.request.durationMs).toBeGreaterThanOrEqual(0);
+            expect(record.error.cause).toMatchObject({ code: 'ECONNRESET', message: 'connection failed [redacted]' });
+            expect(JSON.stringify(record)).not.toContain('secret-key');
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
     it('sends variable type descriptions and parses a conversational undo', async () => {
         // ============================================================================
         // ARRANGE
@@ -79,6 +102,7 @@ describe('standalone layout Gemini generator', () => {
             // ASSERT
             // ============================================================================
             expect(record).toMatchObject({ status: 'failed', stage: 'request', error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded for [redacted]' } });
+            expect(record.request).toMatchObject({ responseReceived: true, httpStatus: 429 });
             expect(JSON.stringify(record)).not.toContain('secret-key');
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
     });
