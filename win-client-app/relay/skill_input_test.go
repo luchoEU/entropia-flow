@@ -55,6 +55,24 @@ func TestSkillInputRecordsBlockedClick(t *testing.T) {
 	}
 }
 
+func TestSkillInputRejectsCoveredButtonRead(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	s, mouse := testSkillInput(t)
+	mouse.covered = true
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := s.checkRegion(context.Background(), skillRect{590, 590, 610, 610})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || mouse.clicks != 0 {
+		t.Fatalf("covered button accepted: %v", err)
+	}
+}
+
 func testSkillInput(t *testing.T) (*skillInput, *fakeSkillMouse) {
 	t.Helper()
 	w := skillWindow{ID: 42, Bounds: skillRect{0, 0, 1000, 800}}

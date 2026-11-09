@@ -22,6 +22,8 @@ type skillVisionCalibration struct {
 	PageIndicator skillRect             `json:"pageIndicator"`
 	PanelTitle    skillRect             `json:"panelTitle"`
 	SelectedName  skillRect             `json:"selectedName"`
+	ExtractButton skillRect             `json:"extractButton"`
+	EnabledButton []byte                `json:"enabledButton"`
 	Maximum       skillRect             `json:"maximum"`
 	Scrollbar     skillRect             `json:"scrollbar"`
 	RowHeight     int                   `json:"rowHeight"`
@@ -63,6 +65,10 @@ func newSkillVision(mouse skillMouse, cal skillVisionCalibration) (*skillVision,
 		if !cal.Input.Window.Bounds.containsRect(r) {
 			return nil, fmt.Errorf("recognition region outside game window")
 		}
+	}
+	button := cal.ExtractButton
+	if !cal.Input.Window.Bounds.containsRect(button) || !button.contains(cal.Input.Extract) || button.Right-button.Left > 64 || button.Bottom-button.Top > 64 || len(cal.EnabledButton) != (button.Right-button.Left)*(button.Bottom-button.Top) || len(cal.EnabledButton) < 25 {
+		return nil, fmt.Errorf("invalid extraction button reference")
 	}
 	if cal.Scrollbar.Bottom-cal.Scrollbar.Top < 5 {
 		return nil, fmt.Errorf("scrollbar track is too small")
@@ -754,6 +760,33 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	}
 	if err := selectSkillWithRetry(ctx, previous, click, check, recheck); err != nil {
 		return "", err
+	}
+	skillProgress(ctx, "Checking extraction button")
+	if s.diagnostic != nil {
+		s.diagnostic.Stage = "extraction button"
+		s.diagnostic.Region = s.cal.ExtractButton
+		s.diagnostic.OCR = ""
+		s.diagnostic.processed = nil
+	}
+	if err := s.input.checkRegion(ctx, s.cal.ExtractButton); err != nil {
+		return "", err
+	}
+	button, err := s.capture(ctx, s.cal.ExtractButton)
+	if err != nil {
+		return "", err
+	}
+	if s.diagnostic != nil {
+		s.diagnostic.image = button
+	}
+	if err := s.input.checkRegion(ctx, s.cal.ExtractButton); err != nil {
+		return "", err
+	}
+	enabled, err := classifySkillButton(button, s.cal.EnabledButton)
+	if err != nil {
+		return "", err
+	}
+	if !enabled {
+		return "", errSkillNotExtractable
 	}
 	skillProgress(ctx, "Opening extraction panel")
 	if err = s.input.click(ctx, "extract", skillPoint{}); err != nil {

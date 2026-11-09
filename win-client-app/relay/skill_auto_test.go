@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"image"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -111,6 +112,24 @@ func TestSkillCalibrationSelectedNameCapture(t *testing.T) {
 	}
 	if cal.RowHeight < 50 || cal.RowHeight > 58 || cal.RowCount < 7 || cal.Points.Right >= cal.Scrollbar.Left || cal.Input.Forbidden.contains(cal.Input.Increment) {
 		t.Fatalf("incorrect grid or controls: %+v", cal)
+	}
+	if disabledPath := os.Getenv("ENTROPIA_SKILL_DISABLED_IMAGE"); disabledPath != "" {
+		f, err := os.Open(disabledPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		disabled, err := png.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := cal.ExtractButton
+		crop := image.NewRGBA(image.Rect(0, 0, r.Right-r.Left, r.Bottom-r.Top))
+		draw.Draw(crop, crop.Bounds(), disabled, image.Pt(r.Left, r.Top), draw.Src)
+		enabled, err := classifySkillButton(crop, cal.EnabledButton)
+		if err != nil || enabled {
+			t.Fatalf("saved disabled button: enabled=%t err=%v", enabled, err)
+		}
 	}
 }
 

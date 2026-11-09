@@ -12,6 +12,7 @@ type fakeSkillScreen struct {
 	page, view     int
 	missingOverlap bool
 	advanceCount   int
+	disabledName   string
 }
 
 func (s *fakeSkillScreen) viewport(context.Context) (skillViewport, error) {
@@ -25,8 +26,13 @@ func (s *fakeSkillScreen) viewport(context.Context) (skillViewport, error) {
 	}
 	return skillViewport{Page: s.page, AtBottom: true, Rows: []skillVisibleRow{last, {Name: fmt.Sprintf("skill-%d-c", s.page), Points: "2.00"}}}, nil
 }
-func (s *fakeSkillScreen) maximum(context.Context, skillVisibleRow) (string, error) { return "16", nil }
-func (s *fakeSkillScreen) scrollDown(context.Context) error                         { s.view++; return nil }
+func (s *fakeSkillScreen) maximum(_ context.Context, row skillVisibleRow) (string, error) {
+	if row.Name == s.disabledName {
+		return "", errSkillNotExtractable
+	}
+	return "16", nil
+}
+func (s *fakeSkillScreen) scrollDown(context.Context) error { s.view++; return nil }
 func (s *fakeSkillScreen) nextPage(context.Context) error {
 	s.page++
 	s.view = 0
@@ -44,6 +50,24 @@ func TestSkillTraversalSevenPages(t *testing.T) {
 	// ASSERT
 	if err != nil || len(rows) != 21 || len(pages) != 7 || screen.advanceCount != 6 || rows[0].Maximum != "16" {
 		t.Fatalf("unexpected results: %v, %d rows, %d pages, %d advances", err, len(rows), len(pages), screen.advanceCount)
+	}
+}
+
+func TestSkillTraversalRecordsDisabledSkillAndContinues(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	screen := &fakeSkillScreen{page: 1, disabledName: "skill-1-a"}
+	var rows []skillScanResult
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := traverseSkills(context.Background(), screen, func(row skillScanResult) { rows = append(rows, row) }, func(int) {})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(rows) != 21 || rows[0].Name != "skill-1-a" || rows[0].Maximum != "" || rows[1].Maximum != "16" || screen.advanceCount != 6 {
+		t.Fatalf("err=%v rows=%+v pages=%d", err, rows, screen.advanceCount)
 	}
 }
 

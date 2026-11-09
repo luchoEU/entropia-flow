@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.9.0 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.10.0 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -40,7 +40,7 @@
 - If the scanner overlay is not connected, wait for its authenticated identity and offer retry after failure or cancellation. Keep detection controls usable and avoid repeated punctuation in errors.
 - During automatic detection, show the current stage: locating the game, hiding overlays, capturing the screen, restoring overlays, reading text, locating controls, and saving diagnostics. Update only when the stage begins; show elapsed time without estimating completion. Show Stop only during detection or scanning. Report success, cancellation, or the failing stage.
 - Show “Connecting to relay...” while connecting to the relay.
-- For every row on pages 1 through 7, read its skill name and points, select it, open the right-hand pink extraction button, click the upper-left increment arrow ten times, and read the displayed maximum extraction value. Wait for the interface to respond before reading or advancing.
+- For every row on pages 1 through 7, read its name and points and select it. Check the right-hand extraction button: if enabled, open the panel, click the upper-left increment arrow ten times, and read the maximum. If disabled, record the row with an empty maximum and continue. Stop with a diagnostic if the button state is unclear. Wait for the interface to respond before reading or advancing.
 - After selecting a row, verify its name in the detail area before opening extraction. If selection remains unchanged, recheck the game and target, then retry the row click once. Stop with a clear error if selection still does not match. Ask the user to move any overlay covering the click target.
 - After opening extraction, check every 200 ms for the matching panel for up to 5 seconds. Stop with a clear error on timeout; cancellation and window safety checks remain active while waiting.
 - Scroll through each page and advance using the game's pagination. Account for overlapping rows and partially visible rows so every row is recorded once. Stop after page 7.

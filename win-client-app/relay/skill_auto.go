@@ -234,9 +234,19 @@ func detectSkillCalibrationFromLines(ctx context.Context, img image.Image, windo
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
 	}
+	button := image.NewRGBA(image.Rect(0, 0, panel.ExtractBounds.Right-panel.ExtractBounds.Left, panel.ExtractBounds.Bottom-panel.ExtractBounds.Top))
+	for y := 0; y < button.Bounds().Dy(); y++ {
+		for x := 0; x < button.Bounds().Dx(); x++ {
+			button.Set(x, y, img.At(img.Bounds().Min.X+panel.ExtractBounds.Left-origin.X+x, img.Bounds().Min.Y+panel.ExtractBounds.Top-origin.Y+y))
+		}
+	}
+	reference := skillButtonPixels(button)
+	if enabled, err := classifySkillButton(button, reference); err != nil || !enabled {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, fmt.Errorf("could not verify enabled extraction button")
+	}
 	cal := skillVisionCalibration{
 		Input: skillInputCalibration{Window: window, Grid: grid.Grid, Forbidden: panel.Forbidden, Extract: panel.Extract, Increment: panel.Increment, NextPage: grid.NextPage},
-		Name:  grid.Name, Points: grid.Points, PageIndicator: grid.PageIndicator, PanelTitle: panel.PanelTitle, SelectedName: selected, Maximum: panel.Maximum, Scrollbar: grid.Scrollbar,
+		Name:  grid.Name, Points: grid.Points, PageIndicator: grid.PageIndicator, PanelTitle: panel.PanelTitle, SelectedName: selected, ExtractButton: panel.ExtractBounds, EnabledButton: reference, Maximum: panel.Maximum, Scrollbar: grid.Scrollbar,
 		RowHeight: grid.RowHeight, RowCount: grid.RowCount, ScrollPoint: grid.ScrollPoint, ThumbColor: grid.ThumbColor,
 	}
 	if _, err = newSkillVision(mouse, cal); err != nil {

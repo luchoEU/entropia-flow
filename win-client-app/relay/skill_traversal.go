@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -35,6 +36,7 @@ type skillScreenReader interface {
 
 var skillPointsPattern = regexp.MustCompile(`^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$`)
 var skillMaximumPattern = regexp.MustCompile(`^\d+$`)
+var errSkillNotExtractable = errors.New("skill extraction is unavailable")
 
 // traverseSkills stops on uncertainty and emits only completed records.
 func traverseSkills(ctx context.Context, screen skillScreenReader, emit func(skillScanResult), progress func(int)) error {
@@ -91,13 +93,16 @@ func traverseSkills(ctx context.Context, screen skillScreenReader, emit func(ski
 					return err
 				}
 				maximum, err := screen.maximum(ctx, row)
-				if err != nil {
+				unavailable := errors.Is(err, errSkillNotExtractable)
+				if err != nil && !unavailable {
 					return err
 				}
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				if !skillMaximumPattern.MatchString(maximum) {
+				if unavailable {
+					maximum = ""
+				} else if !skillMaximumPattern.MatchString(maximum) {
 					return fmt.Errorf("unreadable maximum for %q", row.Name)
 				}
 				seen[strings.TrimSpace(row.Name)] = page

@@ -60,6 +60,21 @@ it('escapes CSV fields and preserves zero values', () => {
     expect(csv).toBe('"Skill name","Skill points","Maximum extraction"\r\n"A, ""B""","1,234.50","0"\r\n');
 });
 
+it('exports an unavailable maximum as empty rather than zero', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const rows: SkillScanRow[] = [{ name: 'Agility', points: '95.19', maximum: '', page: 1 }, { name: 'Aim', points: '10', maximum: '0', page: 1 }];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const csv = skillScanCsv(rows);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(csv).toContain('"Agility","95.19",""\r\n"Aim","10","0"');
+});
+
 it('does not request another row after the result callback cancels', async () => {
     // ============================================================================
     // ARRANGE

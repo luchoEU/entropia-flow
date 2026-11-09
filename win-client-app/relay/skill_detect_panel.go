@@ -10,6 +10,7 @@ import (
 type skillPanelDetection struct {
 	Extract, Increment             skillPoint
 	PanelTitle, Maximum, Forbidden skillRect
+	ExtractBounds                  skillRect
 }
 
 type skillPanelComponent struct {
@@ -324,7 +325,7 @@ func detectSkillPanel(img image.Image, origin skillPoint, lines []skillOCRLine, 
 	if forbidden.contains(increment) || forbidden.contains(extract) {
 		return skillPanelDetection{}, fmt.Errorf("detected action overlaps protected Confirm area")
 	}
-	return skillPanelDetection{Extract: extract, Increment: increment, PanelTitle: skillPanelExpand(anchors.PanelTitle, window, 3, 3), Maximum: skillPanelExpand(value, window, 3, 3), Forbidden: forbidden}, nil
+	return skillPanelDetection{Extract: extract, Increment: increment, ExtractBounds: r, PanelTitle: skillPanelExpand(anchors.PanelTitle, window, 3, 3), Maximum: skillPanelExpand(value, window, 3, 3), Forbidden: forbidden}, nil
 }
 
 func absPanel(value int) int {

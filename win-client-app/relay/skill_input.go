@@ -106,6 +106,33 @@ func (s *skillInput) check(ctx context.Context) error {
 	return nil
 }
 
+func (s *skillInput) checkRegion(ctx context.Context, r skillRect) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.cal.Window.Bounds.containsRect(r) {
+		return errors.New("invalid scan region")
+	}
+	if err := s.check(ctx); err != nil {
+		return err
+	}
+	if s.hasLastPosition {
+		actual, err := s.mouse.position()
+		if err != nil {
+			return err
+		}
+		if actual != s.lastPosition {
+			return errSkillPointerMoved
+		}
+	}
+	points := []skillPoint{{r.Left, r.Top}, {r.Right - 1, r.Top}, {r.Left, r.Bottom - 1}, {r.Right - 1, r.Bottom - 1}, {(r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2}}
+	for _, p := range points {
+		if !s.mouse.unobstructed(s.cal.Window, p) {
+			return errors.New("game window is obstructed at the scan target; move any covering overlay")
+		}
+	}
+	return s.check(ctx)
+}
+
 func (s *skillInput) move(ctx context.Context, p skillPoint) error {
 	if err := s.check(ctx); err != nil {
 		return err
