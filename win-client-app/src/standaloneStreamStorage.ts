@@ -6,6 +6,7 @@ import { usesCommonVariables } from '../../chrome-extension/src/stream/data';
 import type { StreamStateIn } from '../../chrome-extension/src/view/application/state/stream';
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, STANDARD_CHOOSER_FORMULA } from '../../chrome-extension/src/stream/chooserTemplate';
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
 import { updateHunterInclusion, updateHunterMarkup } from '../../chrome-extension/src/stream/hunterItemActions';
@@ -154,6 +155,12 @@ class StandaloneStreamStorage {
             defaults.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
             let changed = removeLegacyLayoutSpecifications(existing);
             changed = initializeTraderModule(existing) || changed;
+            const chooser = existing.layouts?.['entropiaflow.chooser'];
+            if (chooser?.htmlTemplate === LEGACY_STANDARD_CHOOSER_HTML && chooser.cssTemplate === MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }' && chooser.formulaJavaScript === STANDARD_CHOOSER_FORMULA) {
+                chooser.htmlTemplate = defaults.layouts['entropiaflow.chooser'].htmlTemplate;
+                chooser.cssTemplate = defaults.layouts['entropiaflow.chooser'].cssTemplate;
+                changed = true;
+            }
             for (const collection of [existing.layouts, existing.trashLayouts]) {
                 for (const id of ['entropiaflow.chooser', CONVERSATION_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
                     const layout = collection?.[id];

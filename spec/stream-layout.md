@@ -105,9 +105,11 @@ Background updates refresh the chooser without flickering the focused filter or 
 
 Layout row presentation:
 
-- **Chooser:** layout name with a favorite star at the right; author below the name.
+- **Chooser:** use the previous chooser's compact, responsive grid of layout cards, with the layout name and author on separate lines and a favorite star at the right. Show the layout description in the chooser footer when its card is hovered or focused. The card selects the layout and the star independently toggles its favorite state.
 - **Manage:** layout name followed by the author.
 - **Both views:** show the author in smaller, greyer text than the layout name; omit it when unavailable.
+
+The standard editable chooser provides this presentation through ordinary layout templates and actions. Existing installations receive the updated unmodified standard chooser without overwriting user-edited chooser content, clones, state, favorites, or other layouts. Verify responsive wrapping, hover and keyboard focus, selection, favorites, filtering, and the updated presentation on existing and new installations.
 
 For a layout created or cloned in the standalone client, record the signed-in avatar’s full name as its author at creation time. When no avatar is available, leave the author unspecified. The saved author remains associated with the layout after sign-out or an avatar change; imported layouts retain their supplied authors and built-in layouts retain Entropia Flow as their author. Show the saved author consistently in the Definition and chooser, and preserve it through export and import. Verify signed-in and signed-out creation and cloning, avatar changes, built-in and imported layouts, and export and import.
 

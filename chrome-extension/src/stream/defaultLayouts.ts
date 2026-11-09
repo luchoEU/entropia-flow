@@ -1,4 +1,4 @@
-import { MENU_CSS_TEMPLATE, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
+import { MENU_CSS_TEMPLATE, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 import { BACKGROUNDS_LAYOUT_ID, backgroundsSystemLayout } from './backgroundsLayout'
 import type { StreamExportLayout, StreamSavedLayout } from './data'
 import { exportToSavedLayout } from './data.convert'
@@ -35,7 +35,7 @@ function createInitialStreamState(): StreamStateIn {
         view: [],
         layouts: {
             [BACKGROUNDS_LAYOUT_ID]: backgroundsSystemLayout(),
-            'entropiaflow.chooser': { name: 'Layout Chooser', author: 'Entropia Flow', lastModified: 0, description: 'Choose layouts and overlay groups.', roles: ['design'], purpose: 'chooser', readonly: false, stared: false, resizeMode: 'reflow', htmlTemplate: STANDARD_CHOOSER_HTML, cssTemplate: MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }', formulaJavaScript: STANDARD_CHOOSER_FORMULA },
+            'entropiaflow.chooser': { name: 'Layout Chooser', author: 'Entropia Flow', lastModified: 0, description: 'Choose layouts and overlay groups.', roles: ['design'], purpose: 'chooser', readonly: false, stared: false, resizeMode: 'reflow', htmlTemplate: STANDARD_CHOOSER_HTML, cssTemplate: MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }' + STANDARD_CHOOSER_CARD_CSS, formulaJavaScript: STANDARD_CHOOSER_FORMULA },
             'entropiaflow.default': loadBuiltinLayout(defaultLayout),
             'entropiaflow.hunt': loadBuiltinLayout(huntLayout),
             'entropiaflow.hunter-items': loadBuiltinLayout(hunterItemsLayout as StreamExportLayout),

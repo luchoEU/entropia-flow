@@ -7,6 +7,7 @@ import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -19,6 +20,61 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('updates the untouched standard chooser while preserving custom layouts and state', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const chooser = stream.layouts['entropiaflow.chooser'];
+        chooser.htmlTemplate = LEGACY_STANDARD_CHOOSER_HTML;
+        chooser.cssTemplate = MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }';
+        stream.layouts.copy = { ...chooser, name: 'Copy' };
+        stream.layouts.custom = { ...chooser, name: 'Custom', htmlTemplate: 'custom content' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+        const persisted = await area.get(STORAGE_VIEW_STREAM);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.chooser'].htmlTemplate).toBe(STANDARD_CHOOSER_HTML);
+        expect(persisted.layouts['entropiaflow.chooser'].htmlTemplate).toBe(STANDARD_CHOOSER_HTML);
+        expect(loaded.layouts.copy.htmlTemplate).toBe(LEGACY_STANDARD_CHOOSER_HTML);
+        expect(loaded.layouts.custom.htmlTemplate).toBe('custom content');
+        expect(STANDARD_CHOOSER_HTML).toContain('class="menu-grid"');
+        expect(STANDARD_CHOOSER_HTML).toContain('class="menu-item-author"');
+        expect(STANDARD_CHOOSER_HTML).toContain('data-stream-action="layout-favorite"');
+        expect(STANDARD_CHOOSER_HTML).toContain('class="chooser-card-description"');
+    });
+    it('does not replace an edited standard chooser', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const chooser = stream.layouts['entropiaflow.chooser'];
+        chooser.htmlTemplate = LEGACY_STANDARD_CHOOSER_HTML;
+        chooser.cssTemplate = 'personal styling';
+        await area.set(STORAGE_VIEW_STREAM, stream);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.chooser'].htmlTemplate).toBe(LEGACY_STANDARD_CHOOSER_HTML);
+        expect(loaded.layouts['entropiaflow.chooser'].cssTemplate).toBe('personal styling');
+    });
     it('records root ancestry only for development clones and excludes it from exports', async () => {
         // ============================================================================
         // ARRANGE
