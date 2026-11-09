@@ -1,7 +1,7 @@
 {
   "applicationId": "com.entropia.flow",
-  "version": "0.2.0-dev.156",
-  "resourcesURL": "http://10.211.55.2:9147/dist/resources_v0.2.0-dev.156.neu",
-  "binaryVersion": "0.2.48",
-  "binaryURL": "http://10.211.55.2:9147/dist/EntropiaFlowClient_v0.2.0-dev.156.zip"
+  "version": "0.2.0-dev.157",
+  "resourcesURL": "http://10.211.55.2:9147/dist/resources_v0.2.0-dev.157.neu",
+  "binaryVersion": "0.2.49",
+  "binaryURL": "http://10.211.55.2:9147/dist/EntropiaFlowClient_v0.2.0-dev.157.zip"
 }
