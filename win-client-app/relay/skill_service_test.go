@@ -21,8 +21,9 @@ func TestAutomaticSkillCalibrationBindsSuccessfulCaptureToOwner(t *testing.T) {
 	mouse := &fakeSkillMouse{window: window}
 	service := newSkillService()
 	service.newMouse = func() (skillMouse, error) { return mouse, nil }
+	env := &fakeCaptureEnv{game: window, current: window, focused: true}
 	service.autoEnvironment = func(context.Context, string) skillCaptureEnvironment {
-		return &fakeCaptureEnv{game: window, current: window, focused: true}
+		return env
 	}
 	service.autoCapture = func(skillRect) (image.Image, error) { return image.NewRGBA(image.Rect(0, 0, 1000, 800)), nil }
 	cal := skillVisionCalibration{
@@ -30,6 +31,9 @@ func TestAutomaticSkillCalibrationBindsSuccessfulCaptureToOwner(t *testing.T) {
 		Name:  skillRect{10, 10, 100, 30}, Points: skillRect{200, 10, 300, 30}, PageIndicator: skillRect{400, 500, 450, 520}, PanelTitle: skillRect{600, 520, 800, 550}, SelectedName: skillRect{10, 520, 300, 550}, ExtractButton: skillRect{590, 590, 610, 610}, EnabledButton: make([]byte, 400), Maximum: skillRect{650, 600, 700, 620}, Scrollbar: skillRect{480, 0, 490, 500}, RowHeight: 40, RowCount: 5, ScrollPoint: skillPoint{300, 300},
 	}
 	service.autoDetect = func(context.Context, image.Image, skillWindow, skillMouse) (skillVisionCalibration, skillCalibrationPreview, error) {
+		if env.restores != 0 {
+			t.Error("overlays restored before detection finished")
+		}
 		return cal, skillCalibrationPreview{Image: "preview"}, nil
 	}
 	service.saveDiagnostic = func(img image.Image, report skillDiagnostic) string {
@@ -48,7 +52,7 @@ func TestAutomaticSkillCalibrationBindsSuccessfulCaptureToOwner(t *testing.T) {
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
-	if result["error"] != nil || result["result"] == nil || otherResult["error"] == nil || service.captures[owner] != window || mouse.clicks != 0 {
+	if result["error"] != nil || result["result"] == nil || otherResult["error"] == nil || service.captures[owner] != window || mouse.clicks != 0 || env.restores != 1 {
 		t.Fatalf("unexpected calibration or ownership result: %v %v", result, otherResult)
 	}
 	if !strings.Contains(result["result"].(map[string]interface{})["diagnostic"].(string), "test-directory") {

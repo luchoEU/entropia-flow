@@ -15,6 +15,56 @@ type skillCaptureEnvironment interface {
 
 var skillCaptureGate = make(chan struct{}, 1)
 
+// A long-lived operation holds the gate and restores its overlays once.
+func beginSkillVisibility(ctx context.Context, env skillCaptureEnvironment, expected *skillWindow) (window skillWindow, finish func() error, err error) {
+	select {
+	case skillCaptureGate <- struct{}{}:
+	case <-ctx.Done():
+		return window, nil, ctx.Err()
+	}
+	if relay, ok := env.(*relaySkillCapture); ok {
+		relay.persistent = true
+	}
+	window, restore, err := env.prepare()
+	if err != nil {
+		<-skillCaptureGate
+		return window, nil, err
+	}
+	finish = func() error { defer func() { <-skillCaptureGate }(); return restore() }
+	if !isSkillGameWindow(window) || expected != nil && window != *expected {
+		if restoreErr := finish(); restoreErr != nil {
+			return window, nil, fmt.Errorf("game window changed; could not restore overlays: %w", restoreErr)
+		}
+		return window, nil, fmt.Errorf("game window changed or is unavailable")
+	}
+	return window, finish, nil
+}
+
+func guardedSkillOperation(ctx context.Context, env skillCaptureEnvironment, window skillWindow, region skillRect, action func() error) error {
+	if !window.Bounds.containsRect(region) {
+		return fmt.Errorf("scan target is outside the game window")
+	}
+	checked := func() error {
+		if current, err := env.inspect(window); err != nil || current != window {
+			return fmt.Errorf("game window or overlays changed before scan operation")
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := action(); err != nil {
+			return err
+		}
+		if current, err := env.inspect(window); err != nil || current != window {
+			return fmt.Errorf("game window or overlays changed during scan operation")
+		}
+		return ctx.Err()
+	}
+	if relay, ok := env.(*relaySkillCapture); ok {
+		return relay.guard(ctx, region, checked)
+	}
+	return checked()
+}
+
 // Scan visibility is part of the current scan step, not a new OCR step.
 func withSkillScanVisibility(ctx context.Context, environment func(context.Context, string) skillCaptureEnvironment, overlayID string, expected skillWindow, action func() error) error {
 	visibilityCtx := context.WithValue(ctx, skillProgressKey{}, func(string) {})

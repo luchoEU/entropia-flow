@@ -15,6 +15,7 @@ type skillOCRLine struct {
 
 type skillCalibrationAnchors struct {
 	NameHeader, PointsHeader, PageIndicator, PanelTitle, Confirm skillRect
+	ScrollbarSearchRight                                         int
 }
 
 var skillAutoPagePattern = regexp.MustCompile(`^1\s*/\s*\d+$`)
@@ -77,7 +78,22 @@ func findSkillCalibrationAnchors(lines []skillOCRLine) (skillCalibrationAnchors,
 	if page.bounds.Bottom >= name.bounds.Top || panel.bounds.Top <= name.bounds.Bottom || confirm.bounds.Top <= panel.bounds.Bottom {
 		return skillCalibrationAnchors{}, fmt.Errorf("detected labels have an unexpected arrangement")
 	}
-	return skillCalibrationAnchors{name.bounds, points.bounds, page.bounds, panel.bounds, confirm.bounds}, nil
+	anchors := skillCalibrationAnchors{NameHeader: name.bounds, PointsHeader: points.bounds, PageIndicator: page.bounds, PanelTitle: panel.bounds, Confirm: confirm.bounds}
+	// An unambiguous close glyph above and just right of Points bounds the
+	// useful interior of the skill window; background pixels beyond it must
+	// not become scrollbar candidates.
+	var closeCandidates []skillRect
+	headerHeight := points.bounds.Bottom - points.bounds.Top
+	for _, line := range lines {
+		b := line.bounds
+		if strings.EqualFold(strings.TrimSpace(line.text), "x") && b.Left >= points.bounds.Right && b.Left <= points.bounds.Right+headerHeight*8 && b.Bottom < name.bounds.Top && b.valid() {
+			closeCandidates = append(closeCandidates, b)
+		}
+	}
+	if len(closeCandidates) == 1 {
+		anchors.ScrollbarSearchRight = closeCandidates[0].Right + max(headerHeight, closeCandidates[0].Bottom-closeCandidates[0].Top)
+	}
+	return anchors, nil
 }
 
 func parseSkillOCRLines(data string, origin skillPoint) ([]skillOCRLine, error) {

@@ -3,8 +3,128 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
+
+func TestPersistentVisibilityHidesOtherOverlaysUntilFinish(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	scanner, other := skillTestPeer(), skillTestPeer()
+	id := "overlay-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	d := &directRelay{clients: map[string]*directPeer{id: scanner}, overlays: map[*directPeer]bool{scanner: true, other: true}}
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &relaySkillCapture{relay: d, ctx: context.Background(), requester: id, base: &fakeCaptureEnv{game: window, current: window}, persistent: true}
+	otherPhases, scannerPhases := make(chan string, 4), make(chan string, 8)
+	respond := func(peer *directPeer, phases chan string, count int) {
+		go func() {
+			for i := 0; i < count; i++ {
+				var msg directIncoming
+				_ = json.Unmarshal(<-peer.queue, &msg)
+				phase := strings.TrimPrefix(msg.MessageType, "visibility-")
+				phases <- phase
+				d.mu.Lock()
+				if d.visibility != nil {
+					d.visibility.acks <- skillVisibilityAck{peer, phase, true}
+				}
+				d.mu.Unlock()
+			}
+		}()
+	}
+	respond(other, otherPhases, 2)
+	respond(scanner, scannerPhases, 4)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, finish, err := env.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := env.guard(context.Background(), skillRect{10, 10, 11, 11}, func() error { return nil })
+	second := env.guard(context.Background(), skillRect{30, 30, 40, 40}, func() error { return nil })
+	beforeFinish := len(otherPhases)
+	finishErr := finish()
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if got != window || first != nil || second != nil || finishErr != nil || beforeFinish != 1 || <-otherPhases != "hide" || <-otherPhases != "restore" {
+		t.Fatalf("window=%+v first=%v second=%v finish=%v phasesBefore=%d", got, first, second, finishErr, beforeFinish)
+	}
+	for _, want := range []string{"guard", "restore", "guard", "restore"} {
+		if got := <-scannerPhases; got != want {
+			t.Fatalf("scanner phase=%q want=%q", got, want)
+		}
+	}
+}
+
+func TestPersistentGuardFailurePreventsActionAndRestores(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	scanner := skillTestPeer()
+	id := "overlay-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	d := &directRelay{clients: map[string]*directPeer{id: scanner}, overlays: map[*directPeer]bool{scanner: true}}
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	base := &fakeCaptureEnv{game: window, current: window}
+	env := &relaySkillCapture{relay: d, ctx: context.Background(), requester: id, base: base, persistent: true}
+	go func() {
+		for i := 0; i < 2; i++ {
+			var msg directIncoming
+			_ = json.Unmarshal(<-scanner.queue, &msg)
+			phase := strings.TrimPrefix(msg.MessageType, "visibility-")
+			d.mu.Lock()
+			d.visibility.acks <- skillVisibilityAck{scanner, phase, phase != "guard"}
+			d.mu.Unlock()
+		}
+	}()
+	_, finish, err := env.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err = env.guard(context.Background(), skillRect{10, 10, 11, 11}, func() error { called = true; return nil })
+	restoreErr := finish()
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || called || restoreErr != nil || base.restores != 1 {
+		t.Fatalf("err=%v called=%v restore=%v count=%d", err, called, restoreErr, base.restores)
+	}
+}
+
+func TestPersistentSessionStopsWhenOverlaySetChanges(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	scanner := skillTestPeer()
+	id := "overlay-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	d := &directRelay{clients: map[string]*directPeer{id: scanner}, overlays: map[*directPeer]bool{scanner: true}}
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &relaySkillCapture{relay: d, ctx: context.Background(), requester: id, base: &fakeCaptureEnv{game: window, current: window}, persistent: true}
+	_, finish, err := env.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	d.visibilityChangedLocked()
+	d.mu.Unlock()
+	called := false
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err = env.guard(context.Background(), skillRect{10, 10, 11, 11}, func() error { called = true; return nil })
+	restoreErr := finish()
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || called || restoreErr != nil {
+		t.Fatalf("err=%v called=%v restore=%v", err, called, restoreErr)
+	}
+}
 
 func TestRelaySkillCaptureCoordinatesAllOverlays(t *testing.T) {
 	// ============================================================================

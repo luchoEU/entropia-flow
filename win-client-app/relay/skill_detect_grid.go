@@ -48,6 +48,9 @@ func skillThumbPixel(c skillRGB) bool {
 func findSkillScrollbar(img image.Image, origin skillPoint, anchors skillCalibrationAnchors, rowHeight int) (skillRect, skillColor, error) {
 	b := img.Bounds()
 	maxX, maxY := origin.X+b.Dx(), origin.Y+b.Dy()
+	if anchors.ScrollbarSearchRight > 0 {
+		maxX = min(maxX, anchors.ScrollbarSearchRight)
+	}
 	headerHeight := anchors.PointsHeader.Bottom - anchors.PointsHeader.Top
 	if headerHeight < 5 || rowHeight < headerHeight*2 {
 		return skillRect{}, skillColor{}, fmt.Errorf("invalid points header or row height")
@@ -97,34 +100,42 @@ func findSkillScrollbar(img image.Image, origin skillPoint, anchors skillCalibra
 			candidates = append(candidates, group)
 		}
 	}
-	if len(candidates) != 1 {
-		return skillRect{}, skillColor{}, fmt.Errorf("could not uniquely identify scrollbar thumb")
+	// Verify each candidate against its track before deciding ambiguity.
+	type verifiedTrack struct {
+		bounds skillRect
+		color  skillColor
 	}
-	group := candidates[0]
-	mid := group[len(group)/2]
-	darkY := mid.bottom + max(3, headerHeight/2)
-	dark, ok := skillGridPixel(img, origin, mid.x, darkY)
-	if !ok || dark.r > 55 || dark.g > 55 || dark.b > 55 {
-		return skillRect{}, skillColor{}, fmt.Errorf("scrollbar track is not identifiable")
-	}
-	end, mismatches := darkY, 0
-	for end < maxY {
-		p, _ := skillGridPixel(img, origin, mid.x, end)
-		if skillColorDistance(p, dark) > 3 {
-			mismatches++
-		} else {
-			mismatches = 0
+	var verified []verifiedTrack
+	for _, group := range candidates {
+		mid := group[len(group)/2]
+		darkY := mid.bottom + max(3, headerHeight/2)
+		dark, ok := skillGridPixel(img, origin, mid.x, darkY)
+		if !ok || dark.r > 55 || dark.g > 55 || dark.b > 55 {
+			continue
 		}
-		end++
-		if mismatches >= 3 {
-			end -= mismatches
-			break
+		end, mismatches := darkY, 0
+		for end < maxY {
+			p, _ := skillGridPixel(img, origin, mid.x, end)
+			if skillColorDistance(p, dark) > 3 {
+				mismatches++
+			} else {
+				mismatches = 0
+			}
+			end++
+			if mismatches >= 3 {
+				end -= mismatches
+				break
+			}
 		}
+		if mismatches < 3 || end-darkY < rowHeight/2 {
+			continue
+		}
+		verified = append(verified, verifiedTrack{skillRect{group[0].x, mid.top, group[len(group)-1].x + 1, end}, skillColor{uint8(mid.color.r), uint8(mid.color.g), uint8(mid.color.b)}})
 	}
-	if mismatches < 3 || end-darkY < rowHeight/2 {
-		return skillRect{}, skillColor{}, fmt.Errorf("could not identify end of scrollbar track")
+	if len(verified) != 1 {
+		return skillRect{}, skillColor{}, fmt.Errorf("could not uniquely identify scrollbar thumb and track")
 	}
-	return skillRect{group[0].x, mid.top, group[len(group)-1].x + 1, end}, skillColor{uint8(mid.color.r), uint8(mid.color.g), uint8(mid.color.b)}, nil
+	return verified[0].bounds, verified[0].color, nil
 }
 
 // findSkillNextArrow requires exactly one small bright connected shape to the

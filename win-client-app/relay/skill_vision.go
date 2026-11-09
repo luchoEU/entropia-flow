@@ -81,7 +81,7 @@ func shiftSkillRect(r skillRect, y int) skillRect {
 }
 
 func (s *skillVision) capture(ctx context.Context, r skillRect) (img *image.RGBA, err error) {
-	err = s.input.hidden(ctx, func() error {
+	err = s.input.hidden(ctx, r, func() error {
 		img, err = s.captureHidden(ctx, r)
 		return err
 	})

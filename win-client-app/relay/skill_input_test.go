@@ -21,7 +21,7 @@ func TestScanInputHidesOverlaysForClickAndScroll(t *testing.T) {
 	// ============================================================================
 	s, mouse := testSkillInput(t)
 	calls := 0
-	s.withHidden = func(_ context.Context, action func() error) error { calls++; return action() }
+	s.withHidden = func(_ context.Context, _ skillRect, action func() error) error { calls++; return action() }
 	// ============================================================================
 	// ACT
 	// ============================================================================

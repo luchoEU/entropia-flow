@@ -33,6 +33,7 @@ type skillRPC struct {
 
 type skillRun struct {
 	owner      *directPeer
+	overlayID  string
 	ctx        context.Context
 	cancel     context.CancelFunc
 	state      string
@@ -147,28 +148,60 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 				failure(err)
 				return
 			}
-			window, img, err := captureSkillGame(ctx, s.autoEnvironment(ctx, request.OverlayID), time.Duration(request.DelayMs)*time.Millisecond, s.autoCapture)
+			env := s.autoEnvironment(ctx, request.OverlayID)
+			window, finish, err := beginSkillVisibility(ctx, env, nil)
 			report.Window = window
 			if err != nil {
 				failure(err)
 				return
 			}
-			diagnosticImage = img
-			cal, preview, err := s.autoDetect(ctx, img, window, mouse)
+			var cal skillVisionCalibration
+			var preview skillCalibrationPreview
+			err = func() error {
+				width, height := window.Bounds.Right-window.Bounds.Left, window.Bounds.Bottom-window.Bounds.Top
+				if width <= 0 || height <= 0 || int64(width)*int64(height) > 20_000_000 {
+					return fmt.Errorf("unsupported game window dimensions")
+				}
+				if err := skillWait(ctx, 300*time.Millisecond); err != nil {
+					return err
+				}
+				skillProgress(ctx, "Capturing game screen")
+				err := guardedSkillOperation(ctx, env, window, window.Bounds, func() error {
+					var captureErr error
+					diagnosticImage, captureErr = s.autoCapture(window.Bounds)
+					return captureErr
+				})
+				if err != nil {
+					return err
+				}
+				cal, preview, err = s.autoDetect(ctx, diagnosticImage, window, mouse)
+				if err != nil {
+					return err
+				}
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if current, inspectErr := env.inspect(window); inspectErr != nil || current != window {
+					return fmt.Errorf("game window or overlays changed during detection")
+				}
+				if _, err = newSkillVision(mouse, cal); err != nil || cal.Input.Window != window {
+					return fmt.Errorf("detected calibration failed validation")
+				}
+				return nil
+			}()
+			if restoreErr := finish(); restoreErr != nil {
+				if err != nil {
+					err = fmt.Errorf("%v; could not restore overlays: %w", err, restoreErr)
+				} else {
+					err = fmt.Errorf("could not restore overlays: %w", restoreErr)
+				}
+			}
 			if err != nil {
 				if ctx.Err() == context.DeadlineExceeded {
 					failure(fmt.Errorf("automatic detection timed out; try again"))
 				} else {
 					failure(err)
 				}
-				return
-			}
-			if err := ctx.Err(); err != nil {
-				failure(err)
-				return
-			}
-			if _, err = newSkillVision(mouse, cal); err != nil || cal.Input.Window != window {
-				failure(fmt.Errorf("detected calibration failed validation"))
 				return
 			}
 			s.mu.Lock()
@@ -270,10 +303,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			return
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		vision.input.withHidden = func(operationCtx context.Context, action func() error) error {
-			return withSkillScanVisibility(operationCtx, s.autoEnvironment, overlayID, window, action)
-		}
-		run := &skillRun{owner: owner, ctx: ctx, cancel: cancel, state: "running", rows: []skillScanResult{}, heartbeat: time.Now(), resume: make(chan struct{}, 1)}
+		run := &skillRun{owner: owner, overlayID: overlayID, ctx: ctx, cancel: cancel, state: "running", rows: []skillScanResult{}, heartbeat: time.Now(), resume: make(chan struct{}, 1)}
 		s.runs[request.ScanID] = run
 		s.active = run
 		s.mu.Unlock()
@@ -345,7 +375,15 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 	vision.diagnostic = report
 	vision.input.diagnostic = report
 	ctx := context.WithValue(run.ctx, skillProgressKey{}, func(stage string) { s.mu.Lock(); run.stage = stage; s.mu.Unlock() })
-	err := skillWait(ctx, delay)
+	visibilityCtx := context.WithValue(ctx, skillProgressKey{}, func(string) {})
+	env := s.autoEnvironment(visibilityCtx, run.overlayID)
+	window, finish, err := beginSkillVisibility(ctx, env, &vision.cal.Input.Window)
+	if err == nil {
+		vision.input.withHidden = func(operationCtx context.Context, region skillRect, action func() error) error {
+			return guardedSkillOperation(operationCtx, env, window, region, action)
+		}
+		err = skillWait(ctx, delay)
+	}
 	if err == nil {
 		screen := &resumableSkillScreen{screen: vision, rearm: vision.input.rearm,
 			pause: func(ctx context.Context) error {
@@ -363,6 +401,20 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 			resumed: func() { s.mu.Lock(); run.state = "running"; run.err = ""; s.mu.Unlock() },
 		}
 		err = traverseSkills(ctx, screen, func(row skillScanResult) { s.mu.Lock(); run.rows = append(run.rows, row); s.mu.Unlock() }, func(page int) { report.Page = page; s.mu.Lock(); run.page = page; s.mu.Unlock() })
+	}
+	if err == nil && finish != nil {
+		if current, inspectErr := env.inspect(window); inspectErr != nil || current != window {
+			err = fmt.Errorf("game window or overlays changed during scanning")
+		}
+	}
+	if finish != nil {
+		if restoreErr := finish(); restoreErr != nil {
+			if err != nil {
+				err = fmt.Errorf("%v; could not restore overlays: %w", err, restoreErr)
+			} else {
+				err = fmt.Errorf("could not restore overlays: %w", restoreErr)
+			}
+		}
 	}
 	close(done)
 	if err != nil {

@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.14.1 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.15.0 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -20,8 +20,9 @@
 
 - The Skill Scanner offers a user-started skill scan. The user opens the game's Skills & Professions window on page 1, with all categories and the desired sort order selected.
 - Automatically detect the grid, row positions, scrollbar, pagination controls, extraction button, panel title, upper-left increment arrow, displayed extraction value, and protected Confirm area from the current game window and screen scaling. The user opens the extraction panel before detection.
-- For automatic detection, ask every Entropia Flow overlay through the authenticated relay to hide. Wait for the overlays to confirm they are hidden, then capture the identified game window's screen area without requiring game focus. Do not capture if an overlay cannot be hidden or the game window changes.
-- Restore each overlay's previous visibility after capture, cancellation, failure, or loss of the relay connection. Handle overlays opening or disconnecting during capture and report failures; do not identify overlays by native process ID or window title.
+- Restrict scrollbar detection to the skill window and verify its track. Reject ambiguous candidates; ignore game background outside the window.
+- During detection and scanning, keep other Entropia Flow overlays hidden through the authenticated relay. Hide the Skill Scanner only when it overlaps a screenshot region or click target; restore its prior visibility after that action. Wait for hiding to be confirmed before capturing or clicking, and do not require game focus.
+- Restore each overlay's previous visibility when detection or scanning ends, is canceled, fails, or loses the relay connection. Handle overlays opening or disconnecting during either operation and report failures; do not identify overlays by native process ID or window title. Stop safely if hiding or restoration fails or the game window changes.
 - Use packaged RapidOCR locally for skill detection and scanning, including text coordinates for detection. Enlarge the detection capture to double width and height. If a read is incomplete or uncertain, retry it with packaged Tesseract; preserve valid RapidOCR reads and stop on conflicting or unclear results. Report malformed or unavailable OCR output as an OCR error.
 - Match the Skill Name and Points headers with a small edit-distance tolerance and allow a trailing sort-arrow artifact. Require adjacent headers and grid evidence; reject ambiguous candidates without initiating input.
 - Locate the boundary between skill names and ranks using the Rank header when available, or a uniquely supported column divider and aligned row text when OCR misses the header. Reject ambiguous boundaries without sending input.
@@ -37,7 +38,6 @@
 - Before enabling a scan, cross-check the grid, rows, navigation and extraction controls against the capture. Verify click targets are in the right places and outside the protected Confirm area. If checks disagree or a control is unclear, report the problem and do not allow scanning. Verification sends no game input.
 - When detection is ambiguous or incomplete, identify the affected controls and do not permit a scan. Keep the existing input guards and screen-state checks active. Manual calibration is not offered.
 - Start scanning without a focus prompt or five-second delay. Send screen mouse input only while the detected game window remains visible, at the calibrated bounds, and unobstructed at each target. Stop with a clear error if the game window changes, a target is covered, or the game does not respond as expected.
-- During scanning, hide all Entropia Flow overlays before each screenshot and click, then restore their previous visibility. Stop safely if hiding or restoration fails.
 - If the scanner overlay is not connected, wait for its authenticated identity and offer retry after failure or cancellation. Keep detection controls usable and avoid repeated punctuation in errors.
 - During automatic detection, show the current stage: locating the game, hiding overlays, capturing the screen, restoring overlays, reading text, locating controls, and saving diagnostics. Update only when the stage begins; show elapsed time without estimating completion. Show Stop only during detection or scanning. Report success, cancellation, or the failing stage.
 - Show “Connecting to relay...” while connecting to the relay.
@@ -71,9 +71,10 @@
 - Test Skill Scanner minimization, restored size, background dragging, control clicks, and overlay minimize and close controls.
 - Test detection stage ordering and feedback, elapsed time, double-size RapidOCR with Tesseract fallback when needed, retry after identification failure, pre-request diagnostic saving, error punctuation, and cancellation.
 - Test automatic detection at different window sizes and scales, ambiguous and missing controls, independent verification and scan gating, diagnostic capture saving, and cancellation. Verify Stop appears only while detection or scanning is active. Run complete local detection against the saved Windows capture and its recorded OCR, verifying a missing Rank header, the column boundary, icon artifacts, unnamed first row position, subsequent page row positions, extraction controls, and protected Confirm area. Verify detection against the actual Windows game before considering it validated.
-- Test overlay hiding and restoration on success, failure, and cancellation; preserve overlays that were already hidden. Verify detection works without game focus, rejects a changed game window, and does not send input to another window.
-- Test relay-coordinated hiding and acknowledgments for multiple overlays, including the requesting window, already-hidden windows, disconnects, timeouts, concurrent openings, failures, cancellation, and restoration.
+- Test overlay hiding and restoration throughout detection and scanning, including an overlapping or non-overlapping Skill Scanner, success, failure, cancellation, and overlays already hidden. Verify detection works without game focus, rejects a changed game window, and does not send input to another window.
+- Test relay-coordinated hiding and acknowledgments for multiple overlays, disconnects, timeouts, concurrent openings, failures, cancellation, and restoration.
 - Test header recognition with scaled and imperfect OCR, including “Polnts”, trailing sort-arrow artifacts, missing headers, and multiple plausible candidates. Test full detection against the saved capture and recorded OCR. Test integer and decimal point values, blank entries before the first skill, and ambiguous row spacing. Test extraction values containing both light-colored and green digits.
+- Test scrollbar detection against the saved capture, including scrollbar-like game background outside the skill window and ambiguous tracks.
 - Test coordinate OCR with the packaged RapidOCR and Tesseract runtimes, and reject malformed output with an actionable error.
 - Test game-window identification and actionable calibration errors, including unrelated windows and a changing game window, and test window identity, visibility, bounds, and target obstruction checks before scan input without a focus prompt.
 - Test diagnostics for detection and scanning, including a failed page-indicator read, captured image and OCR, separate replacement, and save failures. Test annotated region geometry and labels, OCR coordinates, and candidate explanations.

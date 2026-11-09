@@ -282,9 +282,15 @@ func (d *directRelay) handle(w http.ResponseWriter, r *http.Request) {
 						OK    bool   `json:"ok"`
 					}
 					if json.Unmarshal(msg.Payload, &ack) == nil && d.visibility != nil && ack.ID == d.visibility.id {
-						select {
-						case d.visibility.acks <- skillVisibilityAck{client, ack.Phase, ack.OK}:
-						default:
+						if ack.Phase == "renew" {
+							if !ack.OK {
+								d.visibilityChangedLocked()
+							}
+						} else {
+							select {
+							case d.visibility.acks <- skillVisibilityAck{client, ack.Phase, ack.OK}:
+							default:
+							}
 						}
 					}
 				}

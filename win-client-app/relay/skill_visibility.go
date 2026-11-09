@@ -23,11 +23,13 @@ type skillVisibilitySession struct {
 }
 
 type relaySkillCapture struct {
-	relay     *directRelay
-	ctx       context.Context
-	requester string
-	base      skillCaptureEnvironment
-	session   *skillVisibilitySession
+	relay      *directRelay
+	ctx        context.Context
+	requester  string
+	base       skillCaptureEnvironment
+	session    *skillVisibilitySession
+	persistent bool
+	scanner    *directPeer
 }
 
 func (d *directRelay) visibilityChangedLocked() {
@@ -43,8 +45,11 @@ func (d *directRelay) visibilityMessageLocked(s *skillVisibilitySession, phase s
 	}
 }
 func (s *skillVisibilitySession) wait(ctx context.Context, phase string, watchChanges bool) error {
-	pending := make(map[*directPeer]bool, len(s.peers))
-	for peer := range s.peers {
+	return s.waitPeers(ctx, phase, watchChanges, s.peers)
+}
+func (s *skillVisibilitySession) waitPeers(ctx context.Context, phase string, watchChanges bool, peers map[*directPeer]bool) error {
+	pending := make(map[*directPeer]bool, len(peers))
+	for peer := range peers {
 		pending[peer] = true
 	}
 	timer := time.NewTimer(5 * time.Second)
@@ -95,15 +100,40 @@ func (c *relaySkillCapture) prepare() (skillWindow, func() error, error) {
 		_ = baseRestore()
 		return window, nil, fmt.Errorf("the Skill Scanner overlay is not connected to the relay")
 	}
+	c.scanner = requester
 	for peer := range d.overlays {
-		s.peers[peer] = true
+		if !c.persistent || peer != requester {
+			s.peers[peer] = true
+		}
 	}
 	d.visibility = s
 	c.session = s
 	skillProgress(c.ctx, "Hiding overlays")
 	d.visibilityMessageLocked(s, "hide")
 	d.mu.Unlock()
+	renewStop := make(chan struct{})
+	if c.persistent {
+		go func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-renewStop:
+					return
+				case <-s.changed:
+					return
+				case <-ticker.C:
+					d.mu.Lock()
+					if d.visibility == s {
+						d.visibilityMessageLocked(s, "renew")
+					}
+					d.mu.Unlock()
+				}
+			}
+		}()
+	}
 	restore := func() error {
+		close(renewStop)
 		d.mu.Lock()
 		skillProgress(c.ctx, "Restoring overlays")
 		d.visibilityMessageLocked(s, "restore")
@@ -128,6 +158,43 @@ func (c *relaySkillCapture) prepare() (skillWindow, func() error, error) {
 		return window, nil, err
 	}
 	return window, restore, nil
+}
+
+func (c *relaySkillCapture) guard(ctx context.Context, region skillRect, action func() error) (err error) {
+	if !c.persistent || c.session == nil || c.scanner == nil || !region.valid() {
+		return fmt.Errorf("visibility session is unavailable")
+	}
+	s, d := c.session, c.relay
+	peers := map[*directPeer]bool{c.scanner: true}
+	send := func(phase string) {
+		data, _ := json.Marshal(directMessage{MessageType: "visibility-" + phase, From: "relay", Payload: map[string]interface{}{"id": s.id, "region": region}})
+		c.scanner.enqueue(data)
+	}
+	d.mu.Lock()
+	if d.visibility != s || s.invalid {
+		d.mu.Unlock()
+		return fmt.Errorf("overlay connections changed during scan")
+	}
+	send("guard")
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		send("restore")
+		d.mu.Unlock()
+		restoreCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if restoreErr := s.waitPeers(restoreCtx, "restore", false, peers); restoreErr != nil {
+			if err != nil {
+				err = fmt.Errorf("%v; could not restore scanner overlay: %w", err, restoreErr)
+			} else {
+				err = fmt.Errorf("could not restore scanner overlay: %w", restoreErr)
+			}
+		}
+	}()
+	if err = s.waitPeers(ctx, "guard", true, peers); err != nil {
+		return err
+	}
+	return action()
 }
 func (c *relaySkillCapture) inspect(window skillWindow) (skillWindow, error) {
 	c.relay.mu.Lock()

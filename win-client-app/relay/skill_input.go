@@ -59,12 +59,12 @@ type skillInput struct {
 	lastPosition    skillPoint
 	hasLastPosition bool
 	diagnostic      *skillScanDiagnostic
-	withHidden      func(context.Context, func() error) error
+	withHidden      func(context.Context, skillRect, func() error) error
 }
 
-func (s *skillInput) hidden(ctx context.Context, action func() error) error {
+func (s *skillInput) hidden(ctx context.Context, region skillRect, action func() error) error {
 	if s.withHidden != nil {
-		return s.withHidden(ctx, action)
+		return s.withHidden(ctx, region, action)
 	}
 	return action()
 }
@@ -115,7 +115,7 @@ func (s *skillInput) check(ctx context.Context) error {
 }
 
 func (s *skillInput) checkRegion(ctx context.Context, r skillRect) error {
-	return s.hidden(ctx, func() error { return s.checkRegionHidden(ctx, r) })
+	return s.hidden(ctx, r, func() error { return s.checkRegionHidden(ctx, r) })
 }
 
 func (s *skillInput) checkRegionHidden(ctx context.Context, r skillRect) error {
@@ -184,7 +184,20 @@ func (s *skillInput) move(ctx context.Context, p skillPoint) error {
 
 // Only named calibrated controls and points inside the calibrated grid are accepted.
 func (s *skillInput) click(ctx context.Context, target string, row skillPoint) error {
-	return s.hidden(ctx, func() error { return s.clickHidden(ctx, target, row) })
+	var p skillPoint
+	switch target {
+	case "row":
+		p = row
+	case "extract":
+		p = s.cal.Extract
+	case "increment":
+		p = s.cal.Increment
+	case "next-page":
+		p = s.cal.NextPage
+	default:
+		return fmt.Errorf("unknown scan target %q", target)
+	}
+	return s.hidden(ctx, skillRect{p.X, p.Y, p.X + 1, p.Y + 1}, func() error { return s.clickHidden(ctx, target, row) })
 }
 
 func (s *skillInput) clickHidden(ctx context.Context, target string, row skillPoint) error {
@@ -237,7 +250,7 @@ func (s *skillInput) clickExtractAndPark(ctx context.Context, neutral skillPoint
 	if err := s.click(ctx, "extract", skillPoint{}); err != nil {
 		return err
 	}
-	return s.hidden(ctx, func() error {
+	return s.hidden(ctx, skillRect{neutral.X, neutral.Y, neutral.X + 1, neutral.Y + 1}, func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return s.move(ctx, neutral)
@@ -245,7 +258,7 @@ func (s *skillInput) clickExtractAndPark(ctx context.Context, neutral skillPoint
 }
 
 func (s *skillInput) clickDetectedIncrement(ctx context.Context, p skillPoint, area skillRect) error {
-	return s.hidden(ctx, func() error {
+	return s.hidden(ctx, skillRect{p.X, p.Y, p.X + 1, p.Y + 1}, func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if !s.cal.Window.Bounds.containsRect(area) || !area.contains(p) || s.cal.Forbidden.contains(p) {
@@ -262,7 +275,7 @@ func (s *skillInput) clickDetectedIncrement(ctx context.Context, p skillPoint, a
 }
 
 func (s *skillInput) scroll(ctx context.Context, p skillPoint, delta int) error {
-	return s.hidden(ctx, func() error { return s.scrollHidden(ctx, p, delta) })
+	return s.hidden(ctx, skillRect{p.X, p.Y, p.X + 1, p.Y + 1}, func() error { return s.scrollHidden(ctx, p, delta) })
 }
 
 func (s *skillInput) scrollHidden(ctx context.Context, p skillPoint, delta int) error {

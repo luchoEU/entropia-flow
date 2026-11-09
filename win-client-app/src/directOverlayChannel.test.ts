@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { DirectOverlayChannel } from './directOverlayChannel';
+import { DirectOverlayChannel, visibilityRegionsOverlap } from './directOverlayChannel';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
 class FakeSocket {
@@ -15,6 +15,101 @@ class FakeSocket {
 }
 
 describe('direct overlay channel', () => {
+    it('hides the scanner only when a guarded region overlaps it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const old = (globalThis as any).Neutralino;
+        let visible = true, hides = 0;
+        (globalThis as any).Neutralino = { window: { isVisible: async () => visible, getPosition: async () => ({ x: 10, y: 20 }), getSize: async () => ({ width: 30, height: 30 }), hide: async () => { visible = false; hides++; }, show: async () => { visible = true; } } };
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'guard');
+        const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+        try {
+            channel.start(); await tick(); socket.onopen?.({}); socket.receive({ type: 'authenticated', clientId: 'overlay-guard' });
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            socket.receive({ from: 'relay', type: 'visibility-guard', data: { id: 'a', region: { left: 40, top: 20, right: 45, bottom: 25 } } }); await tick();
+            const outsideVisible = visible;
+            socket.receive({ from: 'relay', type: 'visibility-restore', data: { id: 'a' } }); await tick();
+            socket.receive({ from: 'relay', type: 'visibility-guard', data: { id: 'a', region: { left: 39, top: 20, right: 45, bottom: 25 } } }); await tick();
+            const insideHidden = !visible;
+            socket.receive({ from: 'relay', type: 'visibility-restore', data: { id: 'a' } }); await tick();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(outsideVisible && insideHidden && visible).toBe(true);
+            expect(hides).toBe(1);
+            expect(socket.sent.filter(item => item.type === 'visibility-ack').length).toBe(4);
+        } finally { channel.stop(); (globalThis as any).Neutralino = old; }
+    });
+
+    it('rejects a guarded action when overlay bounds are unavailable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const old = (globalThis as any).Neutralino;
+        (globalThis as any).Neutralino = { window: { isVisible: async () => true, getPosition: async () => { throw new Error('unavailable'); } } };
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'guard-failure');
+        const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+        try {
+            channel.start(); await tick(); socket.onopen?.({}); socket.receive({ type: 'authenticated', clientId: 'overlay-guard-failure' });
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            socket.receive({ from: 'relay', type: 'visibility-guard', data: { id: 'a', region: { left: 1, top: 2, right: 3, bottom: 4 } } }); await tick();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(socket.sent.find(item => item.type === 'visibility-ack')?.data).toEqual({ id: 'a', phase: 'guard', ok: false });
+        } finally { channel.stop(); (globalThis as any).Neutralino = old; }
+    });
+
+    it('renews a hidden overlay lease and restores it if renewal stops', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const old = (globalThis as any).Neutralino;
+        let visible = true;
+        (globalThis as any).Neutralino = { window: { isVisible: async () => visible, hide: async () => { visible = false; }, show: async () => { visible = true; } } };
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'lease', async () => {}, async () => '', 150);
+        const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+        try {
+            channel.start(); await wait(0); socket.onopen?.({}); socket.receive({ type: 'authenticated', clientId: 'overlay-lease' });
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            socket.receive({ from: 'relay', type: 'visibility-hide', data: { id: 'a' } }); await wait(90);
+            socket.receive({ from: 'relay', type: 'visibility-renew', data: { id: 'a' } }); await wait(90);
+            const held = socket.readyState === 1 && !visible;
+            await wait(90);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(held).toBe(true);
+            expect(socket.readyState).toBe(3);
+            expect(visible).toBe(true);
+        } finally { channel.stop(); (globalThis as any).Neutralino = old; }
+    });
+    it('detects overlap without treating touching edges as covered', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const overlay = { left: 10, top: 20, right: 40, bottom: 50 };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const overlap = visibilityRegionsOverlap(overlay, { left: 39, top: 49, right: 41, bottom: 51 });
+        const touching = visibilityRegionsOverlap(overlay, { left: 40, top: 20, right: 41, bottom: 21 });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(overlap).toBe(true);
+        expect(touching).toBe(false);
+    });
     it('retains a safe connection failure across retries without exposing credentials', async () => {
         // ============================================================================
         // ARRANGE

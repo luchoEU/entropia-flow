@@ -464,6 +464,56 @@ func TestPointsHeaderSavedDiagnosticFullDetection(t *testing.T) {
 	}
 }
 
+func TestSavedCaptureScrollbarIgnoresBackground(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	imagePath, diagnosticPath := os.Getenv("ENTROPIA_SKILL_SCROLL_IMAGE"), os.Getenv("ENTROPIA_SKILL_SCROLL_DIAGNOSTIC")
+	if imagePath == "" || diagnosticPath == "" {
+		t.Skip("saved capture not supplied")
+	}
+	f, err := os.Open(imagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(diagnosticPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diagnostic struct {
+		OCRLines []struct {
+			Text   string    `json:"text"`
+			Bounds skillRect `json:"bounds"`
+		} `json:"ocrLines"`
+	}
+	if err := json.Unmarshal(data, &diagnostic); err != nil {
+		t.Fatal(err)
+	}
+	var lines []skillOCRLine
+	for _, line := range diagnostic.OCRLines {
+		lines = append(lines, skillOCRLine{text: line.Text, bounds: line.Bounds})
+	}
+	anchors, err := findSkillCalibrationAnchors(lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, err := detectSkillGrid(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || anchors.ScrollbarSearchRight == 0 || anchors.ScrollbarSearchRight > 1119 || grid.Scrollbar.Left != 1100 || grid.Scrollbar.Right > 1113 {
+		t.Fatalf("grid=%+v err=%v", grid, err)
+	}
+}
+
 func TestSkillCalibrationPreviewScalesPhysicalCoordinates(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

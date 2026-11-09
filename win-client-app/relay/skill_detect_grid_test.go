@@ -85,6 +85,45 @@ func TestAutomaticGridIgnoresNumericOCRBeyondScrollbar(t *testing.T) {
 	}
 }
 
+func TestScrollbarIgnoresBackgroundWithoutTrack(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, lines, anchors := skillGridFixture(1, skillPoint{})
+	draw.Draw(img, image.Rect(450, 55, 460, 130), &image.Uniform{C: color.RGBA{90, 91, 92, 255}}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(450, 130, 460, 290), &image.Uniform{C: color.RGBA{80, 82, 84, 255}}, image.Point{}, draw.Src)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, err := detectSkillGrid(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || grid.Scrollbar.Left != 420 {
+		t.Fatalf("grid=%+v err=%v", grid, err)
+	}
+}
+
+func TestScrollbarSearchIsBoundedToSkillWindow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, lines, anchors := skillGridFixture(1, skillPoint{})
+	anchors.ScrollbarSearchRight = 440
+	draw.Draw(img, image.Rect(450, 55, 458, 290), &image.Uniform{C: color.RGBA{6, 11, 13, 255}}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(450, 55, 458, 160), &image.Uniform{C: color.RGBA{138, 148, 153, 255}}, image.Point{}, draw.Src)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, err := detectSkillGrid(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || grid.Scrollbar.Left != 420 {
+		t.Fatalf("grid=%+v err=%v", grid, err)
+	}
+}
+
 func TestAutomaticGridDetectionRejectsMissingAndAmbiguousControls(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
