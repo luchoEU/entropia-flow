@@ -1,7 +1,65 @@
 import { describe, expect, it } from 'bun:test';
-import { dispatchMacMenuCommand, menuAvailability, routeNativeQuit, selectWindowMessages, singleNativeClose, startMacMenuAfterReady, validMenuSession, validOverviewRequest } from './macMenu';
+import { dispatchMacMenuCommand, menuAvailability, routeNativeQuit, selectWindowMessages, singleNativeClose, startMacMenuAfterReady, prepareMacMenuStartup, validMenuSession, validOverviewRequest } from './macMenu';
 
 describe('Mac menu state', () => {
+    it('reproduces the lost readiness event when preparation precedes menu registration', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let readyListener: (() => void) | undefined;
+        let starts = 0;
+        const emitReady = () => readyListener?.();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        emitReady();
+        startMacMenuAfterReady(callback => { readyListener = callback; }, Promise.resolve(), () => { starts++; });
+        await Promise.resolve();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(starts).toBe(0);
+    });
+    it('registers menu readiness before preparation and starts only after recovery', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let readyListener: (() => void) | undefined;
+        let finishPreparation!: () => void;
+        let starts = 0;
+        const pending = new Promise<void>(resolve => { finishPreparation = resolve; });
+        const initialize = (gate: Promise<void>) => startMacMenuAfterReady(callback => { readyListener = callback; }, gate, () => { starts++; });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const gate = prepareMacMenuStartup(initialize, async () => { readyListener?.(); await pending; });
+        await Promise.resolve();
+        const beforeRecovery = starts;
+        finishPreparation();
+        await gate; await Promise.resolve();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRecovery).toBe(0);
+        expect(starts).toBe(1);
+    });
+    it('keeps the menu unavailable when storage preparation fails after readiness', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let readyListener: (() => void) | undefined;
+        let starts = 0;
+        const initialize = (gate: Promise<void>) => startMacMenuAfterReady(callback => { readyListener = callback; }, gate, () => { starts++; });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = prepareMacMenuStartup(initialize, async () => { readyListener?.(); throw new Error('storage unavailable'); });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('storage unavailable');
+        expect(starts).toBe(0);
+    });
     it('coalesces repeated native close requests while cleanup is running and permits retry', async () => {
         // ============================================================================
         // ARRANGE

@@ -40,6 +40,13 @@ export function startMacMenuAfterReady(onReady: (callback: () => void) => void, 
     void gate.then(() => { safe = true; maybeStart(); }, () => {});
 }
 
+/** Register readiness synchronously before beginning asynchronous startup. */
+export function prepareMacMenuStartup(initialize: (gate: Promise<void>) => void, prepare: () => Promise<void>): Promise<void> {
+    const gate = Promise.resolve().then(prepare);
+    initialize(gate);
+    return gate;
+}
+
 export async function routeNativeQuit(main: boolean, available: boolean, quit: () => void | Promise<void>, close: () => Promise<void>): Promise<void> {
     if (!main) { await close(); return; }
     if (!available) throw new Error('The client is not ready to quit. Please retry.');
