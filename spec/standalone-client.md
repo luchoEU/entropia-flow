@@ -62,13 +62,13 @@ On macOS, Settings runs with the native close handling needed to avoid Neutralin
 ### Layout chooser
 
 - The chooser is a normal layout. The built-in chooser can be cloned and the clone edited using the same layout tools as other layouts. Clones retain the data and actions needed to list and select layouts, filter by role, and switch overlay groups.
-- Settings lets the user choose which chooser layout the client opens. The selection persists across restarts and applies wherever the chooser is opened. If the selected layout is unavailable, use the built-in chooser and report the issue.
+- Settings lists compatible chooser layouts and persists the selection. If the selection is empty or unavailable, select and save the first available compatible layout; report an unavailable previous choice. If none is available, report that state.
 - Test cloning, editing, selecting and reopening a custom chooser, role and overlay-group actions, restart, and fallback when the selected chooser is unavailable.
 
 ### Layouts used for customization
 
 - Settings groups the **Layout Chooser**, **Customization chat**, and **Layout Definition** selectors in one section. Arrange them in a grid with normally styled labels beside their selectors and show each selector's status with its row. List compatible layouts as `name - author`, including built-ins and compatible user-created copies. Persist each selection independently.
-- Default to **Customization chat - Entropia Flow** and **Layout Definition - Entropia Flow**. If a saved choice is unavailable or no longer compatible, use its built-in default and report the issue. If no compatible default is available, report the issue and do not claim the view opened.
+- If any of the three layout selections is empty or unavailable, Settings selects and saves the first compatible layout. A newer user selection takes precedence over pending automatic saves. If no compatible layout exists, report the issue and do not claim the view opened.
 - Every action that opens chat or a Definition uses the corresponding selected layout. Preserve the requested target, associated overlay, readiness and error behavior, and independent overlay state. Changing a setting affects subsequent openings.
 - Compatible copies retain their respective capabilities through cloning, export, import, and restoration. Test both selectors, defaults, copies, restart, unavailable choices, failures, and all opening actions.
 

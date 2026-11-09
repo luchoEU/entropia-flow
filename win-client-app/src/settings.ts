@@ -1,4 +1,4 @@
-import { customizationLayoutChoices } from './menuLayout';
+import { chooserSettingsChoices, customizationLayoutChoices, LayoutSelectionWriter } from './menuLayout';
 import { initMacMenu } from './macMenu';
 import { closeEditorWindow } from './clientPlatform';
 import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
@@ -12,27 +12,43 @@ import { formatSelectedLogPath, normalizeManifestUrl, readClientSettings, saveCl
 
 const chooserLayout = document.getElementById('chooserLayout') as HTMLSelectElement;
 const chooserStatus = document.getElementById('chooserLayoutStatus') as HTMLElement;
-let layoutSettingWrites: Promise<void> = Promise.resolve();
+const layoutSettingWrites = new LayoutSelectionWriter(readClientSettings, saveClientSettings);
 function saveLayoutChoice(setting: 'chooserLayoutId' | 'conversationLayoutId' | 'definitionLayoutId', value: string): Promise<void> {
-    const write = layoutSettingWrites.then(async () => { const settings = await readClientSettings(); await saveClientSettings({ ...settings, [setting]: value }); });
-    layoutSettingWrites = write.catch(() => {});
-    return write;
+    return layoutSettingWrites.save(setting, value);
 }
-let selectedChooser = '';
+let selectedChooser = '', chooserFailed = '', chooserNotice = '';
+let chooserRevision = 0, layoutSettingsLoaded = false;
 let lastChooserPayload: any;
 function updateChooserChoices(payload: any): void {
     const layouts = payload?.layouts;
     if (!chooserLayout || !layouts || typeof layouts !== 'object') return;
     lastChooserPayload = payload;
     for (const control of customizationControls) control.refresh(layouts);
-    const options = Object.entries(layouts).filter(([, value]: [string, any]) => value?.builtinDataSources?.includes('layoutChooser'));
-    chooserLayout.replaceChildren(new Option('Built-in chooser', ''));
-    for (const [id, value] of options) chooserLayout.add(new Option(String((value as any).name || id), id));
-    const found = !selectedChooser || options.some(([id]) => id === selectedChooser);
-    chooserLayout.value = found ? selectedChooser : '';
-    chooserStatus.textContent = found ? '' : 'Selected chooser is unavailable; using the built-in chooser.';
+    const choices = chooserSettingsChoices(layouts, selectedChooser);
+    if (layoutSettingsLoaded && !choices.selected) { ++chooserRevision; chooserFailed = ''; chooserNotice = ''; layoutSettingWrites.cancel('chooserLayoutId'); }
+    if (layoutSettingsLoaded && choices.selected && choices.selected !== selectedChooser && choices.selected !== chooserFailed) {
+        const previous = selectedChooser, value = choices.selected, revision = ++chooserRevision;
+        selectedChooser = value;
+        chooserNotice = choices.unavailable ? 'Previous chooser unavailable; selected the first available layout.' : '';
+        void saveLayoutChoice('chooserLayoutId', value).catch(() => {
+            if (revision !== chooserRevision) return;
+            selectedChooser = previous; chooserFailed = value;
+            chooserNotice = 'Could not save the automatic chooser selection. Select a layout to retry.';
+            chooserStatus.textContent = chooserNotice;
+            if (!Array.from(chooserLayout.options).some(option => !option.value)) chooserLayout.prepend(new Option('Select a chooser layout', ''));
+            chooserLayout.value = '';
+        });
+    }
+    chooserLayout.replaceChildren(...choices.options.map(option => new Option(option.label, option.id)));
+    chooserLayout.value = choices.selected;
+    if (chooserFailed && chooserFailed === choices.selected) {
+        chooserLayout.prepend(new Option('Select a chooser layout', '')); chooserLayout.value = '';
+    }
+    chooserLayout.disabled = !layoutSettingsLoaded || !choices.options.length;
+    chooserStatus.textContent = chooserNotice || (!choices.selected ? 'No chooser layouts available.' : '');
 }
 chooserLayout?.addEventListener('change', async () => {
+    ++chooserRevision; chooserFailed = ''; chooserNotice = '';
     try { selectedChooser = chooserLayout.value; await saveLayoutChoice('chooserLayoutId', selectedChooser); chooserStatus.textContent = 'Chooser saved.'; }
     catch { chooserStatus.textContent = 'Could not save chooser selection.'; }
 });
@@ -42,15 +58,30 @@ const customizationControls = (['chat', 'definition'] as const).map(kind => {
     const field = document.getElementById(id) as HTMLSelectElement | null;
     const status = document.getElementById(`${id}Status`);
     const setting: 'conversationLayoutId' | 'definitionLayoutId' = kind === 'chat' ? 'conversationLayoutId' : 'definitionLayoutId';
-    let selected = '';
+    let selected = '', failed = '', notice = '', revision = 0;
     const refresh = (layouts: Record<string, any>) => {
         if (!field || !status) return;
         const choices = customizationLayoutChoices(layouts, selected, kind);
+        if (layoutSettingsLoaded && !choices.selected) { ++revision; failed = ''; notice = ''; layoutSettingWrites.cancel(setting); }
+        if (layoutSettingsLoaded && choices.selected && choices.selected !== selected && choices.selected !== failed) {
+            const previous = selected, value = choices.selected, current = ++revision;
+            selected = value;
+            notice = choices.unavailable ? 'Previous selection unavailable; selected the first available layout.' : '';
+            void saveLayoutChoice(setting, value).catch(() => {
+                if (current !== revision) return;
+                selected = previous; failed = value; notice = 'Could not save the automatic selection. Select a layout to retry.';
+                status.textContent = notice;
+                if (!Array.from(field.options).some(option => !option.value)) field.prepend(new Option('Select a layout', ''));
+                field.value = '';
+            });
+        }
         field.replaceChildren(...choices.options.map(option => new Option(option.label, option.id)));
-        field.value = choices.selected; field.disabled = !choices.options.length;
-        status.textContent = !choices.selected ? 'No compatible default is available.' : choices.unavailable ? 'Selected layout is unavailable; using the built-in layout.' : '';
+        field.value = choices.selected; field.disabled = !layoutSettingsLoaded || !choices.options.length;
+        if (failed && failed === choices.selected) { field.prepend(new Option('Select a layout', '')); field.value = ''; }
+        status.textContent = notice || (!choices.selected ? 'No matching layout is available.' : '');
     };
     field?.addEventListener('change', () => { void (async () => {
+        ++revision; failed = ''; notice = '';
         try { selected = field.value; await saveLayoutChoice(setting, selected); if (status) status.textContent = 'Layout saved.'; }
         catch { if (status) status.textContent = 'Could not save layout selection.'; }
     })(); });
@@ -238,6 +269,7 @@ async function loadClientSettings() {
         }
         selectedChooser = settings.chooserLayoutId ?? '';
         for (const control of customizationControls) control.setSelected(settings[control.setting] ?? '');
+        layoutSettingsLoaded = true;
         if (lastChooserPayload) updateChooserChoices(lastChooserPayload);
         if (chooserLayout && [...chooserLayout.options].some(option => option.value === selectedChooser)) chooserLayout.value = selectedChooser;
         if (operatingMode) operatingMode.value = settings.operatingMode ?? 'extension';

@@ -10,6 +10,35 @@ const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, ...[
 export const MENU_LAYOUT_ID = PREFIX_LAYOUT_ID + 'menu';
 export const DESIGN_LAYOUT_ID = 'entropiaflow.design-systems';
 
+/** Serialize settings writes and discard choices superseded before saving. */
+export class LayoutSelectionWriter<T extends object> {
+    private tail: Promise<void> = Promise.resolve();
+    private revisions = new Map<keyof T, number>();
+    constructor(private readonly read: () => Promise<T>, private readonly write: (settings: T) => Promise<void>) {}
+    cancel(field: keyof T): void { this.revisions.set(field, (this.revisions.get(field) ?? 0) + 1); }
+    save<K extends keyof T>(field: K, value: T[K]): Promise<void> {
+        const revision = (this.revisions.get(field) ?? 0) + 1;
+        this.revisions.set(field, revision);
+        const current = () => this.revisions.get(field) === revision;
+        const operation = this.tail.then(async () => {
+            if (!current()) return;
+            const settings = await this.read();
+            if (!current()) return;
+            await this.write({ ...settings, [field]: value });
+        });
+        this.tail = operation.catch(() => {});
+        return operation;
+    }
+}
+
+export function chooserSettingsChoices(layouts: Record<string, any>, selected: string) {
+    const options = Object.entries(layouts).filter(([, layout]) => layout?.builtinDataSources?.includes('layoutChooser'))
+        .map(([id, layout]) => ({ id, label: `${layout.name || id} - ${layout.author?.trim() || 'Unknown author'}` }));
+    const found = !!selected && options.some(option => option.id === selected);
+    return { options, selected: found ? selected : (options[0]?.id ?? ''), unavailable: !!selected && !found };
+}
+
+
 /** Resolve a selected chooser safely if it is missing or is no longer a chooser. */
 export function resolveChooserLayout(id: string | undefined, layouts: Record<string, { builtinDataSources?: string[] }>): { id: string; unavailable: boolean } {
     if (!id) return { id: MENU_LAYOUT_ID, unavailable: false };
@@ -18,12 +47,11 @@ export function resolveChooserLayout(id: string | undefined, layouts: Record<str
 
 /** A layout retains its role when cloned or transferred with its template. */
 export function customizationLayoutChoices(layouts: Record<string, { name?: string; author?: string; htmlTemplate?: string }>, selected: string, kind: 'chat' | 'definition') {
-    const fallback = kind === 'chat' ? 'entropiaflow.layout-conversation' : 'entropiaflow.layout-definition';
     const compatible = (html: string) => kind === 'chat' ? html.includes('data-layout-conversation') : html.includes('data-state-key="definitionChoosing"');
     const options = Object.entries(layouts).filter(([, layout]) => compatible(layout.htmlTemplate ?? ''))
         .map(([id, layout]) => ({ id, label: `${layout.name || id} - ${layout.author?.trim() || 'Unknown author'}` }));
     const found = !!selected && options.some(option => option.id === selected);
-    return { options, selected: found ? selected : options.some(option => option.id === fallback) ? fallback : '', unavailable: !!selected && !found };
+    return { options, selected: found ? selected : (options[0]?.id ?? ''), unavailable: !!selected && !found };
 }
 
 /** A chooser remains fresh until an ordinary layout is selected. */
