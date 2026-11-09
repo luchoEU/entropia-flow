@@ -64,7 +64,7 @@ it('drags the minimized icon without restoring it, and restores on a click', asy
     icon.addEventListener('click', () => restores++);
     try {
         Mouse.init(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
-        const emit = (target: Element | Document, type: string, x: number) => target.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 12, screenX: x, screenY: 12 }));
+        const emit = (target: Element | Document, type: string, x: number) => target.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 12, screenX: x, screenY: 12, detail: type === 'click' ? 1 : 0 }));
         // ACT
         emit(icon, 'pointerdown', 10); emit(dom.window.document, 'pointermove', 15); emit(dom.window.document, 'pointerup', 15); emit(icon, 'click', 15);
         const restoredAfterDrag = restores;
@@ -98,6 +98,35 @@ it('restores a minimized overlay when native pointer capture retargets the relea
         // ASSERT
         // ============================================================================
         expect(restores).toBe(1);
+    } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
+});
+
+it('restores once on pointer release when native dragging suppresses the click', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM('<div id="entropia-flow-client-hover-area" class="entropia-flow-client-minimized"><img id="entropia-flow-client-minimize" role="button"></div>');
+    const previous = { window: globalThis.window, document: globalThis.document, neutralino: (globalThis as any).Neutralino };
+    (globalThis as any).window = dom.window; (globalThis as any).document = dom.window.document;
+    const hover = dom.window.document.getElementById('entropia-flow-client-hover-area');
+    const icon = dom.window.document.getElementById('entropia-flow-client-minimize');
+    let restores = 0;
+    (globalThis as any).Neutralino = { window: { unsetDraggableRegion: async () => {}, setDraggableRegion: async () => {} } };
+    icon.addEventListener('click', () => restores++);
+    try {
+        Mouse.init(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+        const emit = (target: Element, type: string) => target.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, button: 0, clientX: 12, clientY: 12, screenX: 12, screenY: 12, detail: type === 'click' ? 1 : 0 }));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        emit(icon, 'pointerdown'); emit(hover, 'pointerup');
+        const afterRelease = restores;
+        emit(hover, 'click');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(afterRelease).toBe(1); expect(restores).toBe(1);
     } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
 });
 

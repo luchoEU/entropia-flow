@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.8.0 | **Last modified:** 2026-11-09
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.8.1 | **Last modified:** 2026-11-09
 
 ## Scope
 
@@ -56,7 +56,8 @@ This specification defines behavior common to both desktop clients. The [Windows
 
 - A minimized overlay is an icon-sized square with equal margins and no extra transparent window area. Dragging the icon moves the overlay without restoring it; a single mouse click or keyboard activation restores its previous size for every layout. Hover leaves the logo unchanged and shows **Restore**. Other controls are available after restoration.
 - On Windows, minimizing must resize the native overlay window as well as its content to the icon-sized square, including when a previous resize is still settling. Restoring returns the native window and content to the remembered size without recording the minimized size as a user resize.
-- Verify the actual window and content bounds, equal margins at supported display scales, tooltip, keyboard activation, and size restoration on Windows and macOS.
+- Restore on a single click even when native dragging captures or retargets pointer events. A drag must not restore the overlay or prevent the next click from restoring it.
+- Cover captured and retargeted pointer events, dragging, a subsequent click, and keyboard activation with regression tests. Verify window bounds, equal margins, tooltip, and size restoration on Windows and macOS.
 
 - When hovering over the top-left control expands the overlay controls, show a visible border around the overlay. Remove the border when the pointer leaves the overlay and the controls collapse. The border must not change the overlay's size or content layout.
 

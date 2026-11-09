@@ -24,6 +24,7 @@ let _capturedPointerId: number | null = null;
 let _resetPending = false;
 let _minimizedStart: { x: number; y: number } | undefined;
 let _suppressRestore = false;
+let _handledPointerClick = false;
 let _onMoveFinished: (() => void) | undefined;
 
 function saveFinishedMove() {
@@ -119,6 +120,11 @@ const Mouse = {
         // interactive control or within the edge margin, after the target has
         // already received the event.
         hoverArea?.addEventListener('click', (event) => {
+            if (_handledPointerClick && event.detail > 0) {
+                _handledPointerClick = false;
+                event.preventDefault(); event.stopImmediatePropagation();
+                return;
+            }
             // Pointer capture by the draggable region can retarget the click
             // from the minimized icon to the hover area itself.
             if (_minimizedStart && event.target === hoverArea) {
@@ -138,6 +144,7 @@ const Mouse = {
         }, true);
         hoverArea?.addEventListener('pointerdown', (e) => {
             if (e.button !== 0) return;
+            _handledPointerClick = false;
             const target = e.target as Element | null;
             const minimizedIcon = hoverArea.classList.contains('entropia-flow-client-minimized') && !!target?.closest?.('#entropia-flow-client-minimize');
             _suppressRestore = false;
@@ -169,8 +176,22 @@ const Mouse = {
             runPendingReset();
             saveFinishedMove();
         };
-        document.addEventListener('pointerup', endDrag);
-        document.addEventListener('pointercancel', endDrag);
+        document.addEventListener('pointerup', (e) => {
+            if (_isDragging && _minimizedStart && e.pointerId === _capturedPointerId) {
+                const moved = _suppressRestore || Math.hypot(e.screenX - _minimizedStart.x, e.screenY - _minimizedStart.y) >= 4;
+                _minimizedStart = undefined;
+                _suppressRestore = false;
+                if (!moved) document.getElementById('entropia-flow-client-minimize')?.click();
+                _handledPointerClick = true;
+            }
+            endDrag();
+        });
+        document.addEventListener('pointercancel', () => {
+            if (_minimizedStart) _handledPointerClick = true;
+            _minimizedStart = undefined;
+            _suppressRestore = false;
+            endDrag();
+        });
 
         // Defense-in-depth: manual recovery if a drag ever wedges.
         document.addEventListener('dblclick', () => {
