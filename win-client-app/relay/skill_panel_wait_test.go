@@ -71,6 +71,77 @@ func TestSkillPanelWaitStopsOnReadError(t *testing.T) {
 	}
 }
 
+func TestExtractionPanelRetriesOnceAfterTimeout(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	clicks, checks, waits := 0, 0, 0
+	click := func() error { clicks++; return nil }
+	wait := func() error {
+		waits++
+		if waits == 1 {
+			return &skillPanelTimeout{name: "Alertness"}
+		}
+		return nil
+	}
+	recheck := func() (bool, error) { checks++; return false, nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := openSkillPanelWithRetry(context.Background(), click, wait, recheck)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || clicks != 2 || waits != 2 || checks != 1 {
+		t.Fatalf("err=%v clicks=%d waits=%d checks=%d", err, clicks, waits, checks)
+	}
+}
+
+func TestExtractionPanelRetryStopsOnUnsafeOrAlreadyOpen(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	clicks := 0
+	click := func() error { clicks++; return nil }
+	wait := func() error { return &skillPanelTimeout{name: "Alertness"} }
+	unsafe := errors.New("target obstructed")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := openSkillPanelWithRetry(context.Background(), click, wait, func() (bool, error) { return false, unsafe })
+	alreadyOpen := openSkillPanelWithRetry(context.Background(), click, wait, func() (bool, error) { return true, nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !errors.Is(err, unsafe) || alreadyOpen != nil || clicks != 2 {
+		t.Fatalf("err=%v alreadyOpen=%v clicks=%d", err, alreadyOpen, clicks)
+	}
+}
+
+func TestExtractionPanelStopsAfterSecondTimeoutOrCancellation(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	clicks := 0
+	click := func() error { clicks++; return nil }
+	wait := func() error { return &skillPanelTimeout{name: "Alertness"} }
+	ctx, cancel := context.WithCancel(context.Background())
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := openSkillPanelWithRetry(context.Background(), click, wait, func() (bool, error) { return false, nil })
+	cancelErr := openSkillPanelWithRetry(ctx, click, wait, func() (bool, error) { cancel(); return false, nil })
+	ocrError := errors.New("OCR failed")
+	readErr := openSkillPanelWithRetry(context.Background(), click, func() error { return ocrError }, func() (bool, error) { t.Fatal("retried after OCR error"); return false, nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	var timeout *skillPanelTimeout
+	if !errors.As(err, &timeout) || !errors.Is(cancelErr, context.Canceled) || !errors.Is(readErr, ocrError) || clicks != 4 {
+		t.Fatalf("err=%v cancel=%v read=%v clicks=%d", err, cancelErr, readErr, clicks)
+	}
+}
+
 func TestSelectedSkillMustMatchBeforeExtraction(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

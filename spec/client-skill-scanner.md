@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.10.0 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.11.0 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -42,7 +42,7 @@
 - Show “Connecting to relay...” while connecting to the relay.
 - For every row on pages 1 through 7, read its name and points and select it. Check the right-hand extraction button: if enabled, open the panel, click the upper-left increment arrow ten times, and read the maximum. If disabled, record the row with an empty maximum and continue. Stop with a diagnostic if the button state is unclear. Wait for the interface to respond before reading or advancing.
 - After selecting a row, verify its name in the detail area before opening extraction. If selection remains unchanged, recheck the game and target, then retry the row click once. Stop with a clear error if selection still does not match. Ask the user to move any overlay covering the click target.
-- After opening extraction, check every 200 ms for the matching panel for up to 5 seconds. Stop with a clear error on timeout; cancellation and window safety checks remain active while waiting.
+- After clicking extraction, check every 200 ms for the matching panel for up to 5 seconds. If it does not appear, recheck the selected skill, button state, game and target, then retry the click once and wait again. Stop with a diagnostic if it still does not appear or a check fails. Keep cancellation and safety checks active.
 - Scroll through each page and advance using the game's pagination. Account for overlapping rows and partially visible rows so every row is recorded once. Stop after page 7.
 - Never activate the extraction confirmation button. Stop input immediately on user request, a changed or obstructed game window, invalid calibration, unexpected screen state, or a failed read that cannot be resolved safely. Report the reason and retain completed results.
 - If the pointer moves, pause input and offer Continue. Keep completed results and resume from the interrupted row after verifying the game window, current page, and click targets. If verification fails, stop with a clear error. Stop remains available while paused.

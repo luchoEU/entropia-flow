@@ -523,6 +523,12 @@ func skillWait(ctx context.Context, d time.Duration) error {
 	}
 }
 
+type skillPanelTimeout struct{ name string }
+
+func (e *skillPanelTimeout) Error() string {
+	return fmt.Sprintf("timed out waiting for the extraction panel for %s", e.name)
+}
+
 func waitSkillPanel(ctx context.Context, name string, timeout, interval time.Duration, read func(context.Context) (string, error)) error {
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -531,14 +537,14 @@ func waitSkillPanel(ctx context.Context, name string, timeout, interval time.Dur
 			return err
 		}
 		if waitCtx.Err() != nil {
-			return fmt.Errorf("timed out waiting for the extraction panel for %s", name)
+			return &skillPanelTimeout{name: name}
 		}
 		title, err := read(waitCtx)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if waitCtx.Err() != nil {
-			return fmt.Errorf("timed out waiting for the extraction panel for %s", name)
+			return &skillPanelTimeout{name: name}
 		}
 		if err != nil {
 			return err
@@ -550,9 +556,40 @@ func waitSkillPanel(ctx context.Context, name string, timeout, interval time.Dur
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("timed out waiting for the extraction panel for %s", name)
+			return &skillPanelTimeout{name: name}
 		}
 	}
+}
+
+func openSkillPanelWithRetry(ctx context.Context, click, wait func() error, recheck func() (bool, error)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := click(); err != nil {
+		return err
+	}
+	err := wait()
+	var timeout *skillPanelTimeout
+	if err == nil || !errors.As(err, &timeout) {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	alreadyOpen, err := recheck()
+	if err != nil {
+		return err
+	}
+	if alreadyOpen {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := click(); err != nil {
+		return err
+	}
+	return wait()
 }
 
 type skillSelectionError struct{ name, last string }
@@ -761,44 +798,37 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err := selectSkillWithRetry(ctx, previous, click, check, recheck); err != nil {
 		return "", err
 	}
-	skillProgress(ctx, "Checking extraction button")
-	if s.diagnostic != nil {
-		s.diagnostic.Stage = "extraction button"
-		s.diagnostic.Region = s.cal.ExtractButton
-		s.diagnostic.OCR = ""
-		s.diagnostic.processed = nil
+	checkButton := func() (bool, error) {
+		skillProgress(ctx, "Checking extraction button")
+		if s.diagnostic != nil {
+			s.diagnostic.Stage = "extraction button"
+			s.diagnostic.Region = s.cal.ExtractButton
+			s.diagnostic.OCR = ""
+			s.diagnostic.processed = nil
+		}
+		if err := s.input.checkRegion(ctx, s.cal.ExtractButton); err != nil {
+			return false, err
+		}
+		button, err := s.capture(ctx, s.cal.ExtractButton)
+		if err != nil {
+			return false, err
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.image = button
+		}
+		if err := s.input.checkRegion(ctx, s.cal.ExtractButton); err != nil {
+			return false, err
+		}
+		return classifySkillButton(button, s.cal.EnabledButton)
 	}
-	if err := s.input.checkRegion(ctx, s.cal.ExtractButton); err != nil {
-		return "", err
-	}
-	button, err := s.capture(ctx, s.cal.ExtractButton)
-	if err != nil {
-		return "", err
-	}
-	if s.diagnostic != nil {
-		s.diagnostic.image = button
-	}
-	if err := s.input.checkRegion(ctx, s.cal.ExtractButton); err != nil {
-		return "", err
-	}
-	enabled, err := classifySkillButton(button, s.cal.EnabledButton)
+	enabled, err := checkButton()
 	if err != nil {
 		return "", err
 	}
 	if !enabled {
 		return "", errSkillNotExtractable
 	}
-	skillProgress(ctx, "Opening extraction panel")
-	if err = s.input.click(ctx, "extract", skillPoint{}); err != nil {
-		return "", err
-	}
-	s.captureClickDiagnostic(ctx, "after-extract")
-	if s.diagnostic != nil {
-		s.diagnostic.Stage = "extraction panel"
-		s.diagnostic.Row = i + 1
-	}
-	skillProgress(ctx, fmt.Sprintf("Waiting for %s panel", row.Name))
-	err = waitSkillPanel(ctx, row.Name, 5*time.Second, 200*time.Millisecond, func(waitCtx context.Context) (string, error) {
+	readPanel := func(waitCtx context.Context) (string, error) {
 		title, err := s.recognize(waitCtx, s.cal.PanelTitle, false)
 		if err != nil || skillTitleMatches(title, row.Name) {
 			return title, err
@@ -823,7 +853,50 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 			}
 		}
 		return fallback, nil
-	})
+	}
+	clickPanel := func() error {
+		skillProgress(ctx, "Opening extraction panel")
+		if err := s.input.click(ctx, "extract", skillPoint{}); err != nil {
+			return err
+		}
+		s.captureClickDiagnostic(ctx, "after-extract")
+		return nil
+	}
+	waitPanel := func() error {
+		if s.diagnostic != nil {
+			s.diagnostic.Stage = "extraction panel"
+			s.diagnostic.Row = i + 1
+		}
+		skillProgress(ctx, fmt.Sprintf("Waiting for %s panel", row.Name))
+		return waitSkillPanel(ctx, row.Name, 5*time.Second, 200*time.Millisecond, readPanel)
+	}
+	recheckPanel := func() (bool, error) {
+		skillProgress(ctx, "Rechecking extraction before retry")
+		selectedText, err := s.readSelectedSkill(ctx)
+		if err != nil {
+			return false, err
+		}
+		selected, err := resolveSkillName(selectedText)
+		if err != nil || selected != row.Name {
+			return false, fmt.Errorf("selected skill changed before extraction retry")
+		}
+		enabled, err := checkButton()
+		if err != nil {
+			return false, err
+		}
+		if !enabled {
+			return false, fmt.Errorf("extraction button became disabled before retry")
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.Stage = "extraction panel"
+		}
+		title, err := readPanel(ctx)
+		if err != nil {
+			return false, err
+		}
+		return skillTitleMatches(title, row.Name), nil
+	}
+	err = openSkillPanelWithRetry(ctx, clickPanel, waitPanel, recheckPanel)
 	if err != nil {
 		return "", err
 	}
