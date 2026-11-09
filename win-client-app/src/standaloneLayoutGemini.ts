@@ -17,15 +17,16 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
         const requestId = crypto.randomUUID();
         const snapshot = { layoutId, model, time: Date.now(), status: 'pending', system, history, input };
         const record = async (value: unknown) => {
-            try { await writeDebug(layoutId, 'editing', requestId, value, apiKey); }
+            try { await writeDebug(layoutId, 'editing', requestId, value, apiKey, true); }
             catch { console.error('Could not save layout editing diagnostics.'); }
         };
         await record({ ...snapshot, stage: 'request' });
         let stage = 'request';
         const requestStarted = Date.now();
         let httpStatus: number | undefined;
+        let raw: string | undefined;
         try {
-            const raw = await callGemini(apiKey, system, history, input, model, signal, status => { httpStatus = status; });
+            raw = await callGemini(apiKey, system, history, input, model, signal, status => { httpStatus = status; });
             stage = 'response parsing';
             const match = raw.match(/\{[\s\S]*\}/);
             if (!match) throw new Error('Model did not return a JSON object');
@@ -33,12 +34,12 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
             stage = 'response validation';
             if (!result || typeof result.explanation !== 'string' || (result.action !== undefined && result.action !== 'undo' && result.action !== 'redo') || (result.action && result.changes)) throw new Error('Invalid agent response');
             if (result.changes !== undefined && (!result.changes || typeof result.changes !== 'object' || Array.isArray(result.changes))) throw new Error('Invalid layout changes');
-            await record({ ...snapshot, stage, status: 'completed' });
+            await record({ ...snapshot, response: raw, stage, status: 'completed' });
             return result;
         } catch (error) {
             const failure = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; cause?: unknown };
             const cause = failure?.cause as { name?: unknown; message?: unknown; code?: unknown } | undefined;
-            await record({ ...snapshot, stage: signal.aborted ? 'interruption' : stage, status: signal.aborted ? 'interrupted' : 'failed', request: { durationMs: Date.now() - requestStarted, serviceHost: 'generativelanguage.googleapis.com', operation: 'generateContent', responseReceived: httpStatus !== undefined, httpStatus: httpStatus ?? null, interrupted: signal.aborted, online: typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : null, platform: typeof NL_OS !== 'undefined' ? NL_OS : null, runtimeVersion: typeof NL_VERSION !== 'undefined' ? NL_VERSION : null, clientVersion }, error: { name: typeof failure?.name === 'string' ? failure.name : 'Error', message: typeof failure?.message === 'string' ? failure.message : String(error), code: failure?.code, status: failure?.status, cause: cause ? { name: cause.name, message: cause.message ?? (typeof cause === 'string' ? cause : undefined), code: cause.code } : undefined } });
+            await record({ ...snapshot, response: raw, stage: signal.aborted ? 'interruption' : stage, status: signal.aborted ? 'interrupted' : 'failed', request: { durationMs: Date.now() - requestStarted, serviceHost: 'generativelanguage.googleapis.com', operation: 'generateContent', responseReceived: httpStatus !== undefined, httpStatus: httpStatus ?? null, interrupted: signal.aborted, online: typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : null, platform: typeof NL_OS !== 'undefined' ? NL_OS : null, runtimeVersion: typeof NL_VERSION !== 'undefined' ? NL_VERSION : null, clientVersion }, error: { name: typeof failure?.name === 'string' ? failure.name : 'Error', message: typeof failure?.message === 'string' ? failure.message : String(error), code: failure?.code, status: failure?.status, cause: cause ? { name: cause.name, message: cause.message ?? (typeof cause === 'string' ? cause : undefined), code: cause.code } : undefined } });
             if (httpStatus === 503) throw new GeminiApiError(503, 'UNAVAILABLE', error instanceof Error ? error.message : 'Gemini is temporarily unavailable.');
             throw error;
         }

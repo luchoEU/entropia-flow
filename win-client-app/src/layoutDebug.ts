@@ -13,13 +13,13 @@ async function key(id: string, category: string, item: string): Promise<string> 
     if (!type) throw new Error('Invalid diagnostic category');
     return `${await prefix(id)}${type}_${await hash(item)}`;
 }
-function sanitize(value: unknown, secret = ''): string {
+function sanitize(value: unknown, secret = '', preserveFullText = false): string {
     let text = JSON.stringify(value, null, 2) ?? '';
     if (secret) text = text.split(secret).join('[redacted]');
     text = text.replace(/AIza[0-9A-Za-z_-]{30,}/g, '[redacted]')
         .replace(/([?&](?:key|api_key|token)=)[^&\s"\\]+/gi, '$1[redacted]')
         .replace(/Bearer\s+[^\s"\\]+/gi, 'Bearer [redacted]');
-    return text.length > 200000 ? JSON.stringify({ truncated: true, preview: text.slice(0, 200000) }) : text;
+    return !preserveFullText && text.length > 200000 ? JSON.stringify({ truncated: true, preview: text.slice(0, 200000) }) : text;
 }
 async function diagnosticDirectory(): Promise<string | undefined> {
     if (typeof NL_OS === 'undefined') return undefined;
@@ -45,11 +45,11 @@ async function removeDiagnostic(name: string): Promise<void> {
     else await Neutralino.storage.setData(name, null!);
 }
 let diagnosticFailureReported = false;
-async function writeDebug(id: string, category: string, item: string, value: unknown, secret = ''): Promise<void> {
+async function writeDebug(id: string, category: string, item: string, value: unknown, secret = '', preserveFullText = false): Promise<void> {
     try {
         const name = await key(id, category, item);
         const directory = await diagnosticDirectory();
-        const sanitized = sanitize(value, secret);
+        const sanitized = sanitize(value, secret, preserveFullText);
         if (!directory) await Neutralino.storage.setData(name, sanitized);
         else {
             await Neutralino.filesystem.writeFile(`${directory}/${name}.json`, sanitized);

@@ -80,10 +80,33 @@ describe('standalone layout Gemini generator', () => {
             expect(snapshot.system).toBe(request.system_instruction.parts[0].text);
             expect(snapshot.input).toBe('Explain');
             expect(snapshot.status).toBe('completed');
+            expect(snapshot.response).toBe('{"explanation":"Done"}');
             expect(JSON.stringify(snapshot)).not.toContain('private-key');
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
     });
 
+    it('retains long request and response text without truncation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+        const records = new Map<string, string>();
+        const input = 'x'.repeat(210000), response = JSON.stringify({ explanation: 'y'.repeat(210000) });
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
+        globalThis.fetch = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: response }] } }] }))) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await createLayoutGenerator('secret-key', 'model', '')({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [{ role: 'user', text: input }], input, new AbortController().signal, 'one');
+            const record = JSON.parse([...records.values()][0]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(record.input).toBe(input);
+            expect(record.response).toBe(response);
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
     it('records the failing request stage and sanitized provider error', async () => {
         // ============================================================================
         // ARRANGE
@@ -123,7 +146,7 @@ describe('standalone layout Gemini generator', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(record).toMatchObject({ status: 'failed', stage: 'response parsing', error: { name: 'Error' } });
+            expect(record).toMatchObject({ status: 'failed', stage: 'response parsing', response: 'not JSON', error: { name: 'Error' } });
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
     });
     it('does not send custom component definitions without approval', async () => {
