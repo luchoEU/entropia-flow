@@ -3,6 +3,25 @@ import { StandaloneLayoutAgent } from './standaloneLayoutAgent';
 import { buildStandaloneLayoutPrompt } from './standaloneLayoutPrompt';
 
 describe('standalone layout agent', () => {
+    it('retries the saved user message without duplicating it or applying twice', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let conversation: any[] = [{ role: 'user', text: 'Change it' }];
+        let applied = 0;
+        const storage = { loadLayoutConversation: async () => conversation, saveLayoutConversation: async (_id: string, value: any[]) => { conversation = value; }, loadStream: async () => ({ layouts: { one: { name: 'One' } } }), applyLayoutResult: async () => { applied++; } };
+        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changes: { description: 'Updated' } }), () => {});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await agent.send('Change it', true);
+        await agent.send('Change it', true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(conversation.map(message => message.text)).toEqual(['Change it', 'Done']);
+        expect(applied).toBe(1);
+    });
     it('reports only the stages performed for a layout change', async () => {
         // ============================================================================
         // ARRANGE

@@ -7,6 +7,38 @@ const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
 const flush = () => new Promise(resolve => setTimeout(resolve, 10));
 
 describe('layout conversation overlay', () => {
+    it('offers a working alternative after a 503 and retries the same message', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        const previousNeutralino = (globalThis as any).Neutralino, previousFetch = globalThis.fetch;
+        let settings = { geminiApiKey: 'secret', geminiModel: 'gemini-3.8-flash' };
+        (globalThis as any).Neutralino = { storage: { getData: async () => JSON.stringify(settings), setData: async (_key: string, value: string) => { settings = JSON.parse(value); } } };
+        globalThis.fetch = (async (url: any) => String(url).includes('?pageSize=')
+            ? new Response(JSON.stringify({ models: [{ name: 'models/gemini-3.7-flash', supportedGenerationMethods: ['generateContent'] }] }))
+            : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }))) as typeof fetch;
+        const status = { state: 'error' as const, detail: 'Unavailable', failure: { code: 503, model: 'gemini-3.8-flash', requestId: 'failure-1' } };
+        const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } } }), loadLayoutConversation: async () => [{ role: 'user' as const, text: 'Make it blue' }], loadLayoutAgentStatus: async () => status };
+        const send = mock(async () => {});
+        const controller = new ConversationController({ storage: async () => storage as any, send, select: () => {}, openDefinition: async () => {} });
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            controller.mount(root, 'a'); await flush(); await flush();
+            const button = [...root.querySelectorAll('button')].find(item => item.textContent === 'Switch to gemini-3.7-flash')!;
+            button.click(); await flush();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(settings.geminiModel).toBe('gemini-3.7-flash');
+            expect(send).toHaveBeenCalledWith('layout-agent-message', { id: 'a', input: 'Make it blue', retry: true });
+        } finally {
+            controller.dispose(); dom.window.close(); globalThis.fetch = previousFetch; (globalThis as any).Neutralino = previousNeutralino;
+        }
+    });
     it('shows timed request progress in the conversation until the response arrives', async () => {
         // ============================================================================
         // ARRANGE

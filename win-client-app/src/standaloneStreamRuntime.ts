@@ -178,7 +178,7 @@ class StandaloneStreamRuntime {
                     const id = payload.id;
                     let statusWrites = Promise.resolve();
                     agent = new StandaloneLayoutAgent(id, this.api, this.generateLayout,
-                        (state, detail) => { statusWrites = statusWrites.then(() => this.api.setLayoutAgentStatus(id, { state, detail })).catch(error => console.error('Layout agent status could not be saved', error)); },
+                        (state, detail, failure) => { statusWrites = statusWrites.then(() => this.api.setLayoutAgentStatus(id, { state, detail, failure })).catch(error => console.error('Layout agent status could not be saved', error)); },
                         async () => { await this.publisher?.refreshLayouts(); await this.tick(); },
                         async (layoutId, layout) => { if (!this.publisher) throw new Error('Standalone stream is unavailable'); await this.publisher.validateLayout(layoutId, layout); });
                     this.layoutAgents.set(id, agent);
@@ -197,7 +197,7 @@ class StandaloneStreamRuntime {
                     this.voiceEdits.delete(`layout:${payload.id}`);
                     const activityId = crypto.randomUUID(); const activity = { source: 'typed', time: Date.now(), request: payload.input, status: 'pending' };
                     void (async () => {
-                        const request = agent!.send(payload.input);
+                        const request = agent!.send(payload.input, payload.retry === true);
                         const secret = (await readClientSettings()).geminiApiKey ?? '';
                         await writeDebug(payload.id, 'activity', activityId, activity, secret).catch(() => {});
                         const result = await request;
@@ -226,6 +226,7 @@ class StandaloneStreamRuntime {
             case 'voice-layout-cancel': { for (const [request, controller] of this.voiceQuestions) if (request.startsWith(`${payload.sessionId}:`)) { controller.abort(); this.voiceQuestions.delete(request); } const key = `layout:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.layoutAgents.get(payload.id)?.cancel(); } return true; }
             case 'voice-design-cancel': { const key = `design:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.designAgents.get(payload.id)?.cancel(); } return true; }
             case 'clear-layout-conversation':
+                this.layoutAgents.get(payload.id)?.cancel();
                 await this.api.saveLayoutConversation(payload.id, []);
                 if ((await this.api.loadLayoutAgentStatus(payload.id)).state === 'error') await this.api.setLayoutAgentStatus(payload.id, { state: 'ready' });
                 await clearConversationDebug(payload.id).catch(() => {});

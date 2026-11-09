@@ -316,6 +316,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/layoutWindowChrome.test.ts](win-client-app/src/layoutWindowChrome.test.ts) | Layout-style window control accessibility coverage |
 | [win-client-app/src/layoutEditor.ts](win-client-app/src/layoutEditor.ts) | Legacy standalone overview and conversation windows |
 | [win-client-app/src/conversationLayout.ts](win-client-app/src/conversationLayout.ts) | Built-in Customization chat template |
+| [win-client-app/src/geminiRecovery.ts](win-client-app/src/geminiRecovery.ts) | Gemini model availability checks after a service error |
+| [win-client-app/src/geminiRecovery.test.ts](win-client-app/src/geminiRecovery.test.ts) | Gemini availability check coverage |
 | [win-client-app/src/conversationController.ts](win-client-app/src/conversationController.ts) | Overlay conversation and voice integration |
 | [win-client-app/src/conversationController.test.ts](win-client-app/src/conversationController.test.ts) | Conversation overlay and voice coverage |
 | [win-client-app/src/conversationRender.test.ts](win-client-app/src/conversationRender.test.ts) | Conversation overlay redraw coverage |

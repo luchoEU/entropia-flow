@@ -1,4 +1,6 @@
 import { setupLiveVoice } from './liveVoiceControl';
+import { readClientSettings, saveClientSettings } from './clientSettings';
+import { checkAlternatives, type ProbeResult } from './geminiRecovery';
 import type { StandaloneStreamStorage } from './standaloneStreamStorage';
 
 type VoiceStop = ReturnType<typeof setupLiveVoice>;
@@ -34,6 +36,8 @@ export class ConversationController {
     private messagesElement?: HTMLElement;
     private lastMessages: ConversationMessage[] = [];
     private progress?: { started: number; seenUpdating: boolean; assistantCount: number; stage: string };
+    private recovery?: { id: string; model: string; input: string; results: ProbeResult[]; checking: boolean; message?: string; abort: AbortController; switching?: boolean };
+    private ignoredFailure = '';
     constructor(private readonly api: Api) {}
 
     setInitialTarget(id: string): void {
@@ -54,7 +58,7 @@ export class ConversationController {
         }
         const targetChanged = target !== this.target;
         if (targetChanged) {
-            this.stopVoice(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.lastMessages = []; this.progress = undefined; this.generation++;
+            this.stopVoice(); this.clearRecovery(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.lastMessages = []; this.progress = undefined; this.generation++;
         }
         this.root = root;
         root.querySelector('[data-conversation-status]')?.remove();
@@ -89,11 +93,12 @@ export class ConversationController {
             });
         };
         definition.onclick = () => { void this.run(() => this.api.openDefinition(this.target)); };
-        clear.onclick = () => { this.progress = undefined; void this.run(() => this.api.send('clear-layout-conversation', { id: this.target })); };
+        clear.onclick = () => { this.ignoredFailure = this.recovery?.id ?? ''; this.clearRecovery(); this.progress = undefined; void this.run(() => this.api.send('clear-layout-conversation', { id: this.target })); };
         voice.onclick = () => { this.ensureVoice(); this.voiceButton?.click(); this.syncVoice(); };
         form.onsubmit = event => {
             event.preventDefault(); const text = input.value.trim(); if (!text || !this.target) return;
             const targetId = this.target;
+            this.ignoredFailure = this.recovery?.id ?? ''; this.clearRecovery();
             input.value = ''; this.draft = '';
             this.progress = { started: Date.now(), seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length, stage: 'loading' };
             this.renderMessages(root, this.lastMessages, '', true);
@@ -138,7 +143,7 @@ export class ConversationController {
         await this.refresh();
     }
     private renderMessages(root: HTMLElement, messages: ConversationMessage[], error: string, showIntroduction: boolean): void {
-        const key = JSON.stringify([messages, error, showIntroduction, !!this.progress]);
+        const key = JSON.stringify([messages, error, showIntroduction, !!this.progress, this.recovery && [this.recovery.id, this.recovery.results, this.recovery.checking, this.recovery.message, this.recovery.switching]]);
         if (key === this.messagesKey) { this.updateProgress(root); return; }
         this.messagesKey = key;
         const box = root.querySelector<HTMLElement>('[data-conversation-messages]')!;
@@ -152,6 +157,22 @@ export class ConversationController {
         if (showIntroduction) append('Agent', introduction);
         for (const message of messages) append(message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Agent' : 'Note', message.text);
         if (error) append('Error', error);
+        if (this.recovery) {
+            const recovery = this.recovery;
+            const row = root.ownerDocument.createElement('div'); row.className = 'conversation-message'; row.setAttribute('data-model-recovery', '');
+            const title = root.ownerDocument.createElement('div'); title.textContent = recovery.checking ? 'Checking other models…' : recovery.message ?? (recovery.results.some(item => item.state === 'working') ? 'Available alternatives:' : 'No tested models responded. Try checking again.'); row.append(title);
+            for (const result of recovery.results) {
+                const item = root.ownerDocument.createElement('div');
+                item.textContent = `${result.id}: ${result.state === 'working' ? 'Available' : result.state === 'checking' ? 'Checking…' : result.detail ?? 'Unavailable'} `;
+                if (result.state === 'working') {
+                    const button = root.ownerDocument.createElement('button'); button.type = 'button'; button.textContent = `Switch to ${result.id}`; button.disabled = !!recovery.switching;
+                    button.onclick = () => { void this.switchModel(recovery, result.id); }; item.append(button);
+                }
+                row.append(item);
+            }
+            if (!recovery.checking && !recovery.switching) { const retry = root.ownerDocument.createElement('button'); retry.type = 'button'; retry.textContent = 'Check models again'; retry.onclick = () => { void this.startRecovery(recovery.id, recovery.model, recovery.input); }; row.append(retry); }
+            box.append(row);
+        }
         if (this.progress && !error) {
             const row = root.ownerDocument.createElement('div'); row.className = 'conversation-message'; row.setAttribute('role', 'status'); row.setAttribute('data-conversation-progress', ''); box.append(row);
             this.updateProgress(root);
@@ -163,6 +184,40 @@ export class ConversationController {
         if (!row || !this.progress) return;
         const seconds = Math.floor((Date.now() - this.progress.started) / 1000);
         row.textContent = `${progressMessages[this.progress.stage] ?? 'Working on your request…'} ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    }
+    private clearRecovery(): void { this.recovery?.abort.abort(); this.recovery = undefined; }
+    private async startRecovery(id: string, model: string, input: string): Promise<void> {
+        this.clearRecovery();
+        const recovery = { id, model, input, results: [] as ProbeResult[], checking: true, abort: new AbortController(), message: '' };
+        this.recovery = recovery; void this.refresh();
+        try {
+            const settings = await readClientSettings();
+            if (!settings.geminiApiKey) throw new Error('No API key is configured.');
+            await checkAlternatives(settings.geminiApiKey, model, recovery.abort.signal, results => { if (this.recovery === recovery) { recovery.results = results; void this.refresh(); } });
+        } catch { if (this.recovery === recovery) recovery.message = 'Could not check models. Check the connection and try again.'; }
+        if (this.recovery === recovery) { recovery.checking = false; void this.refresh(); }
+    }
+    private async switchModel(recovery: NonNullable<ConversationController['recovery']>, model: string): Promise<void> {
+        if (this.recovery !== recovery || recovery.switching) return;
+        recovery.switching = true; recovery.message = 'Saving model…'; void this.refresh();
+        const target = this.target;
+        try {
+            const storage = await this.api.storage();
+            const status = await storage.loadLayoutAgentStatus(target);
+            if (this.recovery !== recovery || status.failure?.requestId !== recovery.id) throw new Error('The request has changed.');
+            const settings = await readClientSettings();
+            if (this.recovery !== recovery) return;
+            await saveClientSettings({ ...settings, geminiModel: model });
+            if (this.recovery !== recovery) return;
+            this.ignoredFailure = recovery.id; recovery.abort.abort(); this.error = '';
+            this.progress = { started: Date.now(), seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length, stage: 'loading' };
+            await this.api.send('layout-agent-message', { id: target, input: recovery.input, retry: true });
+            if (this.recovery === recovery) this.clearRecovery();
+        } catch (error) {
+            if (this.recovery === recovery) { recovery.switching = false; this.ignoredFailure = ''; this.progress = undefined; recovery.message = `Could not switch or retry: ${error instanceof Error ? error.message : String(error)}. Try again.`; }
+            else if (this.target === target) { this.progress = undefined; this.error = `Could not retry the request: ${error instanceof Error ? error.message : String(error)}. Please try again.`; }
+        }
+        void this.refresh();
     }
     private async refresh(): Promise<void> {
         if (!this.root) return;
@@ -193,7 +248,11 @@ export class ConversationController {
             root.querySelector<HTMLElement>('[data-conversation-voice-status]')!.hidden = !editable;
             if (!editable && this.voice) this.stopVoice();
             if (editable && layout) this.voice?.updateLayout({ name: layout.name, description: layout.description ?? '', author: layout.author ?? '', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], resizeMode: layout.resizeMode ?? 'scale' });
-            const error = this.error || (!layout && id ? 'This layout is no longer available. Choose another layout.' : status?.state === 'error' ? `${status.detail ?? 'Something went wrong.'} Please try again.` : '');
+            const error = this.error || (!layout && id ? 'This layout is no longer available. Choose another layout.' : status?.state === 'error' && status.failure?.requestId !== this.ignoredFailure ? `${status.detail ?? 'Something went wrong.'} Please try again.` : '');
+            const failure = status?.state === 'error' ? status.failure : undefined;
+            const last = messages[messages.length - 1];
+            if (failure?.code === 503 && failure.requestId !== this.ignoredFailure && this.recovery?.id !== failure.requestId && last?.role === 'user') void this.startRecovery(failure.requestId, failure.model, last.text);
+            else if (!failure && this.recovery) this.clearRecovery();
             if (status?.state === 'updating') {
                 this.progress ??= { started: Date.now(), seenUpdating: true, assistantCount: messages.filter(message => message.role === 'assistant').length, stage: status.detail ?? '' };
                 this.progress.seenUpdating = true;
@@ -214,5 +273,5 @@ export class ConversationController {
         finally { this.refreshing = false; if (this.refreshAgain) { this.refreshAgain = false; void this.refresh(); } }
     }
     private stopVoice(): void { this.voice?.(); this.voice = undefined; this.observer?.disconnect(); this.observer = undefined; this.voiceButton = undefined; this.voiceStatus = undefined; }
-    dispose(): void { this.generation++; this.selectionRevision++; this.pendingSelection = undefined; this.refreshAgain = false; this.stopVoice(); if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.target = ''; this.draft = ''; this.messagesKey = ''; this.messagesElement = undefined; this.lastMessages = []; this.progress = undefined; }
+    dispose(): void { this.generation++; this.selectionRevision++; this.pendingSelection = undefined; this.refreshAgain = false; this.stopVoice(); this.clearRecovery(); if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.target = ''; this.draft = ''; this.messagesKey = ''; this.messagesElement = undefined; this.lastMessages = []; this.progress = undefined; }
 }

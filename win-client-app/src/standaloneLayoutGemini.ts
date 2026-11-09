@@ -1,6 +1,6 @@
 import { buildStandaloneLayoutPrompt } from './standaloneLayoutPrompt';
 import { writeDebug } from './layoutDebug';
-import { callGemini, type GeminiMessage } from '../../chrome-extension/src/view/services/geminiService';
+import { callGemini, GeminiApiError, type GeminiMessage } from '../../chrome-extension/src/view/services/geminiService';
 import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import type { DesignSystem } from './overlayDesignSystems';
 import type { AgentResult, GenerateLayout } from './standaloneLayoutAgent';
@@ -39,6 +39,7 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
             const failure = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; cause?: unknown };
             const cause = failure?.cause as { name?: unknown; message?: unknown; code?: unknown } | undefined;
             await record({ ...snapshot, stage: signal.aborted ? 'interruption' : stage, status: signal.aborted ? 'interrupted' : 'failed', request: { durationMs: Date.now() - requestStarted, serviceHost: 'generativelanguage.googleapis.com', operation: 'generateContent', responseReceived: httpStatus !== undefined, httpStatus: httpStatus ?? null, interrupted: signal.aborted, online: typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : null, platform: typeof NL_OS !== 'undefined' ? NL_OS : null, runtimeVersion: typeof NL_VERSION !== 'undefined' ? NL_VERSION : null, clientVersion }, error: { name: typeof failure?.name === 'string' ? failure.name : 'Error', message: typeof failure?.message === 'string' ? failure.message : String(error), code: failure?.code, status: failure?.status, cause: cause ? { name: cause.name, message: cause.message ?? (typeof cause === 'string' ? cause : undefined), code: cause.code } : undefined } });
+            if (httpStatus === 503) throw new GeminiApiError(503, 'UNAVAILABLE', error instanceof Error ? error.message : 'Gemini is temporarily unavailable.');
             throw error;
         }
     };
