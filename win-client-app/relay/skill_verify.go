@@ -211,7 +211,7 @@ func verifySkillCalibration(img image.Image, origin skillPoint, lines []skillOCR
 	if cal.Input.NextPage.X <= anchors.PageIndicator.Right || absIntGrid(cal.Input.NextPage.Y-(anchors.PageIndicator.Top+anchors.PageIndicator.Bottom)/2) > max(8, pageHeight*2) {
 		return fmt.Errorf("page navigation target failed verification")
 	}
-	if cal.Input.Increment.Y >= cal.Maximum.Top || cal.Input.Increment.X < cal.Maximum.Left-10 || cal.Input.Increment.X > cal.Maximum.Right+10 || cal.Input.Extract.X >= cal.PanelTitle.Left || cal.Input.Extract.Y <= cal.Input.Grid.Top || cal.Input.Extract.Y >= cal.Input.Forbidden.Top {
+	if cal.Input.Increment.Y >= cal.Maximum.Top || cal.Input.Increment.X < cal.Maximum.Left-10 || cal.Input.Increment.X > cal.Maximum.Right+10 || cal.Input.Extract.X >= cal.PanelTitle.Left || cal.Input.Extract.Y <= cal.Input.Grid.Top {
 		return fmt.Errorf("extraction controls failed verification")
 	}
 	rowNames, rowValues := map[int]bool{}, map[int]bool{}

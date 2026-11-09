@@ -122,6 +122,74 @@ func TestSkillOCRRegionsCapture(t *testing.T) {
 	}
 }
 
+func TestSkillClippedPanelCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_CLIPPED_IMAGE")
+	if path == "" {
+		t.Skip("clipped capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, panel, err := findSkillOCRRegions(img, skillPoint{})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !grid.contains(skillPoint{1085, 786}) || !panel.contains(skillPoint{1450, 755}) || panel.Right != img.Bounds().Dx() || panel.contains(skillPoint{1085, 786}) {
+		t.Fatalf("incorrect regions: grid=%+v panel=%+v", grid, panel)
+	}
+}
+
+func TestSkillClippedPanelFullDetection(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_CLIPPED_IMAGE")
+	if path == "" {
+		t.Skip("clipped capture not supplied")
+	}
+	requireRapidOCR(t)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, img.Bounds().Dx(), img.Bounds().Dy()}}
+	report := &skillDiagnostic{}
+	ctx := context.WithValue(context.Background(), skillDiagnosticKey{}, report)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cal, _, err := detectAutomaticSkillCalibration(ctx, img, window, &fakeSkillMouse{window: window})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatalf("%v; OCR: %+v", err, report.Lines)
+	}
+	if !cal.Input.Forbidden.contains(skillPoint{1460, 755}) || cal.Input.Forbidden.contains(cal.Input.Increment) || cal.Input.Forbidden.contains(cal.Input.Extract) || cal.Input.Increment.X < 1270 || cal.Input.Increment.X > 1290 {
+		t.Fatalf("incorrect controls: %+v", cal.Input)
+	}
+}
+
 func TestSkillOCRRegionCoordinateMapping(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

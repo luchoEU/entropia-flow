@@ -177,7 +177,7 @@ func TestSkillNameHeaderToleratesOCRVariations(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
 	// ============================================================================
-	accepted := []string{"Skilt Name", "Skitt Name", "Shall Name", "Sidll Name", "Skill Nane", "Shill Name T", "Skill Name 个"}
+	accepted := []string{"Skilt Name", "Skitt Name", "Shall Name", "Sidll Name", "Skill Nane", "Shill Name T", "Skill Name 个", "Skill Name个"}
 	rejected := []string{"Skill Points", "Skill Name additional", "Select Name"}
 	// ============================================================================
 	// ACT AND ASSERT

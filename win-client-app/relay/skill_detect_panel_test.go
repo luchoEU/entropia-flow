@@ -137,6 +137,46 @@ func TestDetectSkillPanelFindsLeftmostDigitOutsideOCRReading(t *testing.T) {
 	}
 }
 
+func TestClippedPanelProtectionRequiresBottomBorder(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, _, anchors := panelFixture(1, skillPoint{})
+	clipped := img.SubImage(image.Rect(0, 0, 860, 700))
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	protected, err := skillPanelProtection(clipped, skillPoint{}, anchors.PanelTitle, anchors.Confirm)
+	draw.Draw(img, image.Rect(515, 640, 860, 655), image.Black, image.Point{}, draw.Src)
+	_, missingBorder := skillPanelProtection(clipped, skillPoint{}, anchors.PanelTitle, anchors.Confirm)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || protected.Right != 860 || !protected.contains(skillPanelCenter(anchors.Confirm)) || missingBorder == nil {
+		t.Fatalf("protection=%+v err=%v missing-border=%v", protected, err, missingBorder)
+	}
+}
+
+func TestDetectSkillPanelMergesSplitDigitStrokes(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, lines, anchors := panelFixture(1, skillPoint{})
+	for _, x := range []int{615, 648} {
+		draw.Draw(img, image.Rect(x+2, 510, x+5, 524), image.Black, image.Point{}, draw.Src)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	panel, err := detectSkillPanel(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || panel.Increment.X != 618 {
+		t.Fatalf("split digits were not matched to their arrows: %+v, %v", panel, err)
+	}
+}
+
 func TestDetectSkillPanelRejectsMissingAndAmbiguousControls(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

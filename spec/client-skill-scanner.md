@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.20.0 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.21.0 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -20,7 +20,7 @@
 
 - The Skill Scanner offers a user-started skill scan. The user opens the game's Skills & Professions window on page 1, with all categories and the desired sort order selected.
 - Automatically detect the grid, row positions, scrollbar, pagination controls, extraction button, panel title, upper-left increment arrow, displayed extraction value, and protected Confirm area from the current game window and screen scaling. The user opens the extraction panel before detection.
-- Locate the grid and extraction panel from visual boundaries before OCR. Read only the regions needed to identify their text and controls. Reject uncertain boundaries.
+- Locate the grid and extraction panel from visual boundaries before OCR, even when their edges touch or a grid button is below the panel. If the panel extends beyond the screen, use the screen edge for the crop only when its visible borders and required controls can be verified. Read only the regions needed to identify text and controls; reject uncertain results.
 - Protect the Confirm area within the extraction panel, including a safety margin. Keep the increment arrow outside that area and reject ambiguous or overlapping targets.
 - Save the last successful detection and restore it when the scanner or client restarts. Before each scan, quickly verify the current game window, scale, page, and detected control positions without sending game input. If verification fails or is uncertain, require automatic detection again before scanning.
 - Restrict scrollbar detection to the skill window and verify its track. Reject ambiguous candidates; ignore game background outside the window.
@@ -79,7 +79,7 @@
 - Test relay-coordinated hiding and acknowledgments for multiple overlays, disconnects, timeouts, concurrent openings, failures, cancellation, and restoration.
 - Test header recognition with scaled and imperfect OCR, including “Polnts”, trailing sort-arrow artifacts, missing headers, and multiple plausible candidates. Test full detection against the saved capture and recorded OCR. Test integer and decimal point values, blank entries before the first skill, and ambiguous row spacing. Test extraction values containing both light-colored and green digits.
 - Test scrollbar detection against the saved capture, including scrollbar-like game background outside the skill window and ambiguous tracks.
-- Test cropped detection OCR and panel-scoped Confirm protection against saved captures, including a grid button below the extraction value and ambiguous panel boundaries.
+- Test cropped detection OCR and panel-scoped Confirm protection against saved captures, including touching or clipped panel edges, a grid button below the panel, attached sort-arrow artifacts, and ambiguous boundaries. Retry an incomplete page indicator and reject unclear results.
 - Test coordinate OCR with the packaged RapidOCR and Tesseract runtimes, and reject malformed output with an actionable error.
 - Test game-window identification and actionable calibration errors, including unrelated windows and a changing game window, and test window identity, visibility, bounds, and target obstruction checks before scan input without a focus prompt.
 - Test extraction-button readiness, delayed OCR, retry, and per-attempt click and image diagnostics. Test detection and scan diagnostics, including captured images, OCR candidates and errors, separate replacement, and save failures. Test unnamed-row skipping without points OCR and preserve its position on later pages. Test annotated region geometry and labels, OCR coordinates, and candidate explanations.

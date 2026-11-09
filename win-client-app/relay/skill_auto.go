@@ -139,8 +139,9 @@ func findSkillOCRRegions(img image.Image, origin skillPoint) (skillRect, skillRe
 			}
 		}
 	}
-	if panelRight < 0 {
-		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel width")
+	clipped := panelRight < 0
+	if clipped {
+		panelRight = w.Right
 	}
 	panelEdge := func(expected int) int {
 		best, distance := -1, 2*buttonHeight+1
@@ -158,7 +159,36 @@ func findSkillOCRRegions(img image.Image, origin skillPoint) (skillRect, skillRe
 		return best
 	}
 	panelTopEdge, panelBottomEdge := panelEdge(panelTop), panelEdge(panelEnd)
-	if panelTopEdge < 0 || panelBottomEdge <= panelTopEdge || centerY <= panelTopEdge || centerY >= panelBottomEdge {
+	if clipped {
+		// A panel clipped at the screen edge has no right border. Its horizontal
+		// edges must reach that edge and its left edge must join them.
+		panelBottomEdge = panelEdge(centerY)
+		panelTopEdge = -1
+		if panelBottomEdge >= 0 {
+			for y := w.Top + 2; y < panelBottomEdge-6*buttonHeight; y++ {
+				matches := 0
+				for x := panelLeft; x < panelRight; x++ {
+					if hedge(x, y) {
+						matches++
+					}
+				}
+				if matches*10 < (panelRight-panelLeft)*9 {
+					continue
+				}
+				matches = 0
+				for py := y; py < panelBottomEdge; py++ {
+					if vedge(panelLeft, py) {
+						matches++
+					}
+				}
+				if matches*10 >= (panelBottomEdge-y)*9 {
+					panelTopEdge = y
+					break
+				}
+			}
+		}
+	}
+	if panelTopEdge < 0 || panelBottomEdge <= panelTopEdge || centerY <= panelTopEdge || (!clipped && centerY >= panelBottomEdge) {
 		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel top and bottom")
 	}
 	// The grid's lower edge spans its footer; the vertical edge may continue

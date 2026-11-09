@@ -122,6 +122,11 @@ func skillPanelProtection(img image.Image, origin skillPoint, title, confirm ski
 			break
 		}
 	}
+	// A clipped panel has no visible right edge. The Confirm label must be
+	// close to the screen edge, and the bottom edge is still verified below.
+	if right < 0 && window.Right-confirm.Right <= 3*height {
+		right = window.Right
+	}
 	if left < 0 || right < 0 || left >= right || confirm.Left <= left || confirm.Right >= right {
 		return skillRect{}, fmt.Errorf("could not uniquely identify extraction panel sides")
 	}
@@ -272,7 +277,7 @@ func detectSkillPanel(img image.Image, origin skillPoint, lines []skillOCRLine, 
 	// The extraction action is the right-hand member of a visible, aligned pair
 	// of purple buttons in the selected skill footer, left of the panel.
 	headerWidth := anchors.PointsHeader.Right - anchors.PointsHeader.Left
-	search := skillRect{anchors.PointsHeader.Left - 2*headerWidth, anchors.PointsHeader.Bottom, anchors.PanelTitle.Left, anchors.Confirm.Top}
+	search := skillRect{anchors.PointsHeader.Left - 2*headerWidth, anchors.PointsHeader.Bottom, anchors.PanelTitle.Left, window.Bottom}
 	if search.Left < window.Left {
 		search.Left = window.Left
 	}
@@ -378,7 +383,7 @@ func detectSkillPanel(img image.Image, origin skillPoint, lines []skillOCRLine, 
 	sort.Slice(greenComponents, func(i, j int) bool { return greenComponents[i].box.Left < greenComponents[j].box.Left })
 	var clusters []skillPanelComponent
 	for _, c := range greenComponents {
-		if len(clusters) > 0 && c.box.Left <= clusters[len(clusters)-1].box.Right+1 {
+		if len(clusters) > 0 && c.box.Left <= clusters[len(clusters)-1].box.Right+max(1, height/2) {
 			last := &clusters[len(clusters)-1]
 			last.box.Right = max(last.box.Right, c.box.Right)
 			last.box.Top = min(last.box.Top, c.box.Top)
