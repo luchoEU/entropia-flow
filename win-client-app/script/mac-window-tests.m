@@ -12,6 +12,7 @@ extern void FlowBeginResizeConstraint(id window, BOOL scale, NSSize size);
 extern void FlowEndResizeConstraint(id window, BOOL scale);
 extern BOOL FlowShouldMaximize(NSSize current, NSSize original);
 extern NSRect FlowResizeFromTopLeft(NSRect frame, NSSize size, NSArray<NSValue *> *screens);
+extern NSSize FlowOverlayToggleSize(NSSize current, NSSize original, NSSize *previous);
 
 @interface ResizeConstraintProbe : NSObject
 @property (nonatomic) NSSize contentAspectRatio;
@@ -69,6 +70,13 @@ int main(void) {
         NSRect reproduced = FlowFitFrame(NSMakeRect(100, 200, 500, 400), screens);
         NSRect resized = FlowResizeFromTopLeft(original, NSMakeSize(500, 400), screens);
         NSRect constrained = FlowResizeFromTopLeft(original, NSMakeSize(900, 700), @[screens.firstObject]);
+        NSSize previous = NSZeroSize;
+        NSSize firstToggle = FlowOverlayToggleSize(NSMakeSize(600, 450), NSMakeSize(400, 300), &previous);
+        NSSize saved = previous;
+        NSSize secondToggle = FlowOverlayToggleSize(firstToggle, NSMakeSize(400, 300), &previous);
+        NSSize noPrevious = NSZeroSize;
+        NSSize unchanged = FlowOverlayToggleSize(NSMakeSize(400, 300), NSMakeSize(400, 300), &noPrevious);
+        NSSize newManual = FlowOverlayToggleSize(NSMakeSize(700, 500), NSMakeSize(400, 300), &previous);
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -91,6 +99,9 @@ int main(void) {
         assert(NSMaxY(reproduced) != NSMaxY(original));
         assert(NSEqualRects(resized, NSMakeRect(100, 100, 500, 400)));
         assert(NSMaxY(constrained) == NSMaxY(original) && constrained.size.width == 800 && constrained.size.height == 600);
+        assert(NSEqualSizes(firstToggle, NSMakeSize(400, 300)) && NSEqualSizes(saved, NSMakeSize(600, 450)));
+        assert(NSEqualSizes(secondToggle, saved) && NSEqualSizes(unchanged, NSMakeSize(400, 300)));
+        assert(NSEqualSizes(newManual, NSMakeSize(400, 300)) && NSEqualSizes(previous, NSMakeSize(700, 500)));
     }
     return 0;
 }

@@ -1245,12 +1245,12 @@ window.addEventListener('flow-native-resize-settled', () => {
     if (_storeReady && !_minimized) void render({ layoutId: _layoutId, minimized: false });
 });
 window.addEventListener('flow-native-size-choice', event => {
-    const size = (event as CustomEvent<{ width: number; height: number }>).detail;
+    const size = (event as CustomEvent<{ width: number; height: number; original?: boolean; scale?: number }>).detail;
     if (!size || !Number.isFinite(size.width) || !Number.isFinite(size.height) || size.width <= 0 || size.height <= 0) return;
     acceptNativeSizeChoice(size);
     const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
     const match = /^scale\(([\d.]+)\)$/.exec(transform);
-    _nextLayoutSizing = { layoutId: _layoutId, viewport: { width: size.width, height: size.height }, scale: (size as { original?: boolean }).original ? 1 : match ? Number(match[1]) : 1 };
+    _nextLayoutSizing = { layoutId: _layoutId, viewport: { width: size.width, height: size.height }, scale: size.original ? 1 : size.scale && Number.isFinite(size.scale) ? size.scale : match ? Number(match[1]) : 1 };
     if (!_minimized) void render({ layoutId: _layoutId, minimized: false });
 });
 let _indicatorResizeTimer: ReturnType<typeof setTimeout> | undefined;

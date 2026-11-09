@@ -32,6 +32,10 @@ BOOL FlowCanConstrainStyle(NSWindowStyleMask style) { return (style & (NSWindowS
 BOOL FlowShouldClearSavedFrame(BOOL inLiveResize, BOOL adjusting) { return inLiveResize && !adjusting; }
 BOOL FlowIsFullScreenFrame(NSRect frame, NSRect screen) { return frame.size.width >= screen.size.width - 1 && frame.size.height >= screen.size.height - 1; }
 BOOL FlowShouldMaximize(NSSize current, NSSize original) { return fabs(current.width - original.width) <= 1 && fabs(current.height - original.height) <= 1; }
+NSSize FlowOverlayToggleSize(NSSize current, NSSize original, NSSize *previous) {
+    if (!FlowShouldMaximize(current, original)) { *previous = current; return original; }
+    return previous->width > 0 && previous->height > 0 ? *previous : original;
+}
 NSSize FlowLiveResizeAspect(BOOL scale, NSSize size) { return scale && size.width > 0 && size.height > 0 ? size : NSZeroSize; }
 NSRect FlowResizeFromTopLeft(NSRect frame, NSSize size, NSArray<NSValue *> *screens) {
     CGFloat top = NSMaxY(frame);
@@ -215,12 +219,14 @@ void FlowSetFullFrame(NSWindow *window) {
 }
 - (void)notifySizeChoice:(NSWindow *)window original:(BOOL)original {
     NSSize size = [window contentRectForFrameRect:window.frame].size;
+    NSSize natural = [objc_getAssociatedObject(window, FlowNaturalSizeKey) sizeValue];
+    CGFloat scale = natural.width > 0 ? size.width / natural.width : 1;
     NSMutableArray<NSView *> *views = [NSMutableArray array];
     if (window.contentView) [views addObject:window.contentView];
     while (views.count) {
         NSView *view = views.lastObject; [views removeLastObject];
         if ([view isKindOfClass:WKWebView.class]) {
-            NSString *script = [NSString stringWithFormat:@"window.dispatchEvent(new CustomEvent('flow-native-size-choice', {detail:{width:%.8f,height:%.8f,original:%@}}))", size.width, size.height, original ? @"true" : @"false"];
+            NSString *script = [NSString stringWithFormat:@"window.dispatchEvent(new CustomEvent('flow-native-size-choice', {detail:{width:%.8f,height:%.8f,original:%@,scale:%.8f}}))", size.width, size.height, original ? @"true" : @"false", scale];
             [(WKWebView *)view evaluateJavaScript:script completionHandler:nil];
         }
         [views addObjectsFromArray:view.subviews];
@@ -241,11 +247,18 @@ void FlowSetFullFrame(NSWindow *window) {
     } else if (opening) target.size = opening.sizeValue;
     target.origin.y = NSMaxY(window.frame) - target.size.height;
     target = FlowFitFrame(target, FlowScreens());
-    BOOL maximize = FlowShouldMaximize(window.frame.size, target.size);
+    BOOL atOriginal = FlowShouldMaximize(window.frame.size, target.size);
+    BOOL overlay = objc_getAssociatedObject(window, FlowScaleResizeKey) != nil;
+    if (overlay) {
+        NSSize previous = [[self.previousFrames objectForKey:window] sizeValue];
+        target.size = FlowOverlayToggleSize(window.frame.size, target.size, &previous);
+        if (previous.width > 0 && previous.height > 0) [self.previousFrames setObject:[NSValue valueWithSize:previous] forKey:window];
+        target = FlowResizeFromTopLeft(window.frame, target.size, FlowScreens());
+    }
     NSNotification *note = [NSNotification notificationWithName:@"FlowToggleResize" object:window];
     [self notifyResize:note active:YES];
-    self.adjusting = YES; if (maximize) FlowSetFullFrame(window); else [window setFrame:target display:YES]; self.adjusting = NO;
-    [self notifySizeChoice:window original:!maximize];
+    self.adjusting = YES; if (!overlay && atOriginal) FlowSetFullFrame(window); else [window setFrame:target display:YES]; self.adjusting = NO;
+    [self notifySizeChoice:window original:!atOriginal];
     [self notifyResize:note active:NO];
     return nil;
 }
