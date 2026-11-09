@@ -12,7 +12,6 @@ var currentVariables = Array.isArray(snapshot.variables) ? snapshot.variables : 
 var filter = typeof definitionFilter === 'string' ? definitionFilter : '';
 var sortKey = typeof definitionSort === 'string' ? definitionSort : 'name';
 var ascending = typeof definitionAscending === 'undefined' || definitionAscending !== '0';
-var choosing = !target || (typeof definitionChoosing !== 'undefined' && definitionChoosing === '1');
 var editing = typeof definitionEditing !== 'undefined' && definitionEditing === '1';
 var nameDraft = typeof definitionName === 'string' ? definitionName : (target ? target.name : '');
 var message = typeof streamActionError === 'string' ? streamActionError : '';
@@ -47,14 +46,13 @@ var associated = snapshotKey.indexOf('overlay:') === 0 && snapshot === candidate
 var variables = { rows:rows, columns:columns, filter:filter, rowStatus:!allRows ? 'No variables are available or referenced.' : !rows.length ? 'No variables match the filter.' : '', overlayContext:associated ? 'Values from the associated overlay.' : 'No associated overlay; overlay state is unavailable.' };
 var highlighted = target && target.highlightedSource || {};
 var sections = [section('information','Information',expanded(typeof definitionSection_information === 'undefined' ? '' : definitionSection_information),information), section('variables','Variables',expanded(typeof definitionSection_variables === 'undefined' ? '' : definitionSection_variables),variables), section('images','Images',expanded(typeof definitionSection_images === 'undefined' ? '' : definitionSection_images),{items:images}), section('javascript','JavaScript',expanded(typeof definitionSection_javascript === 'undefined' ? '' : definitionSection_javascript),{highlighted:highlighted.javascript}), section('css','CSS',expanded(typeof definitionSection_css === 'undefined' ? '' : definitionSection_css),{highlighted:highlighted.css}), section('html','HTML',expanded(typeof definitionSection_html === 'undefined' ? '' : definitionSection_html),{highlighted:highlighted.html})];
-return { sections:sections, targets:catalog.map(function(item) { return { id:item.id, name:item.name }; }), targetId:targetId, hasTarget:!!target, readonly:!!(target && target.readonly), busy:typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1', choosing:choosing, chooseNext:choosing ? '0' : '1', status:message || (typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1' ? 'Updating…' : targetId && !target ? 'This layout is no longer available. Choose another layout.' : !target ? 'Choose a layout to inspect.' : 'Ready') };
+return { sections:sections, targets:catalog.slice().sort(function(a,b) { return String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)); }).map(function(item) { return { id:item.id, name:item.name, selected:item.id === targetId }; }), targetId:targetId, hasTarget:!!target, readonly:!!(target && target.readonly), busy:typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1', status:message || (typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1' ? 'Updating…' : targetId && !target ? 'This layout is no longer available. Choose another layout.' : !target ? 'Choose a layout to inspect.' : 'Ready') };
 `;
 
 const contentTemplate = `
 <section class="definition flow-panel flow-text">
   <div class="definition-status" role="status">{{status}}</div>
-  <button class="flow-button" data-state-key="definitionChoosing" data-state-value="{{chooseNext}}">Choose layout</button>
-  {{#choosing}}<div class="definition-targets">{{#targets}}<button class="flow-button" data-state-key="layoutSnapshotIds" data-state-value="{{id}}" data-state-clear="definitionChoosing,definitionEditing,definitionName,layoutSnapshotKey">{{name}}</button>{{/targets}}{{^targets}}No layouts available.{{/targets}}</div>{{/choosing}}
+  <label class="definition-selector">Layout <select class="flow-select" aria-label="Layout" data-state-input="layoutSnapshotIds" data-state-clear="definitionEditing,definitionName,layoutSnapshotKey"><option value="" {{^hasTarget}}selected{{/hasTarget}} disabled>Choose a layout</option>{{#targets}}<option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>{{/targets}}</select></label>
   {{#hasTarget}}
   {{#readonly}}<p>Read-only. Clone this layout to edit it.</p>{{/readonly}}
   <div class="definition-toolbar">
@@ -86,6 +84,8 @@ const contentTemplate = `
 
 const cssTemplate = `
 .definition { box-sizing:border-box; width:100%; height:100%; overflow:auto; padding:10px; }
+.definition-selector { display:flex; align-items:center; gap:.5rem; }
+.definition-selector select { min-width:0; max-width:100%; }
 .definition-toolbar { display:flex; flex-wrap:wrap; gap:6px; }
 .definition-section { margin:10px 0; }
 .definition-section-title { display:block; position:sticky; top:0; width:100%; text-align:left; padding:6px 0; color:inherit; background:var(--color-surface,#202d40); border:0; font:inherit; cursor:pointer; }

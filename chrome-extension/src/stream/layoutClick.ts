@@ -214,8 +214,15 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
     }
     root.onchange = event => {
         const input = event.target
-        if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
+        if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement)) return
         if (input.dataset.streamChangeAction) invoke(input, input.dataset.streamChangeAction, input.value)
+        else if (input instanceof HTMLSelectElement && input.dataset.stateInput && input.value) {
+            const key = input.dataset.stateInput
+            const clear = input.dataset.stateClear?.split(',').map(part => part.trim()).filter(Boolean) ?? []
+            for (const name of clear) remember(root, name, null)
+            remember(root, key, input.value)
+            dispatch('set-state:' + JSON.stringify({ ...Object.fromEntries(clear.map(name => [name, null])), [key]: input.value }))
+        }
     }
     root.onkeydown = event => {
         const handle = (event.target as Element).closest<HTMLElement>('[data-column-resize]')

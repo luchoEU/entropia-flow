@@ -120,7 +120,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         expect(copy.name).toBe('Copy');
         expect(copy.readonly).toBe(false);
-        expect(copy.htmlTemplate).toContain('data-state-key="layoutSnapshotIds"');
+        expect(copy.htmlTemplate).toContain('data-state-input="layoutSnapshotIds"');
         expect(copy.builtinDataSources).toContain('layoutCatalog');
         expect(copy.htmlTemplate).not.toContain('data-definition-frame');
     });

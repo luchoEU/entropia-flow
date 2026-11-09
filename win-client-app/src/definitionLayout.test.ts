@@ -13,7 +13,7 @@ describe('Layout Definition', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const input = { layoutCatalog: [{ id: 'hunt', name: 'Hunting' }], layoutSnapshots: {} };
+        const input = { layoutCatalog: [{ id: 'hunt', name: 'Hunting' }, { id: 'alpha', name: 'Alpha', readonly: true }], layoutSnapshots: {} };
         // ============================================================================
         // ACT
         // ============================================================================
@@ -23,7 +23,12 @@ describe('Layout Definition', () => {
         // ASSERT
         // ============================================================================
         expect(definitionSystemLayout().builtinDataSources).toEqual(['layoutCatalog']);
-        expect(document.querySelector('[data-state-key="layoutSnapshotIds"]')?.getAttribute('data-state-value')).toBe('hunt');
+        const select = document.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!;
+        expect([...select.options].map(option => option.value)).toEqual(['', 'alpha', 'hunt']);
+        expect(select.value).toBe('');
+        expect(select.dataset.stateClear).toContain('layoutSnapshotKey');
+        const selected = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate({ ...input, layoutSnapshotIds: 'alpha' }))).window.document;
+        expect(selected.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')?.value).toBe('alpha');
         expect(document.body.textContent).toContain('Hunting');
         expect(document.querySelector('iframe')).toBeNull();
     });

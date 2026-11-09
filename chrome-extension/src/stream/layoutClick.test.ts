@@ -203,6 +203,26 @@ it('sends input state without interpreting its contents as actions', () => {
     expect(dispatch).toHaveBeenCalledWith('set-input:' + JSON.stringify({ key: 'filter', value: input.value }))
 })
 
+it('updates select state and clears dependent state together', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<select data-state-input="target" data-state-clear="draft,snapshot"><option value="a">A</option><option value="b">B</option></select>'
+    const select = root.querySelector('select')!
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    select.value = 'b'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ draft: null, snapshot: null, target: 'b' }))
+})
+
 it('passes stream actions and their arguments without parsing item names', () => {
     // ============================================================================
     // ARRANGE
