@@ -9,9 +9,9 @@ it('only mounts the source action for editable layouts in a development bundle',
     // ARRANGE
     // ============================================================================
     const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-    const dom = new JSDOM('<section><div class="definition-toolbar"><button data-stream-action="layout-clone" data-action-name="copy">Clone</button></div></section>');
+    const dom = new JSDOM('<section><div class="definition-toolbar"><button data-stream-action="layout-clone" data-action-name="copy">Clone</button></div><section class="definition-section"><dl></dl></section></section>');
     const root = dom.window.document.querySelector('section') as HTMLElement;
-    const api = { layouts: { copy: { name: 'Copy' }, builtin: { name: 'Built-in', readonly: true }, 'entropiaflow.layout-conversation': { name: 'Customization chat', readonly: true } }, exportLayout: async () => JSON.stringify({ schema: 2, htmlTemplate: 'copy' }) };
+    const api = { layouts: { copy: { name: 'Copy', clonedFrom: 'entropiaflow.layout-conversation' }, builtin: { name: 'Built-in', readonly: true }, 'entropiaflow.layout-conversation': { name: 'Customization chat', readonly: true } }, exportLayout: async () => JSON.stringify({ schema: 2, htmlTemplate: 'copy' }) };
     const output = mkdtempSync(join(tmpdir(), 'entropia-promotion-test-'));
     const oldNeutralino = (globalThis as any).Neutralino, oldOs = (globalThis as any).NL_OS;
     try {
@@ -26,10 +26,17 @@ it('only mounts the source action for editable layouts in a development bundle',
         development.mountPromoteLayoutSource(root, api);
         development.mountPromoteLayoutSource(root, api);
         const developmentCount = root.querySelectorAll('[data-promote-source]').length;
+        const ancestry = root.querySelector('.definition-section dl')!.textContent;
+        let dialogs = 0;
         let saved = '', command = '', confirmation = '', finished = false;
         (globalThis as any).NL_OS = 'Darwin';
         (globalThis as any).Neutralino = { filesystem: { getStats: async () => ({}), readFile: async () => 'original source', writeFile: async (_path: string, value: string) => { saved = value; }, remove: async () => { finished = true; } }, os: { getPath: async () => '/tmp', showMessageBox: async (_title: string, message: string) => { confirmation += message; return 'YES'; }, execCommand: async (value: string) => { command = value; return { exitCode: 0 }; } } };
-        (dom.window.HTMLDialogElement.prototype as any).showModal = function () { this.returnValue = 'next'; this.dispatchEvent(new dom.window.Event('close')); };
+        (dom.window.HTMLDialogElement.prototype as any).showModal = function () { dialogs++; this.returnValue = 'next'; this.dispatchEvent(new dom.window.Event('close')); };
+        root.querySelector<HTMLButtonElement>('[data-promote-source]')!.click();
+        for (let i = 0; i < 30 && !finished; i++) await new Promise(resolve => setTimeout(resolve, 5));
+        const automaticDialogs = dialogs;
+        api.layouts.copy.clonedFrom = 'unknown';
+        finished = false;
         root.querySelector<HTMLButtonElement>('[data-promote-source]')!.click();
         for (let i = 0; i < 30 && !finished; i++) await new Promise(resolve => setTimeout(resolve, 5));
         root.querySelector<HTMLElement>('[data-stream-action="layout-clone"]')!.dataset.actionName = 'builtin';
@@ -39,6 +46,9 @@ it('only mounts the source action for editable layouts in a development bundle',
         // ============================================================================
         expect(releaseCount).toBe(0);
         expect(developmentCount).toBe(1);
+        expect(ancestry).toContain('Cloned fromCustomization chat (entropiaflow.layout-conversation)');
+        expect(automaticDialogs).toBe(0);
+        expect(dialogs).toBe(1);
         expect(root.querySelector('[data-promote-source]')).toBeNull();
         expect(confirmation).toContain('Customization chat');
         expect(confirmation).toContain('/checkout/win-client-app/src/conversationLayout.ts');

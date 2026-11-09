@@ -22,6 +22,7 @@ import { definitionSystemLayout } from './definitionLayout';
 import { CONVERSATION_LAYOUT_ID, conversationSystemLayout } from './conversationLayout';
 import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
 import { initializeTraderModule } from '../../chrome-extension/src/stream/defaultFormulaModules';
+import { developmentClient } from './buildMode';
 
 const FAVORITES_KEY = 'jotai-v1-favorites';
 
@@ -30,7 +31,7 @@ class StandaloneStreamStorage {
     readonly traderSourceMode = 'standalone' as const;
     private mutations: Promise<void> = Promise.resolve();
     private readonly notifiedTrades = new Set<string>();
-    constructor(private readonly area: IStorageArea) {}
+    constructor(private readonly area: IStorageArea, private readonly development = developmentClient) {}
 
     async processTradeNotifications(rows: Array<{serial: number, time: number, channel: string, player: string, message: string}>): Promise<void> {
         await this.mutate(async () => {
@@ -271,7 +272,8 @@ class StandaloneStreamStorage {
         const source = stream.layouts[sourceId];
         if (!source) throw new Error('Layout not found');
         if (!id || stream.layouts[id] || stream.trashLayouts?.[id]) throw new Error('Layout ID is empty or already in use');
-        stream.layouts[id] = { ...definitionOnly(structuredClone(source)), ...(sourceId === 'entropiaflow.variables' ? { builtinDataSources: ['commonVariables'] } : {}), name, author: author ?? stream.defaultAuthor, lastModified, readonly: false, stared: false };
+        const { clonedFrom: ancestor, ...definition } = definitionOnly(structuredClone(source));
+        stream.layouts[id] = { ...definition, ...(this.development ? { clonedFrom: ancestor || sourceId } : {}), ...(sourceId === 'entropiaflow.variables' ? { builtinDataSources: ['commonVariables'] } : {}), name, author: author ?? stream.defaultAuthor, lastModified, readonly: false, stared: false };
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 

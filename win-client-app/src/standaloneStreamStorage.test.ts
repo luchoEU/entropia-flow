@@ -19,6 +19,29 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('records root ancestry only for development clones and excludes it from exports', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const dev = new StandaloneStreamStorage(area, true);
+        const release = new StandaloneStreamStorage(area, false);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await dev.cloneLayout('entropiaflow.hunt', 'first', 'First', '', 1);
+        await dev.cloneLayout('first', 'second', 'Second', '', 2);
+        await release.cloneLayout('second', 'release-copy', 'Release', '', 3);
+        const loaded = await new StandaloneStreamStorage(area, true).loadStream();
+        const exported = JSON.parse(await dev.exportLayout('second'));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts.first.clonedFrom).toBe('entropiaflow.hunt');
+        expect(loaded.layouts.second.clonedFrom).toBe('entropiaflow.hunt');
+        expect(loaded.layouts['release-copy'].clonedFrom).toBeUndefined();
+        expect(exported.clonedFrom).toBeUndefined();
+    });
     it('upgrades the unedited saved Trader formula through the standalone builder load path', async () => {
         // ============================================================================
         // ARRANGE

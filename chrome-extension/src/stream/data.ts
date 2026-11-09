@@ -40,6 +40,7 @@ interface StreamRenderLayout {
     roles?: string[]
     readonly?: boolean
     resizeMode?: LayoutResizeMode
+    clonedFrom?: string
     builtinDataSources?: ('commonVariables' | 'layoutCatalog' | 'layoutChooser')[]
 }
 

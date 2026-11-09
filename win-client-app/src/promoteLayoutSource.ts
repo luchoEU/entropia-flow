@@ -1,7 +1,7 @@
 import { developmentCheckout, developmentClient, developmentNode } from './buildMode';
 import targets from './builtinSourceTargets.json';
 
-type Layout = { name: string; readonly?: boolean };
+type Layout = { name: string; readonly?: boolean; clonedFrom?: string };
 type Api = { layouts: Record<string, Layout>; exportLayout(id: string): Promise<string>; };
 
 function commandArgument(value: string, windows: boolean): string {
@@ -23,6 +23,15 @@ export function mountPromoteLayoutSource(root: HTMLElement, api: Api): void {
     const cloneButton = toolbar?.querySelector<HTMLElement>('[data-stream-action="layout-clone"]');
     const id = cloneButton?.dataset.actionName;
     const layout = id ? api.layouts[id] : undefined;
+    root.querySelectorAll('[data-cloned-from]').forEach(element => element.remove());
+    const information = root.querySelector<HTMLDListElement>('.definition-section dl');
+    if (information && layout?.clonedFrom) {
+        const label = root.ownerDocument.createElement('dt'); label.dataset.clonedFrom = ''; label.textContent = 'Cloned from';
+        const value = root.ownerDocument.createElement('dd'); value.dataset.clonedFrom = '';
+        const origin = api.layouts[layout.clonedFrom];
+        value.textContent = origin ? `${origin.name} (${layout.clonedFrom})` : layout.clonedFrom;
+        information.append(label, value);
+    }
     const existing = toolbar?.querySelector<HTMLButtonElement>('[data-promote-source]');
     if (existing && (existing.dataset.layout !== id || !layout || layout.readonly)) existing.remove();
     else if (existing) return;
@@ -41,6 +50,9 @@ async function chooseAndPromote(doc: Document, id: string, name: string, api: Ap
         try { await Neutralino.filesystem.getStats(sourcePath(target)); available.push(target); } catch { /* Missing targets cannot be selected. */ }
     }
     if (!available.length) throw new Error('No supported built-in source files are available in this checkout.');
+    const rootTarget = api.layouts[id]?.clonedFrom;
+    let chosen = rootTarget && available.some(target => target.id === rootTarget) ? rootTarget : '';
+    if (!chosen) {
     const dialog = doc.createElement('dialog');
     const form = doc.createElement('form'); form.method = 'dialog';
     const label = doc.createElement('label'); label.textContent = 'Built-in layout to replace: ';
@@ -50,8 +62,9 @@ async function chooseAndPromote(doc: Document, id: string, name: string, api: Ap
     const next = doc.createElement('button'); next.type = 'submit'; next.value = 'next'; next.textContent = 'Review';
     const note = doc.createElement('p'); note.textContent = 'Only built-ins with a supported source format are listed. Editable built-ins such as the Layout Chooser cannot be replaced here.';
     form.append(label, note, cancel, next); dialog.append(form); doc.body.append(dialog);
-    const chosen = await new Promise<string>(resolve => { dialog.addEventListener('close', () => resolve(dialog.returnValue === 'next' ? select.value : ''), { once: true }); dialog.showModal(); });
+    chosen = await new Promise<string>(resolve => { dialog.addEventListener('close', () => resolve(dialog.returnValue === 'next' ? select.value : ''), { once: true }); dialog.showModal(); });
     dialog.remove();
+    }
     if (!chosen) return;
     const target = available.find(item => item.id === chosen)!;
     const source = sourcePath(target);
