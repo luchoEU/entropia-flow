@@ -49,7 +49,7 @@ try {
     run(webpack, ['--config', 'webpack.stream.dev.js'], extension);
     run(webpack, ['--config', 'webpack.standalone.js'], extension);
     fs.cpSync(path.join(extension, 'dist.win', 'stream'), path.join(client, 'resources', 'stream', 'stream'), { recursive: true, force: true });
-    run('npm', ['run', 'build'], client);
+    run('npm', ['run', 'build'], client, { ...process.env, ENTROPIA_DEVELOPMENT_BUILD: '1' });
     fs.cpSync(path.join(client, 'resources'), path.join(output, 'resources'), { recursive: true, force: true });
     fs.cpSync(path.join(extension, 'dist.win'), path.join(output, 'resources', 'stream'), { recursive: true, force: true });
     fs.copyFileSync(path.join(client, 'script', 'mac-editor-launch.js'), path.join(output, 'mac-editor-launch.js'));

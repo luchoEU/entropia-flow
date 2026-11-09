@@ -1,3 +1,5 @@
+import { clientDataPaths } from './clientDataPaths';
+
 /** Neutralino storage keys must match /^[a-zA-Z-_0-9]{1,50}$/. */
 const categories: Record<string, string> = { editing: 'e', voice: 'v', activity: 'a', update: 'u' };
 const categoryNames: Record<string, string> = { e: 'editing', v: 'voice', a: 'activity', u: 'update' };
@@ -21,8 +23,7 @@ function sanitize(value: unknown, secret = ''): string {
 }
 async function diagnosticDirectory(): Promise<string | undefined> {
     if (typeof NL_OS === 'undefined') return undefined;
-    if (NL_OS === 'Darwin') return `${NL_PATH.replace(/\/+$/, '')}/diagnostics`;
-    if (NL_OS === 'Windows') return `${(await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '')}/Entropia Flow/diagnostics`;
+    if (NL_OS === 'Darwin' || NL_OS === 'Windows') return (await clientDataPaths()).diagnostics;
     return undefined;
 }
 async function diagnosticKeys(base: string): Promise<string[]> {

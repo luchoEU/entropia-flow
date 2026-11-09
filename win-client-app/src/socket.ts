@@ -18,6 +18,7 @@ import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { createDesignGenerator } from './standaloneDesignGemini';
 import { createLayoutGenerator, answerLayoutQuestion } from './standaloneLayoutGemini';
+import { clientDataPaths } from './clientDataPaths';
 import { StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
@@ -503,12 +504,9 @@ async function connectWebSocket() {
 async function sendDesktopPaths(): Promise<void> {
     if (operatingMode !== 'extension') return;
     try {
-        let root: string;
-        if (NL_OS === 'Darwin') root = NL_PATH.replace(/\/+$/, '');
-        else if (NL_OS === 'Windows') root = `${(await Neutralino.os.getPath('documents')).replace(/[\\/]+$/, '')}\\Entropia Flow`;
-        else { sendMessageToRelay('desktop-paths', null); return; }
-        const sep = NL_OS === 'Windows' ? '\\' : '/';
-        sendMessageToRelay('desktop-paths', { storage: `${root}${sep}storage`, diagnostics: `${root}${sep}diagnostics` });
+        if (NL_OS !== 'Darwin' && NL_OS !== 'Windows') { sendMessageToRelay('desktop-paths', null); return; }
+        const paths = await clientDataPaths();
+        sendMessageToRelay('desktop-paths', { storage: paths.storage, diagnostics: paths.diagnostics });
     } catch { sendMessageToRelay('desktop-paths', null); }
 }
 

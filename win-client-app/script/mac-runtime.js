@@ -79,7 +79,7 @@ function migrateAppStorage(home, output, isRunning = legacyClientRunning) {
         if (exists(source)) { fs.cpSync(source, stagedStorage, { recursive: true }); verifyStorageCopy(source, stagedStorage); }
         else fs.mkdirSync(stagedStorage);
         const oldDiagnostics = path.join(oldRoot, 'diagnostics');
-        if (exists(oldDiagnostics)) { fs.cpSync(oldDiagnostics, stagedDiagnostics, { recursive: true }); verifyStorageCopy(oldDiagnostics, stagedDiagnostics); }
+        if (source === path.join(oldRoot, 'storage') && exists(oldDiagnostics)) { fs.cpSync(oldDiagnostics, stagedDiagnostics, { recursive: true }); verifyStorageCopy(oldDiagnostics, stagedDiagnostics); }
         else fs.mkdirSync(stagedDiagnostics);
         for (const entry of fs.readdirSync(stagedStorage, { withFileTypes: true })) {
             if (!entry.isFile() || !/^ld_[a-f0-9]{20}_[evau]_[a-f0-9]{20}\.neustorage$/.test(entry.name)) continue;

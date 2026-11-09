@@ -1,3 +1,5 @@
+import { clientDataPaths } from './clientDataPaths';
+
 type SharedStorageFiles = {
     readFile(path: string): Promise<string>;
     writeFile(path: string, data: string): Promise<unknown>;
@@ -37,9 +39,9 @@ export function createWindowsSharedStorage(directory: () => Promise<string>, fs:
 }
 
 export function installWindowsSharedStorage(): void {
-    if (NL_OS !== 'Windows') return;
+    if (NL_OS !== 'Windows' && NL_OS !== 'Darwin') return;
     let cached: Promise<string> | undefined;
-    const directory = () => cached ??= Neutralino.os.getPath('documents').then(path => `${path.replace(/[\\/]+$/, '')}/Entropia Flow/storage`);
+    const directory = () => cached ??= clientDataPaths().then(paths => paths.storage);
     Object.assign(Neutralino.storage, createWindowsSharedStorage(directory, Neutralino.filesystem));
 }
 

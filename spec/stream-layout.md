@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 8.0.0 | **Last modified:** 2026-11-08
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 8.1.0 | **Last modified:** 2026-11-09
 
 ## Purpose
 
@@ -116,6 +116,14 @@ In the client Definition, every editable layout offers an action to assign the s
 ★ indicates a favorite; ☆ indicates a layout that is not a favorite. Built-in layouts show their actual names without the `Entropia Flow` prefix and identify **Entropia Flow** as author. User-created, cloned, and imported layouts retain their own names and authors; missing authors do not prevent selection. Preserve favorite state and its per-role behavior, layout identifiers, selection, search, and ordering behavior in both operating modes. Existing built-ins receive the corrected presentation without resetting user data or favorites. Clients and extensions that lack the author metadata continue to show and select layouts safely.
 
 The Definition provides **Clone** and **Export** for both editable and built-in layouts, and **Move to trash** for editable layouts. Built-in layouts cannot be edited or moved to trash. When an editable layout is moved to trash, close its initiating Definition after deletion is confirmed and switch any overlays displaying it to the layout chooser. Other overlays retain their current layouts. Report failures and retain the original view and selection when trashing does not succeed. Provide accessible labels, keyboard access, focus, and clear error feedback for these controls.
+
+### Promote a clone to built-in source
+
+- Distinguish a development client from a release client using an explicit build or launch configuration. A version string, inspector setting, or user-editable preference alone does not grant development capabilities. Release clients neither offer nor execute source promotion.
+- In a development client connected to a writable project checkout, offer **Replace built-in source** in the Definition of an editable clone. Select the built-in target explicitly when the source cannot be identified unambiguously; existing clones without source metadata remain eligible. List only built-in targets whose source representation can be updated safely, and explain when a target or checkout is unavailable.
+- Show the clone, target, and source file before the user confirms the replacement. Replace the target's project source definition with the clone's layout content while preserving the built-in identifier, name, author, and built-in protections. Preserve required built-in dependencies and exclude clone-specific conversation, edit history, overlay state, and personal metadata. Retain the clone and saved client data. The source change is reviewable through normal project version control; it is not a commit or release.
+- Support the project's built-in source formats without overwriting unrelated source code or concurrent changes. Validate the result before publishing it, write atomically, and report failures without claiming success. If a source format or field cannot be represented safely, leave the source untouched and explain the limitation. A successful action identifies the changed file and explains that rebuilding is needed to use the new built-in definition.
+- Verify development and release gating, target selection for existing clones, each supported source format, identity and dependency preservation, validation and write failures, concurrent source changes, and preservation of unrelated code and saved client data.
 
 The Definition’s **Overlay** button focuses an already-open overlay displaying that layout, or opens an overlay for it if none exists. If several overlays display it, prefer the Definition’s associated overlay; otherwise focus the most recently active matching overlay. Report failures without claiming that an overlay opened or received focus.
 

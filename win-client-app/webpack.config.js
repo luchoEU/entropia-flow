@@ -1,6 +1,12 @@
 const path = require('path');
+const webpack = require('webpack');
 
 module.exports = {
+  plugins: [new webpack.DefinePlugin({
+    __ENTROPIA_DEVELOPMENT__: JSON.stringify(process.env.ENTROPIA_DEVELOPMENT_BUILD === '1'),
+    __ENTROPIA_CHECKOUT__: JSON.stringify(process.env.ENTROPIA_DEVELOPMENT_BUILD === '1' ? path.resolve(__dirname, '..') : ''),
+    __ENTROPIA_NODE__: JSON.stringify(process.env.ENTROPIA_DEVELOPMENT_BUILD === '1' ? process.execPath : ''),
+  })],
   entry: {
     app: ['./src/windowsSharedStorage.ts', './src/app.ts'],
     settings: ['./src/windowsSharedStorage.ts', './src/settings.ts'],

@@ -15,7 +15,7 @@ try {
     const dependencies = spawnSync('cmd.exe', ['/d', '/s', '/c', 'npm install --no-audit --no-fund'], { cwd: extension, stdio: 'inherit', windowsHide: true, env: { ...process.env, PUPPETEER_SKIP_DOWNLOAD: 'true' } });
     if (dependencies.error) throw dependencies.error;
     if (dependencies.status !== 0) throw new Error('Extension dependency installation failed');
-    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', 'npm install && npm run pack'], { cwd: client, stdio: 'inherit', windowsHide: true });
+    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', 'npm install && npm run pack'], { cwd: client, stdio: 'inherit', windowsHide: true, env: { ...process.env, ENTROPIA_DEVELOPMENT_BUILD: '0' } });
     if (result.error) throw result.error;
     process.exitCode = result.status === 0 ? 0 : 1;
 } catch (error) { console.error(error.message); process.exitCode = 1; }

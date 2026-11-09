@@ -1,4 +1,5 @@
 import { RELAY_NAME, RELAY_PATH } from './const';
+import { clientDataPaths } from './clientDataPaths';
 
 interface RelayPlatform {
     relayPath(): string;
@@ -20,7 +21,7 @@ const nativeProcess: ProcessAPI = {
 
 class WindowsRelayPlatform implements RelayPlatform {
     private starting?: Promise<void>;
-    constructor(private readonly process: ProcessAPI = nativeProcess, private readonly getRoot: () => string = () => NL_PATH) {}
+    constructor(private readonly process: ProcessAPI = nativeProcess, private readonly getRoot: () => string = () => NL_PATH, private readonly diagnostics?: () => Promise<string>) {}
     private root(): string {
         let root = this.getRoot().replace(/\//g, '\\').replace(/\\+$/, '');
         if (/^[A-Za-z]:$/.test(root)) root += '\\';
@@ -41,7 +42,8 @@ class WindowsRelayPlatform implements RelayPlatform {
         if (/^"?EntropiaFlowClient-relay\.exe"?[,\s]/im.test(check.stdOut)) return;
         const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
         const root = this.root();
-        const command = `powershell -NoProfile -WindowStyle Hidden -Command "$ErrorActionPreference='Stop'; $relay=Start-Process -FilePath ${quote(this.relayPath())} -WorkingDirectory ${quote(root)} -ArgumentList '--port', '${port}' -WindowStyle Hidden -PassThru; Start-Sleep -Milliseconds 300; $relay.Refresh(); if ($relay.HasExited) { exit 1 }"`;
+        const diagnostic = this.diagnostics ? `$env:ENTROPIA_FLOW_DIAGNOSTICS_DIR=${quote(await this.diagnostics())}; ` : '';
+        const command = `powershell -NoProfile -WindowStyle Hidden -Command "$ErrorActionPreference='Stop'; ${diagnostic}$relay=Start-Process -FilePath ${quote(this.relayPath())} -WorkingDirectory ${quote(root)} -ArgumentList '--port', '${port}' -WindowStyle Hidden -PassThru; Start-Sleep -Milliseconds 300; $relay.Refresh(); if ($relay.HasExited) { exit 1 }"`;
         try {
             const result = await this.process.exec(command);
             if (result.exitCode !== 0) throw new Error('launch failed');
@@ -86,12 +88,12 @@ async function closeEditorWindow(os: string, pid: number, cleanup: () => Promise
 
 class MacRelayPlatform implements RelayPlatform {
     private processId?: number;
-    constructor(private readonly root: string, private readonly process: ProcessAPI = nativeProcess) {}
+    constructor(private readonly root: string, private readonly process: ProcessAPI = nativeProcess, private readonly diagnostics: () => Promise<string> = async () => `${root.replace(/\/+$/, '')}/diagnostics`) {}
     relayPath(): string { return `${this.root.replace(/\/+$/, '')}/relay/${RELAY_NAME}`; }
     async start(port: number): Promise<void> {
         if (this.processId !== undefined) return;
         const config = `${this.root.replace(/\/+$/, '')}/state`;
-        this.processId = (await this.process.spawn(`env ENTROPIA_FLOW_CONFIG_DIR=${quoteShell(config)} ENTROPIA_FLOW_DIAGNOSTICS_DIR=${quoteShell(`${this.root.replace(/\/+$/, '')}/diagnostics`)} ENTROPIA_FLOW_LOOPBACK=1 ${quoteShell(this.relayPath())} --port ${port}`)).id;
+        this.processId = (await this.process.spawn(`env ENTROPIA_FLOW_CONFIG_DIR=${quoteShell(config)} ENTROPIA_FLOW_DIAGNOSTICS_DIR=${quoteShell(await this.diagnostics())} ENTROPIA_FLOW_LOOPBACK=1 ${quoteShell(this.relayPath())} --port ${port}`)).id;
     }
     async stop(): Promise<void> {
         const id = this.processId;
@@ -101,7 +103,7 @@ class MacRelayPlatform implements RelayPlatform {
 }
 
 const platform: RelayPlatform = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin'
-    ? new MacRelayPlatform(NL_PATH) : new WindowsRelayPlatform();
+    ? new MacRelayPlatform(NL_PATH, nativeProcess, async () => (await clientDataPaths()).diagnostics) : new WindowsRelayPlatform(nativeProcess, () => NL_PATH, async () => (await clientDataPaths()).diagnostics);
 
 function accountWorkerCommand(selected: RelayPlatform = platform): string {
     return `${typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? quoteShell(selected.relayPath()) : `"${selected.relayPath()}"`} --account-worker`;

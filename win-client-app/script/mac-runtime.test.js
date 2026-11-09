@@ -162,6 +162,26 @@ describe('Documents storage migration', () => {
 });
 
 describe('app directory storage migration', () => {
+    it('does not import unrelated release diagnostics into a new development client', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac app isolation '));
+        const output = runtimePath(root), old = path.join(root, 'Documents', 'Entropia Flow', 'diagnostics');
+        fs.mkdirSync(old, { recursive: true }); fs.writeFileSync(path.join(old, 'report.json'), 'release');
+        const { migrateAppStorage } = require('./mac-runtime');
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            migrateAppStorage(root, output, () => false);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(fs.readdirSync(path.join(output, 'diagnostics'))).toEqual([]);
+            expect(fs.readFileSync(path.join(old, 'report.json'), 'utf8')).toBe('release');
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
     it('copies Documents data beside the app and keeps the originals', () => {
         // ============================================================================
         // ARRANGE

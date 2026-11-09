@@ -8,13 +8,16 @@ import { StandaloneStorage } from './standaloneStorage';
 import { resetStandaloneDefinitions } from './resetStandaloneDefinitions';
 import { diagnosticStore } from './layoutDebug';
 import { prepareWindowsStorage } from './windowsStorageMigration';
+import { developmentClient } from './buildMode';
+import { clientDataPaths, prepareClientDataPaths } from './clientDataPaths';
 
 Neutralino.init();
 if (NL_OS === 'Darwin') Neutralino.events.on('ready', () => {
     void Neutralino.window.hide().catch(error => console.error('Could not hide the background window', error));
 });
 async function start(): Promise<void> {
-    if (NL_OS === 'Windows') await prepareWindowsStorage(NL_PATH, await Neutralino.os.getPath('documents'), Number(NL_PID), await Neutralino.os.getPath('temp'), (path, data) => Neutralino.filesystem.writeFile(path, data), path => Neutralino.filesystem.remove(path), command => Neutralino.os.execCommand(command));
+    if (NL_OS === 'Windows' && !developmentClient) await prepareWindowsStorage(NL_PATH, await Neutralino.os.getPath('documents'), Number(NL_PID), await Neutralino.os.getPath('temp'), (path, data) => Neutralino.filesystem.writeFile(path, data), path => Neutralino.filesystem.remove(path), command => Neutralino.os.execCommand(command));
+    else await prepareClientDataPaths(await clientDataPaths(), Neutralino.filesystem);
     const native = {
         getData: (key: string) => Neutralino.storage.getData(key),
         setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string),

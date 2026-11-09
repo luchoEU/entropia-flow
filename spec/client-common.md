@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.7.0 | **Last modified:** 2026-11-09
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.8.0 | **Last modified:** 2026-11-09
 
 ## Scope
 
@@ -16,8 +16,9 @@ This specification defines behavior common to both desktop clients. The [Windows
 
 ## Storage and diagnostics locations
 
-- On macOS, keep shared `storage` and `diagnostics` directories alongside the main app, in the directory containing the app. On Windows, keep them under the user’s Documents folder in `Entropia Flow/storage` and `Entropia Flow/diagnostics`. All client windows and the relay use the same platform-specific locations, independent of their working directories. Preserve existing data when changing locations, report conflicts and access failures, and do not overwrite user data.
-- Verify storage and each diagnostic producer use the correct location on both platforms, including paths with spaces, migration, conflicts, and access failures.
+- Select shared storage and diagnostics locations using the same explicit development flag that gates development-only layout source promotion. In a development client, use `storage` and `diagnostics` alongside the main app, in the directory containing the app. In a release client, use `Entropia Flow/storage` and `Entropia Flow/diagnostics` under the user's Documents folder. Apply this rule on macOS and Windows; operating-system APIs resolve the appropriate paths without determining the mode.
+- All client windows and the relay use the same locations for their client instance, independent of their working directories. Development and release clients use separate data. Preserve existing data when changing locations, report conflicts and access failures, and do not overwrite user data or silently copy release data into a development store or vice versa.
+- Verify storage and each diagnostic producer use the correct location for both modes on both platforms, including paths with spaces, migration, conflicts, and access failures.
 - On Windows, prepare storage safely before client storage access. A startup failure identifies the actual failure category and provides an appropriate recovery action; preserve existing storage and diagnostics and do not discard or overwrite conflicting data. Do not present a generic instruction to close other windows when another condition caused the failure.
 - If Windows storage and its destination both exist, back up both before migration. Keep destination files when names conflict and copy files found only in the old storage. Stop safely if a backup or migration fails.
 - Windows client windows read and write the shared storage directory directly, without requiring a filesystem junction. Support shared folders that cannot create junctions and preserve the existing storage API behavior across windows.

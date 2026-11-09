@@ -41,7 +41,7 @@ describe('layout diagnostics', () => {
         } finally { (globalThis as any).Neutralino = original; }
     });
 
-    it('stores Mac diagnostics separately and clears the requested conversation', async () => {
+    it('stores release Mac diagnostics in Documents and clears the requested conversation', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -70,7 +70,7 @@ describe('layout diagnostics', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(paths[0]).toContain('/App Folder/diagnostics/');
+            expect(paths[0]).toContain('/Users/test/Documents/Entropia Flow/diagnostics/');
             expect(saved[0].value.error).toBe('[redacted]');
             expect(backup).toContain('[redacted]');
             await expect(diagnosticStore.get('../outside')).rejects.toThrow('Invalid diagnostic name');

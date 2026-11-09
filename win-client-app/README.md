@@ -2,7 +2,7 @@
 
 This is a Windows client to enable more features for the extension. It is optional to have it installed.
 
-Client storage and diagnostics are stored in `Documents/Entropia Flow/storage` and `Documents/Entropia Flow/diagnostics` on Windows. On first startup the client backs up existing storage and migrates it. If the destination already exists, its files take precedence and files found only in the old storage are copied. Close other client windows if migration requests it.
+Release clients store data and diagnostics in `Documents/Entropia Flow/storage` and `Documents/Entropia Flow/diagnostics`. Development clients use `storage` and `diagnostics` beside the main development app. The build fixes the mode; the Windows build server always creates a release client. On Windows, first release startup backs up existing storage and migrates it. If the destination already exists, its files take precedence and files found only in the old storage are copied. Close other client windows if migration requests it.
 
 ## Quick Setup (Windows VM)
 
@@ -53,6 +53,8 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 Install Go 1.24.5 or newer, Xcode command-line tools, Node.js, the Neutralino CLI, and this project's npm dependencies. Then run `npm run mac-dev` from `win-client-app`; `npm run mac-dev -- --build-only` builds without launching. Set `ENTROPIA_GO` to a Go executable when it is not on `PATH`.
 
 The command builds the shared client and Go relay, compiles the macOS account window, and launches a separate development app. Its runtime resources and relay state live under `~/Library/Application Support/Entropia Flow Mac Dev`; client storage and readable diagnostics live in `storage` and `diagnostics` beside the app in that runtime directory. The first launch migrates existing storage without overwriting destination data and retains a backup. The client defaults to standalone mode and does not run the Windows updater. On first use it copies existing storage and relay state from `win-client-app/.mac-dev` without deleting the originals; exit the old client first. If destination data already exists, migration stops instead of overwriting it. Select a readable game log in Settings, including a shared VM log if available; a protected location may require permission. OCR needs a local Tesseract installation and screen capture may require macOS permission. Actual account sign-in and overlay behavior with a game must be verified on the Mac.
+
+In a development client's editable layout Definition, **Replace built-in source** selects a supported built-in and shows its project file before replacement. The action changes the source checkout without committing or changing saved layouts; rebuild to use the updated definition. Built-ins whose source representation cannot be updated safely are not offered.
 
 The Mac client runs its control host in the background and opens the layout chooser or restores previously open overlays. Settings, management, overlay, overview, and conversation windows expose client commands under the **Entropia Flow** menu. The status-bar menu remains available when no overlays are open. **Exit** closes the whole Mac client; closing an individual window closes only that window. The development launcher loads the native menu integration into each app and disables commands when the main client is unavailable.
 

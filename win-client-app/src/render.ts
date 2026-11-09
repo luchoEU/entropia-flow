@@ -34,6 +34,7 @@ import { requestOverlayGeometry, requestOverlayInstance, requestRoleSwitch, requ
 import { SkillScannerUi } from './skillScannerUi';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
+import { mountPromoteLayoutSource } from './promoteLayoutSource';
 
 /// Menu ///
 
@@ -994,6 +995,8 @@ async function renderNow(s: RenderRequest) {
         if (container && !container.querySelector('.background-grid')) mountBackgroundsLayout(container, _lastData.layouts, loadBackground);
     }
     if (size && !s.minimized) {
+        const definition = document.querySelector<HTMLElement>('.definition');
+        if (definition) mountPromoteLayoutSource(definition, { layouts: _lastData.layouts, exportLayout: async id => (await managementStorage()).exportLayout(id) });
         const root = document.querySelector<HTMLElement>('[data-layout-conversation]');
         if (root) { conversationController.mount(root, typeof instanceData?.conversationTarget === 'string' ? instanceData.conversationTarget : ''); initializingConversation = false; }
         else if ((!initializingConversation && !conversationOpenHandshake) || _layoutId !== initialConversationLayoutId) conversationController.dispose();
