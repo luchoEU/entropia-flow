@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.16.0 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.17.0 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -43,7 +43,7 @@
 - Show “Connecting to relay...” while connecting to the relay.
 - For every row on pages 1 through 7, read its name and points and select it. If the right-hand extraction button is disabled, record an empty maximum. If enabled, open the panel and locate the upper arrow of the current leftmost digit, including when the number of digits changes. Click it at most ten times, waiting for and reading the value after each click. An unchanged value confirms the maximum; stop clicking. Stop with a diagnostic if the button, arrow, response, or maximum is unclear. Wait for the interface to respond before reading or advancing.
 - After selecting a row, verify its name in the detail area before opening extraction. If selection remains unchanged, recheck the game and target, then retry the row click once. Stop with a clear error if selection still does not match. Ask the user to move any overlay covering the click target.
-- After clicking extraction, move the pointer to a verified neutral point so the button tooltip does not obscure the scan. Check every 200 ms for the matching panel for up to 5 seconds. If it does not appear, recheck the selected skill, button state, game and target, then retry the click once and wait again. Stop with a diagnostic if it still does not appear or a check fails. Keep cancellation and safety checks active.
+- Before each extraction click, wait for the selected skill and enabled button to be stable and verify the game and target. Move the pointer to a verified neutral point afterward so the tooltip does not obscure the scan. Wait for the matching panel, allowing OCR to finish independently of the game-response timeout. If it does not appear, recheck and retry once. Stop with a diagnostic if it still does not appear or a check fails. Keep cancellation and safety checks active.
 - After scanning visible rows, scroll until those rows are out of view or the scrollbar reaches the bottom. Track partially visible and overlapping rows so none are skipped or recorded twice. Advance using the game's pagination and stop after page 7.
 - Never activate the extraction confirmation button. Stop input immediately on user request, a changed or obstructed game window, invalid calibration, unexpected screen state, or a failed read that cannot be resolved safely. Report the reason and retain completed results.
 - If the pointer moves, pause input and offer Continue. Keep completed results and resume from the interrupted row after verifying the game window, current page, and click targets. If verification fails, stop with a clear error. Stop remains available while paused.
@@ -56,7 +56,7 @@
 - Save the captured game-window image, an annotated detection image on successful detection, OCR text and coordinates, detected header candidates, and the detection outcome and rejection reasons locally in the platform-specific diagnostics directory defined by the [common desktop client specification](client-common.md#storage-and-diagnostics-locations). Generate the annotated image from the same detected regions used to validate the scan controls. Replace the previous diagnostic on the next diagnostic attempt.
 - Record detection OCR timings for image resizing, PNG encoding, model loading, and text recognition, including fallback. Distinguish unavailable timings from zero.
 - Package the RapidOCR and Tesseract runtimes, dependencies, and models needed by the skill scanner for offline use. Report missing or failed runtime components clearly; do not download them during a scan.
-- Save a separate diagnostic for every scan with its outcome, failing stage, page, row, click position, receiving and foreground windows around each selection attempt, and relevant image, OCR candidates, and errors when known. Capture the game window after selecting a row and after clicking the extraction button; on failure, save the latest pair to show whether selection and panel changed. Replace the previous scan diagnostic without overwriting calibration diagnostics.
+- Save a separate diagnostic for every scan with its outcome, failing stage, page, row, click position, receiving and foreground windows around each selection and extraction attempt, and relevant image, OCR candidates, and errors when known. On failure, save the game-window image after selection and after each extraction attempt. Replace the previous scan diagnostic without overwriting calibration diagnostics.
 - Show the saved location or an actionable save error in the Skill Scanner. Keep diagnostics local. A diagnostic save failure does not change scan safety or discard completed results.
 
 ## Results
@@ -77,7 +77,7 @@
 - Test scrollbar detection against the saved capture, including scrollbar-like game background outside the skill window and ambiguous tracks.
 - Test coordinate OCR with the packaged RapidOCR and Tesseract runtimes, and reject malformed output with an actionable error.
 - Test game-window identification and actionable calibration errors, including unrelated windows and a changing game window, and test window identity, visibility, bounds, and target obstruction checks before scan input without a focus prompt.
-- Test diagnostics for detection and scanning, including captured images, OCR candidates and errors, separate replacement, and save failures. Test unnamed-row skipping without points OCR and preserve its position on later pages. Test annotated region geometry and labels, OCR coordinates, and candidate explanations.
+- Test extraction-button readiness, delayed OCR, retry, and per-attempt click and image diagnostics. Test detection and scan diagnostics, including captured images, OCR candidates and errors, separate replacement, and save failures. Test unnamed-row skipping without points OCR and preserve its position on later pages. Test annotated region geometry and labels, OCR coordinates, and candidate explanations.
 - Test that Skill Scanner controls are directly visible without an expandable heading or introductory instructions, while active calibration prompts remain available.
 - Test that calibration feedback and Scanner redraws preserve the panel's scroll position without blocking later user scrolling.
 - Test independent selection and operation of both layouts and ensure the general Scanner retains its OCR behavior.

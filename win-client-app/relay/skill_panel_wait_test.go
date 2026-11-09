@@ -32,6 +32,47 @@ func TestSkillPanelWaitsForMatchingTitle(t *testing.T) {
 	}
 }
 
+func TestSkillPanelAllowsSlowOCRToFinish(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	read := func(ctx context.Context) (string, error) {
+		if err := skillWait(ctx, 30*time.Millisecond); err != nil {
+			return "", err
+		}
+		return "Select the amount of Aim skill", nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := waitSkillPanel(context.Background(), "Aim", 5*time.Millisecond, time.Millisecond, read)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatalf("slow OCR should finish: %v", err)
+	}
+}
+
+func TestExtractionReadinessRequiresStableSelectionAndButton(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	checks := 0
+	read := func() (string, bool, error) { checks++; return "Aim", true, nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := waitSkillExtractionReady(context.Background(), "Aim", time.Millisecond, read)
+	bad := waitSkillExtractionReady(context.Background(), "Aim", time.Millisecond, func() (string, bool, error) { return "Alertness", true, nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || checks != 2 || bad == nil {
+		t.Fatalf("err=%v checks=%d wrong=%v", err, checks, bad)
+	}
+}
+
 func TestSkillPanelWaitTimeoutAndCancellation(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

@@ -426,6 +426,7 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 		report.processed = nil
 		report.afterRow = nil
 		report.afterExtract = nil
+		report.afterExtractions = nil
 		report.OCR = ""
 	}
 	diagnostic := persistSkillScanDiagnostic

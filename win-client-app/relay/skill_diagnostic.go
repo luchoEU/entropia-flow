@@ -213,20 +213,22 @@ type skillSelectionAttempt struct {
 }
 
 type skillScanDiagnostic struct {
-	Outcome           string                  `json:"outcome"`
-	Stage             string                  `json:"stage,omitempty"`
-	Page              int                     `json:"page,omitempty"`
-	Row               int                     `json:"row,omitempty"`
-	Region            skillRect               `json:"region,omitempty"`
-	OCR               string                  `json:"ocr,omitempty"`
-	ClickPosition     *skillPoint             `json:"clickPosition,omitempty"`
-	ReceivingWindow   uintptr                 `json:"receivingWindow,omitempty"`
-	SelectionAttempts []skillSelectionAttempt `json:"selectionAttempts,omitempty"`
-	CaptureErrors     map[string]string       `json:"captureErrors,omitempty"`
-	image             image.Image
-	processed         image.Image
-	afterRow          image.Image
-	afterExtract      image.Image
+	Outcome            string                  `json:"outcome"`
+	Stage              string                  `json:"stage,omitempty"`
+	Page               int                     `json:"page,omitempty"`
+	Row                int                     `json:"row,omitempty"`
+	Region             skillRect               `json:"region,omitempty"`
+	OCR                string                  `json:"ocr,omitempty"`
+	ClickPosition      *skillPoint             `json:"clickPosition,omitempty"`
+	ReceivingWindow    uintptr                 `json:"receivingWindow,omitempty"`
+	SelectionAttempts  []skillSelectionAttempt `json:"selectionAttempts,omitempty"`
+	ExtractionAttempts []skillSelectionAttempt `json:"extractionAttempts,omitempty"`
+	CaptureErrors      map[string]string       `json:"captureErrors,omitempty"`
+	image              image.Image
+	processed          image.Image
+	afterRow           image.Image
+	afterExtract       image.Image
+	afterExtractions   []image.Image
 }
 
 func saveSkillScanDiagnostic(documents string, img, processed image.Image, report skillScanDiagnostic) (string, error) {
@@ -236,10 +238,21 @@ func saveSkillScanDiagnostic(documents string, img, processed image.Image, repor
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	for _, item := range []struct {
+	items := []struct {
 		name string
 		img  image.Image
-	}{{"read.png", img}, {"ocr-input.png", processed}, {"after-row.png", report.afterRow}, {"after-extract.png", report.afterExtract}} {
+	}{{"read.png", img}, {"ocr-input.png", processed}, {"after-row.png", report.afterRow}, {"after-extract.png", report.afterExtract}}
+	for i := 0; i < 2; i++ {
+		var capture image.Image
+		if i < len(report.afterExtractions) {
+			capture = report.afterExtractions[i]
+		}
+		items = append(items, struct {
+			name string
+			img  image.Image
+		}{fmt.Sprintf("after-extract-%d.png", i+1), capture})
+	}
+	for _, item := range items {
 		path := filepath.Join(dir, item.name)
 		if item.img == nil {
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

@@ -226,3 +226,43 @@ func TestScanDiagnosticSavesClickCapturesAndClearsOldImages(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestScanDiagnosticPreservesBothExtractionAttempts(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := t.TempDir()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	report := skillScanDiagnostic{Outcome: "panel unchanged", ExtractionAttempts: []skillSelectionAttempt{{Position: skillPoint{10, 20}, ReceivingWindow: 42}, {Position: skillPoint{10, 20}, ReceivingWindow: 43}}, afterExtractions: []image.Image{img, img}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	dir, err := saveSkillScanDiagnostic(documents, nil, nil, report)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"after-extract-1.png", "after-extract-2.png"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual skillScanDiagnostic
+	if err := json.Unmarshal(data, &actual); err != nil || len(actual.ExtractionAttempts) != 2 || actual.ExtractionAttempts[1].ReceivingWindow != 43 {
+		t.Fatalf("actual=%+v err=%v", actual, err)
+	}
+	if _, err := saveSkillScanDiagnostic(documents, nil, nil, skillScanDiagnostic{Outcome: "next scan"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"after-extract-1.png", "after-extract-2.png"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("stale capture %s: %v", name, err)
+		}
+	}
+}

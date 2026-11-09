@@ -118,13 +118,19 @@ func (s *skillVision) captureClickDiagnostic(ctx context.Context, stage string) 
 		if s.diagnostic.CaptureErrors == nil {
 			s.diagnostic.CaptureErrors = make(map[string]string)
 		}
-		s.diagnostic.CaptureErrors[stage] = err.Error()
+		key := stage
+		if stage == "after-extract" {
+			key = fmt.Sprintf("after-extract-%d", len(s.diagnostic.ExtractionAttempts))
+			s.diagnostic.afterExtractions = append(s.diagnostic.afterExtractions, nil)
+		}
+		s.diagnostic.CaptureErrors[key] = err.Error()
 		return
 	}
 	if stage == "after-row" {
 		s.diagnostic.afterRow = img
 	} else {
 		s.diagnostic.afterExtract = img
+		s.diagnostic.afterExtractions = append(s.diagnostic.afterExtractions, img)
 	}
 }
 
@@ -579,21 +585,17 @@ func (e *skillPanelTimeout) Error() string {
 }
 
 func waitSkillPanel(ctx context.Context, name string, timeout, interval time.Duration, read func(context.Context) (string, error)) error {
-	waitCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	remaining := timeout
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if waitCtx.Err() != nil {
+		if remaining <= 0 || interval <= 0 {
 			return &skillPanelTimeout{name: name}
 		}
-		title, err := read(waitCtx)
+		title, err := read(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
-		}
-		if waitCtx.Err() != nil {
-			return &skillPanelTimeout{name: name}
 		}
 		if err != nil {
 			return err
@@ -601,13 +603,33 @@ func waitSkillPanel(ctx context.Context, name string, timeout, interval time.Dur
 		if skillTitleMatches(title, name) {
 			return nil
 		}
-		if err := skillWait(waitCtx, interval); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+		delay := min(interval, remaining)
+		if err := skillWait(ctx, delay); err != nil {
+			return err
+		}
+		remaining -= delay
+	}
+}
+
+func waitSkillExtractionReady(ctx context.Context, expected string, interval time.Duration, read func() (string, bool, error)) error {
+	for i := 0; i < 2; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name, enabled, err := read()
+		if err != nil {
+			return err
+		}
+		if name != expected || !enabled {
+			return fmt.Errorf("selected skill or extraction button changed before click")
+		}
+		if i == 0 {
+			if err := skillWait(ctx, interval); err != nil {
+				return err
 			}
-			return &skillPanelTimeout{name: name}
 		}
 	}
+	return nil
 }
 
 func openSkillPanelWithRetry(ctx context.Context, click, wait func() error, recheck func() (bool, error)) error {
@@ -806,6 +828,7 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	skillProgress(ctx, fmt.Sprintf("Selecting %s", row.Name))
 	if s.diagnostic != nil {
 		s.diagnostic.afterRow, s.diagnostic.afterExtract, s.diagnostic.CaptureErrors = nil, nil, nil
+		s.diagnostic.afterExtractions, s.diagnostic.ExtractionAttempts = nil, nil
 		s.diagnostic.SelectionAttempts = nil
 	}
 	if s.diagnostic != nil {
@@ -934,12 +957,46 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 		return fallback, nil
 	}
 	clickPanel := func() error {
+		skillProgress(ctx, "Waiting for extraction button")
+		if err := waitSkillExtractionReady(ctx, row.Name, 200*time.Millisecond, func() (string, bool, error) {
+			selectedText, err := s.readSelectedSkill(ctx)
+			if err != nil {
+				return "", false, err
+			}
+			selected, err := resolveSkillName(selectedText)
+			if err != nil {
+				return "", false, err
+			}
+			enabled, err := checkButton()
+			return selected, enabled, err
+		}); err != nil {
+			return err
+		}
 		skillProgress(ctx, "Opening extraction panel")
 		neutral := skillPoint{X: s.cal.Input.Grid.Left + 2, Y: s.cal.Input.Grid.Top + 2}
-		if err := s.input.clickExtractAndPark(ctx, neutral); err != nil {
+		attempt := skillSelectionAttempt{Position: s.cal.Input.Extract}
+		if foreground, err := s.input.mouse.foreground(); err == nil {
+			attempt.ForegroundBefore = foreground.ID
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.ReceivingWindow = 0
+		}
+		err := s.input.clickExtractAndPark(ctx, neutral)
+		if s.diagnostic != nil {
+			attempt.ReceivingWindow = s.diagnostic.ReceivingWindow
+		}
+		if foreground, foregroundErr := s.input.mouse.foreground(); foregroundErr == nil {
+			attempt.ForegroundAfter = foreground.ID
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.ExtractionAttempts = append(s.diagnostic.ExtractionAttempts, attempt)
+		}
+		if err != nil {
+			s.captureClickDiagnostic(ctx, "after-extract")
 			return err
 		}
 		if err := skillWait(ctx, 200*time.Millisecond); err != nil {
+			s.captureClickDiagnostic(ctx, "after-extract")
 			return err
 		}
 		s.captureClickDiagnostic(ctx, "after-extract")
