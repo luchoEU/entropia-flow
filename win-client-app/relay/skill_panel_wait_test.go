@@ -95,3 +95,70 @@ func TestSelectedSkillMustMatchBeforeExtraction(t *testing.T) {
 		t.Fatalf("calls=%d err=%v mismatch=%v", calls, err, mismatch)
 	}
 }
+
+func TestSelectionRetriesOnlyOnceWhenUnchanged(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	clicks, checks := 0, 0
+	click := func() error { clicks++; return nil }
+	check := func() error {
+		checks++
+		if checks == 1 {
+			return &skillSelectionError{name: "Agility", last: "Analysis"}
+		}
+		return nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := selectSkillWithRetry(context.Background(), "Analysis", click, check, func() error { return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || clicks != 2 || checks != 2 {
+		t.Fatalf("err=%v clicks=%d checks=%d", err, clicks, checks)
+	}
+}
+
+func TestSelectionDoesNotRetryUnknownOrUnsafeState(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	clicks := 0
+	click := func() error { clicks++; return nil }
+	unchanged := func() error { return &skillSelectionError{name: "Agility", last: "Analysis"} }
+	unsafe := errors.New("target obstructed")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := selectSkillWithRetry(context.Background(), "Analysis", click, unchanged, func() error { return unsafe })
+	other := selectSkillWithRetry(context.Background(), "Analysis", click, func() error { return &skillSelectionError{name: "Agility", last: "Aim"} }, func() error { return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !errors.Is(err, unsafe) || other == nil || clicks != 2 {
+		t.Fatalf("err=%v other=%v clicks=%d", err, other, clicks)
+	}
+}
+
+func TestSelectionStopsAfterSecondFailureOrCancellation(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	clicks := 0
+	click := func() error { clicks++; return nil }
+	check := func() error { return &skillSelectionError{name: "Agility", last: "Analysis"} }
+	ctx, cancel := context.WithCancel(context.Background())
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := selectSkillWithRetry(context.Background(), "Analysis", click, check, func() error { return nil })
+	cancelErr := selectSkillWithRetry(ctx, "Analysis", click, check, func() error { cancel(); return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || !errors.Is(cancelErr, context.Canceled) || clicks != 3 {
+		t.Fatalf("err=%v cancel=%v clicks=%d", err, cancelErr, clicks)
+	}
+}

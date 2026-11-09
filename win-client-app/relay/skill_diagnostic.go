@@ -191,20 +191,28 @@ func persistSkillDiagnostic(img image.Image, report skillDiagnostic) string {
 	return "Diagnostic saved at " + path
 }
 
+type skillSelectionAttempt struct {
+	Position         skillPoint `json:"position"`
+	ReceivingWindow  uintptr    `json:"receivingWindow,omitempty"`
+	ForegroundBefore uintptr    `json:"foregroundBefore,omitempty"`
+	ForegroundAfter  uintptr    `json:"foregroundAfter,omitempty"`
+}
+
 type skillScanDiagnostic struct {
-	Outcome         string            `json:"outcome"`
-	Stage           string            `json:"stage,omitempty"`
-	Page            int               `json:"page,omitempty"`
-	Row             int               `json:"row,omitempty"`
-	Region          skillRect         `json:"region,omitempty"`
-	OCR             string            `json:"ocr,omitempty"`
-	ClickPosition   *skillPoint       `json:"clickPosition,omitempty"`
-	ReceivingWindow uintptr           `json:"receivingWindow,omitempty"`
-	CaptureErrors   map[string]string `json:"captureErrors,omitempty"`
-	image           image.Image
-	processed       image.Image
-	afterRow        image.Image
-	afterExtract    image.Image
+	Outcome           string                  `json:"outcome"`
+	Stage             string                  `json:"stage,omitempty"`
+	Page              int                     `json:"page,omitempty"`
+	Row               int                     `json:"row,omitempty"`
+	Region            skillRect               `json:"region,omitempty"`
+	OCR               string                  `json:"ocr,omitempty"`
+	ClickPosition     *skillPoint             `json:"clickPosition,omitempty"`
+	ReceivingWindow   uintptr                 `json:"receivingWindow,omitempty"`
+	SelectionAttempts []skillSelectionAttempt `json:"selectionAttempts,omitempty"`
+	CaptureErrors     map[string]string       `json:"captureErrors,omitempty"`
+	image             image.Image
+	processed         image.Image
+	afterRow          image.Image
+	afterExtract      image.Image
 }
 
 func saveSkillScanDiagnostic(documents string, img, processed image.Image, report skillScanDiagnostic) (string, error) {

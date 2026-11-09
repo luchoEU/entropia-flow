@@ -122,7 +122,7 @@ func TestScanDiagnosticKeepsCalibrationAndRecordsPageRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	img := image.NewRGBA(image.Rect(0, 0, 12, 8))
-	report := skillScanDiagnostic{Outcome: "could not read page indicator", Stage: "page indicator", Page: 1, OCR: "114"}
+	report := skillScanDiagnostic{Outcome: "could not read page indicator", Stage: "page indicator", Page: 1, OCR: "114", SelectionAttempts: []skillSelectionAttempt{{Position: skillPoint{10, 20}, ReceivingWindow: 42, ForegroundBefore: 12, ForegroundAfter: 42}}}
 	// ACT
 	dir, err := saveSkillScanDiagnostic(documents, img, img, report)
 	// ASSERT
@@ -139,6 +139,9 @@ func TestScanDiagnosticKeepsCalibrationAndRecordsPageRead(t *testing.T) {
 	}
 	if actual.OCR != "114" || actual.Stage != "page indicator" || actual.Page != 1 {
 		t.Fatalf("unexpected report: %+v", actual)
+	}
+	if len(actual.SelectionAttempts) != 1 || actual.SelectionAttempts[0].ForegroundBefore != 12 || actual.SelectionAttempts[0].ForegroundAfter != 42 || actual.SelectionAttempts[0].ReceivingWindow != 42 {
+		t.Fatalf("missing selection focus diagnostic: %+v", actual.SelectionAttempts)
 	}
 	for _, path := range []string{filepath.Join(dir, "read.png"), filepath.Join(dir, "ocr-input.png"), filepath.Join(calibration, "detection.json")} {
 		if _, err := os.Stat(path); err != nil {

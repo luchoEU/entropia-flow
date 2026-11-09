@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -548,36 +549,96 @@ func waitSkillPanel(ctx context.Context, name string, timeout, interval time.Dur
 	}
 }
 
+type skillSelectionError struct{ name, last string }
+
+func (e *skillSelectionError) Error() string {
+	return fmt.Sprintf("could not select %s; check that the game and row are visible", e.name)
+}
+
 func waitSelectedSkill(ctx context.Context, name string, timeout, interval time.Duration, read func(context.Context) (string, error)) error {
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	last := ""
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if waitCtx.Err() != nil {
-			return fmt.Errorf("could not select %s; check that the game and row are visible", name)
+			return &skillSelectionError{name: name, last: last}
 		}
 		text, err := read(waitCtx)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if waitCtx.Err() != nil {
-			return fmt.Errorf("could not select %s; check that the game and row are visible", name)
+			return &skillSelectionError{name: name, last: last}
 		}
 		if err != nil {
 			return err
 		}
-		if selected, err := resolveSkillName(text); err == nil && selected == name {
-			return nil
+		last = ""
+		if selected, err := resolveSkillName(text); err == nil {
+			last = selected
+			if selected == name {
+				return nil
+			}
 		}
 		if err := skillWait(waitCtx, interval); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("could not select %s; check that the game and row are visible", name)
+			return &skillSelectionError{name: name, last: last}
 		}
 	}
+}
+
+func selectSkillWithRetry(ctx context.Context, previous string, click, check, recheck func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := click(); err != nil {
+		return err
+	}
+	err := check()
+	var mismatch *skillSelectionError
+	if err == nil || !errors.As(err, &mismatch) || previous == "" || mismatch.last != previous {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := recheck(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := click(); err != nil {
+		return err
+	}
+	return check()
+}
+
+func (s *skillVision) readSelectedSkill(ctx context.Context) (string, error) {
+	text, err := s.recognize(ctx, s.cal.SelectedName, false)
+	if err != nil {
+		return "", err
+	}
+	if selected, matchErr := resolveSkillName(text); matchErr == nil {
+		return selected, nil
+	}
+	img, err := s.capture(ctx, s.cal.SelectedName)
+	if err != nil {
+		return "", err
+	}
+	fallback, err := tesseractSkillText(ctx, img, false)
+	if s.diagnostic != nil {
+		s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", text, fallback)
+	}
+	if err == nil {
+		err = s.input.check(ctx)
+	}
+	return fallback, err
 }
 
 func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string, error) {
@@ -611,40 +672,87 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if points != row.Points {
 		return "", fmt.Errorf("row points changed before selection")
 	}
+	skillProgress(ctx, "Checking current selection")
+	previousText, err := s.readSelectedSkill(ctx)
+	if err != nil {
+		return "", err
+	}
+	previous, err := resolveSkillName(previousText)
+	if err != nil {
+		return "", fmt.Errorf("could not read the current selected skill")
+	}
 	skillProgress(ctx, fmt.Sprintf("Selecting %s", row.Name))
 	if s.diagnostic != nil {
 		s.diagnostic.afterRow, s.diagnostic.afterExtract, s.diagnostic.CaptureErrors = nil, nil, nil
+		s.diagnostic.SelectionAttempts = nil
 	}
-	if err = s.input.click(ctx, "row", row.Position); err != nil {
-		return "", err
-	}
-	if err = skillWait(ctx, 300*time.Millisecond); err != nil {
-		return "", err
-	}
-	s.captureClickDiagnostic(ctx, "after-row")
-	skillProgress(ctx, fmt.Sprintf("Checking selected skill: %s", row.Name))
 	if s.diagnostic != nil {
 		s.diagnostic.Stage = "selected skill"
 		s.diagnostic.Row = i + 1
 	}
-	if err := waitSelectedSkill(ctx, row.Name, 5*time.Second, 200*time.Millisecond, func(waitCtx context.Context) (string, error) {
-		text, err := s.recognize(waitCtx, s.cal.SelectedName, false)
-		if err != nil {
-			return "", err
+	click := func() error {
+		attempt := skillSelectionAttempt{Position: row.Position}
+		if foreground, err := s.input.mouse.foreground(); err == nil {
+			attempt.ForegroundBefore = foreground.ID
 		}
-		if selected, matchErr := resolveSkillName(text); matchErr == nil {
-			return selected, nil
+		if receiver, ok := s.input.mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
+			attempt.ReceivingWindow = receiver.targetWindow(row.Position)
 		}
-		img, err := s.capture(waitCtx, s.cal.SelectedName)
-		if err != nil {
-			return "", err
+		err := s.input.click(ctx, "row", row.Position)
+		if foreground, foregroundErr := s.input.mouse.foreground(); foregroundErr == nil {
+			attempt.ForegroundAfter = foreground.ID
 		}
-		fallback, err := tesseractSkillText(waitCtx, img, false)
 		if s.diagnostic != nil {
-			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", text, fallback)
+			s.diagnostic.SelectionAttempts = append(s.diagnostic.SelectionAttempts, attempt)
 		}
-		return fallback, err
-	}); err != nil {
+		if err != nil {
+			return err
+		}
+		if err := skillWait(ctx, 300*time.Millisecond); err != nil {
+			return err
+		}
+		s.captureClickDiagnostic(ctx, "after-row")
+		return nil
+	}
+	check := func() error {
+		skillProgress(ctx, fmt.Sprintf("Checking selected skill: %s", row.Name))
+		return waitSelectedSkill(ctx, row.Name, 5*time.Second, 200*time.Millisecond, s.readSelectedSkill)
+	}
+	recheck := func() error {
+		skillProgress(ctx, fmt.Sprintf("Rechecking %s before retry", row.Name))
+		page, err := s.page(ctx)
+		if err != nil {
+			return err
+		}
+		if page != row.Page {
+			return fmt.Errorf("page changed before retry")
+		}
+		name, err := s.recognize(ctx, shiftSkillRect(s.cal.Name, i*s.cal.RowHeight), false)
+		if err != nil {
+			return err
+		}
+		name, err = resolveSkillName(name)
+		if err != nil || name != row.Name {
+			return fmt.Errorf("row changed before retry")
+		}
+		points, err := s.recognizePoints(ctx, shiftSkillRect(s.cal.Points, i*s.cal.RowHeight))
+		if err != nil {
+			return err
+		}
+		if points != row.Points {
+			return fmt.Errorf("row points changed before retry")
+		}
+		selectedText, err := s.readSelectedSkill(ctx)
+		if err != nil {
+			return err
+		}
+		selected, err := resolveSkillName(selectedText)
+		if err != nil || selected != previous {
+			return fmt.Errorf("selected skill changed before retry")
+		}
+		return nil
+	}
+	if err := selectSkillWithRetry(ctx, previous, click, check, recheck); err != nil {
 		return "", err
 	}
 	skillProgress(ctx, "Opening extraction panel")
