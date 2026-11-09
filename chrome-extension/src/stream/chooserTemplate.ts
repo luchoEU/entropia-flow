@@ -50,18 +50,26 @@ export const LEGACY_STANDARD_CHOOSER_HTML = `
 </section>`;
 
 
-export const STANDARD_CHOOSER_HTML = LEGACY_STANDARD_CHOOSER_HTML
+export const PREVIOUS_STANDARD_CHOOSER_HTML = LEGACY_STANDARD_CHOOSER_HTML
   .replace('<section class="menu-container flow-panel flow-text">', '<section class="menu-container flow-panel flow-text chooser-cards">')
   .replace('<div class="menu-body"><div class="manage-list">\n {{#chooserData.choosing}}{{#chooserData.rows}}<div class="manage-row"><button class="flow-button manage-name" data-stream-action="layout-select" data-action-name="{{id}}">{{name}} {{#author}}— {{author}}{{/author}}</button><button class="menu-item-fav" data-stream-action="layout-favorite" data-action-name="{{id}}" data-action-value="{{role}}" aria-label="Toggle favorite for {{name}}">{{#favorite}}★{{/favorite}}{{^favorite}}☆{{/favorite}}</button></div>{{/chooserData.rows}}{{/chooserData.choosing}}', '<div class="menu-body"><div class="chooser-list">\n {{#chooserData.choosing}}<div class="menu-grid">{{#chooserData.rows}}<div class="menu-item"><div class="menu-item-info"><button class="chooser-card-select" data-stream-action="layout-select" data-action-name="{{id}}"><span class="menu-item-label"><span class="menu-item-name">{{name}}</span>{{#author}}<span class="menu-item-author">{{author}}</span>{{/author}}</span></button><button class="menu-item-fav{{#favorite}} is-fav{{/favorite}}" data-stream-action="layout-favorite" data-action-name="{{id}}" data-action-value="{{role}}" aria-label="Toggle favorite for {{name}}">{{#favorite}}★{{/favorite}}{{^favorite}}☆{{/favorite}}</button><span class="chooser-card-description">{{description}}</span></div></div>{{/chooserData.rows}}</div>{{/chooserData.choosing}}')
   .replace('</div></div>\n</section>', '</div></div>\n {{#chooserData.choosing}}<div class="menu-footer" aria-hidden="true"></div>{{/chooserData.choosing}}\n</section>');
 
-export const STANDARD_CHOOSER_CARD_CSS = `
+export const STANDARD_CHOOSER_HTML = PREVIOUS_STANDARD_CHOOSER_HTML.replace('data-action-unit="activeOverlayRole">{{label}}', 'data-action-unit="activeOverlayRole" aria-pressed="{{active}}">{{label}}');
+
+export const PREVIOUS_CHOOSER_CARD_CSS = `
 .chooser-cards { position: relative; }
 .chooser-list { display: flex; flex-direction: column; gap: 4px; }
 .chooser-card-select { flex: 1; min-width: 0; text-align: left; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .chooser-card-select:focus-visible, .chooser-cards .menu-item-fav:focus-visible { outline: 2px solid var(--color-accent, #9fc5ff); outline-offset: 2px; }
 .chooser-card-description { display: none; position: absolute; left: 12px; right: 12px; bottom: 4px; font-size: 11px; color: var(--color-text-muted, rgba(255,255,255,.45)); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
 .menu-item:hover .chooser-card-description, .menu-item:focus-within .chooser-card-description { display: block; }
+`;
+
+export const STANDARD_CHOOSER_CARD_CSS = PREVIOUS_CHOOSER_CARD_CSS + `
+.chooser-cards .role-tab { background: rgba(255, 255, 255, 0.12); color: var(--color-text, #ddd); }
+.chooser-cards .role-tab.active { background: var(--color-accent, rgba(100, 160, 255, 0.2)); border-color: var(--color-accent, rgba(100, 160, 255, 0.4)); color: var(--color-on-accent, #fff); }
+.chooser-cards .role-tab:hover { border-color: var(--color-text, #ddd); }
 `;
 
 export const MENU_HTML_TEMPLATE = `

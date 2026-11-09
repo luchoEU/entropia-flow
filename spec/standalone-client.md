@@ -99,6 +99,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 - Test role switching closes rather than hides old windows, restores the selected group, preserves state and geometry, and keeps All independent across restarts. Cover stale records, unresponsive live overlays, the chooser, and multiple outgoing overlays on both desktop platforms.
 
 - Show the extension's existing role icons beside matching chooser role labels. Give Design a distinct design-related icon, and keep every label readable.
+- Make the selected role pill visibly distinct from unselected pills. Give unselected pills the previous hover fill and text styling; hovering a pill changes its border while retaining its selected or unselected fill and text. Preserve a visible keyboard focus indicator and expose the selected role to assistive technology. Apply the styling to existing unmodified standard choosers without overwriting edited layouts. Verify selected, unselected, hovered, and focused states across role changes.
 - Give unselected role tabs a background visibly distinct from the selected tab, while retaining clear hover and keyboard-focus states. The selected role remains identifiable by more than color alone.
 - Test role filtering, the All view, icons, selected and unselected appearance, and keyboard accessibility.
 

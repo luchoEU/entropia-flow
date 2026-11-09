@@ -7,7 +7,7 @@ import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
-import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -20,6 +20,32 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('updates the previous unmodified chooser role styling and preserves copies', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const chooser = stream.layouts['entropiaflow.chooser'];
+        chooser.htmlTemplate = PREVIOUS_STANDARD_CHOOSER_HTML;
+        chooser.cssTemplate = MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }' + PREVIOUS_CHOOSER_CARD_CSS;
+        stream.layouts.copy = { ...chooser, name: 'Copy' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.chooser'].htmlTemplate).toBe(STANDARD_CHOOSER_HTML);
+        expect(loaded.layouts['entropiaflow.chooser'].htmlTemplate).toContain('aria-pressed="{{active}}"');
+        expect(loaded.layouts['entropiaflow.chooser'].cssTemplate).toContain('.chooser-cards .role-tab:hover { border-color:');
+        expect(loaded.layouts.copy.htmlTemplate).toBe(PREVIOUS_STANDARD_CHOOSER_HTML);
+    });
     it('updates the untouched standard chooser while preserving custom layouts and state', async () => {
         // ============================================================================
         // ARRANGE
