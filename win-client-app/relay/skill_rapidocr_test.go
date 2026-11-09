@@ -1,9 +1,47 @@
 package main
 
 import (
+	"context"
+	"image"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestRapidOCRRecordsEncodingAndProcessTime(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture requires Unix")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"ch_PP-OCRv4_det_infer.onnx", "ch_ppocr_mobile_v2.0_cls_infer.onnx", "ch_PP-OCRv4_rec_infer.onnx", "ppocr_keys_v1.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe := filepath.Join(dir, "rapid")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nprintf 'TextBox[0](+padding)[score(0.8),[x: 20, y: 40], [x: 60, y: 40], [x: 60, y: 60], [x: 20, y: 60]]\\ntextLine[0](Skill Name)\\n=====End detect=====\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ENTROPIA_RAPIDOCR_EXECUTABLE", exe)
+	t.Setenv("ENTROPIA_RAPIDOCR_MODELS", dir)
+	report := &skillDiagnostic{OCRTiming: &skillOCRTiming{}}
+	ctx := context.WithValue(context.Background(), skillDiagnosticKey{}, report)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, _, err := runRapidSkillOCR(ctx, image.NewRGBA(image.Rect(0, 0, 200, 200)))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(report.OCRTiming.Processes) != 1 || report.OCRTiming.Processes[0].EncodeMs <= 0 || report.OCRTiming.Processes[0].ProcessMs <= 0 {
+		t.Fatalf("err=%v timing=%+v", err, report.OCRTiming)
+	}
+}
 
 func TestRapidOCRCoordinatesAndText(t *testing.T) {
 	// ============================================================================

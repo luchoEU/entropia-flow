@@ -56,6 +56,36 @@ func TestSkillDiagnosticRecordsAndReplacesOnlyItsOwnFiles(t *testing.T) {
 	}
 }
 
+func TestSkillDiagnosticRecordsOCRTimings(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	report := skillDiagnostic{Outcome: "success", OCRTiming: &skillOCRTiming{ResizeMs: 12.5, Processes: []skillOCRProcessTiming{{Engine: "rapidocr", EncodeMs: 2.5, ProcessMs: 100.0}, {Engine: "tesseract", EncodeMs: 1, ProcessMs: 20}}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	dir, err := saveSkillDiagnostic(t.TempDir(), nil, report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "detection.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		OCRTiming skillOCRTiming `json:"ocrTiming"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if result.OCRTiming.ResizeMs != 12.5 || len(result.OCRTiming.Processes) != 2 || result.OCRTiming.Processes[0].ProcessMs != 100 || result.OCRTiming.Processes[1].Engine != "tesseract" {
+		t.Fatalf("unexpected timing: %+v", result.OCRTiming)
+	}
+}
+
 func TestSkillDiagnosticReportsSaveFailure(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

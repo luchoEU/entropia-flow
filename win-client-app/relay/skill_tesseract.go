@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -18,6 +19,10 @@ import (
 var partialSkillPagePattern = regexp.MustCompile(`^\s*/\s*(\d+)\s*$`)
 
 func runSkillTesseract(ctx context.Context, img image.Image, mode string, numeric, coordinates bool) (string, error) {
+	timing := skillOCRProcessTiming{Engine: "tesseract"}
+	if report := skillDiagnosticFromContext(ctx); report != nil && report.OCRTiming != nil {
+		defer func() { report.OCRTiming.Processes = append(report.OCRTiming.Processes, timing) }()
+	}
 	dir, err := os.MkdirTemp("", "entropia-skill-tesseract-")
 	if err != nil {
 		return "", err
@@ -28,7 +33,9 @@ func runSkillTesseract(ctx context.Context, img image.Image, mode string, numeri
 	if err != nil {
 		return "", err
 	}
+	started := time.Now()
 	err = png.Encode(f, img)
+	timing.EncodeMs = float64(time.Since(started).Microseconds()) / 1000
 	closeErr := f.Close()
 	if err != nil {
 		return "", err
@@ -45,7 +52,9 @@ func runSkillTesseract(ctx context.Context, img image.Image, mode string, numeri
 	}
 	cmd := exec.CommandContext(ctx, tesseractPath(), args...)
 	configureRapidProcess(cmd)
+	started = time.Now()
 	output, err := cmd.Output()
+	timing.ProcessMs = float64(time.Since(started).Microseconds()) / 1000
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -74,7 +83,11 @@ func tesseractSkillPanelLines(ctx context.Context, img image.Image, origin skill
 	local := image.Rect(b.Min.X+region.Left-origin.X, b.Min.Y+region.Top-origin.Y, b.Min.X+region.Right-origin.X, b.Min.Y+region.Bottom-origin.Y)
 	const scale = 4
 	resized := image.NewRGBA(image.Rect(0, 0, local.Dx()*scale, local.Dy()*scale))
+	started := time.Now()
 	draw.CatmullRom.Scale(resized, resized.Bounds(), img, local, draw.Over, nil)
+	if report := skillDiagnosticFromContext(ctx); report != nil && report.OCRTiming != nil {
+		report.OCRTiming.FallbackResizeMs += float64(time.Since(started).Microseconds()) / 1000
+	}
 	output, err := runSkillTesseract(ctx, resized, "11", true, true)
 	if err != nil {
 		return nil, err

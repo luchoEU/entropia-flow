@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -29,6 +30,9 @@ type skillCalibrationPreview struct {
 // OCR the captured game image in a private temporary directory. Cancellation
 // also terminates the OCR process when the requesting overlay disconnects.
 func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+	if report := skillDiagnosticFromContext(ctx); report != nil {
+		report.OCRTiming = &skillOCRTiming{}
+	}
 	run := func(source image.Image, scale int) ([]skillOCRLine, error) {
 		lines, _, err := runRapidSkillOCR(ctx, source)
 		if err != nil {
@@ -101,7 +105,11 @@ func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]sk
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	started := time.Now()
 	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, b, draw.Over, nil)
+	if report := skillDiagnosticFromContext(ctx); report != nil && report.OCRTiming != nil {
+		report.OCRTiming.ResizeMs = float64(time.Since(started).Microseconds()) / 1000
+	}
 	return run(scaled, 2)
 }
 

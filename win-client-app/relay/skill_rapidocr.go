@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -125,6 +126,10 @@ func rapidSkillPaths() (string, string, error) {
 }
 
 func runRapidSkillOCR(ctx context.Context, img image.Image) ([]skillOCRLine, string, error) {
+	timing := skillOCRProcessTiming{Engine: "rapidocr"}
+	if report := skillDiagnosticFromContext(ctx); report != nil && report.OCRTiming != nil {
+		defer func() { report.OCRTiming.Processes = append(report.OCRTiming.Processes, timing) }()
+	}
 	exe, models, err := rapidSkillPaths()
 	if err != nil {
 		return nil, "", fmt.Errorf("RapidOCR unavailable: %w", err)
@@ -144,7 +149,9 @@ func runRapidSkillOCR(ctx context.Context, img image.Image) ([]skillOCRLine, str
 	if err != nil {
 		return nil, "", err
 	}
+	started := time.Now()
 	err = png.Encode(f, img)
+	timing.EncodeMs = float64(time.Since(started).Microseconds()) / 1000
 	closeErr := f.Close()
 	if err != nil {
 		return nil, "", err
@@ -154,7 +161,9 @@ func runRapidSkillOCR(ctx context.Context, img image.Image) ([]skillOCRLine, str
 	}
 	cmd := exec.CommandContext(ctx, exe, "--models", models, "--det", "ch_PP-OCRv4_det_infer.onnx", "--cls", "ch_ppocr_mobile_v2.0_cls_infer.onnx", "--rec", "ch_PP-OCRv4_rec_infer.onnx", "--keys", "ppocr_keys_v1.txt", "--image", path, "--numThread", "2", "--padding", "0", "--maxSideLen", "4096", "--boxScoreThresh", "0.5", "--boxThresh", "0.3", "--unClipRatio", "1.6", "--doAngle", "0", "--mostAngle", "0", "--GPU", "-1")
 	configureRapidProcess(cmd)
+	started = time.Now()
 	output, err := cmd.Output()
+	timing.ProcessMs = float64(time.Since(started).Microseconds()) / 1000
 	if err != nil {
 		return nil, "", fmt.Errorf("RapidOCR failed: %w", err)
 	}

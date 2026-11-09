@@ -21,14 +21,25 @@ import (
 )
 
 type skillDiagnosticKey struct{}
+type skillOCRProcessTiming struct {
+	Engine    string  `json:"engine"`
+	EncodeMs  float64 `json:"encodeMs,omitempty"`
+	ProcessMs float64 `json:"processMs,omitempty"`
+}
+type skillOCRTiming struct {
+	ResizeMs         float64                 `json:"resizeMs,omitempty"`
+	FallbackResizeMs float64                 `json:"fallbackResizeMs,omitempty"`
+	Processes        []skillOCRProcessTiming `json:"processes,omitempty"`
+}
 type skillDiagnostic struct {
-	Window   skillWindow
-	OCR      string
-	OCRScale int
-	Lines    []skillOCRLine
-	Outcome  string
-	Fallback string
-	Preview  *skillCalibrationPreview
+	Window    skillWindow
+	OCR       string
+	OCRScale  int
+	Lines     []skillOCRLine
+	Outcome   string
+	Fallback  string
+	Preview   *skillCalibrationPreview
+	OCRTiming *skillOCRTiming
 }
 
 func skillDiagnosticFromContext(ctx context.Context) *skillDiagnostic {
@@ -160,13 +171,14 @@ func saveSkillDiagnostic(documents string, img image.Image, report skillDiagnost
 		}
 	}
 	data, err := json.MarshalIndent(struct {
-		Window           skillWindow `json:"window"`
-		Outcome          string      `json:"outcome"`
-		OCRScale         int         `json:"ocrScale"`
-		OCRLines         []line      `json:"ocrLines"`
-		HeaderCandidates []candidate `json:"headerCandidates"`
-		Fallback         string      `json:"fallback,omitempty"`
-	}{report.Window, report.Outcome, report.OCRScale, lines, candidates, report.Fallback}, "", "  ")
+		Window           skillWindow     `json:"window"`
+		Outcome          string          `json:"outcome"`
+		OCRScale         int             `json:"ocrScale"`
+		OCRLines         []line          `json:"ocrLines"`
+		HeaderCandidates []candidate     `json:"headerCandidates"`
+		Fallback         string          `json:"fallback,omitempty"`
+		OCRTiming        *skillOCRTiming `json:"ocrTiming,omitempty"`
+	}{report.Window, report.Outcome, report.OCRScale, lines, candidates, report.Fallback, report.OCRTiming}, "", "  ")
 	if err != nil {
 		return "", err
 	}
