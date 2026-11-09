@@ -115,6 +115,30 @@ func TestSkillCalibrationRecognizesObservedHeaderMisread(t *testing.T) {
 	}
 }
 
+func TestSkillCalibrationRecognizesPointsOCRAndRejectsAmbiguity(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{
+		{"Skill Name", skillRect{20, 100, 90, 110}},
+		{"Polnts", skillRect{400, 100, 450, 110}},
+		{"1 / 14", skillRect{400, 60, 450, 70}},
+		{"Select the amount of Example", skillRect{500, 400, 700, 415}},
+		{"CONFIRM", skillRect{700, 600, 750, 615}},
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	anchors, err := findSkillCalibrationAnchors(lines)
+	_, ambiguous := findSkillCalibrationAnchors(append(lines, skillOCRLine{"Points", skillRect{460, 100, 510, 110}}))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || anchors.PointsHeader != lines[1].bounds || ambiguous == nil {
+		t.Fatalf("anchors=%+v err=%v ambiguous=%v", anchors, err, ambiguous)
+	}
+}
+
 func TestSkillOCRRejectsPlainTextWithoutCoordinates(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

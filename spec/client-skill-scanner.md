@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.14.0 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.14.1 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -23,7 +23,7 @@
 - For automatic detection, ask every Entropia Flow overlay through the authenticated relay to hide. Wait for the overlays to confirm they are hidden, then capture the identified game window's screen area without requiring game focus. Do not capture if an overlay cannot be hidden or the game window changes.
 - Restore each overlay's previous visibility after capture, cancellation, failure, or loss of the relay connection. Handle overlays opening or disconnecting during capture and report failures; do not identify overlays by native process ID or window title.
 - Use packaged RapidOCR locally for skill detection and scanning, including text coordinates for detection. Enlarge the detection capture to double width and height. If a read is incomplete or uncertain, retry it with packaged Tesseract; preserve valid RapidOCR reads and stop on conflicting or unclear results. Report malformed or unavailable OCR output as an OCR error.
-- Match the skill-name header with a small edit-distance tolerance and allow a trailing sort-arrow artifact. Require adjacent Points and grid evidence; reject ambiguous candidates without initiating input.
+- Match the Skill Name and Points headers with a small edit-distance tolerance and allow a trailing sort-arrow artifact. Require adjacent headers and grid evidence; reject ambiguous candidates without initiating input.
 - Locate the boundary between skill names and ranks using the Rank header when available, or a uniquely supported column divider and aligned row text when OCR misses the header. Reject ambiguous boundaries without sending input.
 - Identify skill rows from aligned names and point values within the grid, accepting integers and decimals. Ignore OCR outside the grid and artifacts in the icon area. Derive spacing from multiple rows and include every visible position, including an unnamed first row that may contain a skill on another page. Reject ambiguous geometry.
 - Preserve small, dim digits when preparing point values for OCR; verify reading the saved single-digit capture.
@@ -73,7 +73,7 @@
 - Test automatic detection at different window sizes and scales, ambiguous and missing controls, independent verification and scan gating, diagnostic capture saving, and cancellation. Verify Stop appears only while detection or scanning is active. Run complete local detection against the saved Windows capture and its recorded OCR, verifying a missing Rank header, the column boundary, icon artifacts, unnamed first row position, subsequent page row positions, extraction controls, and protected Confirm area. Verify detection against the actual Windows game before considering it validated.
 - Test overlay hiding and restoration on success, failure, and cancellation; preserve overlays that were already hidden. Verify detection works without game focus, rejects a changed game window, and does not send input to another window.
 - Test relay-coordinated hiding and acknowledgments for multiple overlays, including the requesting window, already-hidden windows, disconnects, timeouts, concurrent openings, failures, cancellation, and restoration.
-- Test skill name header recognition with scaled and imperfect OCR, trailing sort-arrow artifacts, missing headers, and multiple plausible candidates. Test integer and decimal point values, blank entries before the first skill, and ambiguous row spacing. Test extraction values containing both light-colored and green digits.
+- Test header recognition with scaled and imperfect OCR, including “Polnts”, trailing sort-arrow artifacts, missing headers, and multiple plausible candidates. Test full detection against the saved capture and recorded OCR. Test integer and decimal point values, blank entries before the first skill, and ambiguous row spacing. Test extraction values containing both light-colored and green digits.
 - Test coordinate OCR with the packaged RapidOCR and Tesseract runtimes, and reject malformed output with an actionable error.
 - Test game-window identification and actionable calibration errors, including unrelated windows and a changing game window, and test window identity, visibility, bounds, and target obstruction checks before scan input without a focus prompt.
 - Test diagnostics for detection and scanning, including a failed page-indicator read, captured image and OCR, separate replacement, and save failures. Test annotated region geometry and labels, OCR coordinates, and candidate explanations.

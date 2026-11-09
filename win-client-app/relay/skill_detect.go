@@ -33,6 +33,11 @@ func skillNameHeaderText(text string) bool {
 	return len(words) == 2 && strings.HasPrefix(words[0], "s") && skillEditDistance(words[0], "skill") <= 2 && skillEditDistance(words[1], "name") <= 1
 }
 
+func skillPointsHeaderText(text string) bool {
+	words := strings.Fields(strings.ToLower(text))
+	return len(words) > 0 && strings.HasPrefix(words[0], "p") && skillEditDistance(words[0], "points") <= 1
+}
+
 // findSkillCalibrationAnchors detects only textual anchors. It does not infer
 // button locations or authorize input; missing and ambiguous anchors fail closed.
 func findSkillCalibrationAnchors(lines []skillOCRLine) (skillCalibrationAnchors, error) {
@@ -47,7 +52,7 @@ func findSkillCalibrationAnchors(lines []skillOCRLine) (skillCalibrationAnchors,
 				headers = append(headers, line)
 			}
 		}
-		points, err := uniqueSkillOCRLine(headers, func(s string) bool { return s == "points" || strings.HasPrefix(s, "points ") }, "points header")
+		points, err := uniqueSkillOCRLine(headers, skillPointsHeaderText, "points header")
 		if err == nil {
 			names = append(names, name)
 			pointsMatches = append(pointsMatches, points)
