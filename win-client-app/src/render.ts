@@ -1,3 +1,4 @@
+import { layoutVersionDiff } from '../../chrome-extension/src/stream/layoutVersionDiff';
 import { readClientSettings } from './clientSettings';
 import { BACKGROUNDS_LAYOUT_ID, mountBackgroundsLayout } from './backgroundsLayout';
 import { watchBackgroundFavorites } from './backgroundFavorites';
@@ -90,6 +91,19 @@ const conversationController = new ConversationController({
     send: (type, payload) => sendMessageToMain(type, payload, 'chrome-extension'),
     select: id => { if (pendingOverlayOpen?.conversationTarget && pendingOverlayOpen.conversationTarget !== id) conversationOpenHandshake?.fail('The conversation target changed before the chat opened.'); return requestConversationTarget(_overlayId, _layoutId, id); },
     ready: (id, error) => { if (error) conversationOpenHandshake?.fail(error); else conversationOpenHandshake?.ready(id); },
+    openDiff: async id => {
+        const stream = await (await managementStorage()).loadStream();
+        const target = stream.layouts[id];
+        if (!target || target.readonly) throw new Error('Select an editable layout to compare.');
+        const data = layoutVersionDiff(target, stream.layoutEditing?.[id], undefined, undefined);
+        const first = data.versions.find(version => version.first)?.id ?? '';
+        const second = data.versions.find(version => version.second)?.id ?? '';
+        await requestEditorOpen(id, crypto.randomUUID(), {
+            send: (layoutId, requestId) => sendMessageToMain('open-layout-diff', { id: layoutId, requestId, first, second }),
+            read: key => Neutralino.storage.getData(key), remove: key => Neutralino.storage.setData(key, null!),
+            sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+        });
+    },
     openDefinition: id => requestEditorOpen(id, crypto.randomUUID(), {
         send: (layoutId, requestId) => sendMessageToMain('edit-layout', { id: layoutId, requestId, originPid: overlayOriginPid }),
         read: key => Neutralino.storage.getData(key), remove: key => Neutralino.storage.setData(key, null!),

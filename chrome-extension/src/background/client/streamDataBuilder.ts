@@ -1,3 +1,4 @@
+import { layoutVersionDiff } from '../../stream/layoutVersionDiff';
 import { getBackgroundSpec } from "../../stream/background";
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../stream/itemActionTiming';
 import { StreamRenderData, StreamRenderLayoutSet, StreamRenderObject, OverlayInstance, StreamSavedLayout, StreamSavedLayoutSet, StreamStateVariable, StreamStateVariablesSet } from "../../stream/data";
@@ -651,6 +652,7 @@ class StreamDataBuilder {
         let rows: { name: string; value: string }[] | undefined
         let sliceStarted = performance.now()
         let layoutIndex = 0
+        let versionStream: Promise<StreamStateIn> | undefined;
         const work: [string, StreamSavedLayout, string][] = Object.entries(layouts).map(([id, layout]) => [id, layout, id]);
         for (const [overlayId, overlay] of Object.entries(this._overlayInstances)) {
             if (!this._activeOverlays.has(overlayId)) continue;
@@ -686,6 +688,13 @@ class StreamDataBuilder {
                 sliceStarted = performance.now()
             }
             const state = layout.state ?? {};
+            let layoutVersionData: Record<string, unknown> = { error: 'Open this comparison from Customization chat to select a layout.', versions: [], changes: [] };
+            if (typeof state.layoutDiffTarget === 'string' && state.layoutDiffTarget) {
+                try {
+                    const stream = await (versionStream ??= this.apiStorage.loadStream());
+                    layoutVersionData = layoutVersionDiff(stream.layouts[state.layoutDiffTarget], stream.layoutEditing?.[state.layoutDiffTarget], state.layoutDiffFirst, state.layoutDiffSecond);
+                } catch (error) { layoutVersionData = { error: `Could not load versions: ${error instanceof Error ? error.message : String(error)}. Please retry.`, versions: [], changes: [] }; }
+            }
             const backDark = getBackgroundSpec(layout.backgroundType)?.dark ?? false;
             const imageAssets = { ...sharedImages, ...Object.fromEntries((layout.images ?? []).map(v => [v.name, v.value])) };
             const namespaceConflict = sharedImageConflict || Object.prototype.hasOwnProperty.call(state, 'image');
@@ -693,7 +702,7 @@ class StreamDataBuilder {
                 && (showingLayoutId === id || id === validatingId || requestedLayouts?.has(definitionId) || this._builderState.usedLayouts?.includes(definitionId) || this._overviewLayouts.has(definitionId));
             if (needsRows) rows ??= commonVariableRows(sourceInputs);
             const hasCatalog = !!layout.builtinDataSources?.includes('layoutCatalog')
-            const backComputed = computeFormulas({ ...commonData, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: sourceInputs } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariableMetadata') ? { streamVariableMetadata } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
+            const backComputed = computeFormulas({ ...commonData, layoutVersionData: layoutVersionData as any, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: sourceInputs } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariableMetadata') ? { streamVariableMetadata } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutStarted = performance.now()
@@ -717,6 +726,7 @@ class StreamDataBuilder {
             try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             const layoutObj: StreamRenderObject = {
                 ...Object.fromEntries(layoutVariables.map(v => [v.name, v.value])),
+                layoutVersionData: layoutVersionData as any,
                 backDark,
                 ...Object.fromEntries(Object.entries(backComputed).filter(([k]) => Object.keys(backDarkFormulaObj).includes(k))),
                 ...state

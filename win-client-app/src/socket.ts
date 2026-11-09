@@ -1,3 +1,4 @@
+import { LAYOUT_DIFF_ID } from './layoutDiffLayout';
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { overlayFocusKey } from './overviewClone';
 import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
@@ -757,6 +758,17 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                                 const detail = error instanceof Error ? error.message : 'Could not clone the layout';
                                 await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify(cloned ? { ok: true } : { error: detail }));
                             }
+                        })();
+                        break;
+                    }
+                    case 'open-layout-diff': {
+                        const { id, requestId, first, second } = message.payload ?? {};
+                        if (typeof id !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            try {
+                                if (operatingMode !== 'standalone') throw new Error('Layout comparison is unavailable.');
+                                await openGameWindow(undefined, undefined, { layoutId: LAYOUT_DIFF_ID, minimized: false, time: Date.now(), x: 100, y: 100, width: 800, height: 650, initialState: { layoutDiffTarget: id, layoutDiffFirst: typeof first === 'string' ? first : '', layoutDiffSecond: typeof second === 'string' ? second : '' }, openRequest: requestId });
+                            } catch (error) { await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })); }
                         })();
                         break;
                     }

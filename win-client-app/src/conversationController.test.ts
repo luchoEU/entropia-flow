@@ -7,6 +7,57 @@ const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
 const flush = () => new Promise(resolve => setTimeout(resolve, 10));
 
 describe('layout conversation overlay', () => {
+    it('opens comparison for the selected editable layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } } }), loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
+        const openDiff = mock(async (_id: string) => {});
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => {}, select: () => {}, openDefinition: async () => {}, openDiff });
+        controller.mount(root, 'a'); await flush();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const button = root.querySelector<HTMLButtonElement>('[data-conversation-diff]')!;
+        button.click(); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(button.hidden).toBe(false);
+        expect(openDiff).toHaveBeenCalledWith('a');
+        controller.dispose(); dom.window.close();
+    });
+
+    it('navigates persistent versions and updates the position', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        const history = { undo: [{}, {}], redo: [] as object[] };
+        const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } }, layoutEditing: { a: history } }), loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
+        const send = mock(async () => { history.undo.pop(); history.redo.push({}); });
+        const controller = new ConversationController({ storage: async () => storage as any, send, select: () => {}, openDefinition: async () => {} });
+        controller.mount(root, 'a'); await flush();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = root.querySelector('[data-conversation-version]')!.textContent;
+        root.querySelector<HTMLButtonElement>('[data-conversation-previous]')!.click();
+        await flush(); controller.mount(root, 'a'); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial).toBe('Version 3 of 3');
+        expect(send).toHaveBeenCalledWith('undo-layout', { id: 'a' });
+        expect(root.querySelector('[data-conversation-version]')!.textContent).toBe('Version 2 of 3');
+        expect(root.querySelector<HTMLButtonElement>('[data-conversation-next]')!.disabled).toBe(false);
+        controller.dispose(); dom.window.close();
+    });
+
+
     it('offers a working alternative after a 503 and retries the same message', async () => {
         // ============================================================================
         // ARRANGE

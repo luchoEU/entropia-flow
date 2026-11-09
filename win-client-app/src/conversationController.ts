@@ -12,6 +12,7 @@ type Api = {
     send(type: string, payload: Record<string, unknown>): Promise<void>;
     select(id: string): Promise<void> | void;
     openDefinition(id: string): Promise<void>;
+    openDiff?(id: string): Promise<void>;
     voice?: typeof setupLiveVoice;
     ready?(id: string, error?: string): void;
 };
@@ -23,6 +24,7 @@ export class ConversationController {
     private pendingSelection?: { id: string; failed: boolean; acknowledged: boolean };
     private selectionRevision = 0;
     private draft = '';
+    private historyPending?: { id: string; undo: number; redo: number };
     private error = '';
     private voice?: VoiceStop;
     private voiceButton?: HTMLButtonElement;
@@ -58,7 +60,7 @@ export class ConversationController {
         }
         const targetChanged = target !== this.target;
         if (targetChanged) {
-            this.stopVoice(); this.clearRecovery(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.lastMessages = []; this.progress = undefined; this.generation++;
+            this.stopVoice(); this.clearRecovery(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.lastMessages = []; this.progress = undefined; this.historyPending = undefined; this.generation++;
         }
         this.root = root;
         root.querySelector('[data-conversation-status]')?.remove();
@@ -93,8 +95,27 @@ export class ConversationController {
             });
         };
         definition.onclick = () => { void this.run(() => this.api.openDefinition(this.target)); };
+        const diff = root.querySelector<HTMLButtonElement>('[data-conversation-diff]');
+        if (diff) diff.onclick = () => { void this.run(() => this.api.openDiff?.(this.target) ?? Promise.reject(new Error('Layout comparison is unavailable.'))); };
         clear.onclick = () => { this.ignoredFailure = this.recovery?.id ?? ''; this.clearRecovery(); this.progress = undefined; void this.run(() => this.api.send('clear-layout-conversation', { id: this.target })); };
         voice.onclick = () => { this.ensureVoice(); this.voiceButton?.click(); this.syncVoice(); };
+        const moveVersion = (direction: 'undo' | 'redo') => {
+            if (this.historyPending || !this.target) return;
+            const id = this.target;
+            const undo = Number(root.dataset.historyUndo ?? 0), redo = Number(root.dataset.historyRedo ?? 0);
+            if (!(direction === 'undo' ? undo : redo)) return;
+            this.historyPending = { id, undo, redo }; this.error = '';
+            root.querySelector<HTMLButtonElement>('[data-conversation-previous]')!.disabled = true;
+            root.querySelector<HTMLButtonElement>('[data-conversation-next]')!.disabled = true;
+            void this.api.send(direction === 'undo' ? 'undo-layout' : 'redo-layout', { id }).catch(error => {
+                if (this.historyPending?.id === id) { this.historyPending = undefined; this.error = `Could not change version: ${error instanceof Error ? error.message : String(error)}. Please try again.`; void this.refresh(); }
+            });
+        };
+        const previous = root.querySelector<HTMLButtonElement>('[data-conversation-previous]');
+        const next = root.querySelector<HTMLButtonElement>('[data-conversation-next]');
+        if (previous) previous.onclick = () => moveVersion('undo');
+        if (next) next.onclick = () => moveVersion('redo');
+
         form.onsubmit = event => {
             event.preventDefault(); const text = input.value.trim(); if (!text || !this.target) return;
             const targetId = this.target;
@@ -107,7 +128,7 @@ export class ConversationController {
         const messagesElement = root.querySelector<HTMLElement>('[data-conversation-messages]')!;
         if (messagesElement !== this.messagesElement) { this.messagesElement = messagesElement; this.messagesKey = ''; }
         if (targetChanged) {
-            definition.disabled = true; voice.hidden = true; clear.hidden = true; form.hidden = true;
+            definition.disabled = true; voice.hidden = true; clear.hidden = true; form.hidden = true; if (diff) diff.hidden = true;
             root.querySelector<HTMLElement>('[data-conversation-voice-status]')!.hidden = true;
             root.querySelector<HTMLElement>('[data-conversation-readonly]')!.hidden = true;
             messagesElement.replaceChildren();
@@ -240,10 +261,24 @@ export class ConversationController {
             }
             select.value = layout && !layout.readonly && !this.pendingSelection?.failed ? id : '';
             const editable = !!layout && !layout.readonly;
+            const history = stream.layoutEditing?.[id];
+            const undo = history?.undo?.length ?? 0, redo = history?.redo?.length ?? 0;
+            if (this.historyPending?.id === id && (this.historyPending.undo !== undo || this.historyPending.redo !== redo || status?.state === 'error')) this.historyPending = undefined;
+            root.dataset.historyUndo = String(undo); root.dataset.historyRedo = String(redo);
+            const versions = root.querySelector<HTMLElement>('[data-conversation-versions]');
+            const previous = root.querySelector<HTMLButtonElement>('[data-conversation-previous]');
+            const next = root.querySelector<HTMLButtonElement>('[data-conversation-next]');
+            const indicator = root.querySelector<HTMLElement>('[data-conversation-version]');
+            if (versions) versions.hidden = !editable;
+            if (indicator) indicator.textContent = `Version ${undo + 1} of ${undo + redo + 1}`;
+            if (previous) previous.disabled = !editable || !undo || !!this.historyPending || status?.state === 'updating';
+            if (next) next.disabled = !editable || !redo || !!this.historyPending || status?.state === 'updating';
+
             root.querySelector<HTMLElement>('[data-conversation-readonly]')!.hidden = !layout?.readonly;
             root.querySelector<HTMLButtonElement>('[data-conversation-definition]')!.disabled = !layout;
             root.querySelector<HTMLElement>('[data-conversation-voice]')!.hidden = !editable;
             root.querySelector<HTMLElement>('[data-conversation-clear]')!.hidden = !editable;
+            const diff = root.querySelector<HTMLElement>('[data-conversation-diff]'); if (diff) diff.hidden = !editable;
             root.querySelector<HTMLElement>('[data-conversation-form]')!.hidden = !editable;
             root.querySelector<HTMLElement>('[data-conversation-voice-status]')!.hidden = !editable;
             if (!editable && this.voice) this.stopVoice();

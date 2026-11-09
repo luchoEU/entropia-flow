@@ -396,7 +396,8 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(19);
+        expect(Object.keys(initial.layouts)).toHaveLength(20);
+        expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-conversation']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.received-damage']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');

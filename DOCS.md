@@ -41,6 +41,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/refined-layout.md](spec/refined-layout.md) | Refined calculator editing and refresh behavior |
 | [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Layout Definition built-in layout behavior |
 | [spec/layout-conversation-layout.md](spec/layout-conversation-layout.md) | Customization chat built-in layout behavior |
+| [spec/layout-diff-layout.md](spec/layout-diff-layout.md) | Layout diff comparison behavior |
 | [spec/backgrounds-layout.md](spec/backgrounds-layout.md) | Backgrounds built-in layout behavior |
 | [chrome-extension/src/stream/backgroundsLayout.ts](chrome-extension/src/stream/backgroundsLayout.ts) | Built-in Backgrounds layout definition |
 | [chrome-extension/src/stream/background.test.ts](chrome-extension/src/stream/background.test.ts) | Overlay and nested background preview rendering coverage |
@@ -537,3 +538,7 @@ Quick-reference index of all documentation files in the project.
 
 | [chrome-extension/src/background/client/webSocketClient.test.ts](chrome-extension/src/background/client/webSocketClient.test.ts) | Regression coverage for pasted client URLs with whitespace |
 | [chrome-extension/src/stream/backgroundKind.ts](chrome-extension/src/stream/backgroundKind.ts) | Shared light/dark background classification for rendering and automatic palettes |
+
+| [win-client-app/src/layoutDiffLayout.ts](win-client-app/src/layoutDiffLayout.ts) | Normal layout version comparison template |
+| [chrome-extension/src/stream/layoutVersionDiff.ts](chrome-extension/src/stream/layoutVersionDiff.ts) | Read-only layout version comparison data |
+| [chrome-extension/src/stream/layoutVersionDiff.test.ts](chrome-extension/src/stream/layoutVersionDiff.test.ts) | Layout version comparison tests |
