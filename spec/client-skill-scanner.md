@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.13.0 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.13.1 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -47,7 +47,7 @@
 - Scroll through each page and advance using the game's pagination. Account for overlapping rows and partially visible rows so every row is recorded once. Stop after page 7.
 - Never activate the extraction confirmation button. Stop input immediately on user request, a changed or obstructed game window, invalid calibration, unexpected screen state, or a failed read that cannot be resolved safely. Report the reason and retain completed results.
 - If the pointer moves, pause input and offer Continue. Keep completed results and resume from the interrupted row after verifying the game window, current page, and click targets. If verification fails, stop with a clear error. Stop remains available while paused.
-- Show the current scan step, page, progress, status, and elapsed time. Distinguish page and scrollbar checks, each visible row's name and points, skill verification, selection, panel opening and waiting, each of ten increments, maximum reads and fallback, scrolling, and page changes. Include row or skill and counts where applicable. Update the time each second and keep the final time visible. Replace results only when a new scan starts.
+- Show the current scan step, page, progress, status, and elapsed time. After hiding and restoring overlays, show the active scan step while its work continues. Distinguish page and scrollbar checks, each visible row's name and points, skill verification, selection, panel opening and waiting, each of ten increments, maximum reads and fallback, scrolling, and page changes. Include row or skill and counts where applicable. Update the time each second and keep the final time visible. Replace results only when a new scan starts.
 
 ## Diagnostics
 
@@ -66,7 +66,7 @@
 
 ## Validation
 
-- Test scan sequencing, row traversal and deduplication, page limit, elapsed time, pointer pause and safe continuation, cancellation while paused, OCR parsing, and automatic CSV saving. Test page-indicator OCR against the saved dim capture and ambiguous reads.
+- Test scan sequencing, progress after overlay restoration, row traversal and deduplication, page limit, elapsed time, pointer pause and safe continuation, cancellation while paused, OCR parsing, and automatic CSV saving. Test page-indicator OCR against the saved dim capture and ambiguous reads.
 - Test Scanner reflow at different viewport sizes, access to the scan controls, and capture bounds after resizing.
 - Test Skill Scanner minimization, restored size, background dragging, control clicks, and overlay minimize and close controls.
 - Test detection stage ordering and feedback, elapsed time, double-size RapidOCR with Tesseract fallback when needed, retry after identification failure, pre-request diagnostic saving, error punctuation, and cancellation.

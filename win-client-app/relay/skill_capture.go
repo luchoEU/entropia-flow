@@ -15,6 +15,12 @@ type skillCaptureEnvironment interface {
 
 var skillCaptureGate = make(chan struct{}, 1)
 
+// Scan visibility is part of the current scan step, not a new OCR step.
+func withSkillScanVisibility(ctx context.Context, environment func(context.Context, string) skillCaptureEnvironment, overlayID string, expected skillWindow, action func() error) error {
+	visibilityCtx := context.WithValue(ctx, skillProgressKey{}, func(string) {})
+	return withSkillScanOverlaysHidden(ctx, environment(visibilityCtx, overlayID), expected, action)
+}
+
 func withSkillScanOverlaysHidden(ctx context.Context, env skillCaptureEnvironment, expected skillWindow, action func() error) (err error) {
 	select {
 	case skillCaptureGate <- struct{}{}:

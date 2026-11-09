@@ -15,6 +15,40 @@ type fakeCaptureEnv struct {
 	restoreErr    error
 }
 
+type progressCaptureEnv struct {
+	*fakeCaptureEnv
+	ctx context.Context
+}
+
+func (e *progressCaptureEnv) prepare() (skillWindow, func() error, error) {
+	skillProgress(e.ctx, "Hiding overlays")
+	window, restore, err := e.fakeCaptureEnv.prepare()
+	return window, func() error { skillProgress(e.ctx, "Restoring overlays"); return restore() }, err
+}
+
+func TestScanProgressRemainsOnActiveStepAfterOverlayRestoration(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	stage := ""
+	ctx := context.WithValue(context.Background(), skillProgressKey{}, func(value string) { stage = value })
+	skillProgress(ctx, "Reading page number")
+	factory := func(ctx context.Context, _ string) skillCaptureEnvironment {
+		return &progressCaptureEnv{fakeCaptureEnv: &fakeCaptureEnv{game: game, current: game}, ctx: ctx}
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := withSkillScanVisibility(ctx, factory, "overlay", game, func() error { return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || stage != "Reading page number" {
+		t.Fatalf("err=%v stage=%q", err, stage)
+	}
+}
+
 func TestScanOperationRestoresOverlaysAndRejectsChangedWindow(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

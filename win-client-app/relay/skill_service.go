@@ -271,7 +271,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		vision.input.withHidden = func(operationCtx context.Context, action func() error) error {
-			return withSkillScanOverlaysHidden(operationCtx, s.autoEnvironment(operationCtx, overlayID), window, action)
+			return withSkillScanVisibility(operationCtx, s.autoEnvironment, overlayID, window, action)
 		}
 		run := &skillRun{owner: owner, ctx: ctx, cancel: cancel, state: "running", rows: []skillScanResult{}, heartbeat: time.Now(), resume: make(chan struct{}, 1)}
 		s.runs[request.ScanID] = run
