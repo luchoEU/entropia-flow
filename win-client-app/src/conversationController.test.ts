@@ -57,7 +57,6 @@ describe('layout conversation overlay', () => {
         controller.dispose(); dom.window.close();
     });
 
-
     it('offers a working alternative after a 503 and retries the same message', async () => {
         // ============================================================================
         // ARRANGE
@@ -194,7 +193,7 @@ describe('layout conversation overlay', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const opened = conversationWindowData('hunt', 'request', 123);
+        const opened = conversationWindowData('hunt', 'request', 123, CONVERSATION_LAYOUT_ID);
         // ============================================================================
         // ASSERT
         // ============================================================================

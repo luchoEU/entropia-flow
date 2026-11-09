@@ -32,6 +32,23 @@ describe('Layout Definition', () => {
         expect(error.querySelector('.definition-selector')?.nextElementSibling?.textContent).toBe('Save failed');
         expect(missing.querySelector('.definition-status')?.textContent).toContain('no longer available');
     });
+    it('shows an explicit purpose selector for an editable definition', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'A', readonly: false, purpose: 'chooser' }], layoutSnapshotIds: 'a', layoutSnapshots: {}, definitionSection_information: '1' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        const select = document.querySelector<HTMLSelectElement>('[data-stream-change-action="layout-purpose"]');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(select?.value).toBe('chooser');
+        expect(select?.dataset.actionName).toBe('a');
+        expect(Array.from(select!.options).map(option => option.value)).toEqual(['normal', 'chooser', 'customization-chat', 'layout-definition']);
+    });
     it('lists targets and uses ordinary overlay state for selection', () => {
         // ============================================================================
         // ARRANGE
@@ -45,7 +62,7 @@ describe('Layout Definition', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(definitionSystemLayout().builtinDataSources).toEqual(['layoutCatalog']);
+        expect(definitionSystemLayout().builtinDataSources).toBeUndefined();
         const select = document.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!;
         expect([...select.options].map(option => option.value)).toEqual(['', 'alpha', 'hunt']);
         expect(select.value).toBe('');

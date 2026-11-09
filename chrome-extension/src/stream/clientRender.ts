@@ -58,7 +58,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         if (!single.layout) {
             throw new Error('Undefined layout!');
         }
-        const preserveChildren = single.viewId === 'entropiaflow.client.menu' || single.viewId === 'entropiaflow.backgrounds' || !!single.layout.htmlTemplate?.includes('data-layout-conversation');
+        const preserveChildren = true;
 
         // render
         let streamElement: HTMLElement | null = document.getElementById(STREAM_ID);
@@ -145,7 +145,10 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             const intent = optimistic ? ownedPending.begin(action.name, action.value === 'true', timing) : undefined;
             if (intent !== undefined) redrawOwned(timing);
             const queueKey = `${action.type === 'favorite' || action.type === 'unfavorite' ? 'favorite' : action.type === 'include' || action.type === 'exclude' ? 'inclusion' : action.type}:${action.name}`;
-            const pending = (actionQueues.get(queueKey) ?? Promise.resolve()).catch(() => {}).then(run);
+            // Audio playback must be unlocked within the initiating user gesture.
+            const pending = action.type === 'conversation-voice-start' && !actionQueues.has(queueKey)
+                ? Promise.resolve(run())
+                : (actionQueues.get(queueKey) ?? Promise.resolve()).catch(() => {}).then(run);
             actionQueues.set(queueKey, pending);
             void pending.then(() => {
                 if (action.type === 'session-reset' || action.type === 'session-undo') {

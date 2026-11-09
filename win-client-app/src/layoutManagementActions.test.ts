@@ -15,11 +15,58 @@ function fixture(readonly = false) {
         copy: async value => { calls.push(['copy', value]); }, close: async () => { calls.push(['close', true]); },
         getState: key => state[key], setState: async (key, value) => { state[key] = value; calls.push(['state', { key, value }]); },
         isActive: () => true, setBusy: value => { calls.push(['busy', value]); },
+        selectLayout: async id => { calls.push(['select', id]); },
+        switchRole: async role => { calls.push(['role', role]); },
+        toggleFavorite: async (id, role) => { calls.push(['favorite', { id, role }]); },
+        createLayout: async () => { calls.push(['create', true]); }, importLayout: async () => { calls.push(['import', true]); },
+        restoreLayout: async id => { calls.push(['restore', id]); }, purgeLayout: async id => { calls.push(['purge', id]); },
+        designAction: async (type, id) => { calls.push(['design', { type, id }]); },
+        selectConversation: async id => { calls.push(['conversation-target', id]); },
+        conversationAction: async (type, payload) => { calls.push([type, payload]); },
+        conversationVoice: (type, id) => { calls.push(['voice', { type, id }]); },
     };
     return { api, calls, state };
 }
 
 describe('generic layout management actions', () => {
+    it('allows any layout to select, inspect, favorite and switch roles', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { api, calls } = fixture();
+        const actions = createLayoutManagementActions(api);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await actions.execute({ type: 'layout-select', name: 'original' });
+        await actions.execute({ type: 'layout-open-new', name: 'original' });
+        await actions.execute({ type: 'layout-definition', name: 'original' });
+        await actions.execute({ type: 'layout-favorite', name: 'original', value: 'hunter' });
+        await actions.execute({ type: 'layout-role', name: 'hunter', unit: 'activeOverlayRole' });
+        await actions.execute({ type: 'layout-restore', name: 'removed' });
+        await actions.execute({ type: 'design-select', name: 'dark' });
+        await actions.execute({ type: 'conversation-select', name: 'original' });
+        await actions.execute({ type: 'conversation-send', name: 'original', value: ' hello ' });
+        await actions.execute({ type: 'conversation-clear', name: 'original' });
+        await actions.execute({ type: 'conversation-voice-start', name: 'original' });
+        await actions.execute({ type: 'conversation-voice-stop', name: 'original' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calls).toContainEqual(['select', 'original']);
+        expect(calls.some(([type]) => type === 'open-new-layout-overlay')).toBe(true);
+        expect(calls).toContainEqual(['favorite', { id: 'original', role: 'hunter' }]);
+        expect(calls).toContainEqual(['role', 'hunter']);
+        expect(calls).toContainEqual(['state', { key: 'activeOverlayRole', value: 'hunter' }]);
+        expect(calls).toContainEqual(['restore', 'removed']);
+        expect(calls).toContainEqual(['design', { type: 'design-select', id: 'dark' }]);
+        expect(calls).toContainEqual(['conversation-target', 'original']);
+        expect(calls).toContainEqual(['layout-agent-message', { id: 'original', input: 'hello' }]);
+        expect(calls).toContainEqual(['clear-layout-conversation', { id: 'original' }]);
+        expect(calls).toContainEqual(['voice', { type: 'start', id: 'original' }]);
+        expect(calls).toContainEqual(['voice', { type: 'stop', id: 'original' }]);
+        expect(calls.some(([type]) => type === 'edit-layout')).toBe(true);
+    });
     it('clones and switches the originating overlay before updating the requesting layout state', async () => {
         // ============================================================================
         // ARRANGE

@@ -1,6 +1,47 @@
 const stages = new Set<string>(['log.received', 'log.parse', 'log.process', 'log.debounce', 'log.debounce-reset', 'log.notify', 'log.storage', 'log.to-rendered-snapshot', 'stream.calculate', 'stream.common', 'stream.modules', 'stream.delta', 'stream.publish', 'layout.calculate', 'layout.reuse', 'module.direct.inventory.comparison.hit', 'module.direct.inventory.compact', 'module.direct.inventory.compact.hit', 'module.direct.cache.history.hit', 'module.cache.unavailable', 'module.cache.context', 'module.cache.inputs', 'module.cache.hit', 'module.cache.miss', 'module.cache.output-unavailable', 'module.error', 'module.setup', 'module.execute', 'module.yield', 'module.export', 'overlay.poll', 'overlay.poll-gap', 'overlay.receive', 'overlay.render']);
 
 type LogTimingEvent = { id: number; receivedAt: number };
+type OpeningStage = 'settings' | 'geometry' | 'state' | 'window-geometry' | 'data' | 'render';
+function openingContentStatus(data: Record<string, unknown> | undefined, layoutId: string): 'waiting' | 'ready' | 'failed' {
+    if (!data || data.__definitionId !== layoutId) return 'waiting';
+    return data['!error'] ? 'failed' : 'ready';
+}
+class LayoutOpeningTiming {
+    private active?: { id: number; target: string; started: number; stage: OpeningStage; marks: Partial<Record<OpeningStage, number>>; shellMs?: number; timer: ReturnType<typeof setTimeout> };
+    private sequence = 0;
+    private writing = false;
+    constructor(private readonly write: (message: string) => Promise<void>, private readonly now: () => number = () => performance.now()) {}
+    begin(target: string, stage: OpeningStage): void {
+        this.finish('superseded');
+        const active = { id: ++this.sequence, target, started: this.now(), stage, marks: {}, timer: undefined as unknown as ReturnType<typeof setTimeout> };
+        this.active = active;
+        active.timer = setTimeout(() => { if (this.active === active) this.report(active, 'pending'); }, 10000);
+    }
+    stage(stage: OpeningStage): void {
+        if (!this.active) return;
+        if (this.active.stage === stage) return;
+        this.active.marks[this.active.stage] = Math.round(this.now() - this.active.started);
+        this.active.stage = stage;
+    }
+    matches(target: string): boolean { return this.active?.target === target; }
+    current(): number | undefined { return this.active?.id; }
+    retarget(target: string): void { if (this.active) this.active.target = target; }
+    shell(): void { if (this.active && this.active.shellMs === undefined) this.active.shellMs = Math.round(this.now() - this.active.started); }
+    finish(status: 'complete' | 'failed' | 'superseded'): void {
+        const active = this.active;
+        if (!active) return;
+        clearTimeout(active.timer);
+        this.active = undefined;
+        this.report(active, status);
+    }
+    private report(active: NonNullable<LayoutOpeningTiming['active']>, status: string): void {
+        if (this.writing) return;
+        const message = `Layout opening timing: ${JSON.stringify({ id: active.id, status, stage: active.stage, elapsedMs: Math.round(this.now() - active.started), shellMs: active.shellMs, completedAtMs: active.marks })}`;
+        this.writing = true;
+        try { void Promise.resolve(this.write(message)).catch(() => {}).finally(() => { this.writing = false; }); }
+        catch { this.writing = false; }
+    }
+}
 class LogEventTiming {
     private sequence = 0;
     private waiting = new Map<number, number>();
@@ -72,5 +113,5 @@ function recordStreamOperation(stage: string, event: string, index: number): voi
 function flushStreamOperations(): void { void timing?.flushOperations(); }
 function stopLayoutTiming(): void { if (interval) clearInterval(interval); interval = undefined; timing = undefined; }
 
-export { LayoutTiming, LogEventTiming, startLayoutTiming, recordLayoutTiming, recordStreamOperation, flushStreamOperations, stopLayoutTiming };
+export { openingContentStatus, LayoutOpeningTiming, LayoutTiming, LogEventTiming, startLayoutTiming, recordLayoutTiming, recordStreamOperation, flushStreamOperations, stopLayoutTiming };
 export type { LogTimingEvent };

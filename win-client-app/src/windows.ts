@@ -122,8 +122,7 @@ async function openLayoutEditorWindow(id: string, requestId?: string, originPid?
     const layouts = (await new StandaloneStreamStorage(new StandaloneStorage(native, 'stream')).loadStream()).layouts;
     const kind = mode === 'chat' ? 'chat' : 'definition';
     const choices = customizationLayoutChoices(layouts, (kind === 'chat' ? settings.conversationLayoutId : settings.definitionLayoutId) ?? '', kind);
-    if (!choices.selected) throw new Error(`No compatible ${kind === 'chat' ? 'Customization chat' : 'Layout Definition'} layout is available.`);
-    if (choices.unavailable) void Neutralino.os.showMessageBox('Layout unavailable', 'The selected layout is unavailable. Using the built-in layout.').catch(() => {});
+    if (!choices.selected) throw new Error('The selected layout is unavailable. Select an available layout in Settings.');
     return openGameWindow(settings, undefined, kind === 'chat'
         ? conversationWindowData(id, requestId, originPid, choices.selected)
         : definitionWindowData(id, requestId, originPid, originPid ? overlayForOrigin(originPid, id) : undefined, choices.selected));

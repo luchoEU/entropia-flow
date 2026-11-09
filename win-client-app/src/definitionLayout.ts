@@ -41,7 +41,9 @@ if (['source','name','value','description'].indexOf(sortKey) === -1) sortKey = '
 rows.sort(function(a,b) { return String(a[sortKey]).localeCompare(String(b[sortKey])) * (ascending ? 1 : -1); });
 var columns = ['source','name','value','description'].map(function(key) { return { key:key, label:key.charAt(0).toUpperCase() + key.slice(1), nextAscending:sortKey === key && ascending ? '0' : '1' }; });
 var images = (target && Array.isArray(target.images) ? target.images : []).map(function(image) { return { name:image.name, value:image.value, description:image.description, valid:/^(?:data:image\/(?:png|jpeg|gif|webp|svg\+xml);|https?:\/\/)/i.test(image.value || '') }; });
-var information = target ? { name:target.name, editable:!target.readonly, editingName:editing, nameDraft:nameDraft, description:target.description || 'Describe the goal, data to show, and appearance in chat or voice.', author:target.author || 'Not specified', lastModified:target.lastModified ? new Date(target.lastModified).toLocaleString() : 'Not specified', roles:list(target.roles), dependencies:list(target.dependencies), resizeMode:target.resizeMode === 'reflow' ? 'Reflow' : 'Scale' } : {};
+var purpose = target && target.purpose || 'normal';
+var purposeOptions = [{ id:'normal', label:'Normal' }, { id:'chooser', label:'Layout Chooser' }, { id:'customization-chat', label:'Customization chat' }, { id:'layout-definition', label:'Layout Definition' }].map(function(option) { return { id:option.id, label:option.label, selected:option.id === purpose }; });
+var information = target ? { name:target.name, editable:!target.readonly, editingName:editing, nameDraft:nameDraft, description:target.description || 'Describe the goal, data to show, and appearance in chat or voice.', author:target.author || 'Not specified', lastModified:target.lastModified ? new Date(target.lastModified).toLocaleString() : 'Not specified', roles:list(target.roles), dependencies:list(target.dependencies), resizeMode:target.resizeMode === 'reflow' ? 'Reflow' : 'Scale', purpose:purpose, purposeOptions:purposeOptions } : {};
 var associated = snapshotKey.indexOf('overlay:') === 0 && snapshot === candidate && candidate.definitionId === targetId;
 var variables = { rows:rows, columns:columns, filter:filter, rowStatus:!allRows ? 'No variables are available or referenced.' : !rows.length ? 'No variables match the filter.' : '', overlayContext:associated ? 'Values from the associated overlay.' : 'No associated overlay; overlay state is unavailable.' };
 var highlighted = target && target.highlightedSource || {};
@@ -68,7 +70,7 @@ const contentTemplate = `
       {{#information}}<dl>
         <dt>Name</dt><dd>{{#editingName}}<input aria-label="Layout name" data-state-input="definitionName" data-focus-group="layoutName" data-enter-control="saveName" data-escape-control="cancelName" value="{{nameDraft}}"><button data-stream-action="layout-rename" data-action-name="{{targetId}}" data-action-value-state="definitionName" data-action-clear-state="definitionEditing" data-control-id="saveName" {{#busy}}disabled="disabled"{{/busy}} aria-label="Confirm layout name">✓</button><button data-state-key="definitionEditing" data-state-value="0" data-control-id="cancelName" {{#busy}}disabled="disabled"{{/busy}} aria-label="Cancel layout name">✕</button>{{/editingName}}{{^editingName}}{{name}}{{#editable}} <button data-state-key="definitionEditing" data-state-value="1" data-focus-group="layoutName" aria-label="Edit layout name">✎</button>{{/editable}}{{/editingName}}</dd>
         <dt>Description</dt><dd>{{description}}</dd><dt>Author</dt><dd>{{author}}{{#editable}} <button data-stream-action="layout-author" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}} aria-label="Set author to my avatar">👤</button>{{/editable}}</dd>
-        <dt>Last modified</dt><dd>{{lastModified}}</dd><dt>Roles</dt><dd>{{roles}}</dd><dt>Dependencies</dt><dd>{{dependencies}}</dd><dt>Resize mode</dt><dd>{{resizeMode}}</dd>
+        <dt>Purpose</dt><dd>{{#editable}}<select aria-label="Layout purpose" data-stream-change-action="layout-purpose" data-action-name="{{targetId}}">{{#purposeOptions}}<option value="{{id}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/purposeOptions}}</select>{{/editable}}{{^editable}}{{purpose}}{{/editable}}</dd><dt>Last modified</dt><dd>{{lastModified}}</dd><dt>Roles</dt><dd>{{roles}}</dd><dt>Dependencies</dt><dd>{{dependencies}}</dd><dt>Resize mode</dt><dd>{{resizeMode}}</dd>
       </dl>{{/information}}
       {{#variables}}<p>{{overlayContext}}</p><input type="search" aria-label="Filter variables" placeholder="Filter variables" data-state-input="definitionFilter" value="{{filter}}">
         <p role="status">{{rowStatus}}</p><table class="flow-table"><thead><tr>{{#columns}}<th><button data-click="set:definitionSort={{key}};set:definitionAscending={{nextAscending}}">{{label}}</button></th>{{/columns}}</tr></thead><tbody>
@@ -101,6 +103,6 @@ const cssTemplate = `
 `;
 
 export function definitionSystemLayout() {
-    return { name: 'Layout Definition', author: 'Entropia Flow', lastModified: 0, readonly: true,
-        resizeMode: 'reflow' as const, builtinDataSources: ['layoutCatalog' as const], formulaJavaScript, htmlTemplate: contentTemplate, cssTemplate };
+    return { name: 'Layout Definition', author: 'Entropia Flow', lastModified: 0, purpose: 'layout-definition' as const, readonly: true,
+        resizeMode: 'reflow' as const, formulaJavaScript, htmlTemplate: contentTemplate, cssTemplate };
 }

@@ -5,8 +5,28 @@ import { StandaloneStorage } from './standaloneStorage';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
 import { executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
 import { prepareOwnedVirtual } from '../../chrome-extension/src/stream/ownedVirtual';
+import { designSystemLayout } from './menuLayout';
 
 describe('client layout design system', () => {
+    it('renders design-system management from ordinary stream data', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = designSystemLayout();
+        const data = { designSystemData: { systems: [{ id: 'one', name: 'One', readonly: false }], trash: [{ id: 'old', name: 'Old' }], selectedId: 'one' } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript, data).map(value => [value.name, value.value])) as any;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.readonly).toBe(false);
+        expect(layout.htmlTemplate).not.toContain('data-design-manager-layout');
+        expect(layout.htmlTemplate).toContain('data-stream-action="design-select"');
+        expect(values.designView.systems).toEqual([expect.objectContaining({ id: 'one', selected: true })]);
+        expect(values.designView.trash).toEqual([expect.objectContaining({ id: 'old' })]);
+    });
     it('keeps virtualization active after decorating the built-in owned items layout', () => {
         // ============================================================================
         // ARRANGE

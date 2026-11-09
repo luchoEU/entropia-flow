@@ -26,7 +26,7 @@ import { Tray } from './tray';
 import { dispatchMacMenuCommand, macSession, selectWindowMessages, validMenuSession, validOverviewRequest } from './macMenu';
 import { recordLayoutTiming, recordStreamOperation, flushStreamOperations, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { platform } from './clientPlatform';
-import { editorOpenResultKey } from './editorOpen';
+import { editorOpenResultKey, layoutWindowData } from './editorOpen';
 import { StreamStartup } from './streamAvailability';
 import { saveRefinedFailure, DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
 import { readDirectRelayCredentials } from './directOverlayChannel';
@@ -721,6 +721,19 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         })();
                         break;
                     }
+                    case 'set-layout-purpose': {
+                        const { id, purpose, requestId } = message.payload ?? {};
+                        if (typeof id !== 'string' || typeof purpose !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            try {
+                                if (operatingMode !== 'standalone' || !standaloneStream) throw new Error('Layout editing is unavailable.');
+                                if (!['normal', 'chooser', 'customization-chat', 'layout-definition'].includes(purpose)) throw new Error('Invalid layout purpose.');
+                                if (!await standaloneStream.command('apply-layout-result', { id, changes: { purpose } })) throw new Error('Layout editing is unavailable.');
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                            } catch (error) { await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : 'Could not change layout purpose.' })); }
+                        })();
+                        break;
+                    }
                     case 'rename-layout-from-overview': {
                         const { id, name, requestId } = message.payload ?? {};
                         if (typeof id !== 'string' || typeof name !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
@@ -767,17 +780,22 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         void (async () => {
                             try {
                                 if (operatingMode !== 'standalone') throw new Error('Layout comparison is unavailable.');
-                                await openGameWindow(undefined, undefined, { layoutId: LAYOUT_DIFF_ID, minimized: false, time: Date.now(), x: 100, y: 100, width: 800, height: 650, initialState: { layoutDiffTarget: id, layoutDiffFirst: typeof first === 'string' ? first : '', layoutDiffSecond: typeof second === 'string' ? second : '' }, openRequest: requestId });
+                                await openGameWindow(undefined, undefined, layoutWindowData(LAYOUT_DIFF_ID, { layoutDiffTarget: id, layoutDiffFirst: typeof first === 'string' ? first : '', layoutDiffSecond: typeof second === 'string' ? second : '' }, requestId));
                             } catch (error) { await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })); }
                         })();
                         break;
                     }
+                    case 'open-new-layout-overlay':
                     case 'focus-or-open-layout-overlay': {
                         const { id, requestId, originPid } = message.payload ?? {};
                         if (typeof id !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         void (async () => {
                             try {
                                 if (operatingMode !== 'standalone') throw new Error('The overlay is unavailable.');
+                                if (message.type === 'open-new-layout-overlay') {
+                                    await openGameWindow(undefined, undefined, { ...layoutWindowData(id, {}, requestId, undefined, 400), height: 250 });
+                                    return; // The new overlay confirms readiness using the request ID.
+                                }
                                 const pid = findOverlayForLayout(id, Number.isSafeInteger(originPid) ? originPid : undefined);
                                 if (pid !== undefined) {
                                     await Neutralino.storage.setData(overlayFocusKey(pid), JSON.stringify({ id, requestId }));

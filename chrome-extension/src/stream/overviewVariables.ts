@@ -107,7 +107,7 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
         if (rows.some(row => row.name === name)) continue;
         const image = (name === 'image' || name === 'img') && variables.some(v => v.source === 'image' && v.name.startsWith(`${name}.`));
         const value = data?.[name];
-        const builtin = layout.builtinDataSources?.includes('layoutCatalog') && (name === 'layoutCatalog' || name === 'layoutSnapshots') ? 'builtin:layoutCatalog'
+        const builtin = (name === 'layoutCatalog' || name === 'layoutSnapshots') ? 'stream:layouts'
             : layout.builtinDataSources?.includes('commonVariables') && (name === 'streamVariables' || name === 'streamVariableMetadata' || name === 'variableRows') ? 'builtin:commonVariables' : undefined;
         rows.push({ source: image && value !== undefined ? 'image' : builtin ?? 'unknown', name, value: format(value), description: '', copyValue: format(value, false) });
     }

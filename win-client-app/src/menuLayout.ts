@@ -7,10 +7,11 @@ const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
 export const SKILL_SCANNER_LAYOUT_ID = PREFIX_LAYOUT_ID + 'skill-scanner';
 const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds'].map(id => `entropiaflow.${id}`)]);
 
-export const MENU_LAYOUT_ID = PREFIX_LAYOUT_ID + 'menu';
+export const UNAVAILABLE_LAYOUT_ID = PREFIX_LAYOUT_ID + 'unavailable';
+export const MENU_LAYOUT_ID = UNAVAILABLE_LAYOUT_ID;
 export const DESIGN_LAYOUT_ID = 'entropiaflow.design-systems';
 
-/** Serialize settings writes and discard choices superseded before saving. */
+/** Serialize settings writes while discarding choices superseded before saving. */
 export class LayoutSelectionWriter<T extends object> {
     private tail: Promise<void> = Promise.resolve();
     private revisions = new Map<keyof T, number>();
@@ -31,32 +32,31 @@ export class LayoutSelectionWriter<T extends object> {
     }
 }
 
-export function chooserSettingsChoices(layouts: Record<string, any>, selected: string) {
-    const options = Object.entries(layouts).filter(([, layout]) => layout?.builtinDataSources?.includes('layoutChooser'))
+/** Resolve any selected purpose without silently replacing an unavailable selection. */
+export function resolvePurposeLayout(layouts: Record<string, { name?: string; author?: string; purpose?: string }>, selected: string, purpose: string) {
+    const options = Object.entries(layouts).filter(([, layout]) => layout.purpose === purpose)
         .map(([id, layout]) => ({ id, label: `${layout.name || id} - ${layout.author?.trim() || 'Unknown author'}` }));
     const found = !!selected && options.some(option => option.id === selected);
     return { options, selected: found ? selected : (options[0]?.id ?? ''), unavailable: !!selected && !found };
 }
+export function isChooserDefinition(layout?: { purpose?: string }): boolean {
+    return layout?.purpose === 'chooser';
+}
+export function resolveChooserLayout(id: string | undefined, layouts: Record<string, { purpose?: string }>): { id: string; unavailable: boolean } {
+    const result = resolvePurposeLayout(layouts, id ?? '', 'chooser');
+    return { id: result.selected || UNAVAILABLE_LAYOUT_ID, unavailable: result.unavailable || !result.selected };
+}
 
-
-/** Resolve a selected chooser safely if it is missing or is no longer a chooser. */
-export function resolveChooserLayout(id: string | undefined, layouts: Record<string, { builtinDataSources?: string[] }>): { id: string; unavailable: boolean } {
-    if (!id) return { id: MENU_LAYOUT_ID, unavailable: false };
-    return layouts[id]?.builtinDataSources?.includes('layoutChooser') ? { id, unavailable: false } : { id: MENU_LAYOUT_ID, unavailable: true };
+export function chooserSettingsChoices(layouts: Record<string, { name?: string; author?: string; purpose?: string }>, selected: string) {
+    const result = resolvePurposeLayout(layouts, selected, 'chooser');
+    if (!result.selected) result.options.unshift({ id: '', label: 'Select a chooser layout' });
+    return result;
 }
 
 /** A layout retains its role when cloned or transferred with its template. */
-export function customizationLayoutChoices(layouts: Record<string, { name?: string; author?: string; htmlTemplate?: string }>, selected: string, kind: 'chat' | 'definition') {
-    const compatible = (html: string) => kind === 'chat' ? html.includes('data-layout-conversation') : html.includes('data-state-key="definitionChoosing"');
-    const options = Object.entries(layouts).filter(([, layout]) => compatible(layout.htmlTemplate ?? ''))
-        .map(([id, layout]) => ({ id, label: `${layout.name || id} - ${layout.author?.trim() || 'Unknown author'}` }));
-    const found = !!selected && options.some(option => option.id === selected);
-    return { options, selected: found ? selected : (options[0]?.id ?? ''), unavailable: !!selected && !found };
-}
-
-/** A chooser remains fresh until an ordinary layout is selected. */
-export function shouldPrepareChooserSelection(fresh: boolean, layoutId: string, isChooser: boolean): boolean {
-    return fresh && !layoutId.startsWith(PREFIX_LAYOUT_ID) && !isChooser;
+export function customizationLayoutChoices(layouts: Record<string, { name?: string; author?: string; purpose?: string }>, selected: string, kind: 'chat' | 'definition') {
+    const purpose = kind === 'chat' ? 'customization-chat' : 'layout-definition';
+    return resolvePurposeLayout(layouts, selected, purpose);
 }
 
 export function replaceRemoteLayouts<T>(current: Record<string, T>, incoming: Record<string, T>): Record<string, T> {
@@ -85,13 +85,26 @@ export function resizeMenuViewport(doc: Document, size: { width: number; height:
     menu.style.maxHeight = 'none';
 }
 
-/** The standalone manager is a stored, read-only layout with normal overlay controls. */
+/** Remove the obsolete built-in rule from existing chooser copies. */
+export function normalizeChooserControls(css: string): string {
+    return css.replace(/#entropia-flow-client-minimize,\s*#entropia-flow-client-layout,\s*#entropia-flow-client-menu,\s*#entropia-flow-client-next,\s*#entropia-flow-client-background\s*\{\s*display:\s*none\s*!important;\s*\}/, '');
+}
+
+/** Design-system management expressed as an editable layout and generic actions. */
 export function designSystemLayout() {
     return {
         name: 'Design systems', author: 'Entropia Flow', lastModified: 0,
-        description: 'Manage overlay design systems.', readonly: true, stared: false,
-        resizeMode: 'reflow' as const, htmlTemplate: MENU_HTML_TEMPLATE.replace('class="menu-container ', 'data-design-manager-layout class="menu-container '),
-        cssTemplate: MENU_CSS_TEMPLATE.replace(/\s*#entropia-flow-client-minimize,[\s\S]*?display: none !important;\s*}/, ''),
+        description: 'Manage overlay design systems.', readonly: false, stared: false, purpose: 'normal' as const,
+        resizeMode: 'reflow' as const,
+        formulaJavaScript: `
+var data = typeof designSystemData === 'object' && designSystemData ? designSystemData : {};
+var query = typeof designSearch === 'string' ? designSearch.toLowerCase() : '';
+var systems = (Array.isArray(data.systems) ? data.systems : []).filter(function(item) { return !query || String(item.name).toLowerCase().indexOf(query) >= 0; }).map(function(item) { return { id:item.id, name:item.name, readonly:item.readonly, selected:item.id === data.selectedId }; });
+var trash = (Array.isArray(data.trash) ? data.trash : []).filter(function(item) { return !query || String(item.name).toLowerCase().indexOf(query) >= 0; });
+return { designView:{ systems:systems, trash:trash, notice:data.notice || '', search:typeof designSearch === 'string' ? designSearch : '' } };
+`,
+        htmlTemplate: `<section class="menu-container flow-panel flow-text"><div class="menu-header"><input class="menu-search flow-text" aria-label="Filter design systems" placeholder="Filter design systems…" data-state-input="designSearch" value="{{designView.search}}"><button class="flow-button" data-stream-action="design-create">New design system</button><button class="flow-button" data-stream-action="design-import">Import</button></div><div class="menu-body"><div role="status">{{designView.notice}}</div><div class="manage-list">{{#designView.systems}}<div class="manage-row"><span class="manage-name">{{name}}{{#selected}} · selected{{/selected}}</span><button class="flow-button" data-stream-action="design-select" data-action-name="{{id}}">Use</button><button class="flow-button" data-stream-action="design-view" data-action-name="{{id}}">View</button>{{^readonly}}<button class="flow-button" data-stream-action="design-edit" data-action-name="{{id}}">Edit</button>{{/readonly}}<button class="flow-button" data-stream-action="design-clone" data-action-name="{{id}}">Clone</button><button class="flow-button" data-stream-action="design-export" data-action-name="{{id}}">Export</button>{{^readonly}}<button class="flow-button" data-stream-action="design-delete" data-action-name="{{id}}">Trash</button>{{/readonly}}</div>{{/designView.systems}}{{#designView.trash}}<div class="manage-row"><span class="manage-name">{{name}}</span><button class="flow-button" data-stream-action="design-restore" data-action-name="{{id}}">Restore</button><button class="flow-button" data-stream-action="design-purge" data-action-name="{{id}}">Delete permanently</button></div>{{/designView.trash}}</div></div></section>`,
+        cssTemplate: MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }',
     };
 }
 
@@ -142,9 +155,9 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
             if (['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.loot', 'entropiaflow.globals'].includes(id)) return activeRole === 'hunter';
             if (id === 'entropiaflow.skills') return activeRole === 'hunter' || activeRole === 'pilot';
             if (id === 'entropiaflow.received-damage') return activeRole === 'pilot';
-            if (['entropiaflow.trader-owned-items', 'entropiaflow.trader-auction'].includes(id)) return activeRole === 'trader';
+            if (['entropiaflow.trader-owned-items', 'entropiaflow.trader-auction', 'entropiaflow.refined'].includes(id)) return activeRole === 'trader';
             if (['entropiaflow.inventory', 'entropiaflow.history'].includes(id)) return activeRole === 'collector';
-            if (['entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner', 'entropiaflow.refined'].includes(id)) return activeRole === 'tools';
+            if (['entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner'].includes(id)) return activeRole === 'tools';
             if (['entropiaflow.chooser', 'entropiaflow.variables', 'entropiaflow.layout-definition', 'entropiaflow.layout-conversation', 'entropiaflow.backgrounds', 'entropiaflow.design-systems'].includes(id)) return activeRole === 'design';
             return l.roles?.length ? l.roles.includes(activeRole) : activeRole === 'tools';
         })

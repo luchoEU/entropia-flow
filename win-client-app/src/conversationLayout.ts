@@ -3,7 +3,7 @@ export const CONVERSATION_LAYOUT_ID = 'entropiaflow.layout-conversation';
 
 export function conversationSystemLayout() {
     return {
-        name: 'Customization chat', author: 'Entropia Flow', lastModified: 0, readonly: true,
+        name: 'Customization chat', author: 'Entropia Flow', lastModified: 0, purpose: 'customization-chat' as const, readonly: true,
         description: 'Chat with the layout editing agent.', resizeMode: 'reflow' as const,
         htmlTemplate: `<section class="conversation flow-panel flow-text" data-layout-conversation>
   <label class="conversation-selector" style="display:flex;align-items:center;gap:.5rem">Layout <select class="flow-select" data-conversation-target aria-label="Layout"></select></label>

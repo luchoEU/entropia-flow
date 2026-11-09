@@ -5,8 +5,27 @@ import { executeLayoutJavaScript, executeDirectJavaScript } from '../background/
 import { Validator } from 'jsonschema'
 import schema from './stream-export-layout.schema.json'
 import { usesCommonVariables } from './data'
+import { STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 
 describe('default stream layouts', () => {
+    it('calculates a chooser using standard navigation variables and layout state', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const context = { layoutNavigation: { layouts: [{ id: 'a', name: 'Alpha', roles: ['hunter'] }, { id: 'b', name: 'Beta', roles: ['trader'] }], roles: ['hunter', 'trader'], favorites: { hunter: ['a'] }, trash: [{ id: 'c', name: 'Deleted' }] }, activeOverlayRole: 'hunter', chooserSearch: 'alp' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const values = Object.fromEntries(executeLayoutJavaScript(STANDARD_CHOOSER_FORMULA, context).map(value => [value.name, value.value])) as any
+        const html = renderHtmlTemplate(STANDARD_CHOOSER_HTML, values)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(values.chooserData.rows).toEqual([expect.objectContaining({ id: 'a', favorite: true })])
+        expect(html).toContain('data-stream-action="layout-select"')
+        expect(html).toContain('Alpha')
+        expect(html).not.toContain('Beta')
+    })
     it('calculates vehicle damage and hit timing over a rolling second', () => {
         // ============================================================================
         // ARRANGE
@@ -439,7 +458,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         expect(Object.keys(state.layouts)).toEqual(expected)
         expect(state.view).toEqual([])
-        expect(Object.values(state.layouts).every(layout => layout.readonly)).toBe(true)
+        expect(Object.entries(state.layouts).every(([id, layout]) => id === 'entropiaflow.chooser' ? !layout.readonly : layout.readonly)).toBe(true)
     })
 
     it('resets legacy custom layouts once while preserving unrelated data', () => {
@@ -509,9 +528,10 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(exported.builtinDataSources).toContain('layoutChooser')
-        expect(savedToRenderLayout(chooser).builtinDataSources).toContain('layoutChooser')
-        expect(exported.htmlTemplate).toContain('data-layout-chooser')
+        expect(chooser.readonly).toBe(false)
+        expect(exported.builtinDataSources).toBeUndefined()
+        expect(savedToRenderLayout(chooser).builtinDataSources).toBeUndefined()
+        expect(exported.htmlTemplate).toContain('data-stream-action="layout-select"')
         expect(exported.resizeMode).toBe('reflow')
     })
 

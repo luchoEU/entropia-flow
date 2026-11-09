@@ -2,6 +2,16 @@ import { describe, expect, it } from 'bun:test';
 import { ConversationOpenHandshake, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
 
 describe('opening a layout overview from management', () => {
+    it('requires the selected Definition layout instead of using a hidden fallback', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const target = 'layout';
+        // ============================================================================
+        // ACT / ASSERT
+        // ============================================================================
+        expect(() => definitionWindowData(target)).toThrow('Select a Layout Definition in Settings.');
+    });
     it('reproduces the old readiness gate timing out when the target is absent from a stream snapshot', () => {
         // ============================================================================
         // ARRANGE
@@ -61,8 +71,8 @@ describe('opening a layout overview from management', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const opened = definitionWindowData(target, request, 123, 'origin-overlay');
-        const unassociated = definitionWindowData(target, undefined, -1);
+        const opened = definitionWindowData(target, request, 123, 'origin-overlay', DEFINITION_LAYOUT_ID);
+        const unassociated = definitionWindowData(target, undefined, -1, undefined, DEFINITION_LAYOUT_ID);
 
         // ============================================================================
         // ASSERT

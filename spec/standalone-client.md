@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Final contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.11.0 | **Last modified:** 2026-11-08
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 1.14.0 | **Last modified:** 2026-11-08
 
 ## Purpose and scope
 
@@ -61,14 +61,19 @@ On macOS, Settings runs with the native close handling needed to avoid Neutralin
 
 ### Layout chooser
 
-- The chooser is a normal layout. The built-in chooser can be cloned and the clone edited using the same layout tools as other layouts. Clones retain the data and actions needed to list and select layouts, filter by role, and switch overlay groups.
-- Settings lists compatible chooser layouts and persists the selection. If the selection is empty or unavailable, select and save the first available compatible layout; report an unavailable previous choice. If none is available, report that state.
-- Test cloning, editing, selecting and reopening a custom chooser, role and overlay-group actions, restart, and fallback when the selected chooser is unavailable.
+- The Layout Chooser is a standard, editable layout. It can be edited, cloned, exported, moved to trash, restored, and permanently deleted under the same rules as other editable layouts. Do not maintain a separate internal or protected built-in chooser, and do not recreate a deleted chooser automatically.
+- Expose layout catalog, roles, favorites, and overlay groups as ordinary stream variables. Implement chooser presentation, filtering, and interaction in its layout definition using standard layout mechanisms. Provide general layout actions for selecting a layout, opening its Definition, and switching overlay groups; do not require chooser-specific rendering or action injection. Refresh and resize it using the standard layout renderer and declared resize mode.
+- Any layout can invoke a general action to open another layout, including in the current overlay or a new overlay. The action initializes or restores the target's state and geometry using the normal overlay rules; this behavior does not depend on the calling layout being a chooser.
+- Each layout definition has an explicit purpose: **Normal**, **Layout Chooser**, **Customization chat**, or **Layout Definition**. This is separate from a layout's activity roles and editability. The bundled Layout Chooser, Customization chat, and Layout Definition have their respective purposes, including existing installations with missing purpose metadata. Assign missing purpose metadata to these surviving built-ins without replacing their content or recreating deleted layouts. The Definition lets the user set the purpose on an editable layout. Preserve it through cloning, export, import, and restart; other definitions without a purpose are Normal. Settings offers layouts with the matching explicit purpose for each of its three selectors, without inferring purpose from HTML or data sources.
+- Settings lists matching chooser layouts as `name - author` and persists the selection. If the selected chooser is unavailable, automatically select another matching layout when available and report the change. If no chooser is available, report that state without claiming one opened or silently recreating it.
+- If a layout selection is empty or unavailable, Settings automatically selects and saves the first available matching layout for that purpose. A later user selection takes precedence over pending automatic saves. If none is available, show the generic unavailable-layout state and direct the user to Settings. Do not maintain a chooser-specific placeholder or hard-coded fallback layout ID.
+- Settings has no create-layout buttons for these selectors. Users create another layout of a required purpose by cloning an existing layout.
+- Preserve existing definition content and overlay state when assigning built-in purposes. Test existing and new installations, explicit purpose editing, cloning, transfer, deletion, restoration, unavailable choices, standard controls, stream variables and generic actions, selection, role switching, and restart.
 
 ### Layouts used for customization
 
 - Settings groups the **Layout Chooser**, **Customization chat**, and **Layout Definition** selectors in one section. Arrange them in a grid with normally styled labels beside their selectors and show each selector's status with its row. List compatible layouts as `name - author`, including built-ins and compatible user-created copies. Persist each selection independently.
-- If any of the three layout selections is empty or unavailable, Settings selects and saves the first compatible layout. A newer user selection takes precedence over pending automatic saves. If no compatible layout exists, report the issue and do not claim the view opened.
+- Resolve each selection by its explicit purpose. Settings selects and persists the first available matching layout when a choice is empty or unavailable; when no matching layout exists, report the unavailable state without claiming a view opened.
 - Every action that opens chat or a Definition uses the corresponding selected layout. Preserve the requested target, associated overlay, readiness and error behavior, and independent overlay state. Changing a setting affects subsequent openings.
 - Compatible copies retain their respective capabilities through cloning, export, import, and restoration. Test both selectors, defaults, copies, restart, unavailable choices, failures, and all opening actions.
 
@@ -198,6 +203,10 @@ Measure total memory for the client, relay, and associated web view processes on
 ## Standalone layout timing diagnostics
 
 Provide lightweight, bounded timing diagnostics for standalone game-log-driven layout updates. Record timings sufficient to distinguish log receipt and processing, notification and storage, stream calculation and publication, and overlay receipt and rendering. Report counts and aggregate durations periodically rather than logging every event. Make the diagnostics accessible for Windows troubleshooting and identify which window or stage produced them. Do not record game-log contents, avatar names, inventory data, credentials, or session secrets. Diagnostics must not change update behavior or block the update path.
+
+Measure each layout opening, including repeatedly opening the chooser in an already running client. Correlate the request through initialization and the first visible render, with elapsed times for geometry preparation, overlay state initialization, data availability, and rendering, so waiting and failures can be distinguished from completed work. Record incomplete or failed openings as such. Keep records bounded and local, omit layout contents and user data, and ensure diagnostic writes do not delay opening. Document where to find and interpret the measurements. Verify repeated openings, delayed and failed stages, and both desktop platforms.
+
+Distinguish the initial layout shell from the first render containing the selected overlay's calculated layout data. Measure the time between them and the end-to-end time until that content is ready to display; a layout definition or generic shared data alone does not establish content readiness. Identify when the expected data has not arrived, and do not label an opening complete at the shell render. Verify a delayed layout-data publication, including the chooser, and distinguish it from an opening whose content is already available.
 
 ## Acceptance and validation
 

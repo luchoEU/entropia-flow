@@ -14,8 +14,8 @@ describe('overview variables', () => {
         // ASSERT
         // ============================================================================
         expect(rows).toEqual(expect.arrayContaining([
-            expect.objectContaining({ name: 'layoutCatalog', source: 'builtin:layoutCatalog' }),
-            expect.objectContaining({ name: 'layoutSnapshots', source: 'builtin:layoutCatalog' }),
+            expect.objectContaining({ name: 'layoutCatalog', source: 'stream:layouts' }),
+            expect.objectContaining({ name: 'layoutSnapshots', source: 'stream:layouts' }),
             expect.objectContaining({ name: 'missingInput', source: 'unknown', value: 'Unavailable' }),
             expect.objectContaining({ name: 'unlabelled', source: 'unknown', value: '1' }),
         ]))

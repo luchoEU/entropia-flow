@@ -233,7 +233,8 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         }
         const input = event.target
         if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
-        const control = event.key === 'Enter' && !(input instanceof HTMLTextAreaElement) ? input.dataset.enterControl
+        const enterAllowed = !(input instanceof HTMLTextAreaElement) || (input.dataset.enterSubmit === 'true' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey)
+        const control = event.key === 'Enter' && enterAllowed ? input.dataset.enterControl
             : event.key === 'Escape' ? input.dataset.escapeControl : undefined
         if (!control || event.isComposing) return
         const button = Array.from(root.querySelectorAll<HTMLButtonElement>('button[data-control-id]'))

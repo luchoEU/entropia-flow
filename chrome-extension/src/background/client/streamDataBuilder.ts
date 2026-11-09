@@ -71,9 +71,14 @@ interface IApiStorage {
     saveFavorites(favorites: RoleFavorites): Promise<void>
     loadOverlay?(id: string): Promise<OverlayInstance | undefined>
     saveOverlay?(id: string, overlay: OverlayInstance): Promise<void>
+    loadLayoutConversation?(id: string): Promise<{ role: 'user' | 'assistant' | 'system'; text: string }[]>
+    loadLayoutAgentStatus?(id: string): Promise<{ state: 'updating' | 'ready' | 'error'; detail?: string; startedAt?: number; failure?: { code: number; model: string; requestId: string } }>
 }
 
 class StreamDataBuilder {
+    public invalidateConversationData(): void { this._isDirty = true }
+    private _designSystemData: Record<string, unknown> = { systems: [], trash: [], selectedId: '' }
+    public setDesignSystemData(data: Record<string, unknown>): void { this._designSystemData = data; this._isDirty = true }
     private _variablesBuilders: StreamVariablesBuilder[] = []
     private _temporalVariablesBuilders: StreamTemporalVariablesBuilder[] = []
     private _builderState: StreamBuilderState = { } as StreamBuilderState
@@ -427,6 +432,7 @@ class StreamDataBuilder {
             this._builderState.modules = initialSharedModules(stream?.modules);
             this._builderState.hunterModuleId = stream?.hunterModuleId ?? 'inventoryChanges';
             this._builderState.layouts = layouts;
+            this._builderState.trashLayouts = stream?.trashLayouts ?? {};
             if (layouts) {
                 this._builderState.computed = Object.fromEntries(
                     Object.entries(layouts).map(([k, v]) => [k, { usedVariables: getUsedVariablesInTemplateList([v.htmlTemplate, v.cssTemplate]) }])
@@ -537,7 +543,6 @@ class StreamDataBuilder {
         if (requestedLayouts) {
             const expanded = new Set(requestedLayouts)
             const include = (layout: StreamSavedLayout, state: Record<string, any>) => {
-                if (!layout.builtinDataSources?.includes('layoutCatalog')) return
                 const ids = Array.isArray(state.layoutSnapshotIds) ? state.layoutSnapshotIds : [state.layoutSnapshotIds]
                 for (const id of ids) if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(layouts, id)) { expanded.add(id); subscribed.add(id) }
             }
@@ -567,6 +572,14 @@ class StreamDataBuilder {
         this.trace('common', 'start', 0)
         const commonStarted = performance.now()
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
+        commonData.designSystemData = this._designSystemData as any;
+        commonData.layoutNavigation = {
+            layouts: Object.entries(layouts).map(([id, layout]) => ({ id, name: layout.name, author: layout.author ?? '', description: layout.description ?? '', roles: layout.roles ?? [], readonly: !!layout.readonly })),
+            trash: Object.entries(this._builderState.trashLayouts ?? {}).map(([id, layout]) => ({ id, name: layout.name, author: layout.author ?? '' })),
+            roles: [...new Set([...this._roles, 'pilot', 'design', 'tools'])],
+            favorites: Object.fromEntries(Object.entries(this._favorites).map(([role, favorites]) => [role, [...favorites]])),
+            canManage: this.apiStorage.traderSourceMode === 'standalone',
+        } as any;
         const sourceInputs: StreamRenderObject = {};
         if (Object.values(layouts).some(layout => layout.htmlTemplate?.includes('data-chat-trade'))) {
             try { commonData.chatTradeNotifications = await this.apiStorage.loadTradeNotifications?.() ?? [] }
@@ -582,6 +595,10 @@ class StreamDataBuilder {
                 streamVariableMetadata[entry.name] = { source, description: entry.description ?? '' };
             }
         }
+        sourceInputs.layoutNavigation = commonData.layoutNavigation;
+        sourceInputs.designSystemData = commonData.designSystemData;
+        streamVariableMetadata.designSystemData = { source: 'design-systems', description: 'Design systems, their selected system, and trash.' };
+        streamVariableMetadata.layoutNavigation = { source: 'layouts', description: 'Available layouts, trash, roles, and favorites.' };
         try { this.timing?.('stream.common', performance.now() - commonStarted) } catch { /* Diagnostics are optional. */ }
         this.trace('common', 'complete', 0)
         commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
@@ -652,6 +669,7 @@ class StreamDataBuilder {
         let rows: { name: string; value: string }[] | undefined
         let sliceStarted = performance.now()
         let layoutIndex = 0
+        const conversations = new Map<string, Promise<Record<string, unknown>>>()
         let versionStream: Promise<StreamStateIn> | undefined;
         const work: [string, StreamSavedLayout, string][] = Object.entries(layouts).map(([id, layout]) => [id, layout, id]);
         for (const [overlayId, overlay] of Object.entries(this._overlayInstances)) {
@@ -661,17 +679,17 @@ class StreamDataBuilder {
         }
         // Producers run before consumers so subscriptions see current data;
         // self-inspection uses the last completed snapshot.
-        work.sort((a, b) => Number(!!a[1].builtinDataSources?.includes('layoutCatalog')) - Number(!!b[1].builtinDataSources?.includes('layoutCatalog')))
-        const useCatalog = work.some(([, layout, definitionId]) => layout.builtinDataSources?.includes('layoutCatalog') && (!requestedLayouts || requestedLayouts.has(definitionId)))
+        const usesCatalog = (layout: StreamSavedLayout) => !!layout.builtinDataSources?.includes('layoutCatalog') || /\b(?:layoutCatalog|layoutSnapshots|globalThis|this|eval)\b/.test([layout.formulaJavaScript, layout.htmlTemplate, layout.cssTemplate].join(' ')) || !!layout.state?.layoutSnapshotIds;
+        work.sort((a, b) => Number(usesCatalog(a[1])) - Number(usesCatalog(b[1])))
+        const useCatalog = work.some(([, layout, definitionId]) => usesCatalog(layout) && (!requestedLayouts || requestedLayouts.has(definitionId)))
         const catalog = useCatalog ? Object.entries(layouts).map(([id, layout]) => {
             const source = JSON.stringify([layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate])
             let cached = this._highlightedSources.get(id)
             if (!cached || cached.source !== source) { cached = { source, highlighted: highlightOverviewCode(layout) }; this._highlightedSources.set(id, cached) }
-            return { id, name: layout.name, author: layout.author, description: layout.description, lastModified: layout.lastModified, readonly: !!layout.readonly, resizeMode: layout.resizeMode ?? 'scale', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '', cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], highlightedSource: cached.highlighted }
+            return { id, name: layout.name, author: layout.author, description: layout.description, lastModified: layout.lastModified, readonly: !!layout.readonly, purpose: layout.purpose ?? 'normal', resizeMode: layout.resizeMode ?? 'scale', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '', cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], highlightedSource: cached.highlighted }
         }) : []
         if (useCatalog) for (const id of this._highlightedSources.keys()) if (!Object.prototype.hasOwnProperty.call(layouts, id)) this._highlightedSources.delete(id)
         if (!requestedLayouts && useCatalog) for (const [, layout] of work) {
-            if (!layout.builtinDataSources?.includes('layoutCatalog')) continue
             const ids = Array.isArray(layout.state?.layoutSnapshotIds) ? layout.state!.layoutSnapshotIds : [layout.state?.layoutSnapshotIds]
             for (const id of ids) if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(layouts, id)) subscribed.add(id)
         }
@@ -688,6 +706,18 @@ class StreamDataBuilder {
                 sliceStarted = performance.now()
             }
             const state = layout.state ?? {};
+            const conversationTarget = typeof state.conversationTarget === 'string' ? state.conversationTarget : '';
+            let conversationData: Record<string, unknown> = { target: conversationTarget, messages: [], status: { state: 'ready' } };
+            if (conversationTarget && this.apiStorage.loadLayoutConversation && this.apiStorage.loadLayoutAgentStatus) {
+                let pending = conversations.get(conversationTarget);
+                if (!pending) {
+                    pending = Promise.all([this.apiStorage.loadLayoutConversation(conversationTarget), this.apiStorage.loadLayoutAgentStatus(conversationTarget)])
+                        .then(([messages, status]) => ({ target: conversationTarget, messages, status, elapsedSeconds: status.state === 'updating' && status.startedAt ? Math.max(0, Math.floor((Date.now() - status.startedAt) / 1000)) : 0 }))
+                        .catch(error => ({ target: conversationTarget, messages: [], status: { state: 'error', detail: error instanceof Error ? error.message : String(error) } }));
+                    conversations.set(conversationTarget, pending);
+                }
+                conversationData = await pending;
+            }
             let layoutVersionData: Record<string, unknown> = { error: 'Open this comparison from Customization chat to select a layout.', versions: [], changes: [] };
             if (typeof state.layoutDiffTarget === 'string' && state.layoutDiffTarget) {
                 try {
@@ -701,8 +731,8 @@ class StreamDataBuilder {
             const needsRows = usesCommonVariables(definitionId, layout, layouts['entropiaflow.variables'])
                 && (showingLayoutId === id || id === validatingId || requestedLayouts?.has(definitionId) || this._builderState.usedLayouts?.includes(definitionId) || this._overviewLayouts.has(definitionId));
             if (needsRows) rows ??= commonVariableRows(sourceInputs);
-            const hasCatalog = !!layout.builtinDataSources?.includes('layoutCatalog')
-            const backComputed = computeFormulas({ ...commonData, layoutVersionData: layoutVersionData as any, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: sourceInputs } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariableMetadata') ? { streamVariableMetadata } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
+            const hasCatalog = usesCatalog(layout)
+            const backComputed = computeFormulas({ ...commonData, conversationData: conversationData as any, layoutVersionData: layoutVersionData as any, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: sourceInputs } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariableMetadata') ? { streamVariableMetadata } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
             const layoutStarted = performance.now()
@@ -726,6 +756,7 @@ class StreamDataBuilder {
             try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             const layoutObj: StreamRenderObject = {
                 ...Object.fromEntries(layoutVariables.map(v => [v.name, v.value])),
+                conversationData: conversationData as any,
                 layoutVersionData: layoutVersionData as any,
                 backDark,
                 ...Object.fromEntries(Object.entries(backComputed).filter(([k]) => Object.keys(backDarkFormulaObj).includes(k))),

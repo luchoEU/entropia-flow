@@ -157,6 +157,8 @@ class StandaloneStream {
     setLayoutStyles(styles: Record<string, string>): void {
         this.builder.setLayoutStyles(styles)
     }
+    setDesignSystemData(data: Record<string, unknown>): void { this.builder.setDesignSystemData(data) }
+    invalidateConversationData(): void { this.builder.invalidateConversationData() }
 
     async refreshItems(): Promise<void> {
         await this.builder.updateState(STORAGE_VIEW_ITEMS)

@@ -6,7 +6,7 @@ it('lets scanner and window controls receive clicks while keeping the surroundin
     // ARRANGE
     // ============================================================================
     const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-    const dom = new JSDOM('<div id="entropia-flow-client-hover-area"><div class="area"></div><img id="reset" data-click="flowSetLast"><div id="skill-background" data-skill-scanner><p id="skill-status">Ready</p><details><summary><span>Skill extraction scan</span></summary><button>Calibrate</button></details></div><nav id="entropia-flow-client-nav"><img id="minimize" class="entropia-flow-client-control"><img id="close" class="entropia-flow-client-control"></nav></div>');
+    const dom = new JSDOM('<div id="entropia-flow-client-hover-area"><div class="area"></div><img id="reset" data-click="flowSetLast"><div id="skill-background" data-skill-scanner style="overflow:auto"><p id="skill-status">Ready</p><details><summary><span>Skill extraction scan</span></summary><button>Calibrate</button></details></div><nav id="entropia-flow-client-nav"><img id="minimize" class="entropia-flow-client-control"><img id="close" class="entropia-flow-client-control"></nav></div>');
     const previous = { window: globalThis.window, document: globalThis.document, neutralino: (globalThis as any).Neutralino };
     (globalThis as any).window = dom.window; (globalThis as any).document = dom.window.document;
     const dragTargets: string[] = [], clicked: string[] = [];
@@ -20,7 +20,7 @@ it('lets scanner and window controls receive clicks while keeping the surroundin
         await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
         const down = (element: Element, clientX = 50, clientY = 50) => element.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX, clientY }));
         const scanner = dom.window.document.querySelector('#skill-background') as HTMLElement;
-        Object.defineProperties(scanner, { offsetWidth: { value: 300 }, clientWidth: { value: 285 }, offsetHeight: { value: 200 }, clientHeight: { value: 200 } });
+        Object.defineProperties(scanner, { offsetWidth: { value: 300 }, clientWidth: { value: 285 }, offsetHeight: { value: 200 }, clientHeight: { value: 200 }, scrollHeight: { value: 500 } });
         scanner.getBoundingClientRect = () => ({ left: 0, top: 0, right: 300, bottom: 200, width: 300, height: 200, x: 0, y: 0, toJSON() {} });
         for (const selector of ['summary span', 'button', '#minimize', '#close', '#reset']) dom.window.document.querySelector(selector).addEventListener('click', () => clicked.push(selector));
         // ============================================================================
@@ -130,3 +130,34 @@ it('restores once on pointer release when native dragging suppresses the click',
     } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
 });
 
+it('drags layout backgrounds while keeping selectable rows and scrollbars usable', async () => {
+    // ==========================================================================
+    // ARRANGE
+    // ==========================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM('<div id="entropia-flow-client-hover-area"><div class="layout"><div id="background"></div><div data-layout="example"><span id="row">Select</span></div><div id="scroll" style="overflow:auto"><span id="scroll-content">Content</span></div></div></div>');
+    const previous = { window: globalThis.window, document: globalThis.document, neutralino: (globalThis as any).Neutralino };
+    (globalThis as any).window = dom.window; (globalThis as any).document = dom.window.document;
+    const hover = dom.window.document.getElementById('entropia-flow-client-hover-area');
+    const scroll = dom.window.document.getElementById('scroll');
+    Object.defineProperties(scroll, { offsetWidth: { value: 300 }, clientWidth: { value: 285 }, offsetHeight: { value: 200 }, clientHeight: { value: 200 }, scrollHeight: { value: 500 } });
+    scroll.getBoundingClientRect = () => ({ left: 0, top: 0, right: 300, bottom: 200, width: 300, height: 200, x: 0, y: 0, toJSON() {} });
+    const drags: string[] = [];
+    (globalThis as any).Neutralino = { window: { unsetDraggableRegion: async () => {}, setDraggableRegion: async () => hover.addEventListener('pointerdown', (event: any) => drags.push(event.target.id)) } };
+    try {
+        Mouse.init(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+        const down = (element: Element, x: number) => element.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: 50 }));
+        const up = () => dom.window.document.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true }));
+        // ======================================================================
+        // ACT
+        // ======================================================================
+        down(dom.window.document.getElementById('background'), 50); up();
+        down(dom.window.document.getElementById('row'), 50); up();
+        down(scroll, 295); up();
+        down(dom.window.document.getElementById('scroll-content'), 50); up();
+        // ======================================================================
+        // ASSERT
+        // ======================================================================
+        expect(drags).toEqual(['background', 'scroll-content']);
+    } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
+});

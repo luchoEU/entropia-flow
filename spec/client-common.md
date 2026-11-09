@@ -52,6 +52,9 @@ This specification defines behavior common to both desktop clients. The [Windows
 
 ## Overlay controls
 
+- Drag non-interactive layout background to move an overlay. Use the same rules for every layout. Buttons, selectable rows, inputs, links, and scrollbars remain interactive.
+- Test background dragging and interactive controls across layouts, including the chooser and scanner.
+
 - Selecting a layout in the chooser responds promptly, shows progress while initialization is pending, and presents the selected layout without unnecessary waits. Preserve the selected overlay's state and remembered geometry; report initialization failures and allow retry. Test and measure chooser selection in the desktop client.
 
 - A minimized overlay is an icon-sized square with equal margins and no extra transparent window area. Dragging the icon moves the overlay without restoring it; a single mouse click or keyboard activation restores its previous size for every layout. Hover leaves the logo unchanged and shows **Restore**. Other controls are available after restoration.

@@ -4,6 +4,10 @@
 ## Contract
 
 - Expose source data as raw or minimally normalized variables, with availability and errors.
+- `layoutNavigation` exposes layout metadata, trash metadata, available roles, and per-role favorites as common stream data for any layout. Layout-specific filtering and presentation belong in layout JavaScript and templates.
+- `designSystemData` exposes design-system and trash metadata, the selected system, and status to layouts; management presentation and filtering live in the layout definition.
+- The current overlay group is available to layout calculations as `activeOverlayRole`, synchronized when the active role changes.
+- General layout actions support selecting a layout in the current overlay, opening a layout Definition, switching the active overlay role, and toggling a layout favorite; they are available to any layout rather than tied to a chooser.
 - Put reusable calculations in shared formula modules and layout-specific calculations in layout JavaScript.
 - Define each layout's complete visible content and controls in its HTML and CSS. Use general layout actions for interactions and overlay state; client code does not inject layout-specific presentation or processing. Application window chrome remains separate.
 - Apply these rules to bundled layouts and editable copies in both client modes. Definitions expose their source, variables and module dependencies; clones retain them and can be edited independently.

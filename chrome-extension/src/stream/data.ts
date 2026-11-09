@@ -29,6 +29,7 @@ type StreamComputedVariable = (StreamUserImageVariable | StreamStateVariable) & 
 }
 
 type LayoutResizeMode = 'scale' | 'reflow'
+type LayoutPurpose = 'normal' | 'chooser' | 'customization-chat' | 'layout-definition'
 
 interface StreamRenderLayout {
     name: string,
@@ -40,6 +41,7 @@ interface StreamRenderLayout {
     roles?: string[]
     readonly?: boolean
     resizeMode?: LayoutResizeMode
+    purpose?: LayoutPurpose
     clonedFrom?: string
     builtinDataSources?: ('commonVariables' | 'layoutCatalog' | 'layoutChooser')[]
 }
@@ -77,6 +79,7 @@ interface StreamExportLayout {
     cssTemplate?: string
     description?: string
     resizeMode?: LayoutResizeMode
+    purpose?: LayoutPurpose
     roles?: string[]
     images?: { name: string, value: string, description?: string }[]
     readonly?: boolean
@@ -159,6 +162,7 @@ export {
     StreamComputedVariable,
     StreamRenderData,
     StreamRenderLayout,
+    LayoutPurpose,
     StreamCommonLayout,
     StreamSavedLayout,
     OverlayInstance,

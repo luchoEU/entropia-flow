@@ -154,6 +154,15 @@ class StandaloneStreamStorage {
             defaults.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
             let changed = removeLegacyLayoutSpecifications(existing);
             changed = initializeTraderModule(existing) || changed;
+            for (const collection of [existing.layouts, existing.trashLayouts]) {
+                for (const id of ['entropiaflow.chooser', CONVERSATION_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
+                    const layout = collection?.[id];
+                    if (layout && layout.purpose == null) {
+                        layout.purpose = defaults.layouts[id].purpose;
+                        changed = true;
+                    }
+                }
+            }
             if (existing.definitionVersion === 2) {
                 for (const collection of [existing.layouts, existing.trashLayouts]) {
                     for (const [id, layout] of Object.entries(collection ?? {}) as [string, StreamSavedLayout][]) {
@@ -179,10 +188,10 @@ class StandaloneStreamStorage {
                     layout.htmlTemplate = replacement.htmlTemplate;
                     layout.cssTemplate = replacement.cssTemplate;
                     layout.formulaJavaScript = replacement.formulaJavaScript;
-                    layout.builtinDataSources = replacement.builtinDataSources;
+                    layout.builtinDataSources = undefined;
                 }
             }
-            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.chooser', 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DESIGN_LAYOUT_ID, DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
+            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;
@@ -240,6 +249,7 @@ class StandaloneStreamStorage {
         if (!data || data.schema !== 2 || ['parameters', 'state', 'backgroundType'].some(key => Object.prototype.hasOwnProperty.call(data, key)) || typeof data.name !== 'string' || typeof data.author !== 'string' || typeof data.lastModified !== 'number' || !Number.isFinite(data.lastModified)) throw new Error('Invalid or unsupported layout file');
         for (const key of ['description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
         if (data.resizeMode !== undefined && data.resizeMode !== 'scale' && data.resizeMode !== 'reflow') throw new Error('Invalid resize mode');
+        if (data.purpose !== undefined && !['normal', 'chooser', 'customization-chat', 'layout-definition'].includes(data.purpose)) throw new Error('Invalid layout purpose');
         for (const list of [data.roles, data.dependencies, data.favoriteRoles]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
         for (const flag of [data.readonly, data.stared]) if (flag !== undefined && typeof flag !== 'boolean') throw new Error('Invalid layout flag');
         if (data.builtinDataSources !== undefined && (!Array.isArray(data.builtinDataSources) || data.builtinDataSources.some(item => item !== 'commonVariables' && item !== 'layoutCatalog' && item !== 'layoutChooser'))) throw new Error('Invalid built-in data source');
@@ -320,12 +330,12 @@ class StandaloneStreamStorage {
     async setLayoutManagerNotice(message: string): Promise<void> { await this.area.set('layout-manager-notice', message); }
     async loadLayoutManagerNotice(): Promise<string> { return (await this.area.get('layout-manager-notice') as string | undefined) ?? ''; }
 
-    async setLayoutAgentStatus(id: string, status: { state: 'updating' | 'ready' | 'error', detail?: string; failure?: { code: number; model: string; requestId: string } }): Promise<void> {
+    async setLayoutAgentStatus(id: string, status: { state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; failure?: { code: number; model: string; requestId: string } }): Promise<void> {
         await this.area.set(`layout-agent-status:${id}`, status);
     }
 
-    async loadLayoutAgentStatus(id: string): Promise<{ state: 'updating' | 'ready' | 'error', detail?: string; failure?: { code: number; model: string; requestId: string } }> {
-        return (await this.area.get(`layout-agent-status:${id}`) as { state: 'updating' | 'ready' | 'error', detail?: string; failure?: { code: number; model: string; requestId: string } } | undefined) ?? { state: 'ready' };
+    async loadLayoutAgentStatus(id: string): Promise<{ state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; failure?: { code: number; model: string; requestId: string } }> {
+        return (await this.area.get(`layout-agent-status:${id}`) as { state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; failure?: { code: number; model: string; requestId: string } } | undefined) ?? { state: 'ready' };
     }
 
     async loadLayoutConversation(id: string): Promise<{ role: 'user' | 'assistant' | 'system', text: string }[]> {
@@ -347,12 +357,12 @@ class StandaloneStreamStorage {
     }
 
     private editableSnapshot(layout: StreamSavedLayout): Partial<StreamSavedLayout> {
-        const { name, description, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, resizeMode } = layout;
-        return structuredClone({ name, description, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, resizeMode: resizeMode ?? 'scale' });
+        const { name, description, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, resizeMode, purpose } = layout;
+        return structuredClone({ name, description, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, images, resizeMode: resizeMode ?? 'scale', purpose: purpose ?? 'normal' });
     }
 
     private restoreSnapshot(layout: StreamSavedLayout, snapshot: Partial<StreamSavedLayout>): void {
-        const keys = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode'] as const;
+        const keys = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'] as const;
         for (const key of keys) {
             if ((key === 'author' || key === 'resizeMode') && !Object.prototype.hasOwnProperty.call(snapshot, key)) continue;
             (layout as any)[key] = structuredClone(snapshot[key]);
@@ -375,6 +385,8 @@ class StandaloneStreamStorage {
                 if (value !== undefined && (!Array.isArray(value) || value.some(item => typeof item !== 'string'))) throw new Error(`Invalid ${key}`);
             } else if (key === 'resizeMode') {
                 if (value !== 'scale' && value !== 'reflow') throw new Error('Invalid resize mode');
+            } else if (key === 'purpose') {
+                if (typeof value !== 'string' || !['normal', 'chooser', 'customization-chat', 'layout-definition'].includes(value)) throw new Error('Invalid layout purpose');
             } else if (key === 'images') {
                 if (value !== undefined && (!Array.isArray(value) || value.some(item => !item || typeof item.id !== 'number' || typeof item.name !== 'string' || typeof item.value !== 'string' || (item.description !== undefined && typeof item.description !== 'string')))) throw new Error(`Invalid ${key}`);
             } else throw new Error(`Cannot change ${key} as part of a layout result`);

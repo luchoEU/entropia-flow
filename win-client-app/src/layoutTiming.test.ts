@@ -1,7 +1,63 @@
 import { describe, expect, it } from 'bun:test';
-import { LayoutTiming, LogEventTiming } from './layoutTiming';
+import { LayoutOpeningTiming, LayoutTiming, LogEventTiming, openingContentStatus } from './layoutTiming';
 
 describe('standalone layout timing', () => {
+    it('keeps an opening pending after the shell until matching calculated data arrives', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let now = 0;
+        const messages: string[] = [];
+        const timing = new LayoutOpeningTiming(async message => { messages.push(message); }, () => now);
+        timing.begin('chooser', 'data');
+        now = 30; timing.shell();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = openingContentStatus(undefined, 'chooser');
+        const wrong = openingContentStatus({ __definitionId: 'other' }, 'chooser');
+        now = 60000;
+        const ready = openingContentStatus({ __definitionId: 'chooser', layouts: [] }, 'chooser');
+        if (ready === 'ready') timing.finish('complete');
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toBe('waiting');
+        expect(wrong).toBe('waiting');
+        expect(ready).toBe('ready');
+        expect(openingContentStatus({ __definitionId: 'chooser', '!error': 'failure' }, 'chooser')).toBe('failed');
+        expect(messages[0]).toContain('"shellMs":30');
+        expect(messages[0]).toContain('"elapsedMs":60000');
+    });
+    it('correlates opening stages and records failures without exposing the target', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const messages: string[] = [];
+        let now = 100;
+        const timing = new LayoutOpeningTiming(async message => { messages.push(message); }, () => now);
+        timing.begin('private layout', 'settings');
+        now = 110; timing.stage('geometry');
+        now = 150; timing.stage('state');
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        now = 170; timing.finish('failed');
+        await Promise.resolve();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toContain('"status":"failed"');
+        expect(messages[0]).toContain('"stage":"state"');
+        expect(messages[0]).toContain('"elapsedMs":70');
+        expect(messages[0]).toContain('"settings":10,"geometry":50');
+        expect(messages[0]).not.toContain('private layout');
+    });
     it('correlates only events processed before a calculation and does not repeat them', () => {
         // ARRANGE
         const timing = new LogEventTiming();

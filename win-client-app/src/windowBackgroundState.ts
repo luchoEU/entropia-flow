@@ -6,6 +6,10 @@ function overlayDataForLayout(data: Record<string, any> | undefined, overlayId: 
     return instance?.__definitionId === layoutId ? instance : undefined;
 }
 
+function deferLayoutSizing(layoutId: string, minimized: boolean, instanceData: Record<string, unknown> | undefined): boolean {
+    return !minimized && !layoutId.startsWith('entropiaflow.client.') && !instanceData;
+}
+
 function nextBackgroundType(currentType?: number, favorites: readonly number[] = []): number {
     const selected = BACKGROUND_CYCLE_ORDER.filter(type => favorites.includes(type));
     const order = selected.length ? selected : BACKGROUND_CYCLE_ORDER;
@@ -35,6 +39,7 @@ function reconcilePendingBackgroundTypes(layouts: Record<string, { backgroundTyp
 }
 
 export {
+    deferLayoutSizing,
     overlayDataForLayout,
     nextBackgroundType,
     reconcilePendingBackgroundTypes,

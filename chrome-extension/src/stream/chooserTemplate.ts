@@ -1,3 +1,54 @@
+/** Editable layout definition; all interactions use generic layout actions and state. */
+export const STANDARD_CHOOSER_FORMULA = `
+var nav = typeof layoutNavigation === 'object' && layoutNavigation ? layoutNavigation : {};
+var role = typeof activeOverlayRole === 'string' && activeOverlayRole ? activeOverlayRole : 'all';
+var query = typeof chooserSearch === 'string' ? chooserSearch.toLowerCase() : '';
+var view = typeof chooserView === 'string' ? chooserView : '';
+if (!nav.canManage) view = '';
+var source = Array.isArray(nav.layouts) ? nav.layouts : [];
+var favoriteIds = nav.favorites && Array.isArray(nav.favorites[role]) ? nav.favorites[role] : [];
+var rows = [];
+for (var i = 0; i < source.length; i++) {
+  var item = source[i];
+  var assigned = item.roles || [];
+  if (!assigned.length) {
+    if (['entropiaflow.hunt','entropiaflow.hunter-items','entropiaflow.loot','entropiaflow.globals'].indexOf(item.id) >= 0) assigned = ['hunter'];
+    else if (item.id === 'entropiaflow.skills') assigned = ['hunter','pilot'];
+    else if (item.id === 'entropiaflow.received-damage') assigned = ['pilot'];
+    else if (['entropiaflow.trader-owned-items','entropiaflow.trader-auction','entropiaflow.refined'].indexOf(item.id) >= 0) assigned = ['trader'];
+    else if (['entropiaflow.inventory','entropiaflow.history'].indexOf(item.id) >= 0) assigned = ['collector'];
+    else if (['entropiaflow.variables','entropiaflow.layout-definition','entropiaflow.layout-conversation','entropiaflow.backgrounds','entropiaflow.design-systems'].indexOf(item.id) >= 0) assigned = ['design'];
+    else if (item.id !== 'entropiaflow.default') assigned = ['tools'];
+  }
+  if (view !== 'manage' && role !== 'all' && assigned.indexOf(role) < 0) continue;
+  if (query && String(item.name || '').toLowerCase().indexOf(query) < 0) continue;
+  rows.push({ id:item.id, name:item.name, author:item.author, description:item.description, readonly:item.readonly, favorite:favoriteIds.indexOf(item.id) >= 0, role:role });
+}
+rows.sort(function(a,b) { if (a.favorite !== b.favorite) return a.favorite ? -1 : 1; return String(a.name).localeCompare(String(b.name)); });
+var roles = [{ id:'all', label:'All', active:role === 'all' }];
+var sourceRoles = Array.isArray(nav.roles) ? nav.roles : [];
+var roleLabels = { hunter:'🎯 Hunter', pilot:'🚀 Pilot', fishing:'🎣 Angler', trader:'💰 Trader', collector:'📦 Collector', crafter:'⚒️ Crafter', advanced:'⚙️ Legacy', design:'🎨 Design', tools:'🛠️ Tools' };
+for (var j = 0; j < sourceRoles.length; j++) roles.push({ id:sourceRoles[j], label:roleLabels[sourceRoles[j]] || sourceRoles[j], active:role === sourceRoles[j] });
+var trash = [];
+var sourceTrash = Array.isArray(nav.trash) ? nav.trash : [];
+for (var k = 0; k < sourceTrash.length; k++) if (!query || String(sourceTrash[k].name || '').toLowerCase().indexOf(query) >= 0) trash.push(sourceTrash[k]);
+return { chooserData:{ rows:rows, roles:roles, trash:trash, canManage:!!nav.canManage, search:typeof chooserSearch === 'string' ? chooserSearch : '', choosing:view !== 'manage' && view !== 'trash', managing:view === 'manage' && !!nav.canManage, trashing:view === 'trash' && !!nav.canManage } };
+`;
+
+export const STANDARD_CHOOSER_HTML = `
+<section class="menu-container flow-panel flow-text">
+ <div class="menu-header"><input class="menu-search flow-text" aria-label="Filter layouts" placeholder="Filter layouts…" data-state-input="chooserSearch" value="{{chooserData.search}}">
+ {{#chooserData.choosing}}{{#chooserData.canManage}}<button class="flow-button" data-state-key="chooserView" data-state-value="manage">Manage layouts</button>{{/chooserData.canManage}}{{/chooserData.choosing}}
+ {{#chooserData.managing}}<button class="flow-button" data-state-key="chooserView" data-state-value="">Back</button><button class="flow-button" data-stream-action="layout-create">New layout</button><button class="flow-button" data-stream-action="layout-import">Import</button><button class="flow-button" data-state-key="chooserView" data-state-value="trash">Trash</button>{{/chooserData.managing}}
+ {{#chooserData.trashing}}<button class="flow-button" data-state-key="chooserView" data-state-value="manage">Back</button>{{/chooserData.trashing}}</div>
+ {{#chooserData.choosing}}<div class="menu-roles">{{#chooserData.roles}}<button class="flow-button role-tab{{#active}} active{{/active}}" data-stream-action="layout-role" data-action-name="{{id}}" data-action-unit="activeOverlayRole">{{label}}</button>{{/chooserData.roles}}</div>{{/chooserData.choosing}}
+ <div class="menu-body"><div class="manage-list">
+ {{#chooserData.choosing}}{{#chooserData.rows}}<div class="manage-row"><button class="flow-button manage-name" data-stream-action="layout-select" data-action-name="{{id}}">{{name}} {{#author}}— {{author}}{{/author}}</button><button class="menu-item-fav" data-stream-action="layout-favorite" data-action-name="{{id}}" data-action-value="{{role}}" aria-label="Toggle favorite for {{name}}">{{#favorite}}★{{/favorite}}{{^favorite}}☆{{/favorite}}</button></div>{{/chooserData.rows}}{{/chooserData.choosing}}
+ {{#chooserData.managing}}{{#chooserData.rows}}<div class="manage-row"><span class="manage-name">{{name}} {{#author}}— {{author}}{{/author}}</span><button class="flow-button" data-stream-action="layout-definition" data-action-name="{{id}}">Definition</button>{{^readonly}}<button class="flow-button" data-stream-action="layout-delete" data-action-name="{{id}}">Trash</button>{{/readonly}}</div>{{/chooserData.rows}}{{/chooserData.managing}}
+ {{#chooserData.trashing}}{{#chooserData.trash}}<div class="manage-row"><span class="manage-name">{{name}}</span><button class="flow-button" data-stream-action="layout-restore" data-action-name="{{id}}">Restore</button><button class="flow-button" data-stream-action="layout-purge" data-action-name="{{id}}">Delete permanently</button></div>{{/chooserData.trash}}{{/chooserData.trashing}}
+ </div></div>
+</section>`;
+
 export const MENU_HTML_TEMPLATE = `
 <div data-layout-chooser class="menu-container flow-panel flow-text" {{#hasMenuSize}}style="width: {{menuWidth}}px; height: {{menuHeight}}px; min-height: 0; max-height: none;"{{/hasMenuSize}}>
   <div class="menu-header">
@@ -62,13 +113,6 @@ export const MENU_HTML_TEMPLATE = `
 `;
 
 export const MENU_CSS_TEMPLATE = `
-    #entropia-flow-client-minimize,
-    #entropia-flow-client-layout,
-    #entropia-flow-client-menu,
-    #entropia-flow-client-next,
-    #entropia-flow-client-background {
-        display: none !important;
-    }
     .layout-root {
     }
     .menu-container {

@@ -114,14 +114,13 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_service.go](win-client-app/relay/skill_service.go) | Authenticated skill scan service |
 | [win-client-app/relay/skill_service_test.go](win-client-app/relay/skill_service_test.go) | Skill scan service ownership and cancellation tests |
 | [win-client-app/relay/skill_vision.go](win-client-app/relay/skill_vision.go) | Skill scanner screenshot and OCR recognition |
-| [win-client-app/relay/testdata/skill-page-one.png](win-client-app/relay/testdata/skill-page-one.png) | Page-indicator fallback OCR capture |
-| [win-client-app/relay/skill_tesseract_test.go](win-client-app/relay/skill_tesseract_test.go) | Skill OCR fallback and ambiguity coverage |
-| [win-client-app/relay/skill_tesseract.go](win-client-app/relay/skill_tesseract.go) | Tesseract fallback for uncertain skill OCR |
-| [win-client-app/relay/skill_pause_test.go](win-client-app/relay/skill_pause_test.go) | Scan pause, resume, and revalidation coverage |
-| [win-client-app/relay/skill_pause.go](win-client-app/relay/skill_pause.go) | Safe pause and resume of interrupted scan actions |
 | [win-client-app/relay/skill_panel_wait_test.go](win-client-app/relay/skill_panel_wait_test.go) | Extraction panel readiness and cancellation coverage |
+| [win-client-app/relay/skill_pause.go](win-client-app/relay/skill_pause.go) | Safe pause and resume of interrupted scan actions |
+| [win-client-app/relay/skill_pause_test.go](win-client-app/relay/skill_pause_test.go) | Scan pause, resume, and revalidation coverage |
 | [win-client-app/relay/skill_rapidocr.go](win-client-app/relay/skill_rapidocr.go) | RapidOCR process and coordinate parsing |
 | [win-client-app/relay/skill_rapidocr_test.go](win-client-app/relay/skill_rapidocr_test.go) | RapidOCR output validation coverage |
+| [win-client-app/relay/skill_tesseract.go](win-client-app/relay/skill_tesseract.go) | Tesseract fallback for uncertain skill OCR |
+| [win-client-app/relay/skill_tesseract_test.go](win-client-app/relay/skill_tesseract_test.go) | Skill OCR fallback and ambiguity coverage |
 | [win-client-app/relay/rapid_proc_windows.go](win-client-app/relay/rapid_proc_windows.go) | Hidden RapidOCR process on Windows |
 | [win-client-app/relay/rapid_proc_nonwindows.go](win-client-app/relay/rapid_proc_nonwindows.go) | RapidOCR process settings on other platforms |
 | [win-client-app/relay/rapidocr/README.md](win-client-app/relay/rapidocr/README.md) | Offline RapidOCR runtime and model sources |
@@ -142,6 +141,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/testdata/skill-extract-disabled.png](win-client-app/relay/testdata/skill-extract-disabled.png) | Disabled extraction button capture |
 | [win-client-app/relay/skill_button_test.go](win-client-app/relay/skill_button_test.go) | Extraction button state coverage |
 | [win-client-app/relay/skill_button.go](win-client-app/relay/skill_button.go) | Extraction button state recognition |
+| [win-client-app/relay/testdata/skill-page-one.png](win-client-app/relay/testdata/skill-page-one.png) | Page-indicator fallback OCR capture |
 | [win-client-app/relay/skill_detect.go](win-client-app/relay/skill_detect.go) | Skill calibration OCR line and label detection |
 | [win-client-app/relay/skill_detect_test.go](win-client-app/relay/skill_detect_test.go) | Skill calibration OCR detection tests |
 | [win-client-app/relay/skill_detect_grid.go](win-client-app/relay/skill_detect_grid.go) | Automatic skill grid, row, and pagination detection |

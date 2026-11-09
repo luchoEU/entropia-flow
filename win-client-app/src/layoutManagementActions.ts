@@ -3,7 +3,7 @@ import { overlayCloneSwitchKey } from './overviewClone';
 
 /** Actions are available to every layout through data-stream-action. */
 export type LayoutManagementAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean };
-const supported = new Set(['layout-open', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-author', 'copy']);
+const supported = new Set(['conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-author', 'copy']);
 export function handlesLayoutManagementAction(type: string): boolean { return supported.has(type); }
 
 export interface LayoutManagementApi {
@@ -22,6 +22,17 @@ export interface LayoutManagementApi {
     setState(key: string, value: string): Promise<void>;
     isActive(): boolean;
     setBusy(busy: boolean): void;
+    selectLayout(id: string): Promise<void>;
+    switchRole(role: string): Promise<void>;
+    toggleFavorite(id: string, role: string): Promise<void>;
+    createLayout(): Promise<void>;
+    importLayout(): Promise<void>;
+    restoreLayout(id: string): Promise<void>;
+    purgeLayout(id: string): Promise<void>;
+    designAction(type: string, id: string): Promise<void>;
+    selectConversation(id: string): Promise<void>;
+    conversationAction(type: string, payload: Record<string, unknown>): Promise<void>;
+    conversationVoice(type: 'start' | 'stop', id: string): void;
 }
 
 /** Execute confirmed layout actions without attaching behavior to any particular layout. */
@@ -40,15 +51,30 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
         api.setBusy(true);
         try {
             if (action.type === 'copy') { await api.copy(action.value ?? ''); if (action.closeOnSuccess && api.isActive()) await api.close(); return; }
+            if (action.type === 'conversation-select') { await api.selectConversation(action.value ?? action.name); return; }
+            if (action.type === 'conversation-send') { const input = (action.value ?? '').trim(); if (input) await api.conversationAction('layout-agent-message', { id: action.name, input }); return; }
+            if (action.type === 'conversation-clear') { await api.conversationAction('clear-layout-conversation', { id: action.name }); return; }
+            if (action.type === 'conversation-voice-start' || action.type === 'conversation-voice-stop') { api.conversationVoice(action.type === 'conversation-voice-start' ? 'start' : 'stop', action.name); return; }
+            if (action.type.startsWith('design-')) { await api.designAction(action.type, action.name); return; }
+            if (action.type === 'layout-create') { await api.createLayout(); return; }
+            if (action.type === 'layout-import') { await api.importLayout(); return; }
+            if (action.type === 'layout-restore') { await api.restoreLayout(action.name); return; }
+            if (action.type === 'layout-purge') { await api.purgeLayout(action.name); return; }
+            if (action.type === 'layout-role') { await api.switchRole(action.name); if (action.unit && /^[A-Za-z_$][\w$]*$/.test(action.unit) && api.isActive()) await api.setState(action.unit, action.name); return; }
             const id = action.name;
             const layout = await api.loadLayout(id);
             if (!layout) throw new Error('This layout is no longer available.');
-            if (layout.readonly && ['layout-delete', 'layout-rename', 'layout-author'].includes(action.type)) throw new Error('This layout is read-only.');
+            if (layout.readonly && ['layout-delete', 'layout-rename', 'layout-author', 'layout-purpose'].includes(action.type)) throw new Error('This layout is read-only.');
             const origin = Number.isSafeInteger(originPid) && originPid! > 0 ? originPid : undefined;
             const stateKey = action.unit && /^[A-Za-z_$][\w$]*$/.test(action.unit) ? action.unit : undefined;
             const targetStillCurrent = () => api.isActive() && (!stateKey || api.getState(stateKey) === id);
-            if (action.type === 'layout-open') await request(id, 'focus-or-open-layout-overlay', { originPid: origin }, 'The overlay did not confirm it opened or received focus.');
+            if (action.type === 'layout-select') await api.selectLayout(id);
+            else if (action.type === 'layout-definition') await request(id, 'edit-layout', { originPid: origin }, 'The layout Definition did not open.');
+            else if (action.type === 'layout-favorite') await api.toggleFavorite(id, action.value ?? 'all');
+            else if (action.type === 'layout-open-new') await request(id, 'open-new-layout-overlay', {}, 'The new overlay did not confirm it opened.');
+            else if (action.type === 'layout-open') await request(id, 'focus-or-open-layout-overlay', { originPid: origin }, 'The overlay did not confirm it opened or received focus.');
             else if (action.type === 'layout-rename') await request(id, 'rename-layout-from-overview', { name: action.value ?? '' }, 'The rename could not be confirmed. Check the layout before retrying.');
+            else if (action.type === 'layout-purpose') await request(id, 'set-layout-purpose', { purpose: action.value ?? '' }, 'The purpose could not be confirmed.');
             else if (action.type === 'layout-author') await request(id, 'assign-layout-author', {}, 'The author assignment could not be confirmed.');
             else if (action.type === 'layout-export') await api.download(`${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`, await api.exportLayout(id));
             else if (action.type === 'layout-delete') {

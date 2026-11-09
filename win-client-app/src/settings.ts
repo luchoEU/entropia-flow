@@ -16,8 +16,9 @@ const layoutSettingWrites = new LayoutSelectionWriter(readClientSettings, saveCl
 function saveLayoutChoice(setting: 'chooserLayoutId' | 'conversationLayoutId' | 'definitionLayoutId', value: string): Promise<void> {
     return layoutSettingWrites.save(setting, value);
 }
-let selectedChooser = '', chooserFailed = '', chooserNotice = '';
-let chooserRevision = 0, layoutSettingsLoaded = false;
+let selectedChooser = '';
+let layoutSettingsLoaded = false;
+let chooserRevision = 0, chooserFailed = '', chooserNotice = '';
 let lastChooserPayload: any;
 function updateChooserChoices(payload: any): void {
     const layouts = payload?.layouts;
@@ -42,9 +43,10 @@ function updateChooserChoices(payload: any): void {
     chooserLayout.replaceChildren(...choices.options.map(option => new Option(option.label, option.id)));
     chooserLayout.value = choices.selected;
     if (chooserFailed && chooserFailed === choices.selected) {
-        chooserLayout.prepend(new Option('Select a chooser layout', '')); chooserLayout.value = '';
+        if (!Array.from(chooserLayout.options).some(option => !option.value)) chooserLayout.prepend(new Option('Select a chooser layout', ''));
+        chooserLayout.value = '';
     }
-    chooserLayout.disabled = !layoutSettingsLoaded || !choices.options.length;
+    chooserLayout.disabled = !layoutSettingsLoaded || choices.options.every(option => !option.id);
     chooserStatus.textContent = chooserNotice || (!choices.selected ? 'No chooser layouts available.' : '');
 }
 chooserLayout?.addEventListener('change', async () => {
@@ -52,13 +54,13 @@ chooserLayout?.addEventListener('change', async () => {
     try { selectedChooser = chooserLayout.value; await saveLayoutChoice('chooserLayoutId', selectedChooser); chooserStatus.textContent = 'Chooser saved.'; }
     catch { chooserStatus.textContent = 'Could not save chooser selection.'; }
 });
-
 const customizationControls = (['chat', 'definition'] as const).map(kind => {
     const id = kind === 'chat' ? 'conversationLayout' : 'definitionLayout';
     const field = document.getElementById(id) as HTMLSelectElement | null;
     const status = document.getElementById(`${id}Status`);
     const setting: 'conversationLayoutId' | 'definitionLayoutId' = kind === 'chat' ? 'conversationLayoutId' : 'definitionLayoutId';
-    let selected = '', failed = '', notice = '', revision = 0;
+    let selected = '';
+    let revision = 0, failed = '', notice = '';
     const refresh = (layouts: Record<string, any>) => {
         if (!field || !status) return;
         const choices = customizationLayoutChoices(layouts, selected, kind);
@@ -77,7 +79,10 @@ const customizationControls = (['chat', 'definition'] as const).map(kind => {
         }
         field.replaceChildren(...choices.options.map(option => new Option(option.label, option.id)));
         field.value = choices.selected; field.disabled = !layoutSettingsLoaded || !choices.options.length;
-        if (failed && failed === choices.selected) { field.prepend(new Option('Select a layout', '')); field.value = ''; }
+        if (failed && failed === choices.selected) {
+            if (!Array.from(field.options).some(option => !option.value)) field.prepend(new Option('Select a layout', ''));
+            field.value = '';
+        }
         status.textContent = notice || (!choices.selected ? 'No matching layout is available.' : '');
     };
     field?.addEventListener('change', () => { void (async () => {
@@ -271,7 +276,6 @@ async function loadClientSettings() {
         for (const control of customizationControls) control.setSelected(settings[control.setting] ?? '');
         layoutSettingsLoaded = true;
         if (lastChooserPayload) updateChooserChoices(lastChooserPayload);
-        if (chooserLayout && [...chooserLayout.options].some(option => option.value === selectedChooser)) chooserLayout.value = selectedChooser;
         if (operatingMode) operatingMode.value = settings.operatingMode ?? 'extension';
         if (accountSettings) accountSettings.hidden = settings.operatingMode !== 'standalone';
         if (modeStatus) modeStatus.textContent = settings.operatingMode === 'standalone'

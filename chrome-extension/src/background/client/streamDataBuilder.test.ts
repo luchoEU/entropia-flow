@@ -236,6 +236,97 @@ describe('remembered overlay instances', () => {
 })
 
 describe('stream data builder temporal refresh', () => {
+    test('supplies selected conversation data to an ordinary layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            view: { name: 'View', state: { conversationTarget: 'target' }, formulaJavaScript: 'return { visibleConversation: conversationData };' },
+            target: { name: 'Target' },
+        }, modules: [] } as any)
+        ;(api as any).loadLayoutConversation = async () => [{ role: 'user', text: 'Hello' }]
+        ;(api as any).loadLayoutAgentStatus = async () => ({ state: 'updating', detail: 'request' })
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.layoutData.view.visibleConversation).toEqual({ target: 'target', messages: [{ role: 'user', text: 'Hello' }], status: { state: 'updating', detail: 'request' }, elapsedSeconds: 0 })
+    })
+    test('provides layout catalog and requested snapshots without a special data-source flag', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            inspector: { name: 'Inspector', state: { layoutSnapshotIds: 'other' }, formulaJavaScript: 'return { catalog: layoutCatalog, snapshots: layoutSnapshots };' },
+            other: { name: 'Other', formulaJavaScript: 'return { answer: 42 };' },
+        }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['inspector']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((result.renderData.layoutData.inspector.catalog as any[]).map(item => item.id)).toContain('other')
+        expect((result.renderData.layoutData.inspector.snapshots as any).other.data.answer).toBe(42)
+    })
+    test('exposes navigation data to ordinary layout formulas', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            picker: { name: 'Picker', formulaJavaScript: 'return { navigation: layoutNavigation };' },
+            example: { name: 'Example', author: 'Author', roles: ['hunter'], readonly: false },
+        }, trashLayouts: { removed: { name: 'Removed', author: 'Author' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.setRoles(['hunter'])
+        builder.setFavorites({ hunter: ['example'] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['picker']))
+        const navigation = result.renderData.layoutData.picker.navigation as any
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(navigation.layouts).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'example', name: 'Example', author: 'Author', roles: ['hunter'], readonly: false })]))
+        expect(navigation.roles).toEqual(['hunter', 'pilot', 'design', 'tools'])
+        expect(navigation.favorites).toEqual({ hunter: ['example'] })
+        expect(navigation.trash).toEqual([expect.objectContaining({ id: 'removed', name: 'Removed' })])
+    })
+    test('calculates the editable chooser from common navigation data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const stream = createInitialStreamState()
+        api.loadStreamMock.mockResolvedValue(stream)
+        const builder = new StreamDataBuilder(api)
+        builder.setRoles(['hunter'])
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.chooser']))
+        const chooser = result.renderData.layoutData['entropiaflow.chooser'].chooserData as any
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(chooser.choosing).toBe(true)
+        expect(chooser.rows).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'entropiaflow.chooser' })]))
+        expect(chooser.roles).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'hunter' })]))
+    })
     test('provides generic layout catalog and subscribed snapshots to any layout', async () => {
         // ============================================================================
         // ARRANGE
@@ -278,7 +369,7 @@ describe('stream data builder temporal refresh', () => {
         expect(second.renderData.layoutData.inspector.seen).toBe('visible')
         expect((second.renderData.layoutData.inspector.layoutSnapshots as any).inspector.variables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'sections', source: 'local' })]))
         expect((second.renderData.layoutData.inspector.layoutSnapshots as any).inspector.referencedVariables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'sections', source: 'local', value: '[{"name":"visible"}]' })]))
-        expect((second.renderData.layoutData.inspector.layoutSnapshots as any).inspector.referencedVariables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'layoutSnapshots', source: 'builtin:layoutCatalog' })]))
+        expect((second.renderData.layoutData.inspector.layoutSnapshots as any).inspector.referencedVariables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'layoutSnapshots', source: 'stream:layouts' })]))
     })
     test('provides independent current snapshots for active overlays of the same layout', async () => {
         // ============================================================================

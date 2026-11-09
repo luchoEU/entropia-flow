@@ -6,6 +6,7 @@ interface StreamBuilderState {
     modules?: SharedFormulaModule[]
     hunterModuleId?: string
     layouts?: StreamSavedLayoutSet
+    trashLayouts?: StreamSavedLayoutSet
     computed?: StreamComputedLayoutDataSet
     usedLayouts?: string[]
     showingLayoutId?: string

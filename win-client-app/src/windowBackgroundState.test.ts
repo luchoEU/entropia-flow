@@ -1,7 +1,27 @@
 import { describe, expect, it } from "bun:test";
-import { nextBackgroundType, overlayDataForLayout, reconcilePendingBackgroundTypes, setPendingBackgroundType } from "./windowBackgroundState";
+import { nextBackgroundType, overlayDataForLayout, reconcilePendingBackgroundTypes, setPendingBackgroundType, deferLayoutSizing } from "./windowBackgroundState";
 
 describe('window background state', () => {
+    it('defers sizing a new layout until its own calculated content arrives', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = { 'overlay:one': { __definitionId: 'previous' } };
+        const calculated = { 'overlay:one': { __definitionId: 'chooser', layouts: [] } };
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const shell = deferLayoutSizing('chooser', false, overlayDataForLayout(previous, 'one', 'chooser'));
+        const ready = deferLayoutSizing('chooser', false, overlayDataForLayout(calculated, 'one', 'chooser'));
+        const minimized = deferLayoutSizing('chooser', true, undefined);
+        const internal = deferLayoutSizing('entropiaflow.client.waiting', false, undefined);
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([shell, ready, minimized, internal]).toEqual([true, false, false, false]);
+    });
     it('does not display an overlay result from a previously selected definition', () => {
         // ARRANGE
         const values = { 'overlay:one': { __definitionId: 'old', count: 5 } };

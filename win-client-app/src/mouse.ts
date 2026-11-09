@@ -17,7 +17,7 @@ import { keepWindowOnScreen, setOverlayDragging } from "./position";
 
 const HOVER_AREA_ID = 'entropia-flow-client-hover-area';
 const EDGE_MARGIN = 5;
-const INTERACTIVE_TARGET = '[data-click], [data-stream-action], [data-state-key], .entropia-flow-client-control, button, input, select, textarea, summary, a[href], [contenteditable="true"], [role="button"]';
+const INTERACTIVE_TARGET = '[data-click], [data-layout], [data-stream-action], [data-state-key], .entropia-flow-client-control, button, input, select, textarea, summary, a[href], [contenteditable="true"], [role="button"]';
 
 let _isDragging = false;
 let _capturedPointerId: number | null = null;
@@ -38,15 +38,19 @@ function isInEdgeMargin(e: PointerEvent): boolean {
         || e.clientY > window.innerHeight - EDGE_MARGIN;
 }
 
-// Native scrollbar gutters must remain usable even though the scanner's
-// non-interactive background is draggable.
-function isScannerScrollbar(e: PointerEvent, target: Element | null): boolean {
-    const panel = target?.closest?.<HTMLElement>('[data-skill-scanner]');
-    if (!panel) return false;
-    const bounds = panel.getBoundingClientRect();
-    const vertical = Math.max(0, panel.offsetWidth - panel.clientWidth);
-    const horizontal = Math.max(0, panel.offsetHeight - panel.clientHeight);
-    return (vertical > 0 && e.clientX >= bounds.right - vertical) || (horizontal > 0 && e.clientY >= bounds.bottom - horizontal);
+// Leave native scrollbar gutters interactive in every scrollable layout.
+function isScrollbarGutter(e: PointerEvent, target: Element | null): boolean {
+    for (let element = target as HTMLElement | null; element; element = element.parentElement) {
+        const style = window.getComputedStyle(element);
+        const bounds = element.getBoundingClientRect();
+        const vertical = Math.max(0, element.offsetWidth - element.clientWidth);
+        const horizontal = Math.max(0, element.offsetHeight - element.clientHeight);
+        const scrollY = /^(auto|scroll)$/.test(style.overflowY || style.overflow);
+        const scrollX = /^(auto|scroll)$/.test(style.overflowX || style.overflow);
+        if (scrollY && element.scrollHeight > element.clientHeight && vertical > 0 && e.clientX >= bounds.right - vertical && e.clientX < bounds.right) return true;
+        if (scrollX && element.scrollWidth > element.clientWidth && horizontal > 0 && e.clientY >= bounds.bottom - horizontal && e.clientY < bounds.bottom) return true;
+    }
+    return false;
 }
 
 // Neutralino's setDraggableRegion rejects if the element is already registered,
@@ -149,7 +153,7 @@ const Mouse = {
             const minimizedIcon = hoverArea.classList.contains('entropia-flow-client-minimized') && !!target?.closest?.('#entropia-flow-client-minimize');
             _suppressRestore = false;
             _minimizedStart = minimizedIcon ? { x: e.screenX, y: e.screenY } : undefined;
-            if (isInEdgeMargin(e) || (!minimizedIcon && target?.closest?.(INTERACTIVE_TARGET)) || isScannerScrollbar(e, target)) {
+            if (isInEdgeMargin(e) || (!minimizedIcon && target?.closest?.(INTERACTIVE_TARGET)) || isScrollbarGutter(e, target)) {
                 e.stopImmediatePropagation();
                 return;
             }

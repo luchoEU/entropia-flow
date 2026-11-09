@@ -1,31 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { chooserSettingsChoices, customizationLayoutChoices, LayoutSelectionWriter } from './menuLayout';
+import { customizationLayoutChoices, LayoutSelectionWriter } from './menuLayout';
 import { conversationSystemLayout, CONVERSATION_LAYOUT_ID } from './conversationLayout';
 import { definitionSystemLayout } from './definitionLayout';
 import { conversationWindowData, definitionWindowData } from './editorOpen';
 import { normalizeClientSettings } from './clientSettings';
 
 describe('customization layout settings', () => {
-    it('chooses the first available matching layout when a selection is missing', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const layouts = { first: { name: 'First', builtinDataSources: ['layoutChooser'] }, second: { name: 'Second', builtinDataSources: ['layoutChooser'] }, ordinary: { name: 'Ordinary' } };
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const empty = chooserSettingsChoices(layouts, '');
-        const missing = chooserSettingsChoices(layouts, 'deleted');
-        const retained = chooserSettingsChoices(layouts, 'second');
-        const unavailable = chooserSettingsChoices({ ordinary: layouts.ordinary }, 'deleted');
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(empty.selected).toBe('first');
-        expect(missing).toMatchObject({ selected: 'first', unavailable: true });
-        expect(retained.selected).toBe('second');
-        expect(unavailable.selected).toBe('');
-    });
     it('lists compatible copies and chooses the built-in fallback independently', () => {
         // ============================================================================
         // ARRANGE
@@ -109,6 +89,7 @@ describe('customization layout settings', () => {
         // ASSERT
         // ============================================================================
         expect(selectors).toEqual(['chooserLayout', 'conversationLayout', 'definitionLayout']);
+        expect(section.querySelectorAll('button')).toHaveLength(0);
         for (const id of selectors) expect(section.querySelector(`label[for="${id}"]`)).not.toBeNull();
         expect(section.querySelectorAll('[role="status"]')).toHaveLength(3);
         dom.window.close();

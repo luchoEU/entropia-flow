@@ -42,6 +42,81 @@ describe('standalone stream storage', () => {
         expect(loaded.layouts['release-copy'].clonedFrom).toBeUndefined();
         expect(exported.clonedFrom).toBeUndefined();
     });
+    it('repairs missing built-in purposes without replacing content or overriding explicit choices', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        for (const id of ['entropiaflow.chooser', DEFINITION_LAYOUT_ID, 'entropiaflow.layout-conversation']) delete stream.layouts[id].purpose;
+        stream.layouts['entropiaflow.chooser'].htmlTemplate = 'custom chooser';
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+        const persisted = await area.get(STORAGE_VIEW_STREAM);
+        await storage.applyLayoutResult('entropiaflow.chooser', { purpose: 'normal' });
+        const changed = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.chooser'].purpose).toBe('chooser');
+        expect(loaded.layouts[DEFINITION_LAYOUT_ID].purpose).toBe('layout-definition');
+        expect(loaded.layouts['entropiaflow.layout-conversation'].purpose).toBe('customization-chat');
+        expect(persisted.layouts['entropiaflow.chooser'].purpose).toBe('chooser');
+        expect(loaded.layouts['entropiaflow.chooser'].htmlTemplate).toBe('custom chooser');
+        expect(changed.layouts['entropiaflow.chooser'].purpose).toBe('normal');
+    });
+    it('persists an explicit purpose through cloning and export', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage());
+        await storage.cloneLayout('entropiaflow.chooser', 'copy', 'Copy', 'Player', 1);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.applyLayoutResult('copy', { purpose: 'customization-chat' });
+        const saved = (await storage.loadStream()).layouts.copy;
+        const exported = JSON.parse(await storage.exportLayout('copy'));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(saved.purpose).toBe('customization-chat');
+        expect(exported.purpose).toBe('customization-chat');
+        await expect(storage.applyLayoutResult('copy', { purpose: 'invalid' as any })).rejects.toThrow('Invalid layout purpose');
+    });
+    it('respects chooser deletion and restoration', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const migrated = await storage.loadStream();
+        await storage.saveOverlay('chooser-overlay', { definitionId: 'entropiaflow.chooser', state: { kept: 'yes' }, backgroundType: 1 });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.deleteLayout('entropiaflow.chooser');
+        const trashed = await storage.loadStream();
+        await storage.restoreLayout('entropiaflow.chooser');
+        const restored = await storage.loadStream();
+        await storage.deleteLayout('entropiaflow.chooser');
+        await storage.permanentlyDeleteLayout('entropiaflow.chooser');
+        const deleted = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(migrated.layouts['entropiaflow.chooser'].readonly).toBe(false);
+        expect(migrated.layouts['entropiaflow.chooser'].htmlTemplate).toContain('data-stream-action="layout-select"');
+        expect((await storage.loadOverlay('chooser-overlay'))?.state).toEqual({ kept: 'yes' });
+        expect(trashed.layouts['entropiaflow.chooser']).toBeUndefined();
+        expect(restored.layouts['entropiaflow.chooser']).toBeDefined();
+        expect(deleted.layouts['entropiaflow.chooser']).toBeUndefined();
+        expect(deleted.trashLayouts['entropiaflow.chooser']).toBeUndefined();
+    });
     it('upgrades the unedited saved Trader formula through the standalone builder load path', async () => {
         // ============================================================================
         // ARRANGE
@@ -100,12 +175,12 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(loaded.layouts.old.builtinDataSources).toContain('layoutCatalog');
+        expect(loaded.layouts.old.builtinDataSources).toBeUndefined();
         expect(loaded.layouts.old.formulaJavaScript).toContain('sections');
         expect(loaded.layouts.edited.cssTemplate).toBe(old.cssTemplate + '\n/* my changes */');
         expect(loaded.layouts.edited.formulaJavaScript).toBeUndefined();
     });
-    it('updates an existing read-only built-in to its bundled data sources', async () => {
+    it('uses ordinary catalog variables for an existing read-only Definition', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -121,7 +196,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(restored.layouts[DEFINITION_LAYOUT_ID].builtinDataSources).toEqual(['layoutCatalog']);
+        expect(restored.layouts[DEFINITION_LAYOUT_ID].builtinDataSources).toBeUndefined();
     });
     it('loads old frame-only Definition copies using the ordinary layout content', async () => {
         // ============================================================================
@@ -144,7 +219,7 @@ describe('standalone stream storage', () => {
         expect(copy.name).toBe('Copy');
         expect(copy.readonly).toBe(false);
         expect(copy.htmlTemplate).toContain('data-state-input="layoutSnapshotIds"');
-        expect(copy.builtinDataSources).toContain('layoutCatalog');
+        expect(copy.builtinDataSources).toBeUndefined();
         expect(copy.htmlTemplate).not.toContain('data-definition-frame');
     });
     it('installs Layout Definition in the chooser for new and existing streams', async () => {
@@ -172,7 +247,7 @@ describe('standalone stream storage', () => {
         expect(chooser.layouts).toHaveLength(1);
         expect(chooser.layouts[0]).toMatchObject({ id: DEFINITION_LAYOUT_ID, name: 'Layout Definition', author: 'Entropia Flow' });
         expect(clone.formulaJavaScript).toBe(restored.layouts[DEFINITION_LAYOUT_ID].formulaJavaScript);
-        expect(clone.builtinDataSources).toContain('layoutCatalog');
+        expect(clone.builtinDataSources).toBeUndefined();
     });
     it('installs the Trader module once and preserves its later deletion', async () => {
         // ============================================================================
@@ -242,14 +317,13 @@ describe('standalone stream storage', () => {
         expect(loaded.layouts['entropiaflow.hunt'].name).toBe('Saved hunting');
         expect(JSON.stringify(chooser)).toContain('entropiaflow.layout-conversation');
     });
-    it('installs the design systems layout for new and existing streams without resetting layouts', async () => {
+    it('keeps the design systems layout editable and respects permanent deletion', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const area = makeStorage();
         const storage = new StandaloneStreamStorage(area);
         const initial = await storage.loadStream();
-        delete initial.layouts[DESIGN_LAYOUT_ID];
         initial.layouts['entropiaflow.hunt'].name = 'Saved hunting';
         await area.set(STORAGE_VIEW_STREAM, initial);
         // ============================================================================
@@ -259,13 +333,17 @@ describe('standalone stream storage', () => {
         await storage.cloneLayout(DESIGN_LAYOUT_ID, 'design-copy', 'Copy', '', 1);
         const clone = (await storage.loadStream()).layouts['design-copy'];
         const chooser = buildMenuData({ activeRole: 'all', searchQuery: 'design' }, { layouts: restored.layouts, favorites: { all: [DESIGN_LAYOUT_ID] } }, true);
+        await storage.deleteLayout(DESIGN_LAYOUT_ID);
+        await storage.permanentlyDeleteLayout(DESIGN_LAYOUT_ID);
+        const afterDeletion = await storage.loadStream();
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(restored.layouts[DESIGN_LAYOUT_ID].readonly).toBe(true);
+        expect(restored.layouts[DESIGN_LAYOUT_ID].readonly).toBe(false);
         expect(restored.layouts[DESIGN_LAYOUT_ID].resizeMode).toBe('reflow');
         expect(clone.readonly).toBe(false);
-        expect(clone.htmlTemplate).toContain('data-design-manager-layout');
+        expect(clone.htmlTemplate).toContain('data-stream-action="design-select"');
+        expect(afterDeletion.layouts[DESIGN_LAYOUT_ID]).toBeUndefined();
         expect(restored.layouts['entropiaflow.hunt'].name).toBe('Saved hunting');
         expect(chooser.layouts).toHaveLength(1);
         expect(chooser.layouts[0]).toMatchObject({ id: DESIGN_LAYOUT_ID, author: 'Entropia Flow', isFav: true });
@@ -490,8 +568,8 @@ describe('standalone stream storage', () => {
         // ASSERT
         // ============================================================================
         expect(clone.readonly).toBe(false);
-        expect(clone.builtinDataSources).toContain('layoutChooser');
-        expect(clone.htmlTemplate).toContain('data-layout-chooser');
+        expect(clone.builtinDataSources).toBeUndefined();
+        expect(clone.htmlTemplate).toContain('data-stream-action="layout-select"');
     });
 
     it('retains Variables data dependencies through cloning and export', async () => {

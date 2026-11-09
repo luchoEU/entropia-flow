@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { buildMenuData, resolveAvailableLayout, resolveChooserLayout, shouldPrepareChooserSelection, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport } from './menuLayout';
+import { buildMenuData, resolveAvailableLayout, resolveChooserLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, normalizeChooserControls, chooserSettingsChoices } from './menuLayout';
 
 describe('layout menu rendering', () => {
     it('shows shared layouts in Pilot and Hunter', () => {
@@ -21,27 +21,11 @@ describe('layout menu rendering', () => {
         expect(all.layouts).toHaveLength(3);
         expect(pilot.roles.some(role => role.id === 'pilot' && role.isActive)).toBe(true);
     });
-    it('keeps a chooser fresh until an ordinary layout is selected', () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const fresh = true;
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        const chooser = shouldPrepareChooserSelection(fresh, 'my-chooser', true);
-        const layout = shouldPrepareChooserSelection(fresh, 'entropiaflow.hunt', false);
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(chooser).toBe(false); expect(layout).toBe(true);
-    });
-
     it('uses the chosen chooser and falls back when it is unavailable', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const layouts = { mine: { builtinDataSources: ['layoutChooser'] }, ordinary: { builtinDataSources: [] } };
+        const layouts = { mine: { purpose: 'chooser' }, ordinary: { purpose: 'normal', htmlTemplate: '<button data-stream-action="layout-select"></button>' } };
         // ============================================================================
         // ACT
         // ============================================================================
@@ -52,8 +36,40 @@ describe('layout menu rendering', () => {
         // ASSERT
         // ============================================================================
         expect(chosen).toEqual({ id: 'mine', unavailable: false });
-        expect(missing).toEqual({ id: MENU_LAYOUT_ID, unavailable: true });
-        expect(ordinary).toEqual({ id: MENU_LAYOUT_ID, unavailable: true });
+        expect(missing).toEqual({ id: 'mine', unavailable: true });
+        expect(ordinary).toEqual({ id: 'mine', unavailable: true });
+    });
+
+    it('opens the stored built-in chooser by default with standard overlay controls', () => {
+        // ARRANGE
+        const layouts = { 'entropiaflow.chooser': { purpose: 'chooser' } };
+        // ACT
+        const defaultChooser = resolveChooserLayout(undefined, layouts);
+        const unavailable = resolveChooserLayout('missing', layouts);
+        // ASSERT
+        expect(defaultChooser).toEqual({ id: 'entropiaflow.chooser', unavailable: false });
+        const menuData = { layouts: { 'entropiaflow.chooser': { name: 'Layout Chooser' } } };
+        expect(buildMenuData({ activeRole: 'all', searchQuery: '' }, menuData).layouts.map(item => item.id)).toContain('entropiaflow.chooser');
+        expect(buildMenuData({ activeRole: 'design', searchQuery: '' }, menuData).layouts.map(item => item.id)).toContain('entropiaflow.chooser');
+        expect(unavailable).toEqual({ id: 'entropiaflow.chooser', unavailable: true });
+        expect(MENU_CSS_TEMPLATE).not.toContain('#entropia-flow-client-minimize');
+        expect(MENU_CSS_TEMPLATE).not.toContain('#entropia-flow-client-layout');
+        expect(normalizeChooserControls('#entropia-flow-client-minimize, #entropia-flow-client-layout, #entropia-flow-client-menu, #entropia-flow-client-next, #entropia-flow-client-background { display: none !important; } .custom { color: red; }')).toBe(' .custom { color: red; }');
+    });
+
+    it('lists actual chooser layouts by name and author and selects the stored default', () => {
+        // ARRANGE
+        const layouts = { 'entropiaflow.chooser': { name: 'Layout Chooser', author: 'Entropia Flow', purpose: 'chooser' }, mine: { name: 'My Chooser', author: 'Alice', purpose: 'chooser' }, other: { name: 'Other', author: 'Bob' } };
+        // ACT
+        const initial = chooserSettingsChoices(layouts, '');
+        const custom = chooserSettingsChoices(layouts, 'mine');
+        const missing = chooserSettingsChoices(layouts, 'missing');
+        // ASSERT
+        expect(initial.options).toEqual([{ id: 'entropiaflow.chooser', label: 'Layout Chooser - Entropia Flow' }, { id: 'mine', label: 'My Chooser - Alice' }]);
+        expect(initial.selected).toBe('entropiaflow.chooser'); expect(initial.unavailable).toBe(false);
+        expect(custom.selected).toBe('mine'); expect(missing.selected).toBe('entropiaflow.chooser'); expect(missing.unavailable).toBe(true);
+        const noDefault = chooserSettingsChoices({ mine: layouts.mine }, '');
+        expect(noDefault.options).toHaveLength(1); expect(noDefault.selected).toBe('mine');
     });
 
     it('does not clear a newer Hunter editor when an earlier save finishes', async () => {
@@ -548,6 +564,17 @@ describe('layout menu rendering', () => {
         expect(design).toContain('entropiaflow.variables'); expect(hunter).not.toContain('entropiaflow.default');
         expect(hunter).not.toContain('entropiaflow.inventory'); expect(all).toContain('entropiaflow.default');
         expect(buildMenuData({ activeRole: 'design', searchQuery: '' }, data).roles.find(role => role.id === 'design')?.icon).toBe('🎨');
+    });
+
+    it('shows Refined Calculator under Trader and not Tools', () => {
+        // ARRANGE
+        const data = { layouts: { 'entropiaflow.refined': { name: 'Refined Calculator' } } };
+        // ACT
+        const trader = buildMenuData({ activeRole: 'trader', searchQuery: '' }, data).layouts;
+        const tools = buildMenuData({ activeRole: 'tools', searchQuery: '' }, data).layouts;
+        // ASSERT
+        expect(trader.map(item => item.id)).toEqual(['entropiaflow.refined']);
+        expect(tools.map(item => item.id)).not.toContain('entropiaflow.refined');
     });
 
     it('renders the same chooser in both modes apart from standalone shortcuts', () => {

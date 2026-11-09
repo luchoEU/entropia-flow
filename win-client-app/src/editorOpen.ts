@@ -5,22 +5,26 @@ interface EditorOpenApi {
     sleep(ms: number): Promise<void>;
 }
 
-import { CONVERSATION_LAYOUT_ID } from './conversationLayout';
-
 const DEFINITION_LAYOUT_ID = 'entropiaflow.layout-definition';
 
-/** Initial state for an independent overlay inspecting a particular definition. */
-function definitionWindowData(id: string, requestId?: string, originPid?: number, originOverlayId?: string, viewId = DEFINITION_LAYOUT_ID) {
+/** Build an independent overlay request with caller-supplied target state. */
+function layoutWindowData(viewId: string, initialState: Record<string, string>, requestId?: string, originPid?: number, width = 800) {
     return {
-        layoutId: viewId, minimized: false, time: Date.now(), x: 100, y: 100, width: 800, height: 650,
-        initialState: { layoutSnapshotIds: id, ...(originOverlayId ? { layoutSnapshotKey: `overlay:${originOverlayId}` } : {}) },
+        layoutId: viewId, minimized: false, time: Date.now(), x: 100, y: 100, width, height: 650,
+        initialState,
         ...(requestId ? { openRequest: requestId } : {}),
         ...(Number.isSafeInteger(originPid) && originPid! > 0 ? { originPid } : {}),
     };
 }
 
-function conversationWindowData(id: string, requestId?: string, originPid?: number, viewId = CONVERSATION_LAYOUT_ID) {
-    return { ...definitionWindowData(id, requestId, originPid), layoutId: viewId, width: 480, height: 650, initialState: { conversationTarget: id } };
+function definitionWindowData(id: string, requestId?: string, originPid?: number, originOverlayId?: string, viewId?: string) {
+    if (!viewId) throw new Error('Select a Layout Definition in Settings.');
+    return layoutWindowData(viewId, { layoutSnapshotIds: id, ...(originOverlayId ? { layoutSnapshotKey: `overlay:${originOverlayId}` } : {}) }, requestId, originPid);
+}
+
+function conversationWindowData(id: string, requestId?: string, originPid?: number, viewId?: string) {
+    if (!viewId) throw new Error('Select a Customization chat in Settings.');
+    return layoutWindowData(viewId, { conversationTarget: id }, requestId, originPid, 480);
 }
 
 function layoutEditorUrl(id: string, requestId?: string, originPid?: number, mode?: 'chat'): string {
@@ -73,4 +77,4 @@ async function openEditorForSelection(id: string, handlers: {
     catch (error) { if (handlers.isCurrent()) handlers.error(error); }
 }
 
-export { ConversationOpenHandshake, DEFINITION_LAYOUT_ID, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };
+export { ConversationOpenHandshake, DEFINITION_LAYOUT_ID, layoutWindowData, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };

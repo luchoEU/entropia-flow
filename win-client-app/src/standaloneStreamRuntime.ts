@@ -35,6 +35,8 @@ interface StreamPublisher {
     refreshLast(): Promise<void>;
     refreshTrader?(): Promise<void>;
     setLayoutStyles(styles: Record<string, string>): void;
+    setDesignSystemData?(data: Record<string, unknown>): void;
+    invalidateConversationData?(): void;
     describeVariables(layoutId: string): Promise<string>;
     overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined;
     overviewVariables?(layoutId: string, overlayId?: string): OverviewVariable[] | undefined;
@@ -177,8 +179,14 @@ class StandaloneStreamRuntime {
                 if (!agent) {
                     const id = payload.id;
                     let statusWrites = Promise.resolve();
+                    let startedAt = 0;
                     agent = new StandaloneLayoutAgent(id, this.api, this.generateLayout,
-                        (state, detail, failure) => { statusWrites = statusWrites.then(() => this.api.setLayoutAgentStatus(id, { state, detail, failure })).catch(error => console.error('Layout agent status could not be saved', error)); },
+                        (state, detail, failure) => {
+                            if (state === 'updating' && (detail === 'loading' || !startedAt)) startedAt = Date.now();
+                            const requestStartedAt = state === 'updating' ? startedAt : undefined;
+                            if (state !== 'updating') startedAt = 0;
+                            statusWrites = statusWrites.then(async () => { await this.api.setLayoutAgentStatus(id, { state, detail, failure, startedAt: requestStartedAt }); this.publisher?.invalidateConversationData?.(); }).catch(error => console.error('Layout agent status could not be saved', error));
+                        },
                         async () => { await this.publisher?.refreshLayouts(); await this.tick(); },
                         async (layoutId, layout) => { if (!this.publisher) throw new Error('Standalone stream is unavailable'); await this.publisher.validateLayout(layoutId, layout); });
                     this.layoutAgents.set(id, agent);
@@ -230,6 +238,7 @@ class StandaloneStreamRuntime {
                 await this.api.saveLayoutConversation(payload.id, []);
                 if ((await this.api.loadLayoutAgentStatus(payload.id)).state === 'error') await this.api.setLayoutAgentStatus(payload.id, { state: 'ready' });
                 await clearConversationDebug(payload.id).catch(() => {});
+                this.publisher.invalidateConversationData?.();
                 break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
             case 'unregister-overlay': this.publisher.unregisterOverlay?.(payload.overlayId); break;
@@ -392,7 +401,7 @@ class StandaloneStreamRuntime {
             default: return false;
         }
         if (type === 'change-state' && payload?.localOnly === true) return true;
-        if (['create-layout', 'import-layout', 'clone-layout', 'delete-layout', 'restore-layout', 'permanently-delete-layout'].includes(type)) await this.refreshDesignStyles();
+        if (['create-layout', 'import-layout', 'clone-layout', 'delete-layout', 'restore-layout', 'permanently-delete-layout', 'create-design-system', 'clone-design-system', 'import-design-system', 'restore-design-system', 'permanently-delete-design-system'].includes(type)) await this.refreshDesignStyles();
         const actionTiming = type === 'change-state' && payload?.timing && typeof payload.overlayId === 'string' && typeof payload.key?.ownedEditField === 'string'
             ? { ...payload.timing, editorTarget: { overlayId: payload.overlayId, field: payload.key.ownedEditField } }
             : type === 'hunter-item-action' ? payload?.timing : undefined;
@@ -438,6 +447,8 @@ class StandaloneStreamRuntime {
         const layouts = (await this.api.loadStream()).layouts;
         const { styles, notices } = await this.designSystems.styles(layouts);
         this.publisher.setLayoutStyles(styles);
+        const state = await this.designSystems.load();
+        this.publisher.setDesignSystemData?.({ systems: Object.entries(state.systems).map(([id, system]) => ({ id, name: system.name, readonly: !!system.readonly })), trash: Object.entries(state.trash).map(([id, system]) => ({ id, name: system.name })), selectedId: state.selectedId, notice: await this.designSystems.notice() });
         if (notices.length) await this.designSystems.setNotice(notices.join(' '));
     }
 

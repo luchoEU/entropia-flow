@@ -18,13 +18,13 @@ import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserCon
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { MENU_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, buildMenuData, MenuState, resolveAvailableLayout, resolveChooserLayout, shouldPrepareChooserSelection, replaceRemoteLayouts, canRefreshMenu, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, startManagementSession } from "./menuLayout";
+import { UNAVAILABLE_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, resolveAvailableLayout, resolveChooserLayout, isChooserDefinition, replaceRemoteLayouts } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
 import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
-import { nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
-import { recordLayoutTiming } from './layoutTiming';
-import { ConversationOpenHandshake, editorOpenResultKey, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { deferLayoutSizing, nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
+import { LayoutOpeningTiming, openingContentStatus, recordLayoutTiming } from './layoutTiming';
+import { ConversationOpenHandshake, editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow, createOverlayTitleUpdater } from './clientPlatform';
 import { OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
@@ -35,20 +35,21 @@ import { requestOverlayGeometry, requestOverlayInstance, requestRoleSwitch, requ
 import { SkillScannerUi } from './skillScannerUi';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
+import { setupLiveVoice } from './liveVoiceControl';
 import { mountPromoteLayoutSource } from './promoteLayoutSource';
 
 /// Menu ///
 
-let _menuState: MenuState = { activeRole: 'all', searchQuery: '' }
 let _selectedChooserId = '';
 let _chooserFallbackReported = false;
-function isChooserLayout(id: string): boolean { return id === MENU_LAYOUT_ID || !!_lastData.layouts[id]?.builtinDataSources?.includes('layoutChooser'); }
+function isChooserLayout(id: string): boolean { return id === UNAVAILABLE_LAYOUT_ID || isChooserDefinition(_lastData.layouts[id]); }
 function chooserId(): string { return resolveChooserLayout(_selectedChooserId, _lastData.layouts).id; }
-export function setChooserLayout(id?: string): void { _selectedChooserId = id || ''; if (_layoutId === MENU_LAYOUT_ID && _selectedChooserId && isChooserLayout(_selectedChooserId)) { _layoutId = _selectedChooserId; _freshChooser = true; void render({ layoutId: _layoutId, minimized: _minimized }); } }
+export function setChooserLayout(id?: string): void { _selectedChooserId = id || ''; if (_layoutId === UNAVAILABLE_LAYOUT_ID && chooserId() !== UNAVAILABLE_LAYOUT_ID) { _layoutId = chooserId(); void render({ layoutId: _layoutId, minimized: _minimized }); } }
 
 let _overlayRole = 'all';
 let _roleSyncBusy = false;
 let _roleFailureReported = false;
+let _roleBinding = '';
 const ROLE_KEY = 'overlay-active-role';
 async function synchronizeOverlayRole(): Promise<void> {
     if (_roleSyncBusy) return;
@@ -56,10 +57,13 @@ async function synchronizeOverlayRole(): Promise<void> {
     try {
         let role = 'all';
         try { role = await Neutralino.storage.getData(ROLE_KEY) || 'all'; } catch { /* First run. */ }
-        if (isChooserLayout(_layoutId)) {
-            if (_menuState.activeRole !== role) { _menuState.activeRole = role; _overlayRole = role; _reRenderMenu(); }
-            return;
+        const layout = _lastData.layouts[_layoutId];
+        const binding = `${_overlayId}:${_layoutId}:${role}`;
+        if (_storeReady && layout && !_layoutId.startsWith(PREFIX_LAYOUT_ID) && _roleBinding !== binding) {
+            await sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: 'activeOverlayRole', value: role }, 'chrome-extension');
+            _roleBinding = binding;
         }
+        if (_overlayRole !== role) _overlayRole = role;
         _roleFailureReported = false;
     } catch (error) {
         console.error('Could not switch overlay role', error);
@@ -68,13 +72,6 @@ async function synchronizeOverlayRole(): Promise<void> {
 }
 
 let _standaloneMenu = false
-let _manageTrash: Record<string, { name: string }> = {};
-let _manageNotice = '';
-let _manageTimer: ReturnType<typeof setInterval> | undefined;
-let _manageLoading = false;
-let _manageReady: Promise<void> = Promise.resolve();
-let _manageGeneration = 0;
-let _editorOpening = false;
 let _manageStorage: Promise<import('./standaloneStreamStorage').StandaloneStreamStorage> | undefined;
 function managementStorage() {
     return _manageStorage ??= Promise.all([import('./standaloneStorage'), import('./standaloneStreamStorage')]).then(([{ StandaloneStorage }, { StandaloneStreamStorage }]) => {
@@ -113,6 +110,39 @@ const conversationController = new ConversationController({
 
 let pendingOverlayOpen: { request: string; state: Record<string, string>; conversationTarget?: string } | undefined;
 let actionLayout = '';
+let genericVoice: { target: string; layout: string; stop: ReturnType<typeof setupLiveVoice>; observer: MutationObserver } | undefined;
+function stopGenericVoice(): void {
+    const voice = genericVoice;
+    if (!voice) return;
+    genericVoice = undefined;
+    voice.observer.disconnect();
+    voice.stop();
+    if (_layoutId === voice.layout) changeState({ conversationVoiceStatus: '', conversationVoiceActive: '0' });
+}
+function conversationVoice(type: 'start' | 'stop', target: string): void {
+    if (type === 'stop') { stopGenericVoice(); return; }
+    if (!target || !_lastData.layouts[target] || _lastData.layouts[target].readonly) throw new Error('Choose an editable layout before starting voice.');
+    if (genericVoice) { if (genericVoice.target === target) return; stopGenericVoice(); }
+    const layoutId = _layoutId;
+    const button = document.createElement('button'), status = document.createElement('div');
+    const stop = setupLiveVoice(button, status, 'layout', () => target,
+        async () => (await managementStorage()).loadLayoutConversation(target), async () => {
+            const layout = (await (await managementStorage()).loadStream()).layouts[target];
+            if (!layout || layout.readonly) throw new Error('This layout cannot be edited.');
+            return { name: layout.name, description: layout.description ?? '', author: layout.author ?? '', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], resizeMode: layout.resizeMode ?? 'scale' };
+        });
+    const publish = () => {
+        if (genericVoice?.stop !== stop || _layoutId !== layoutId) return;
+        changeState({ conversationVoiceStatus: status.textContent ?? '', conversationVoiceActive: button.getAttribute('aria-pressed') === 'true' ? '1' : '0' });
+        if (status.textContent && button.getAttribute('aria-pressed') !== 'true' && !button.disabled) { observer.disconnect(); genericVoice = undefined; }
+    };
+    const observer = new MutationObserver(publish);
+    observer.observe(button, { attributes: true, childList: true, subtree: true });
+    observer.observe(status, { childList: true, subtree: true, characterData: true });
+    genericVoice = { target, layout: layoutId, stop, observer };
+    button.click();
+    publish();
+}
 const layoutActions = createLayoutManagementActions({
     send: (type, payload) => sendMessageToMain(type, payload),
     read: key => Neutralino.storage.getData(key),
@@ -120,7 +150,7 @@ const layoutActions = createLayoutManagementActions({
     remove: key => Neutralino.storage.setData(key, null!),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     uuid: () => crypto.randomUUID(),
-    loadLayout: async id => (await (await managementStorage()).loadStream()).layouts[id],
+    loadLayout: async id => _lastData.layouts[id],
     exportLayout: async id => (await managementStorage()).exportLayout(id),
     download: async (name, json) => { const url = URL.createObjectURL(new Blob([json], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); },
     copy: value => Neutralino.clipboard.writeText(value),
@@ -129,10 +159,43 @@ const layoutActions = createLayoutManagementActions({
     setState: (key, value) => sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key, value }, 'chrome-extension'),
     isActive: () => _layoutId === actionLayout,
     setBusy: busy => { if (busy) actionLayout = _layoutId; if (_layoutId === actionLayout) changeState('layoutActionBusy', busy ? '1' : ''); },
+    selectLayout: id => selectLayout(id, true),
+    switchRole: role => requestRoleSwitch(role, Number(NL_PID)),
+    toggleFavorite: (id, role) => sendMessageToMain('toggle-favorite', { layoutId: id, role }, 'chrome-extension'),
+    createLayout: () => sendMessageToMain('create-layout-editor', {}, 'entropia-flow-client'),
+    importLayout: async () => {
+        const paths = await Neutralino.os.showOpenDialog('Import layout', { filters: [{ name: 'JSON', extensions: ['json'] }] });
+        if (paths.length) await sendMessageToMain('import-layout', { id: crypto.randomUUID(), content: await Neutralino.filesystem.readFile(paths[0]) }, 'chrome-extension');
+    },
+    restoreLayout: id => sendMessageToMain('restore-layout', { id }, 'chrome-extension'),
+    purgeLayout: id => sendMessageToMain('permanently-delete-layout', { id }, 'chrome-extension'),
+    selectConversation: id => { if (genericVoice && genericVoice.target !== id) stopGenericVoice(); return requestConversationTarget(_overlayId, _layoutId, id); },
+    conversationAction: (type, payload) => sendMessageToMain(type, payload, 'chrome-extension'),
+    conversationVoice,
+    designAction: async (type, id) => {
+        if (type === 'design-create') return sendMessageToMain('create-design-system-editor', {}, 'entropia-flow-client');
+        if (type === 'design-import') {
+            const paths = await Neutralino.os.showOpenDialog('Import design system', { filters: [{ name: 'JSON', extensions: ['json'] }] });
+            if (paths.length) await sendMessageToMain('import-design-system', { id: crypto.randomUUID(), content: await Neutralino.filesystem.readFile(paths[0]) }, 'chrome-extension');
+            return;
+        }
+        if (type === 'design-export') {
+            const manager = await designManager();
+            const json = await manager.export(id);
+            const blob = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+            const link = document.createElement('a'); link.href = blob; link.download = `${id.replace(/[^a-z0-9_-]+/gi, '-')}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(blob), 1000);
+            return;
+        }
+        if (type === 'design-view' || type === 'design-edit') return sendMessageToMain('open-design-system', { id }, 'entropia-flow-client');
+        if (type === 'design-clone') return sendMessageToMain('clone-design-system', { sourceId: id, id: crypto.randomUUID(), name: `${_clientTheme?.systems[id]?.name ?? 'Design system'} copy` }, 'chrome-extension');
+        const operations: Record<string, string> = { 'design-select': 'select-design-system', 'design-delete': 'delete-design-system', 'design-restore': 'restore-design-system', 'design-purge': 'permanently-delete-design-system' };
+        if (!operations[type]) throw new Error('Design-system action is unavailable.');
+        await sendMessageToMain(operations[type], { id }, 'chrome-extension');
+    },
 });
 async function dispatchStreamAction(action: LayoutManagementAction): Promise<any> {
     if (!handlesLayoutManagementAction(action.type)) return sendHunterItemAction(action);
-    await layoutActions.execute(action, overlayOriginPid);
+    await layoutActions.execute(action, action.type === 'layout-definition' ? Number(NL_PID) : overlayOriginPid);
 }
 async function initializeOverlayContext(initData: WindowData): Promise<void> {
     overlayOriginPid = initData.originPid;
@@ -164,161 +227,12 @@ async function initializeOverlayContext(initData: WindowData): Promise<void> {
         }
     } else await sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: initData.initialState }, 'chrome-extension');
 }
-async function refreshManagement() {
-    if (!_menuState.managing || _manageLoading) return;
-    const generation = _manageGeneration;
-    _manageLoading = true;
-    try {
-        const storage = await managementStorage();
-        const [stream, notice] = await Promise.all([storage.loadStream(), storage.loadLayoutManagerNotice()]);
-        if (!_menuState.managing || generation !== _manageGeneration) return;
-        const trash = stream.trashLayouts ?? {};
-        if (JSON.stringify(trash) !== JSON.stringify(_manageTrash) || notice !== _manageNotice) {
-            _manageTrash = trash; _manageNotice = notice;
-            if (isChooserLayout(_layoutId)) _reRenderMenu();
-        }
-    } catch (error) {
-        if (_menuState.managing && generation === _manageGeneration) showManagementError(error);
-    } finally { _manageLoading = false; }
-}
-function showManagementError(error: unknown) {
-    const detail = typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string'
-        ? (error as { message: string }).message : String(error);
-    const message = `Error: ${detail}`;
-    if (_manageNotice === message) return;
-    _manageNotice = message;
-    if (isChooserLayout(_layoutId) && _menuState.managing) _reRenderMenu();
-}
-function setManaging(value: boolean, refresh = true) {
-    _menuState.managing = value;
-    _menuState.trashing = false;
-    ++_manageGeneration;
-    if (_manageTimer) clearInterval(_manageTimer);
-    _manageTimer = undefined;
-    _manageNotice = '';
-    if (value) {
-        const generation = _manageGeneration;
-        _manageReady = _manageReady.catch(() => {}).then(() => startManagementSession(
-            async () => { await (await managementStorage()).setLayoutManagerNotice(''); },
-            () => { if (_menuState.managing && generation === _manageGeneration) { void refreshManagement(); _manageTimer = setInterval(() => { void refreshManagement(); }, 1000); } },
-        )).catch(error => { if (_menuState.managing && generation === _manageGeneration) showManagementError(error); });
-    }
-    if (refresh) _reRenderMenu();
-}
-async function managementCommand(type: string, payload: unknown, destination = 'chrome-extension') {
-    try {
-        await _manageReady;
-        const storage = await managementStorage();
-        await storage.setLayoutManagerNotice('');
-        _manageNotice = '';
-        if (isChooserLayout(_layoutId) && _menuState.managing) _reRenderMenu();
-        await sendMessageToMain(type, payload, destination);
-    } catch (error) { showManagementError(error); }
-}
-async function openManagedEditor(id: string) {
-    if (_editorOpening) return;
-    _editorOpening = true;
-    const generation = _manageGeneration;
-    const isCurrent = () => _menuState.managing === true && isChooserLayout(_layoutId) && _manageGeneration === generation;
-    let failure: unknown;
-    try {
-        const storage = await managementStorage();
-        await storage.setLayoutManagerNotice('');
-        _manageNotice = '';
-        await openEditorForSelection(id, {
-            open: layoutId => requestEditorOpen(layoutId, crypto.randomUUID(), {
-                send: (layoutId, requestId) => sendMessageToMain('edit-layout', { id: layoutId, requestId, originPid: Number(NL_PID) }, 'entropia-flow-client'),
-                read: key => Neutralino.storage.getData(key),
-                remove: key => Neutralino.storage.setData(key, null!),
-                sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
-            }),
-            isCurrent,
-            select: layoutId => {
-                if (!_lastData.layouts[layoutId]) { failure = new Error('The layout is no longer available'); return; }
-                setManaging(false, false); selectLayout(layoutId);
-            },
-            error: error => { failure = error; },
-        });
-        if (failure && isCurrent()) {
-            const detail = typeof failure === 'object' && failure !== null && typeof (failure as { message?: unknown }).message === 'string'
-                ? (failure as { message: string }).message : String(failure);
-            const message = `Error: ${detail}`;
-            await storage.setLayoutManagerNotice(message).catch(() => {});
-            showManagementError(failure);
-        }
-    } catch (error) { if (isCurrent()) showManagementError(error); }
-    finally { _editorOpening = false; }
-}
-async function importManagedLayout() {
-    try {
-        const paths = await Neutralino.os.showOpenDialog('Import layout', { filters: [{ name: 'JSON', extensions: ['json'] }] });
-        if (!paths.length) return;
-        const content = await Neutralino.filesystem.readFile(paths[0]);
-        await managementCommand('import-layout', { id: crypto.randomUUID(), content });
-    } catch (error) { showManagementError(error); }
-}
-async function exportManagedLayout(id: string) {
-    try {
-        const content = await (await managementStorage()).exportLayout(id);
-        const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
-        const link = document.createElement('a'); link.href = url;
-        link.download = `${(_lastData.layouts[id]?.name ?? 'layout').replace(/[^a-z0-9_-]+/gi, '-')}.json`;
-        link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) { showManagementError(error); }
-}
-let _designNotice = '';
-function isDesignManagerLayout(id: string): boolean {
-    return _standaloneMenu && !!_lastData.layouts[id]?.htmlTemplate?.includes('data-design-manager-layout');
-}
-let _designTimer: ReturnType<typeof setInterval> | undefined;
 let _designManager: Promise<import('./overlayDesignSystems').OverlayDesignSystems> | undefined;
 function designManager() {
     return _designManager ??= Promise.all([import('./standaloneStorage'), import('./overlayDesignSystems')]).then(([{ StandaloneStorage }, { OverlayDesignSystems }]) => {
         const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
         return new OverlayDesignSystems(new StandaloneStorage(native, 'design-systems'));
     });
-}
-function showDesignError(error: unknown) {
-    const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
-    if (_designNotice === message) return;
-    _designNotice = message;
-    if (isDesignManagerLayout(_layoutId)) _reRenderMenu();
-}
-async function refreshDesignNotice() {
-    if (!_menuState.designing) return;
-    try {
-        const notice = await (await designManager()).notice();
-        if (_menuState.designing && notice !== _designNotice) { _designNotice = notice; if (isDesignManagerLayout(_layoutId)) _reRenderMenu(); }
-    } catch (error) { if (_menuState.designing) showDesignError(error); }
-}
-function setDesigning(value: boolean) {
-    _menuState.designing = value;
-    if (_designTimer) clearInterval(_designTimer);
-    _designTimer = undefined;
-    if (value) { void refreshDesignNotice(); _designTimer = setInterval(() => { void refreshDesignNotice(); }, 1000); }
-}
-async function designCommand(type: string, payload: unknown, destination = 'chrome-extension') {
-    try {
-        await (await designManager()).setNotice(''); _designNotice = '';
-        await sendMessageToMain(type, payload, destination);
-    } catch (error) { showDesignError(error); }
-}
-async function importDesignSystem() {
-    try {
-        const paths = await Neutralino.os.showOpenDialog('Import design system', { filters: [{ name: 'JSON', extensions: ['json'] }] });
-        if (!paths.length) return;
-        const content = await Neutralino.filesystem.readFile(paths[0]);
-        await designCommand('import-design-system', { id: crypto.randomUUID(), content });
-    } catch (error) { showDesignError(error); }
-}
-async function exportDesignSystem(id: string) {
-    try {
-        const content = await (await designManager()).export(id);
-        const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
-        const link = document.createElement('a'); link.href = url;
-        link.download = `${(_clientTheme?.systems[id]?.name ?? 'design-system').replace(/[^a-z0-9_-]+/gi, '-')}.json`;
-        link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) { showDesignError(error); }
 }
 let _clientTheme: DesignState | undefined;
 let _stopThemeWatch: (() => void) | undefined;
@@ -330,9 +244,9 @@ function setStandaloneMenu(value: boolean) {
         _clientTheme = state;
         if (!_availability.waiting && _lastData.layouts[_layoutId]) { _lastActionLayoutId = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); }
     }, error => console.warn('Could not load layout design system', error));
-    if (isChooserLayout(_layoutId) && _lastData.layoutData) _reRenderMenu();
+    if (_lastData.layouts[_layoutId]) void render({ layoutId: _layoutId, minimized: _minimized });
 }
-window.addEventListener('beforeunload', () => { _stopThemeWatch?.(); if (_manageTimer) clearInterval(_manageTimer); if (_designTimer) clearInterval(_designTimer); });
+window.addEventListener('beforeunload', () => { _stopThemeWatch?.(); });
 
 /// Render ///
 
@@ -350,6 +264,7 @@ interface StreamWindowLayout {
     backgroundType?: number;
     roles?: string[];
     readonly?: boolean;
+    purpose?: string;
     resizeMode?: 'scale' | 'reflow';
     builtinDataSources?: string[];
 }
@@ -363,8 +278,6 @@ interface StreamWindowRenderData {
     __logTiming?: { generation: number; events: { id: number; receivedAt: number }[] };
 }
 
-let _menuListeners: (() => void)[] = [];
-let _focusedMenuInput: HTMLInputElement | undefined;
 let _layoutIdList: string[] = [];
 let _lastData: StreamWindowRenderData = {
     layouts: {
@@ -439,113 +352,11 @@ let _lastData: StreamWindowRenderData = {
                 })
             }
         },
-        [MENU_LAYOUT_ID]: {
-            name: 'Entropia Flow Menu',
-            htmlTemplate: MENU_HTML_TEMPLATE,
-            cssTemplate: MENU_CSS_TEMPLATE,
-            action: () => {
-                const container = document.querySelector('.menu-container') as HTMLElement
-                if (!container) return
-
-                for (const remove of _menuListeners) remove();
-                _menuListeners = [];
-                const listen = (target: Element | null, type: string, handler: (event: any) => void) => {
-                    if (!target) return;
-                    target.addEventListener(type, handler);
-                    _menuListeners.push(() => target.removeEventListener(type, handler));
-                };
-
-                // Prevent pointerdown from bubbling to the hover-area drag region.
-                // --neu-non-draggable-region CSS is not implemented in this Neutralino
-                // version, so we must stop propagation explicitly.
-                listen(container, 'pointerdown', (e) => e.stopPropagation())
-
-                listen(container.querySelector('[data-manage-layouts]'), 'click', event => { event.stopPropagation(); setManaging(true); });
-                listen(container.querySelector('[data-trash-layouts]'), 'click', event => { event.stopPropagation(); _menuState.trashing = true; _menuState.manageSearch = ''; _reRenderMenu(); });
-                listen(container.querySelector('[data-back-trash]'), 'click', event => { event.stopPropagation(); _menuState.trashing = false; _menuState.manageSearch = ''; _reRenderMenu(); });
-                listen(container.querySelector('[data-back-layouts]'), 'click', event => { event.stopPropagation(); setManaging(false); });
-                listen(container.querySelector('[data-create-layout]'), 'click', event => { event.stopPropagation(); void managementCommand('create-layout-editor', {}, 'entropia-flow-client'); });
-                listen(container.querySelector('[data-import-layout]'), 'click', event => { event.stopPropagation(); void importManagedLayout(); });
-                listen(container.querySelector('[data-design-create]'), 'click', event => { event.stopPropagation(); void designCommand('create-design-system-editor', {}, 'entropia-flow-client'); });
-                listen(container.querySelector('[data-design-import]'), 'click', event => { event.stopPropagation(); void importDesignSystem(); });
-                const searchInput = container.querySelector('.menu-search') as HTMLInputElement
-                listen(searchInput, 'input', () => {
-                    if (_menuState.designing) _menuState.designSearch = searchInput.value
-                    else if (_menuState.managing) _menuState.manageSearch = searchInput.value
-                    else _menuState.searchQuery = searchInput.value
-                    _reRenderMenu()
-                })
-
-                listen(container.querySelector('.menu-roles'), 'click', (e) => {
-                    const btn = (e.target as HTMLElement).closest('[data-role]') as HTMLElement
-                    if (!btn) return
-                    e.stopPropagation()
-                    const role = btn.dataset.role!;
-                    void requestRoleSwitch(role, Number(NL_PID)).then(async () => {
-                        _menuState.activeRole = role; _overlayRole = role;
-                        await overlayWrites.save(); _reRenderMenu();
-                    }).catch(error => Neutralino.os.showMessageBox('Could not switch role', String(error)));
-                })
-
-                listen(container.querySelector('.manage-body:not(.design-body)'), 'click', event => {
-                    const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
-                    if (!button) return;
-                    event.stopPropagation();
-                    if (button.dataset.agent) {
-                        const id = button.dataset.agent;
-                        void managementCommand(overviewOpenMessage(!!_lastData.layouts[id]?.readonly), { id }, 'entropia-flow-client');
-                        return;
-                    }
-                    const action = resolveManagementAction(button.dataset, _lastData.layouts);
-                    if (!action) return;
-                    if (action.type === 'edit-layout') { void openManagedEditor(action.payload.id as string); return; }
-                    runManagementAction(action, {
-                        select: id => { setManaging(false, false); selectLayout(id); },
-                        export: id => { void exportManagedLayout(id); },
-                        command: (type, payload, destination) => { void managementCommand(type, payload, destination); },
-                    });
-                });
-
-                listen(container.querySelector('.design-body'), 'click', event => {
-                    const button = (event.target as HTMLElement).closest('button') as HTMLButtonElement | null;
-                    if (!button) return;
-                    event.stopPropagation();
-                    const action = resolveDesignAction(button.dataset, _clientTheme?.systems ?? {});
-                    if (!action) return;
-                    if (action.type === 'export-design-system') void exportDesignSystem(action.payload.id as string);
-                    else void designCommand(action.type, action.payload, action.destination);
-                });
-
-                const grid = container.querySelector('.menu-grid')
-                const descEl = container.querySelector('.menu-description') as HTMLElement
-
-                listen(grid, 'click', (e) => {
-                    const favBtn = (e.target as HTMLElement).closest('[data-fav]') as HTMLElement
-                    if (favBtn) {
-                        e.stopPropagation()
-                        sendMessageToMain('toggle-favorite', { role: _menuState.activeRole, layoutId: favBtn.dataset.fav }, 'chrome-extension')
-                        return
-                    }
-                    const item = (e.target as HTMLElement).closest('[data-layout]') as HTMLElement
-                    if (item) { e.stopPropagation(); selectLayout(item.dataset.layout!) }
-                })
-
-                listen(grid, 'mouseover', (e) => {
-                    const item = (e.target as HTMLElement).closest('[data-layout]') as HTMLElement
-                    if (item && descEl) descEl.textContent = item.dataset.description || ''
-                })
-                listen(grid, 'mouseleave', () => {
-                    if (descEl) descEl.textContent = ''
-                })
-
-                // Focus only when this input is first shown, and never override user focus.
-                if (searchInput && searchInput !== _focusedMenuInput) {
-                    _focusedMenuInput = searchInput;
-                    setTimeout(() => {
-                        if (searchInput.isConnected && document.activeElement === document.body) searchInput.focus();
-                    }, 50);
-                }
-            }
+        [UNAVAILABLE_LAYOUT_ID]: {
+            name: 'Layout unavailable',
+            resizeMode: 'reflow',
+            htmlTemplate: '<div class="flow-panel flow-text">This layout is unavailable. Select an available layout in Settings.</div>',
+            cssTemplate: '',
         },
         [OCR_LAYOUT_ID]: {
             name: 'Entropia Flow Scanner',
@@ -722,13 +533,15 @@ function _setupButtons() {
     });
 
     setupLayoutChooserControl(document.getElementById('entropia-flow-client-layout'), () => {
-        if (_availability.waiting || isChooserLayout(_layoutId)) return;
-        setManaging(false, false);
+        if (_availability.waiting) return;
+        openingTiming.begin('', 'settings');
         void readClientSettings().then(settings => {
             _selectedChooserId = settings.chooserLayoutId || '';
-            if (_selectedChooserId && !isChooserLayout(_selectedChooserId)) void Neutralino.os.showMessageBox('Chooser unavailable', 'Using the built-in chooser.');
-            return selectLayout(chooserId());
-        }).catch(error => Neutralino.os.showMessageBox('Could not open chooser', String(error)));
+            if (_selectedChooserId && !isChooserLayout(_selectedChooserId)) void Neutralino.os.showMessageBox('Layout unavailable', 'Select an available layout in Settings.');
+            const target = chooserId();
+            openingTiming.retarget(target);
+            return selectLayout(target, false, true);
+        }).catch(error => { openingTiming.finish('failed'); return Neutralino.os.showMessageBox('Could not open chooser', String(error)); });
     });
 
     nextButton?.addEventListener('click', (e) => {
@@ -778,12 +591,6 @@ function _setupButtons() {
     setupWindowHoverControls(hoverArea, minimizeButton);
 }
 
-function _reRenderMenu() {
-    if (_availability.waiting) return;
-    _lastActionLayoutId = undefined
-    render({ layoutId: isChooserLayout(_layoutId) || isDesignManagerLayout(_layoutId) ? _layoutId : chooserId(), minimized: _minimized })
-}
-
 function receive(delta: any, snapshot = false) {
     _lastData = snapshot ? receiveStreamSnapshot(_lastData, delta) : applyDelta(_lastData, delta);
     if (!_lastData.layoutData) _lastData.layoutData = {};
@@ -794,9 +601,6 @@ function receive(delta: any, snapshot = false) {
         .map(([id,]) => id)
         .filter(k => k !== OCR_LAYOUT_ID);
 
-    if (isChooserLayout(_layoutId) || isDesignManagerLayout(_layoutId)) {
-        _lastActionLayoutId = undefined  // allow action to re-run after re-render
-    }
 }
 
 function nextLayout() {
@@ -925,11 +729,14 @@ function captureMacOpeningSize(): void {
     }, 350);
 }
 const updateOverlayTitle = createOverlayTitleUpdater(NL_OS, title => Neutralino.window.setTitle(title));
+const openingTiming = new LayoutOpeningTiming(message => Neutralino.debug.log(message));
 let conversationView = '';
 type RenderRequest = { layoutId: string, scale?: number, minimized?: boolean };
 const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
     const started = performance.now();
+    if (!_availability.waiting && openingTiming.matches(request.layoutId) && openingContentStatus(overlayDataForLayout(_lastData.layoutData, _overlayId, request.layoutId), request.layoutId) === 'ready') openingTiming.stage('render');
     try { await renderNow(request); }
+    catch (error) { if (openingTiming.matches(request.layoutId)) openingTiming.finish('failed'); throw error; }
     finally { if (_standaloneMenu) recordLayoutTiming('overlay.render', performance.now() - started); }
 });
 function render(s: RenderRequest): Promise<void> { return renderQueue.request(s); }
@@ -938,8 +745,6 @@ async function renderNow(s: RenderRequest) {
     if (s.layoutId !== SKILL_SCANNER_LAYOUT_ID) _skillScannerUi.dispose();
     if ((s.minimized || conversationView !== s.layoutId) && !((initializingConversation || conversationOpenHandshake) && _layoutId === initialConversationLayoutId)) conversationController.dispose();
     conversationView = s.layoutId;
-    const designing = isDesignManagerLayout(s.layoutId);
-    if (!!_menuState.designing !== designing) setDesigning(designing);
     if (_requestedLayout !== s.layoutId) {
         _requestedLayout = s.layoutId;
         sendMessageToMain('layout-changed', { pid: NL_PID, overlayId: _overlayId, layoutId: s.layoutId });
@@ -948,8 +753,8 @@ async function renderNow(s: RenderRequest) {
     const d = _lastData;
     let layout = d.layouts[s.layoutId];
     try { await updateOverlayTitle(layout?.name); } catch (error) { console.warn('Could not update overlay window title', error); }
-    if ((designing || isChooserLayout(s.layoutId)) && layout) layout = { ...layout, action: d.layouts[MENU_LAYOUT_ID].action };
     const instanceData = overlayDataForLayout(d.layoutData, _overlayId, s.layoutId);
+    const deferSizing = deferLayoutSizing(s.layoutId, !!s.minimized, instanceData);
     if (layout && typeof instanceData?.__backgroundType === 'number') layout = { ...layout, backgroundType: instanceData.__backgroundType };
     if (layout && _clientTheme) {
         const notice = document.getElementById('entropia-flow-client-palette-notice');
@@ -965,12 +770,8 @@ async function renderNow(s: RenderRequest) {
         scale = 1;
     }
 
-    if (isChooserLayout(s.layoutId) || designing) {
-        if (s.layoutId === MENU_LAYOUT_ID) layout = { ...layout, resizeMode: 'reflow' };
-        d.layoutData![s.layoutId] = buildMenuData(_menuState, { ..._lastData, trashLayouts: _manageTrash, notice: _manageNotice, menuSize: s.minimized ? undefined : getUserContentSize(), designSystems: _clientTheme?.systems, designTrash: _clientTheme?.trash, selectedDesignId: _clientTheme?.selectedId, designNotice: _designNotice }, _standaloneMenu) as any;
-    }
     if (NL_OS === 'Darwin') setMacResizeMode(window, !s.minimized && !!layout && (layout.resizeMode ?? 'scale') === 'scale');
-    const layoutData = s.layoutId.startsWith('entropiaflow.client.') || designing || isChooserLayout(s.layoutId) ? { ...instanceData, ...d.layoutData?.[s.layoutId] } : instanceData;
+    const layoutData = s.layoutId.startsWith('entropiaflow.client.') ? { ...instanceData, ...d.layoutData?.[s.layoutId] } : instanceData;
     const commonData = _standaloneMenu && d.commonData ? liveStatusData(d.commonData, _liveAccount, Date.now()) : d.commonData;
     const single: StreamRenderSingle & { viewId: string } = {
         viewId: s.layoutId,
@@ -999,7 +800,7 @@ async function renderNow(s: RenderRequest) {
     const timingSnapshot = d.__logTiming;
     const timingElement = document.getElementById('stream');
     const previousText = timingElement?.textContent;
-    const nextSizing = !s.minimized && _nextLayoutSizing?.layoutId === s.layoutId ? _nextLayoutSizing : undefined;
+    const nextSizing = !deferSizing && !s.minimized && _nextLayoutSizing?.layoutId === s.layoutId ? _nextLayoutSizing : undefined;
     const macBounds = NL_OS === 'Darwin' && !s.minimized && (nextSizing?.macSelection || ((layout.resizeMode ?? 'scale') === 'scale' && userSize)) ? await selectionScreenSize() : undefined;
     const selectionBounds = nextSizing?.macSelection ? macBounds ?? null : undefined;
     document.documentElement.dataset.clientTimingMode = _standaloneMenu ? 'standalone' : 'connected';
@@ -1019,12 +820,9 @@ async function renderNow(s: RenderRequest) {
         const request = pendingOverlayOpen.request; pendingOverlayOpen = undefined;
         void Neutralino.storage.setData(editorOpenResultKey(request), JSON.stringify({ ok: true }));
     }
-    if (NL_OS === 'Darwin' && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
+    if (NL_OS === 'Darwin' && !deferSizing && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
         if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });
-    }
-    if (NL_OS === 'Darwin' && isChooserLayout(s.layoutId) && !s.minimized && isNativeUserResize()) {
-        resizeMenuViewport(document, { width: window.innerWidth, height: window.innerHeight });
     }
     if (NL_OS === 'Darwin' && !s.minimized) {
         const currentSize = getUserContentSize();
@@ -1047,7 +845,8 @@ async function renderNow(s: RenderRequest) {
         }
     }
     Mouse.resetDrag();
-    if (size) {
+    if (size && deferSizing) size = { width: window.innerWidth, height: window.innerHeight };
+    if (size && !deferSizing) {
         size = await setContentSize(size, !!s.minimized, !!nextSizing || (!!userSize && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale'), nextSizing?.macSelection ? actual => {
             if (_layoutId !== s.layoutId || isNativeUserResize()) return;
             acceptNativeSizeChoice(actual);
@@ -1089,13 +888,13 @@ async function renderNow(s: RenderRequest) {
     if (hoverArea) hoverArea.classList.toggle('entropia-flow-client-minimized', !!s.minimized);
     if (minimizeButton) { minimizeButton.title = s.minimized ? 'Restore' : 'Minimize'; minimizeButton.setAttribute('aria-label', minimizeButton.title); }
     indicatorMode = layout?.resizeMode === 'reflow' ? 'reflow' : 'scale';
-    if (NL_OS === 'Darwin' && !s.minimized && !isChooserLayout(s.layoutId) && s.layoutId !== WAITING_LAYOUT_ID && layout) {
+    if (NL_OS === 'Darwin' && !deferSizing && !s.minimized && s.layoutId !== UNAVAILABLE_LAYOUT_ID && s.layoutId !== WAITING_LAYOUT_ID && layout) {
         const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
         const match = /^scale\(([\d.]+)\)$/.exec(transform);
-        _lastLayoutZoom = indicatorMode === 'scale' && match ? Number(match[1]) : 1;
+        if (indicatorMode === 'scale') _lastLayoutZoom = match ? Number(match[1]) : 1;
         _lastSelectedLayoutId = s.layoutId;
     }
-    updateSizeIndicator(!s.minimized && !!size && !!d.layouts[s.layoutId] && !isChooserLayout(s.layoutId) && !_availability.waiting);
+    updateSizeIndicator(!s.minimized && !!size && !!d.layouts[s.layoutId] && !_availability.waiting);
     if (!s.minimized) captureMacOpeningSize();
 
     const layoutDiv = document.getElementById('entropia-flow-client-layout');
@@ -1118,6 +917,17 @@ async function renderNow(s: RenderRequest) {
         _lastActionLayoutId = s.layoutId;
         layout.action();
     }
+    if (!s.minimized && size && !_availability.waiting && d.layouts[s.layoutId] && openingTiming.matches(s.layoutId)) {
+        const openingId = openingTiming.current();
+        const contentStatus = openingContentStatus(instanceData, s.layoutId);
+        requestAnimationFrame(() => {
+            if (openingTiming.current() !== openingId || !openingTiming.matches(s.layoutId)) return;
+            openingTiming.shell();
+            if (contentStatus === 'ready') openingTiming.finish('complete');
+            else if (contentStatus === 'failed') openingTiming.finish('failed');
+            else openingTiming.stage('data');
+        });
+    }
 }
 let _lastActionLayoutId: string | undefined;
 
@@ -1126,7 +936,7 @@ let _lastActionLayoutId: string | undefined;
 //const _sLastWindowId;
 let _overlayId: string = crypto.randomUUID();
 const _desiredBackgrounds = new Map<string, number>();
-let _layoutId = MENU_LAYOUT_ID;
+let _layoutId = UNAVAILABLE_LAYOUT_ID;
 //let _scale = 1;
 let _minimized = false;
 const _availability = new StreamAvailability();
@@ -1159,18 +969,21 @@ function streamChanged(payload: any) {
         void renderWaiting();
         return;
     }
+    const previousLayoutId = _layoutId;
     if (payload.layouts) payload = { ...payload, layouts: replaceRemoteLayouts(_lastData.layouts, payload.layouts) };
     receive(payload, true);
-    if (payload.layouts && _selectedChooserId && _layoutId === _selectedChooserId && !isChooserLayout(_selectedChooserId)) _layoutId = MENU_LAYOUT_ID;
-    if (_layoutId === MENU_LAYOUT_ID && _selectedChooserId && payload.layouts && !isChooserLayout(_selectedChooserId) && !_chooserFallbackReported) {
-        _chooserFallbackReported = true;
-        void Neutralino.os.showMessageBox('Chooser unavailable', 'The selected chooser is unavailable. Using the built-in chooser.');
-    }
-    if (_layoutId === MENU_LAYOUT_ID && _selectedChooserId && isChooserLayout(_selectedChooserId)) _layoutId = _selectedChooserId;
     if (payload.layouts) {
-        const previous = _layoutId;
+        const resolved = resolveChooserLayout(_selectedChooserId, _lastData.layouts);
+        if (resolved.unavailable && !_chooserFallbackReported) {
+            _chooserFallbackReported = true;
+            void Neutralino.os.showMessageBox('Layout unavailable', 'Select an available layout in Settings.');
+        }
+        if (!resolved.unavailable) _chooserFallbackReported = false;
+        if (_layoutId === UNAVAILABLE_LAYOUT_ID || (resolved.unavailable && _layoutId === _selectedChooserId)) _layoutId = resolved.id;
+    }
+    if (payload.layouts) {
         _layoutId = resolveAvailableLayout(_layoutId, _lastData.layouts);
-        if (previous !== _layoutId && _storeReady) void storeWindowData().catch(error => console.warn('Could not save fallback layout', error));
+        if (previousLayoutId !== _layoutId && _storeReady) void storeWindowData().catch(error => console.warn('Could not save fallback layout', error));
     }
     if (_availability.waiting) void renderWaiting();
     else void render({ layoutId: _layoutId, minimized: _minimized });
@@ -1181,12 +994,14 @@ let _storeIntervalId: number = 0;
 let _resizeSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let _storeReady = false;
 let _closing = false;
-let _freshChooser = true;
 let _openingLayout = false;
 async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
+    openingTiming.stage('geometry');
     const chooserPosition = await Neutralino.window.getPosition();
     const prepared = await requestOverlayGeometry<{ source: 'open' | 'remembered' | 'new'; sourceOverlayId?: string; snapshotId?: string; geometry?: OverlayGeometry }>('prepare', { layoutId, pid: Number(NL_PID), chooserPosition });
+    openingTiming.stage('state');
     await requestOverlayInstance('initialize-overlay', { overlayId: _overlayId, layoutId, sourceOverlayId: prepared?.sourceOverlayId, snapshotId: prepared?.snapshotId });
+    openingTiming.stage('window-geometry');
     const geometry = prepared?.geometry;
     if (geometry) {
         restoreUserContentSize(geometry.userSize);
@@ -1200,6 +1015,7 @@ async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
 async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise<void>): Promise<void> {
     if (_closing) return;
     _closing = true;
+    stopGenericVoice();
     _skillScannerUi.dispose();
     conversationController.dispose();
     try {
@@ -1279,9 +1095,6 @@ window.addEventListener('resize', () => {
         _indicatorResizeTimer = setTimeout(() => area?.classList.remove('entropia-flow-client-resizing'), 500);
     }
     if (NL_OS === 'Darwin' && isProgrammaticResize()) return;
-    if (NL_OS === 'Darwin' && isChooserLayout(_layoutId) && !_minimized && isNativeUserResize()) {
-        resizeMenuViewport(document, { width: window.innerWidth, height: window.innerHeight });
-    }
     if (_nextLayoutSizing && !isNativeUserResize() && (window.innerWidth !== _nextLayoutSizing.viewport.width || window.innerHeight !== _nextLayoutSizing.viewport.height)) _nextLayoutSizing = undefined;
     const indicator = document.getElementById('entropia-flow-client-size-indicator');
     if (indicator && !indicator.hidden && indicatorMode === 'reflow') updateSizeIndicator(true);
@@ -1291,8 +1104,7 @@ window.addEventListener('resize', () => {
     if (!_storeReady) return;
     if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
     _resizeSaveTimer = setTimeout(() => {
-        if (isChooserLayout(_layoutId) && !_minimized && getUserContentSize()) _reRenderMenu();
-        else if (!_minimized && getUserContentSize()) {
+        if (!_minimized && getUserContentSize()) {
             void render({ layoutId: _layoutId, minimized: false });
         }
         void overlayWrites.save().catch(error => console.warn('Could not save window size', error));
@@ -1300,6 +1112,8 @@ window.addEventListener('resize', () => {
 });
 
 async function setInitData(initData: WindowData) {
+    openingTiming.begin(initData.layoutId, 'window-geometry');
+    try {
     _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
     _overlayRole = initData.role || 'all';
     _requestedLayout = undefined;
@@ -1308,30 +1122,35 @@ async function setInitData(initData: WindowData) {
     _restoredLayoutZoom = NL_OS === 'Darwin' && Number.isFinite(initData.layoutZoom) && initData.layoutZoom! > 0 && restoredSize.width > 0 && restoredSize.height > 0
         ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
     _layoutId = initData.layoutId;
-    _freshChooser = isChooserLayout(_layoutId);
     _minimized = initData.minimized;
     await restoreOverlayGeometry(initData, Neutralino.window);
     if (!initData.overlayId && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) await prepareLayoutOpening(_layoutId);
     await initializeOverlayContext(initData);
     if (_storeReady) await storeWindowData();
+    openingTiming.stage('data');
     if (!_availability.waiting) {
         await render({ layoutId: _layoutId, minimized: _minimized });
     }
+    } catch (error) { openingTiming.finish('failed'); throw error; }
 }
 
-async function selectLayout(layoutId: string) {
-    if (_openingLayout) return;
-    if (shouldPrepareChooserSelection(_freshChooser, layoutId, isChooserLayout(layoutId))) {
+async function selectLayout(layoutId: string, initialize = false, timingStarted = false) {
+    if (_openingLayout) { if (timingStarted) openingTiming.finish('superseded'); return; }
+    if (!timingStarted) openingTiming.begin(layoutId, initialize ? 'geometry' : 'data');
+    else openingTiming.stage(initialize ? 'geometry' : 'data');
+    try {
+    if (layoutId !== _layoutId) stopGenericVoice();
+    if (initialize && layoutId !== _layoutId && !layoutId.startsWith(PREFIX_LAYOUT_ID)) {
         _openingLayout = true;
         let restored: boolean;
         try { restored = await prepareLayoutOpening(layoutId); }
-        catch (error) { await Neutralino.os.showMessageBox('Could not open layout', String(error)); return; }
+        catch (error) { openingTiming.finish('failed'); await Neutralino.os.showMessageBox('Could not open layout', String(error)); return; }
         finally { _openingLayout = false; }
-        _freshChooser = false;
         _nextLayoutSizing = !restored && NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
             ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }
             : undefined;
         _layoutId = layoutId;
+        openingTiming.stage('data');
         await storeWindowData();
         await render({ layoutId: _layoutId, minimized: _minimized });
         return;
@@ -1342,6 +1161,7 @@ async function selectLayout(layoutId: string) {
     _layoutId = layoutId;
     storeWindowData();
     render({ layoutId: _layoutId, minimized: _minimized });
+    } catch (error) { openingTiming.finish('failed'); throw error; }
 }
 
 function switchMinimized() {
@@ -1400,7 +1220,7 @@ async function pollOverlayFocus(): Promise<void> {
     finally { overlayFocusPolling = false; }
 }
 window.addEventListener('focus', () => { void sendMessageToMain('overlay-focused', { pid: Number(NL_PID) }).catch(() => {}); });
-window.addEventListener('beforeunload', () => { _skillScannerUi.dispose(); conversationController.dispose(); });
+window.addEventListener('beforeunload', () => { _skillScannerUi.dispose(); stopGenericVoice(); conversationController.dispose(); });
 
 
 document.addEventListener("DOMContentLoaded", async function () {
