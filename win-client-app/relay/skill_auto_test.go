@@ -364,6 +364,59 @@ func TestSkillRapidSavedCaptureReads(t *testing.T) {
 	}
 }
 
+func TestCurrentIncrementOnSavedCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_CURRENT_IMAGE")
+	if path == "" {
+		t.Skip("saved capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(os.Getenv("ENTROPIA_SKILL_CURRENT_DIAGNOSTIC"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diagnostic struct {
+		OCRLines []struct {
+			Text   string    `json:"text"`
+			Bounds skillRect `json:"bounds"`
+		} `json:"ocrLines"`
+	}
+	if err := json.Unmarshal(data, &diagnostic); err != nil {
+		t.Fatal(err)
+	}
+	var lines []skillOCRLine
+	for _, line := range diagnostic.OCRLines {
+		lines = append(lines, skillOCRLine{text: line.Text, bounds: line.Bounds})
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, img.Bounds().Dx(), img.Bounds().Dy()}}
+	cal, _, err := detectSkillCalibrationFromLines(context.Background(), img, window, &fakeSkillMouse{window: window}, lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	height := cal.Maximum.Bottom - cal.Maximum.Top
+	search := skillRect{max(cal.PanelTitle.Left, cal.Maximum.Left-6*height), max(cal.PanelTitle.Bottom, cal.Input.Increment.Y-2*height), min(window.Bounds.Right, cal.Maximum.Right+6*height), cal.Maximum.Bottom}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	point, _, err := findCurrentSkillIncrement(img, skillPoint{}, search, skillRect{search.Left, cal.Maximum.Top, search.Right, search.Bottom})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || point != cal.Input.Increment {
+		t.Fatalf("point=%+v err=%v", point, err)
+	}
+}
+
 func TestSkillCalibrationPreviewScalesPhysicalCoordinates(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

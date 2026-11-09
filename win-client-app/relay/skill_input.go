@@ -244,6 +244,23 @@ func (s *skillInput) clickExtractAndPark(ctx context.Context, neutral skillPoint
 	})
 }
 
+func (s *skillInput) clickDetectedIncrement(ctx context.Context, p skillPoint, area skillRect) error {
+	return s.hidden(ctx, func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.cal.Window.Bounds.containsRect(area) || !area.contains(p) || s.cal.Forbidden.contains(p) {
+			return errors.New("unsafe detected increment arrow")
+		}
+		if s.diagnostic != nil {
+			s.diagnostic.ClickPosition = &skillPoint{X: p.X, Y: p.Y}
+		}
+		if err := s.move(ctx, p); err != nil {
+			return err
+		}
+		return s.mouse.click()
+	})
+}
+
 func (s *skillInput) scroll(ctx context.Context, p skillPoint, delta int) error {
 	return s.hidden(ctx, func() error { return s.scrollHidden(ctx, p, delta) })
 }

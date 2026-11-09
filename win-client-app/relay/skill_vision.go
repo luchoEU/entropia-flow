@@ -150,7 +150,15 @@ func (s *skillVision) recognize(ctx context.Context, r skillRect, numeric bool) 
 	return s.recognizeCaptured(ctx, img, numeric)
 }
 
+func fullSkillPointsRegion(r, grid skillRect, rowHeight int) skillRect {
+	center := (r.Top + r.Bottom) / 2
+	r.Top = max(grid.Top, center-rowHeight/2)
+	r.Bottom = min(grid.Bottom, r.Top+rowHeight)
+	return r
+}
+
 func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string, error) {
+	r = fullSkillPointsRegion(r, s.cal.Input.Grid, s.cal.RowHeight)
 	if s.diagnostic != nil {
 		s.diagnostic.Region = r
 		s.diagnostic.OCR = ""
@@ -165,10 +173,16 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 		s.diagnostic.image = img
 	}
 	var readings []string
+	var readErr error
 	for range 2 {
 		text, err := s.recognizeCaptured(ctx, img, true)
 		if err != nil {
-			return "", err
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			readErr = err
+			readings = append(readings, "")
+			continue
 		}
 		readings = append(readings, text)
 	}
@@ -177,6 +191,9 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 	}
 	if readings[0] == "" && readings[1] == "" && skillNameAreaIsBlank(img) {
 		return "", nil
+	}
+	if readings[0] == "" && readings[1] == "" && readErr != nil {
+		return "", readErr
 	}
 	value, err := skillPointsConsensus(readings)
 	if err != nil {
@@ -695,6 +712,36 @@ func (s *skillVision) readSelectedSkill(ctx context.Context) (string, error) {
 	return fallback, err
 }
 
+func scanSkillMaximum(ctx context.Context, read func() (string, error), click func(int) error) (string, error) {
+	previous, err := read()
+	if err != nil {
+		return "", err
+	}
+	if !skillMaximumPattern.MatchString(previous) {
+		return "", fmt.Errorf("unreadable extraction value")
+	}
+	for i := 0; i < 10; i++ {
+		if err = ctx.Err(); err != nil {
+			return "", err
+		}
+		if err = click(i); err != nil {
+			return "", err
+		}
+		current, err := read()
+		if err != nil {
+			return "", err
+		}
+		if !skillMaximumPattern.MatchString(current) {
+			return "", fmt.Errorf("unreadable extraction value")
+		}
+		if strings.TrimLeft(previous, "0") == strings.TrimLeft(current, "0") {
+			return current, nil
+		}
+		previous = current
+	}
+	return "", fmt.Errorf("extraction maximum was not confirmed after ten clicks")
+}
+
 func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string, error) {
 	// Verify that the row still occupies its calibrated position before clicking.
 	i := (row.Position.Y - s.cal.Name.Top) / s.cal.RowHeight
@@ -915,68 +962,51 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	if err != nil {
 		return "", err
 	}
-	var title string
-	for i := 0; i < 10; i++ {
-		skillProgress(ctx, fmt.Sprintf("Increasing value: %d of 10", i+1))
-		if i > 0 {
-			title, err = s.recognize(ctx, s.cal.PanelTitle, false)
-			if err != nil {
-				return "", err
-			}
-			if !skillTitleMatches(title, row.Name) {
-				return "", fmt.Errorf("extraction panel changed before increment")
-			}
-		}
-		if err = s.input.click(ctx, "increment", skillPoint{}); err != nil {
+	height := s.cal.Maximum.Bottom - s.cal.Maximum.Top
+	window := s.cal.Input.Window.Bounds
+	search := skillRect{
+		max(s.cal.PanelTitle.Left, s.cal.Maximum.Left-6*height),
+		max(s.cal.PanelTitle.Bottom, s.cal.Input.Increment.Y-2*height),
+		min(window.Right, s.cal.Maximum.Right+6*height),
+		s.cal.Maximum.Bottom,
+	}
+	digitArea := skillRect{search.Left, s.cal.Maximum.Top, search.Right, search.Bottom}
+	arrowArea := skillRect{search.Left, search.Top, search.Right, digitArea.Top}
+	var increment skillPoint
+	readValue := func() (string, error) {
+		skillProgress(ctx, "Reading extraction value")
+		img, err := s.capture(ctx, search)
+		if err != nil {
 			return "", err
 		}
-		if err = skillWait(ctx, 150*time.Millisecond); err != nil {
+		point, valueArea, err := findCurrentSkillIncrement(img, skillPoint{search.Left, search.Top}, search, digitArea)
+		if err != nil {
 			return "", err
 		}
-	}
-	if s.diagnostic != nil {
-		s.diagnostic.Stage = "maximum value"
-	}
-	skillProgress(ctx, "Reading maximum: first read")
-	a, err := s.recognize(ctx, s.cal.Maximum, true)
-	if err != nil {
-		return "", err
-	}
-	if err = skillWait(ctx, 200*time.Millisecond); err != nil {
-		return "", err
-	}
-	skillProgress(ctx, "Reading maximum: second read")
-	b, err := s.recognize(ctx, s.cal.Maximum, true)
-	if err != nil {
-		return "", err
-	}
-	if a != b || !skillMaximumPattern.MatchString(a) {
-		skillProgress(ctx, "Verifying maximum with fallback OCR")
-		img, captureErr := s.capture(ctx, s.cal.Maximum)
-		if captureErr != nil {
-			return "", captureErr
+		if !arrowArea.contains(point) || s.cal.Input.Forbidden.contains(point) {
+			return "", fmt.Errorf("unsafe detected increment arrow")
 		}
-		fallback, fallbackErr := tesseractSkillText(ctx, img, true)
+		increment = point
 		if s.diagnostic != nil {
-			s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | %s | Tesseract: %s", a, b, fallback)
+			s.diagnostic.Stage = "maximum value"
 		}
-		if fallbackErr != nil {
-			return "", fallbackErr
-		}
-		if err := s.input.check(ctx); err != nil {
-			return "", err
-		}
-		if !skillMaximumPattern.MatchString(fallback) {
-			return "", fmt.Errorf("could not reliably read maximum")
-		}
-		for _, prior := range []string{a, b} {
-			if skillMaximumPattern.MatchString(prior) && prior != fallback {
-				return "", fmt.Errorf("maximum OCR readings disagree: %s | %s | Tesseract: %s", a, b, fallback)
-			}
-		}
-		return fallback, nil
+		return s.recognize(ctx, valueArea, true)
 	}
-	return a, nil
+	clickIncrement := func(i int) error {
+		skillProgress(ctx, fmt.Sprintf("Increasing value: %d of 10", i+1))
+		title, err := s.recognize(ctx, s.cal.PanelTitle, false)
+		if err != nil {
+			return err
+		}
+		if !skillTitleMatches(title, row.Name) {
+			return fmt.Errorf("extraction panel changed before increment")
+		}
+		if err := s.input.clickDetectedIncrement(ctx, increment, arrowArea); err != nil {
+			return err
+		}
+		return skillWait(ctx, 500*time.Millisecond)
+	}
+	return scanSkillMaximum(ctx, readValue, clickIncrement)
 }
 
 func skillTitleName(title string) (string, error) {

@@ -38,6 +38,69 @@ var skillPointsPattern = regexp.MustCompile(`^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+
 var skillMaximumPattern = regexp.MustCompile(`^\d+$`)
 var errSkillNotExtractable = errors.New("skill extraction is unavailable")
 
+// Read each intermediate viewport while scrolling so every transition is checked.
+func scrollPastScannedRows(ctx context.Context, screen skillScreenReader, start skillViewport, seen map[string]int) (skillViewport, error) {
+	current := start
+	for attempts := 0; attempts < 100; attempts++ {
+		if err := screen.scrollDown(ctx); err != nil {
+			return skillViewport{}, err
+		}
+		next, err := screen.viewport(ctx)
+		if err != nil {
+			return skillViewport{}, err
+		}
+		if next.Page != start.Page || len(next.Rows) == 0 {
+			return skillViewport{}, fmt.Errorf("unexpected viewport while scrolling page %d", start.Page)
+		}
+		overlap := 0
+		for n := 1; n <= len(current.Rows) && n <= len(next.Rows); n++ {
+			match := true
+			for i := 0; i < n; i++ {
+				if current.Rows[len(current.Rows)-n+i].Name != next.Rows[i].Name {
+					match = false
+					break
+				}
+			}
+			if match {
+				overlap = n
+			}
+		}
+		if overlap == 0 {
+			return skillViewport{}, fmt.Errorf("cannot verify row overlap on page %d", start.Page)
+		}
+		moved := len(current.Rows) - overlap
+		if moved == 0 && !next.AtBottom {
+			return skillViewport{}, fmt.Errorf("scroll did not advance on page %d", start.Page)
+		}
+		for _, row := range current.Rows[:moved] {
+			if _, ok := seen[strings.TrimSpace(row.Name)]; !ok {
+				return skillViewport{}, fmt.Errorf("unscanned row moved out of view on page %d", start.Page)
+			}
+		}
+		if next.AtBottom {
+			return next, nil
+		}
+		oldVisible := false
+		for _, row := range next.Rows {
+			if _, ok := seen[strings.TrimSpace(row.Name)]; ok {
+				oldVisible = true
+				break
+			}
+		}
+		if !oldVisible {
+			return next, nil
+		}
+		// Stop before the next typical wheel step could move an unread row out.
+		for i, row := range next.Rows {
+			if _, ok := seen[strings.TrimSpace(row.Name)]; !ok && i < moved {
+				return next, nil
+			}
+		}
+		current = next
+	}
+	return skillViewport{}, fmt.Errorf("scroll limit reached on page %d", start.Page)
+}
+
 // traverseSkills stops on uncertainty and emits only completed records.
 func traverseSkills(ctx context.Context, screen skillScreenReader, emit func(skillScanResult), progress func(int)) error {
 	seen := make(map[string]int)
@@ -47,41 +110,34 @@ func traverseSkills(ctx context.Context, screen skillScreenReader, emit func(ski
 		}
 		progress(page)
 		firstView := true
-		var previous []string
+		var pending *skillViewport
 		for {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			view, err := screen.viewport(ctx)
-			if err != nil {
-				return err
+			var view skillViewport
+			if pending != nil {
+				view = *pending
+				pending = nil
+			} else {
+				var err error
+				view, err = screen.viewport(ctx)
+				if err != nil {
+					return err
+				}
 			}
 			if view.Page != page || (firstView && !view.AtTop) || len(view.Rows) == 0 {
 				return fmt.Errorf("unexpected viewport on page %d", page)
 			}
 			thisView := make(map[string]bool)
-			var ordered []string
 			for _, row := range view.Rows {
 				name := strings.TrimSpace(row.Name)
 				if name == "" || !skillPointsPattern.MatchString(row.Points) || thisView[name] {
 					return fmt.Errorf("unreadable or duplicate row on page %d", page)
 				}
 				thisView[name] = true
-				ordered = append(ordered, name)
 				if otherPage, ok := seen[name]; ok && otherPage != page {
 					return fmt.Errorf("skill %q appeared on multiple pages", name)
-				}
-			}
-			if !firstView {
-				overlap := false
-				for n := 1; n <= len(previous) && n <= len(ordered); n++ {
-					if strings.Join(previous[len(previous)-n:], "\x00") == strings.Join(ordered[:n], "\x00") {
-						overlap = true
-						break
-					}
-				}
-				if !overlap {
-					return fmt.Errorf("cannot verify row overlap on page %d", page)
 				}
 			}
 			newRows := 0
@@ -115,11 +171,12 @@ func traverseSkills(ctx context.Context, screen skillScreenReader, emit func(ski
 			if !firstView && newRows == 0 {
 				return fmt.Errorf("scroll did not advance on page %d", page)
 			}
-			previous = ordered
 			firstView = false
-			if err := screen.scrollDown(ctx); err != nil {
+			next, err := scrollPastScannedRows(ctx, screen, view, seen)
+			if err != nil {
 				return err
 			}
+			pending = &next
 		}
 		if page < 7 {
 			if err := screen.nextPage(ctx); err != nil {

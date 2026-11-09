@@ -90,6 +90,57 @@ func skillPanelDigit(r, g, b uint32) bool {
 func skillPanelCenter(r skillRect) skillPoint {
 	return skillPoint{X: (r.Left + r.Right) / 2, Y: (r.Top + r.Bottom) / 2}
 }
+
+// Find each visible digit and its aligned up arrow in the current panel image.
+func findCurrentSkillIncrement(img image.Image, origin skillPoint, search, digitArea skillRect) (skillPoint, skillRect, error) {
+	components, err := skillPanelComponents(img, origin, digitArea, skillPanelDigit)
+	if err != nil {
+		return skillPoint{}, skillRect{}, err
+	}
+	sort.Slice(components, func(i, j int) bool { return components[i].box.Left < components[j].box.Left })
+	var digits []skillPanelComponent
+	for _, c := range components {
+		if len(digits) > 0 && c.box.Left <= digits[len(digits)-1].box.Right+1 {
+			last := &digits[len(digits)-1]
+			last.box.Right = max(last.box.Right, c.box.Right)
+			last.box.Top = min(last.box.Top, c.box.Top)
+			last.box.Bottom = max(last.box.Bottom, c.box.Bottom)
+			last.pixels += c.pixels
+		} else {
+			digits = append(digits, c)
+		}
+	}
+	var filtered []skillPanelComponent
+	for _, d := range digits {
+		if d.pixels >= 4 && d.box.Bottom-d.box.Top >= 4 {
+			filtered = append(filtered, d)
+		}
+	}
+	digits = filtered
+	arrowArea := skillRect{search.Left, search.Top, search.Right, digitArea.Top}
+	arrows, err := skillPanelComponents(img, origin, arrowArea, skillPanelWhite)
+	if err != nil {
+		return skillPoint{}, skillRect{}, err
+	}
+	filtered = nil
+	for _, a := range arrows {
+		if skillPanelIsUpArrow(img, origin, a) {
+			filtered = append(filtered, a)
+		}
+	}
+	arrows = filtered
+	sort.Slice(arrows, func(i, j int) bool { return arrows[i].box.Left < arrows[j].box.Left })
+	if len(digits) == 0 || len(digits) > 8 || len(digits) != len(arrows) {
+		return skillPoint{}, skillRect{}, fmt.Errorf("could not uniquely identify current increment arrows")
+	}
+	for i, d := range digits {
+		if absPanel(skillPanelCenter(d.box).X-skillPanelCenter(arrows[i].box).X) > max(4, d.box.Bottom-d.box.Top) {
+			return skillPoint{}, skillRect{}, fmt.Errorf("increment arrows do not align with digits")
+		}
+	}
+	value := skillRect{digits[0].box.Left, digitArea.Top, digits[len(digits)-1].box.Right, digitArea.Bottom}
+	return skillPanelCenter(arrows[0].box), skillPanelExpand(value, search, 3, 0), nil
+}
 func skillPanelExpand(r, bounds skillRect, px, py int) skillRect {
 	if r.Left-px > bounds.Left {
 		r.Left -= px

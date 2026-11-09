@@ -35,6 +35,25 @@ func TestScanInputHidesOverlaysForClickAndScroll(t *testing.T) {
 	}
 }
 
+func TestDetectedIncrementRejectsProtectedOrUnverifiedPoints(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	s, mouse := testSkillInput(t)
+	allowed := skillRect{590, 580, 620, 600}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	wrong := s.clickDetectedIncrement(context.Background(), skillPoint{100, 100}, allowed)
+	protected := s.clickDetectedIncrement(context.Background(), skillPoint{850, 750}, skillRect{800, 700, 950, 780})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if wrong == nil || protected == nil || mouse.clicks != 0 {
+		t.Fatalf("wrong=%v protected=%v clicks=%d", wrong, protected, mouse.clicks)
+	}
+}
+
 func (m *fakeSkillMouse) foreground() (skillWindow, error) {
 	if m.otherForeground {
 		return skillWindow{ID: 999}, nil

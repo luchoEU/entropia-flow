@@ -35,6 +35,27 @@ func panelFixture(scale int, origin skillPoint) (*image.RGBA, []skillOCRLine, sk
 	return img, lines, anchors
 }
 
+func TestFindCurrentLeftmostIncrementWithFourDigits(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, _, _ := panelFixture(1, skillPoint{})
+	for _, offset := range []int{-66, -33} {
+		draw.Draw(img, image.Rect(615+offset, 510, 622+offset, 524), img, image.Pt(615, 510), draw.Src)
+		draw.Draw(img, image.Rect(613+offset, 490, 624+offset, 496), img, image.Pt(613, 490), draw.Src)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	point, value, err := findCurrentSkillIncrement(img, skillPoint{}, skillRect{530, 480, 700, 530}, skillRect{530, 506, 700, 530})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || point.X != 552 || value.Left > 549 || value.Right < 655 {
+		t.Fatalf("point=%+v value=%+v err=%v", point, value, err)
+	}
+}
+
 func TestDetectSkillPanelAtDifferentScales(t *testing.T) {
 	for _, scale := range []int{1, 2} {
 		t.Run(string(rune('0'+scale)), func(t *testing.T) {

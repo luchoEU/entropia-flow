@@ -15,6 +15,121 @@ type fakeSkillScreen struct {
 	disabledName   string
 }
 
+type slidingSkillScreen struct {
+	fakeSkillScreen
+	views []skillViewport
+}
+
+func (s *slidingSkillScreen) viewport(context.Context) (skillViewport, error) {
+	return s.views[s.view], nil
+}
+func (s *slidingSkillScreen) scrollDown(context.Context) error { s.view++; return nil }
+
+func TestScrollPastScannedRowsKeepsEveryNewRow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	view := func(names ...string) skillViewport {
+		v := skillViewport{Page: 1}
+		for _, name := range names {
+			v.Rows = append(v.Rows, skillVisibleRow{Name: name, Points: "1"})
+		}
+		return v
+	}
+	screen := &slidingSkillScreen{views: []skillViewport{view("a", "b", "c", "d"), view("b", "c", "d", "e"), view("c", "d", "e", "f"), view("d", "e", "f", "g"), view("e", "f", "g", "h")}}
+	seen := map[string]int{"a": 1, "b": 1, "c": 1, "d": 1}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := scrollPastScannedRows(context.Background(), screen, screen.views[0], seen)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || screen.view != 4 || got.Rows[0].Name != "e" {
+		t.Fatalf("view=%d got=%+v err=%v", screen.view, got, err)
+	}
+}
+
+func TestScrollStopsIfAnUnreadRowDisappears(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	view := func(names ...string) skillViewport {
+		v := skillViewport{Page: 1}
+		for _, name := range names {
+			v.Rows = append(v.Rows, skillVisibleRow{Name: name, Points: "1"})
+		}
+		return v
+	}
+	screen := &slidingSkillScreen{views: []skillViewport{view("a", "b", "c", "d"), view("b", "c", "d", "e"), view("f", "g", "h", "i")}}
+	seen := map[string]int{"a": 1, "b": 1, "c": 1, "d": 1}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := scrollPastScannedRows(context.Background(), screen, screen.views[0], seen)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatal("expected an unverified scroll to stop")
+	}
+}
+
+func TestSkillPointsCaptureIncludesFullRowHeight(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	grid := skillRect{0, 100, 500, 500}
+	points := skillRect{400, 125, 480, 145}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got := fullSkillPointsRegion(points, grid, 50)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if got != (skillRect{400, 110, 480, 160}) {
+		t.Fatalf("unexpected points region: %+v", got)
+	}
+}
+
+func TestMaximumStopsWhenValueStopsChanging(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	values := []string{"1", "11", "18", "18"}
+	reads, clicks := 0, 0
+	read := func() (string, error) { value := values[reads]; reads++; return value, nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, err := scanSkillMaximum(context.Background(), read, func(int) error { clicks++; return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || value != "18" || clicks != 3 {
+		t.Fatalf("value=%q clicks=%d err=%v", value, clicks, err)
+	}
+}
+
+func TestMaximumRejectsUnconfirmedValueAtClickLimit(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	value, clicks := 0, 0
+	read := func() (string, error) { value++; return fmt.Sprint(value), nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := scanSkillMaximum(context.Background(), read, func(int) error { clicks++; return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || clicks != 10 {
+		t.Fatalf("clicks=%d err=%v", clicks, err)
+	}
+}
+
 func (s *fakeSkillScreen) viewport(context.Context) (skillViewport, error) {
 	first := skillVisibleRow{Name: fmt.Sprintf("skill-%d-a", s.page), Points: "9,397.31"}
 	last := skillVisibleRow{Name: fmt.Sprintf("skill-%d-b", s.page), Points: "1.00"}

@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.13.1 | **Last modified:** 2026-11-09
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.14.0 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -29,7 +29,7 @@
 - Preserve small, dim digits when preparing point values for OCR; verify reading the saved single-digit capture.
 - Use a local catalog of known skill and attribute names to correct OCR and check the extraction panel. Accept only an unambiguous match; stop and save a diagnostic for unknown or ambiguous names.
 - Check the name image for a blank row, ignoring horizontal line artifacts while preserving faint text. Skip a blank name with valid points and keep its position available on other pages.
-- Read points using RapidOCR and verify uncertain values. Stop and save the image and candidate readings when evidence is inconclusive. Test against saved single-digit and decimal captures.
+- Capture the full height of point values without clipping digits or including adjacent rows. Read points using RapidOCR and verify uncertain values, retrying incomplete reads. Stop and save the image and candidate readings when evidence is inconclusive.
 - Read the page indicator from its captured image without discarding dim colored text. If the first OCR read fails, retry with contrast-preserving preprocessing; accept only an unambiguous page and total, and stop if the result remains unclear.
 - During scanning, process every calibrated row position on every page. If the name is genuinely absent after checking the name area, do not export that unnamed entry, even if it displays points; do not remove or shift its position. Stop with an actionable error when a name or points value cannot be read reliably rather than silently treating an unreadable named skill as empty.
 - Detect light and green extraction digits using their positions and aligned arrows. Treat overlapping OCR readings of one value as one candidate; reject distinct or ambiguous candidates.
@@ -41,13 +41,13 @@
 - If the scanner overlay is not connected, wait for its authenticated identity and offer retry after failure or cancellation. Keep detection controls usable and avoid repeated punctuation in errors.
 - During automatic detection, show the current stage: locating the game, hiding overlays, capturing the screen, restoring overlays, reading text, locating controls, and saving diagnostics. Update only when the stage begins; show elapsed time without estimating completion. Show Stop only during detection or scanning. Report success, cancellation, or the failing stage.
 - Show “Connecting to relay...” while connecting to the relay.
-- For every row on pages 1 through 7, read its name and points and select it. Check the right-hand extraction button: if enabled, open the panel, click the upper-left increment arrow ten times, and read the maximum. If disabled, record the row with an empty maximum and continue. Stop with a diagnostic if the button state is unclear. Wait for the interface to respond before reading or advancing.
+- For every row on pages 1 through 7, read its name and points and select it. If the right-hand extraction button is disabled, record an empty maximum. If enabled, open the panel and locate the upper arrow of the current leftmost digit, including when the number of digits changes. Click it at most ten times, waiting for and reading the value after each click. An unchanged value confirms the maximum; stop clicking. Stop with a diagnostic if the button, arrow, response, or maximum is unclear. Wait for the interface to respond before reading or advancing.
 - After selecting a row, verify its name in the detail area before opening extraction. If selection remains unchanged, recheck the game and target, then retry the row click once. Stop with a clear error if selection still does not match. Ask the user to move any overlay covering the click target.
 - After clicking extraction, move the pointer to a verified neutral point so the button tooltip does not obscure the scan. Check every 200 ms for the matching panel for up to 5 seconds. If it does not appear, recheck the selected skill, button state, game and target, then retry the click once and wait again. Stop with a diagnostic if it still does not appear or a check fails. Keep cancellation and safety checks active.
-- Scroll through each page and advance using the game's pagination. Account for overlapping rows and partially visible rows so every row is recorded once. Stop after page 7.
+- After scanning visible rows, scroll until those rows are out of view or the scrollbar reaches the bottom. Track partially visible and overlapping rows so none are skipped or recorded twice. Advance using the game's pagination and stop after page 7.
 - Never activate the extraction confirmation button. Stop input immediately on user request, a changed or obstructed game window, invalid calibration, unexpected screen state, or a failed read that cannot be resolved safely. Report the reason and retain completed results.
 - If the pointer moves, pause input and offer Continue. Keep completed results and resume from the interrupted row after verifying the game window, current page, and click targets. If verification fails, stop with a clear error. Stop remains available while paused.
-- Show the current scan step, page, progress, status, and elapsed time. After hiding and restoring overlays, show the active scan step while its work continues. Distinguish page and scrollbar checks, each visible row's name and points, skill verification, selection, panel opening and waiting, each of ten increments, maximum reads and fallback, scrolling, and page changes. Include row or skill and counts where applicable. Update the time each second and keep the final time visible. Replace results only when a new scan starts.
+- Show the current scan step, page, progress, status, and elapsed time. After hiding and restoring overlays, show the active scan step while its work continues. Distinguish page and scrollbar checks, each visible row's name and points, skill verification, selection, panel opening and waiting, increments, maximum reads and fallback, scrolling, and page changes. Include row or skill and counts where applicable. Update the time each second and keep the final time visible. Replace results only when a new scan starts.
 
 ## Diagnostics
 
@@ -66,7 +66,7 @@
 
 ## Validation
 
-- Test scan sequencing, progress after overlay restoration, row traversal and deduplication, page limit, elapsed time, pointer pause and safe continuation, cancellation while paused, OCR parsing, and automatic CSV saving. Test page-indicator OCR against the saved dim capture and ambiguous reads.
+- Test scan sequencing, progress after overlay restoration, scrolling past scanned rows or to the bottom without omissions or duplicates, page limit, elapsed time, pointer pause and safe continuation, cancellation while paused, OCR parsing, and automatic CSV saving. Test full-height point captures and incomplete reads against saved captures. Test maximum detection when the value stops changing, the ten-click limit, and leftmost arrow selection for changing digit counts, including four digits. Test page-indicator OCR against the saved dim capture and ambiguous reads.
 - Test Scanner reflow at different viewport sizes, access to the scan controls, and capture bounds after resizing.
 - Test Skill Scanner minimization, restored size, background dragging, control clicks, and overlay minimize and close controls.
 - Test detection stage ordering and feedback, elapsed time, double-size RapidOCR with Tesseract fallback when needed, retry after identification failure, pre-request diagnostic saving, error punctuation, and cancellation.
