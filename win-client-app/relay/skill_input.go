@@ -211,6 +211,21 @@ func (s *skillInput) click(ctx context.Context, target string, row skillPoint) e
 	return s.mouse.click()
 }
 
+func (s *skillInput) clickExtractAndPark(ctx context.Context, neutral skillPoint) error {
+	if !s.cal.Grid.contains(neutral) || s.cal.Forbidden.contains(neutral) {
+		return errors.New("unsafe neutral pointer position")
+	}
+	if err := s.checkRegion(ctx, skillRect{neutral.X, neutral.Y, neutral.X + 1, neutral.Y + 1}); err != nil {
+		return err
+	}
+	if err := s.click(ctx, "extract", skillPoint{}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.move(ctx, neutral)
+}
+
 func (s *skillInput) scroll(ctx context.Context, p skillPoint, delta int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

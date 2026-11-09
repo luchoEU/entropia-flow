@@ -856,7 +856,11 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	}
 	clickPanel := func() error {
 		skillProgress(ctx, "Opening extraction panel")
-		if err := s.input.click(ctx, "extract", skillPoint{}); err != nil {
+		neutral := skillPoint{X: s.cal.Input.Grid.Left + 2, Y: s.cal.Input.Grid.Top + 2}
+		if err := s.input.clickExtractAndPark(ctx, neutral); err != nil {
+			return err
+		}
+		if err := skillWait(ctx, 200*time.Millisecond); err != nil {
 			return err
 		}
 		s.captureClickDiagnostic(ctx, "after-extract")

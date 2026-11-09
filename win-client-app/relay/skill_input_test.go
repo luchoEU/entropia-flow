@@ -73,6 +73,47 @@ func TestSkillInputRejectsCoveredButtonRead(t *testing.T) {
 	}
 }
 
+func TestExtractionClickParksPointerSafely(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	s, mouse := testSkillInput(t)
+	neutral := skillPoint{2, 2}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := s.clickExtractAndPark(context.Background(), neutral)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || mouse.clicks != 1 || mouse.pos != neutral || s.lastPosition != neutral {
+		t.Fatalf("err=%v clicks=%d position=%+v", err, mouse.clicks, mouse.pos)
+	}
+}
+
+func TestExtractionParkingRejectsUnsafePointAndPointerMovement(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	s, mouse := testSkillInput(t)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	unsafe := s.clickExtractAndPark(context.Background(), skillPoint{850, 720})
+	mouse.afterMove = func() {
+		if mouse.clicks == 1 {
+			mouse.pos = skillPoint{10, 10}
+		}
+	}
+	moved := s.clickExtractAndPark(context.Background(), skillPoint{2, 2})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if unsafe == nil || mouse.clicks != 1 || !errors.Is(moved, errSkillPointerMoved) {
+		t.Fatalf("unsafe=%v moved=%v clicks=%d", unsafe, moved, mouse.clicks)
+	}
+}
+
 func testSkillInput(t *testing.T) (*skillInput, *fakeSkillMouse) {
 	t.Helper()
 	w := skillWindow{ID: 42, Bounds: skillRect{0, 0, 1000, 800}}
