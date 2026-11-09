@@ -1,4 +1,4 @@
-/** Prepare Neutralino's app-local storage link before any client storage access. */
+/** Prepare shared Windows storage before any client storage access. */
 function migrationScript(root: string, documents: string, pid: number): string {
     const literal = (s: string) => `'${s.replace(/'/g, "''")}'`;
     if (!Number.isSafeInteger(pid) || pid < 1 || !root || !documents) throw new Error('Windows storage location is unavailable');
@@ -12,6 +12,7 @@ $source = Join-Path $root '.storage'
 $storage = Join-Path $base 'storage'
 $diagnostics = Join-Path $base 'diagnostics'
 $backup = Join-Path $root '.storage-before-documents'
+$marker = Join-Path $base '.storage-migration-complete'
 $mutex = [Threading.Mutex]::new($false, 'Local\\EntropiaFlowStorageMigration')
 $acquired = $false
 try {
@@ -26,15 +27,21 @@ try {
             return
         }
     }
+    if (Test-Path -LiteralPath $marker) {
+        if ((Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath $storage -PathType Container) -or -not (Test-Path -LiteralPath $diagnostics -PathType Container)) { throw 'EF_STORAGE_DESTINATION_CONFLICT' }
+        return
+    }
     $otherClients = @(Get-Process -Name 'EntropiaFlowClient','EntropiaFlowClient-win_x64','neutralino-win_x64' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $clientPid })
     if ($otherClients.Count -gt 0) { throw 'EF_STORAGE_OTHER_CLIENT' }
-    if ((Test-Path -LiteralPath $storage) -or (Test-Path -LiteralPath $backup)) { throw 'EF_STORAGE_DESTINATION_CONFLICT' }
+    if (Test-Path -LiteralPath $backup) { throw 'EF_STORAGE_DESTINATION_CONFLICT' }
+    $existingStorage = Test-Path -LiteralPath $storage
+    if ($existingStorage -and -not (Test-Path -LiteralPath $storage -PathType Container)) { throw 'EF_STORAGE_DESTINATION_CONFLICT' }
     if ((Test-Path -LiteralPath $diagnostics) -and -not (Test-Path -LiteralPath $diagnostics -PathType Container)) { throw 'EF_STORAGE_DIAGNOSTICS_UNAVAILABLE' }
     [IO.Directory]::CreateDirectory($base) | Out-Null
     $stage = Join-Path $base ('.migration-' + [guid]::NewGuid().ToString())
     $stagedStorage = Join-Path $stage 'storage'
     $stagedDiagnostics = Join-Path $stage 'diagnostics'
-    $published = $false; $moved = $false; $linked = $false; $createdDiagnostics = $false
+    $published = $false; $moved = $false; $createdDiagnostics = $false
     $copied = [Collections.Generic.List[string]]::new()
     try {
         [IO.Directory]::CreateDirectory($stagedStorage) | Out-Null
@@ -52,19 +59,36 @@ try {
                 }
             }
         }
-        foreach ($file in @(Get-ChildItem -LiteralPath $stagedDiagnostics -File)) {
-            if (Test-Path -LiteralPath (Join-Path $diagnostics $file.Name)) { throw 'EF_STORAGE_DIAGNOSTIC_CONFLICT' }
+        if (Test-Path -LiteralPath $source) { [IO.Directory]::Move($source, $backup); $moved = $true }
+        if ($existingStorage) {
+            $existingItems = @(Get-ChildItem -LiteralPath $storage -Force -Recurse)
+            foreach ($item in $existingItems) {
+                if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'EF_STORAGE_UNEXPECTED_ITEM' }
+            }
+            $destinationBackup = Join-Path $base ('storage-before-migration-' + [guid]::NewGuid().ToString())
+            Copy-Item -LiteralPath $storage -Destination $destinationBackup -Recurse
+            foreach ($file in @($existingItems | Where-Object { -not $_.PSIsContainer })) {
+                $relative = $file.FullName.Substring($storage.Length).TrimStart([char[]]'\\/')
+                $copy = Join-Path $destinationBackup $relative
+                if (-not (Test-Path -LiteralPath $copy -PathType Leaf) -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) { throw 'EF_STORAGE_COPY_FAILED' }
+            }
+            foreach ($file in @(Get-ChildItem -LiteralPath $stagedStorage -File)) {
+                $target = Join-Path $storage $file.Name
+                if (-not (Test-Path -LiteralPath $target)) {
+                    [IO.File]::Copy($file.FullName, $target, $false); $copied.Add($target)
+                    if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) { throw 'EF_STORAGE_COPY_FAILED' }
+                }
+            }
+        } else {
+            [IO.Directory]::Move($stagedStorage, $storage); $published = $true
         }
-        [IO.Directory]::Move($stagedStorage, $storage); $published = $true
         if (-not (Test-Path -LiteralPath $diagnostics)) { [IO.Directory]::CreateDirectory($diagnostics) | Out-Null; $createdDiagnostics = $true }
         foreach ($file in @(Get-ChildItem -LiteralPath $stagedDiagnostics -File)) {
             $target = Join-Path $diagnostics $file.Name
-            [IO.File]::Copy($file.FullName, $target, $false); $copied.Add($target)
+            if (-not (Test-Path -LiteralPath $target)) { [IO.File]::Copy($file.FullName, $target, $false); $copied.Add($target) }
         }
-        if (Test-Path -LiteralPath $source) { [IO.Directory]::Move($source, $backup); $moved = $true }
-        New-Item -ItemType Junction -Path $source -Target $storage | Out-Null; $linked = $true
+        [IO.File]::WriteAllText($marker, 'complete')
     } catch {
-        if ($linked) { [IO.Directory]::Delete($source) }
         if ($moved) { [IO.Directory]::Move($backup, $source) }
         foreach ($file in $copied) { [IO.File]::Delete($file) }
         if ($createdDiagnostics) { [IO.Directory]::Delete($diagnostics) }

@@ -2,14 +2,14 @@ const path = require('path');
 
 module.exports = {
   entry: {
-    app: './src/app.ts',
-    settings: './src/settings.ts',
-    layoutEditor: './src/layoutEditor.ts',
-    layoutManager: './src/layoutManager.ts',
-    designSystems: './src/designSystems.ts',
-    streamView: './src/streamView.ts',
-    menuTest: './src/menuTest.ts',
-    updateProgress: './src/updateProgress.ts',
+    app: ['./src/windowsSharedStorage.ts', './src/app.ts'],
+    settings: ['./src/windowsSharedStorage.ts', './src/settings.ts'],
+    layoutEditor: ['./src/windowsSharedStorage.ts', './src/layoutEditor.ts'],
+    layoutManager: ['./src/windowsSharedStorage.ts', './src/layoutManager.ts'],
+    designSystems: ['./src/windowsSharedStorage.ts', './src/designSystems.ts'],
+    streamView: ['./src/windowsSharedStorage.ts', './src/streamView.ts'],
+    menuTest: ['./src/windowsSharedStorage.ts', './src/menuTest.ts'],
+    updateProgress: ['./src/windowsSharedStorage.ts', './src/updateProgress.ts'],
   },
   module: {
     rules: [

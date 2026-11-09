@@ -2,7 +2,7 @@
 
 This is a Windows client to enable more features for the extension. It is optional to have it installed.
 
-Client storage and diagnostics are stored in `Documents/Entropia Flow/storage` and `Documents/Entropia Flow/diagnostics` on Windows. On first startup the client migrates existing storage and retains a backup; close other client windows if migration requests it.
+Client storage and diagnostics are stored in `Documents/Entropia Flow/storage` and `Documents/Entropia Flow/diagnostics` on Windows. On first startup the client backs up existing storage and migrates it. If the destination already exists, its files take precedence and files found only in the old storage are copied. Close other client windows if migration requests it.
 
 ## Quick Setup (Windows VM)
 
