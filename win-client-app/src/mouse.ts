@@ -22,6 +22,8 @@ const INTERACTIVE_TARGET = '[data-click], [data-stream-action], [data-state-key]
 let _isDragging = false;
 let _capturedPointerId: number | null = null;
 let _resetPending = false;
+let _minimizedStart: { x: number; y: number } | undefined;
+let _suppressRestore = false;
 let _onMoveFinished: (() => void) | undefined;
 
 function saveFinishedMove() {
@@ -116,10 +118,31 @@ const Mouse = {
         // element. Prevent Neutralino's handler from starting a drag on an
         // interactive control or within the edge margin, after the target has
         // already received the event.
+        hoverArea?.addEventListener('click', (event) => {
+            // Pointer capture by the draggable region can retarget the click
+            // from the minimized icon to the hover area itself.
+            if (_minimizedStart && event.target === hoverArea) {
+                const restore = !_suppressRestore;
+                _minimizedStart = undefined;
+                _suppressRestore = false;
+                if (restore) document.getElementById('entropia-flow-client-minimize')?.click();
+                event.preventDefault(); event.stopImmediatePropagation();
+                return;
+            }
+            if (_suppressRestore && (event.target as Element | null)?.closest?.('#entropia-flow-client-minimize')) {
+                _suppressRestore = false;
+                _minimizedStart = undefined;
+                event.preventDefault(); event.stopImmediatePropagation();
+            }
+            else if ((event.target as Element | null)?.closest?.('#entropia-flow-client-minimize')) _minimizedStart = undefined;
+        }, true);
         hoverArea?.addEventListener('pointerdown', (e) => {
             if (e.button !== 0) return;
             const target = e.target as Element | null;
-            if (isInEdgeMargin(e) || target?.closest?.(INTERACTIVE_TARGET) || isScannerScrollbar(e, target)) {
+            const minimizedIcon = hoverArea.classList.contains('entropia-flow-client-minimized') && !!target?.closest?.('#entropia-flow-client-minimize');
+            _suppressRestore = false;
+            _minimizedStart = minimizedIcon ? { x: e.screenX, y: e.screenY } : undefined;
+            if (isInEdgeMargin(e) || (!minimizedIcon && target?.closest?.(INTERACTIVE_TARGET)) || isScannerScrollbar(e, target)) {
                 e.stopImmediatePropagation();
                 return;
             }
@@ -132,6 +155,7 @@ const Mouse = {
 
         document.addEventListener('pointermove', (e) => {
             if (!_isDragging) return;
+            if (_minimizedStart && Math.hypot(e.screenX - _minimizedStart.x, e.screenY - _minimizedStart.y) >= 4) _suppressRestore = true;
             if (isInEdgeMargin(e)) {
                 cancelActiveDrag();
             }
