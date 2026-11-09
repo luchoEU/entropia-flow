@@ -109,6 +109,9 @@ func TestSkillCalibrationSelectedNameCapture(t *testing.T) {
 	if !cal.SelectedName.contains(skillPoint{X: 100, Y: 645}) || cal.SelectedName.contains(skillPoint{X: 100, Y: 670}) {
 		t.Fatalf("wrong selected name area: %+v", cal.SelectedName)
 	}
+	if cal.RowHeight < 50 || cal.RowHeight > 58 || cal.RowCount < 7 || cal.Points.Right >= cal.Scrollbar.Left || cal.Input.Forbidden.contains(cal.Input.Increment) {
+		t.Fatalf("incorrect grid or controls: %+v", cal)
+	}
 }
 
 func TestDetectSelectedSkillNameRejectsAmbiguousDetail(t *testing.T) {

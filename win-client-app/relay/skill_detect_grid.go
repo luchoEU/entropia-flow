@@ -285,13 +285,20 @@ func detectSkillGrid(img image.Image, origin skillPoint, lines []skillOCRLine, a
 			return skillGridDetection{}, err
 		}
 	}
+	// Establish the grid boundary before pairing OCR values with names.
+	// The provisional minimum height is checked again against actual row spacing.
+	headerHeight := anchors.PointsHeader.Bottom - anchors.PointsHeader.Top
+	provisionalTrack, _, err := findSkillScrollbar(img, origin, anchors, headerHeight*2)
+	if err != nil {
+		return skillGridDetection{}, err
+	}
 	var values []skillOCRLine
 	var matchedNames []skillOCRLine
 	var pendingValues []skillOCRLine
 	var pendingNames [][]skillOCRLine
 	for _, value := range lines {
 		text := strings.TrimSpace(value.text)
-		if value.bounds.Top <= anchors.PointsHeader.Bottom || value.bounds.Left < 2*anchors.PointsHeader.Left-anchors.PointsHeader.Right || value.bounds.Right < anchors.PointsHeader.Left || !skillPointsPattern.MatchString(text) {
+		if value.bounds.Top <= anchors.PointsHeader.Bottom || value.bounds.Bottom > provisionalTrack.Bottom || value.bounds.Left < 2*anchors.PointsHeader.Left-anchors.PointsHeader.Right || value.bounds.Right < anchors.PointsHeader.Left || value.bounds.Right >= provisionalTrack.Left || !skillPointsPattern.MatchString(text) {
 			continue
 		}
 		var names []skillOCRLine
@@ -379,6 +386,9 @@ func detectSkillGrid(img image.Image, origin skillPoint, lines []skillOCRLine, a
 	track, color, err := findSkillScrollbar(img, origin, anchors, rowHeight)
 	if err != nil {
 		return skillGridDetection{}, err
+	}
+	if track != provisionalTrack {
+		return skillGridDetection{}, fmt.Errorf("scrollbar detection is inconsistent")
 	}
 	next, err := findSkillNextArrow(img, origin, anchors.PageIndicator, track)
 	if err != nil {

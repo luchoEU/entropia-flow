@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.8.0 | **Last modified:** 2026-11-08
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 6.8.1 | **Last modified:** 2026-11-09
 
 ## Layouts
 
@@ -25,7 +25,7 @@
 - Use packaged RapidOCR locally for skill detection and scanning, including text coordinates for detection. Enlarge the detection capture to double width and height. If a read is incomplete or uncertain, retry it with packaged Tesseract; preserve valid RapidOCR reads and stop on conflicting or unclear results. Report malformed or unavailable OCR output as an OCR error.
 - Match the skill-name header with a small edit-distance tolerance and allow a trailing sort-arrow artifact. Require adjacent Points and grid evidence; reject ambiguous candidates without initiating input.
 - Locate the boundary between skill names and ranks using the Rank header when available, or a uniquely supported column divider and aligned row text when OCR misses the header. Reject ambiguous boundaries without sending input.
-- Identify skill rows from aligned skill names and point values, accepting integers and decimals. Exclude OCR artifacts from the icon area when matching names to points. Derive row spacing from multiple matched rows and include every visible row position from the top of the grid, including an unnamed entry above the first readable skill. Keep that position available on every page; it may contain a named skill on another page. Reject ambiguous geometry.
+- Identify skill rows from aligned names and point values within the grid, accepting integers and decimals. Ignore OCR outside the grid and artifacts in the icon area. Derive spacing from multiple rows and include every visible position, including an unnamed first row that may contain a skill on another page. Reject ambiguous geometry.
 - Preserve small, dim digits when preparing point values for OCR; verify reading the saved single-digit capture.
 - Use a local catalog of known skill and attribute names to correct OCR and check the extraction panel. Accept only an unambiguous match; stop and save a diagnostic for unknown or ambiguous names.
 - Check the name image for a blank row, ignoring horizontal line artifacts while preserving faint text. Skip a blank name with valid points and keep its position available on other pages.

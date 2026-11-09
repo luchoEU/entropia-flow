@@ -67,6 +67,24 @@ func TestAutomaticGridDetectionAtDifferentScales(t *testing.T) {
 	}
 }
 
+func TestAutomaticGridIgnoresNumericOCRBeyondScrollbar(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, lines, anchors := skillGridFixture(1, skillPoint{})
+	lines = append(lines, skillOCRLine{text: "4", bounds: skillRect{450, 141, 456, 150}})
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result, err := detectSkillGrid(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || result.RowHeight != 40 || result.Points.Right >= result.Scrollbar.Left {
+		t.Fatalf("outside number affected grid: %+v %v", result, err)
+	}
+}
+
 func TestAutomaticGridDetectionRejectsMissingAndAmbiguousControls(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
