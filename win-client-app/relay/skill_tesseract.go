@@ -151,8 +151,7 @@ func acceptSkillPageFallback(prior, fallback string) (int, error) {
 	return page, nil
 }
 
-// Only add a Tesseract page when RapidOCR found no complete page and the
-// fallback agrees with any nearby partial page. Conflicting pages fail closed.
+// Add a retried page only when it agrees with any nearby partial page.
 func completeSkillPage(ctx context.Context, lines []skillOCRLine, read func(context.Context) ([]skillOCRLine, error)) ([]skillOCRLine, error) {
 	for _, line := range lines {
 		if skillPagePattern.MatchString(strings.TrimSpace(line.text)) {
@@ -164,8 +163,7 @@ func completeSkillPage(ctx context.Context, lines []skillOCRLine, read func(cont
 		if skillNameHeaderText(line.text) {
 			headers = append(headers, line)
 		}
-		pointText := strings.ToLower(strings.TrimSpace(line.text))
-		if pointText == "points" || strings.HasPrefix(pointText, "points ") {
+		if skillPointsHeaderText(line.text) {
 			points = append(points, line)
 		}
 	}
@@ -187,7 +185,7 @@ func completeSkillPage(ctx context.Context, lines []skillOCRLine, read func(cont
 		candidates = append(candidates, line)
 	}
 	if len(candidates) != 1 {
-		return nil, fmt.Errorf("Tesseract could not uniquely read the page indicator")
+		return nil, fmt.Errorf("OCR retry could not uniquely read the page indicator")
 	}
 	candidate := candidates[0]
 	parts := skillPagePattern.FindStringSubmatch(strings.TrimSpace(candidate.text))
@@ -196,7 +194,7 @@ func completeSkillPage(ctx context.Context, lines []skillOCRLine, read func(cont
 			continue
 		}
 		if partial := partialSkillPagePattern.FindStringSubmatch(strings.TrimSpace(line.text)); partial != nil && partial[1] != parts[2] {
-			return nil, fmt.Errorf("page indicator OCR readings disagree: RapidOCR %q, Tesseract %q", line.text, candidate.text)
+			return nil, fmt.Errorf("page indicator OCR readings disagree: first %q, retry %q", line.text, candidate.text)
 		}
 	}
 	return append(lines, candidate), nil

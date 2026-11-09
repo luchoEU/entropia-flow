@@ -20,7 +20,8 @@ function validPreview(value: unknown): value is SkillCalibrationPreview {
 }
 
 type ConnectionDiagnostic = { step: string; failure?: string };
-type ScannerPreflight = { waitMs?: number; intervalMs?: number; connectionDiagnostic?: () => ConnectionDiagnostic; saveFailure?: (stage: string, reason: string, connection?: ConnectionDiagnostic) => Promise<string> };
+type ScannerPreflight = { waitMs?: number; intervalMs?: number; connectionDiagnostic?: () => ConnectionDiagnostic; saveFailure?: (stage: string, reason: string, connection?: ConnectionDiagnostic) => Promise<string>; loadCalibration?: () => Promise<string>; saveCalibration?: (value: string) => Promise<void> };
+const SAVED_DETECTION_KEY = 'skill-scanner-last-detection';
 
 /** Save failures that occur before the relay can write its own diagnostic. */
 export async function saveScannerPreflightFailure(stage: string, reason: string, connection?: ConnectionDiagnostic): Promise<string> {
@@ -60,11 +61,23 @@ export async function waitForScannerOverlayId(signal: AbortSignal, getId: () => 
 export class WindowsSkillScannerBackend implements SkillScannerBackend {
     private channel?: SkillScannerChannel;
     private calibration?: SkillCalibration;
+    private calibrationGeneration = 0;
     private activeScan?: { channel: SkillScannerChannel; id: string };
 
     constructor(private readonly makeChannel: () => SkillScannerChannel = () => new SkillScannerChannel(), private readonly uuid: () => string = () => crypto.randomUUID(), private readonly overlayID: () => string | undefined = getOverlayDirectId, private readonly preflight: ScannerPreflight = {}) {}
 
-    dispose(): void { this.channel?.close(); this.channel = undefined; this.calibration = undefined; this.activeScan = undefined; }
+    async restoreLastDetection(): Promise<boolean> {
+        const generation = this.calibrationGeneration;
+        try {
+            const raw = await (this.preflight.loadCalibration ?? (() => Neutralino.storage.getData(SAVED_DETECTION_KEY)))();
+            const calibration = JSON.parse(raw) as SkillCalibration & { verification?: unknown };
+            if (generation !== this.calibrationGeneration || !calibration?.input?.window || !Array.isArray(calibration.verification) || calibration.verification.length !== 4) return false;
+            this.calibration = calibration;
+            return true;
+        } catch { return false; }
+    }
+
+    dispose(): void { this.calibrationGeneration++; this.channel?.close(); this.channel = undefined; this.calibration = undefined; this.activeScan = undefined; }
 
     async resume(): Promise<void> {
         const scan = this.activeScan;
@@ -92,6 +105,7 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
     }
 
     async autoCalibrate(signal: AbortSignal, progress?: (stage: string) => void): Promise<SkillCalibrationPreview> {
+        this.calibrationGeneration++;
         this.channel?.close(); this.channel = undefined; this.calibration = undefined;
         const channel = this.makeChannel(); this.channel = channel;
         const abort = () => channel.close(); signal.addEventListener('abort', abort, { once: true });
@@ -109,6 +123,8 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
             const result = await channel.request('auto-calibrate', { delayMs: 5000, overlayId }, progress) as { calibration?: SkillCalibration; preview?: unknown; diagnostic?: unknown };
             signal.throwIfAborted();
             if (!result?.calibration?.input?.window || !validPreview(result.preview)) throw new Error('The detection result is incomplete or invalid.');
+            try { await (this.preflight.saveCalibration ?? (value => Neutralino.storage.setData(SAVED_DETECTION_KEY, value)))(JSON.stringify(result.calibration)); }
+            catch { throw new Error('Could not save the detected layout. Check client storage and try detection again.'); }
             this.calibration = result.calibration;
             return typeof result.diagnostic === 'string' ? { ...result.preview, diagnostic: result.diagnostic } : result.preview;
         } catch (error) {
@@ -131,8 +147,17 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
     }
 
     async scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void, onState?: (state: 'running' | 'paused' | 'resuming') => void, onStep?: (step: string) => void): Promise<void> {
-        const channel = this.channel, calibration = this.calibration;
-        if (!channel || !calibration) throw new Error('Calibrate the game window first.');
+        const calibration = this.calibration;
+        if (!calibration) throw new Error('Detect the game window first.');
+        let channel = this.channel;
+        let overlayId: string | undefined;
+        if (!channel) {
+            overlayId = await waitForScannerOverlayId(signal, this.overlayID, this.preflight.waitMs, this.preflight.intervalMs);
+            channel = this.makeChannel();
+            this.channel = channel;
+            try { await channel.open(signal); }
+            catch (error) { channel.close(); this.channel = undefined; throw error; }
+        }
         const scanId = this.uuid();
         this.activeScan = { channel, id: scanId };
         let prior: SkillScanRow[] = [], page = 0;
@@ -165,7 +190,7 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
         signal.addEventListener('abort', abort, { once: true });
         try {
             signal.throwIfAborted();
-            const started = await channel.request('start', { scanId, delayMs: 0, calibration }) as { scanId?: unknown };
+            const started = await channel.request('start', { scanId, delayMs: 0, calibration, ...(overlayId ? { overlayId } : {}) }) as { scanId?: unknown };
             signal.throwIfAborted();
             if (started?.scanId !== scanId) throw new Error('Invalid scan start response.');
             for (;;) {
@@ -183,7 +208,13 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
             }
         } catch (error) {
             if (signal.aborted && draining) await draining;
-            channel.close(); this.channel = undefined; this.calibration = undefined;
+            channel.close(); this.channel = undefined;
+            if (!signal.aborted && error instanceof Error && /saved detection verification failed/i.test(error.message)) {
+                this.calibrationGeneration++;
+                this.calibration = undefined;
+                try { await (this.preflight.saveCalibration ?? (value => Neutralino.storage.setData(SAVED_DETECTION_KEY, value)))(''); }
+                catch { throw new Error(`${error.message.replace(/[.\s]+$/, '')}. Could not clear the saved detection; check client storage.`); }
+            }
             throw error;
         } finally { signal.removeEventListener('abort', abort); if (this.activeScan?.id === scanId) this.activeScan = undefined; }
     }

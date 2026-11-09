@@ -16,20 +16,21 @@ import (
 )
 
 type skillVisionCalibration struct {
-	Input         skillInputCalibration `json:"input"`
-	Name          skillRect             `json:"name"`
-	Points        skillRect             `json:"points"`
-	PageIndicator skillRect             `json:"pageIndicator"`
-	PanelTitle    skillRect             `json:"panelTitle"`
-	SelectedName  skillRect             `json:"selectedName"`
-	ExtractButton skillRect             `json:"extractButton"`
-	EnabledButton []byte                `json:"enabledButton"`
-	Maximum       skillRect             `json:"maximum"`
-	Scrollbar     skillRect             `json:"scrollbar"`
-	RowHeight     int                   `json:"rowHeight"`
-	RowCount      int                   `json:"rowCount"`
-	ScrollPoint   skillPoint            `json:"scrollPoint"`
-	ThumbColor    skillColor            `json:"thumbColor"`
+	Input         skillInputCalibration    `json:"input"`
+	Name          skillRect                `json:"name"`
+	Points        skillRect                `json:"points"`
+	PageIndicator skillRect                `json:"pageIndicator"`
+	PanelTitle    skillRect                `json:"panelTitle"`
+	SelectedName  skillRect                `json:"selectedName"`
+	ExtractButton skillRect                `json:"extractButton"`
+	EnabledButton []byte                   `json:"enabledButton"`
+	Maximum       skillRect                `json:"maximum"`
+	Scrollbar     skillRect                `json:"scrollbar"`
+	RowHeight     int                      `json:"rowHeight"`
+	RowCount      int                      `json:"rowCount"`
+	ScrollPoint   skillPoint               `json:"scrollPoint"`
+	ThumbColor    skillColor               `json:"thumbColor"`
+	Verification  []skillVerificationPatch `json:"verification,omitempty"`
 }
 
 type skillColor struct {
@@ -225,41 +226,18 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 	if readings[0] == "" && readings[1] == "" && skillNameAreaIsBlank(img) {
 		return "", nil
 	}
-	value, err := skillPointsConsensus(readings)
-	if err != nil {
-		if checkErr := s.input.check(ctx); checkErr != nil {
-			return "", checkErr
-		}
-		fallback, fallbackErr := tesseractSkillText(ctx, img, true)
-		if s.diagnostic != nil {
-			s.diagnostic.OCR = fmt.Sprintf("%s | Tesseract: %s", s.diagnostic.OCR, fallback)
-		}
-		if fallbackErr != nil {
-			return "", fallbackErr
-		}
-		if checkErr := s.input.check(ctx); checkErr != nil {
-			return "", checkErr
-		}
-		if !skillPointsPattern.MatchString(fallback) {
-			return "", fmt.Errorf("unreadable skill points from both OCR engines")
-		}
-		fallback = strings.ReplaceAll(fallback, ",", "")
-		for _, reading := range readings {
-			if skillPointsPattern.MatchString(reading) && strings.ReplaceAll(reading, ",", "") != fallback {
-				return "", fmt.Errorf("skill points OCR readings disagree: %s | Tesseract: %s", strings.Join(readings, " | "), fallback)
-			}
-		}
-		return fallback, nil
-	}
-	return value, nil
+	return skillPointsConsensus(readings)
 }
 
 // recognizeSkillImage recognizes an isolated screen region using RapidOCR.
 func recognizeSkillImage(ctx context.Context, img image.Image, numeric bool) (string, error) {
-	lines, output, err := runRapidSkillOCR(ctx, prepareRapidSkillCrop(img))
+	lines, _, err := runRapidSkillOCR(ctx, prepareRapidSkillCrop(img))
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		if numeric {
+			return "", fmt.Errorf("numeric RapidOCR failed: %w", err)
 		}
 		return acceptSkillFallback(ctx, img, numeric, "", tesseractSkillText)
 	}
@@ -272,14 +250,7 @@ func recognizeSkillImage(ctx context.Context, img image.Image, numeric bool) (st
 	if numeric {
 		text = strings.Join(strings.Fields(text), "")
 	}
-	if numeric && text != "" && !rapidSkillNumericConfidence(output) {
-		value, err := acceptSkillFallback(ctx, img, numeric, text, tesseractSkillText)
-		if err != nil {
-			return text, err
-		}
-		return value, nil
-	}
-	if text == "" && !skillNameAreaIsBlank(img) {
+	if !numeric && text == "" && !skillNameAreaIsBlank(img) {
 		return acceptSkillFallback(ctx, img, numeric, "", tesseractSkillText)
 	}
 	return text, nil
@@ -347,6 +318,7 @@ func enhanceSkillPage(img image.Image) image.Image {
 }
 
 func readSkillPage(ctx context.Context, img image.Image, read func(context.Context, image.Image) (string, error)) (int, error) {
+	var readErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		input := img
 		if attempt == 1 {
@@ -354,7 +326,11 @@ func readSkillPage(ctx context.Context, img image.Image, read func(context.Conte
 		}
 		text, err := read(ctx, input)
 		if err != nil {
-			return 0, err
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
+			}
+			readErr = err
+			continue
 		}
 		parts := skillPagePattern.FindStringSubmatch(text)
 		if parts != nil {
@@ -364,6 +340,9 @@ func readSkillPage(ctx context.Context, img image.Image, read func(context.Conte
 				return page, nil
 			}
 		}
+	}
+	if readErr != nil {
+		return 0, fmt.Errorf("could not read page indicator: %w", readErr)
 	}
 	return 0, fmt.Errorf("could not read page indicator")
 }
@@ -393,36 +372,10 @@ func (s *skillVision) page(ctx context.Context) (int, error) {
 	if readErr == nil {
 		return page, nil
 	}
-	if ctx.Err() != nil {
-		return 0, ctx.Err()
-	}
-	if strings.Contains(readErr.Error(), "OCR readings disagree") {
-		return 0, readErr
-	}
-	if err := s.input.check(ctx); err != nil {
-		return 0, err
-	}
-	fallback, err := tesseractSkillText(ctx, img, true)
 	if s.diagnostic != nil {
-		s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s | Tesseract: %s", strings.Join(readings, " | "), fallback)
+		s.diagnostic.OCR = fmt.Sprintf("RapidOCR: %s", strings.Join(readings, " | "))
 	}
-	if err != nil {
-		return 0, err
-	}
-	if err := s.input.check(ctx); err != nil {
-		return 0, err
-	}
-	var result int
-	for _, reading := range readings {
-		result, err = acceptSkillPageFallback(reading, fallback)
-		if err != nil {
-			return 0, err
-		}
-	}
-	if len(readings) == 0 {
-		return acceptSkillPageFallback("", fallback)
-	}
-	return result, nil
+	return 0, readErr
 }
 
 // The thumb is calibrated from its solid center color. A single contiguous

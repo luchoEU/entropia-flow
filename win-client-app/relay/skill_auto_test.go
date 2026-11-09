@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/png"
 	"os"
@@ -169,8 +170,27 @@ func TestSkillOCRReportsMissingRapidRuntime(t *testing.T) {
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
-	if err == nil || !strings.Contains(err.Error(), "RapidOCR") || !strings.Contains(err.Error(), "Tesseract") {
+	if err == nil || !strings.Contains(err.Error(), "RapidOCR") {
 		t.Fatalf("expected a clear RapidOCR error: %v", err)
+	}
+}
+
+func TestRapidPageRetryUsesOnlyTheHeaderArea(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillRect{0, 0, 1512, 846}
+	header := skillRect{29, 160, 92, 173}
+	points := skillRect{1045, 159, 1078, 174}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	region := rapidSkillPageRetryRegion(window, header, points)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !region.containsRect(skillRect{1032, 114, 1066, 127}) || region.Bottom > header.Top || !window.containsRect(region) {
+		t.Fatalf("region=%+v", region)
 	}
 }
 
@@ -511,6 +531,102 @@ func TestSavedCaptureScrollbarIgnoresBackground(t *testing.T) {
 	// ============================================================================
 	if err != nil || anchors.ScrollbarSearchRight == 0 || anchors.ScrollbarSearchRight > 1119 || grid.Scrollbar.Left != 1100 || grid.Scrollbar.Right > 1113 {
 		t.Fatalf("grid=%+v err=%v", grid, err)
+	}
+}
+
+func TestSavedCalibrationVerificationRejectsChangedControls(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	for y := 10; y < 20; y++ {
+		for x := 10; x < 30; x++ {
+			img.Set(x, y, color.White)
+		}
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	patch := skillVerificationPatch{Name: "header", Region: skillRect{10, 10, 30, 20}}
+	patch.Pixels, _ = sampleSkillVerificationPatch(img, skillPoint{}, patch.Region)
+	cal := skillVisionCalibration{Input: skillInputCalibration{Window: window}, Verification: []skillVerificationPatch{patch}}
+	current := window
+	current.ID = 2
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	validErr := compareSkillVerification(img, current, cal)
+	changed := image.NewRGBA(img.Bounds())
+	changedErr := compareSkillVerification(changed, current, cal)
+	current.Bounds.Right++
+	movedErr := compareSkillVerification(img, current, cal)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if validErr != nil || changedErr == nil || movedErr == nil {
+		t.Fatalf("valid=%v changed=%v moved=%v", validErr, changedErr, movedErr)
+	}
+}
+
+func TestSavedCaptureQuickVerification(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	imagePath, diagnosticPath := os.Getenv("ENTROPIA_SKILL_VERIFY_IMAGE"), os.Getenv("ENTROPIA_SKILL_VERIFY_DIAGNOSTIC")
+	if imagePath == "" || diagnosticPath == "" {
+		t.Skip("saved capture not supplied")
+	}
+	f, err := os.Open(imagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(diagnosticPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diagnostic struct {
+		OCRLines []struct {
+			Text   string    `json:"text"`
+			Bounds skillRect `json:"bounds"`
+		} `json:"ocrLines"`
+	}
+	if err := json.Unmarshal(data, &diagnostic); err != nil {
+		t.Fatal(err)
+	}
+	var lines []skillOCRLine
+	for _, line := range diagnostic.OCRLines {
+		lines = append(lines, skillOCRLine{text: line.Text, bounds: line.Bounds})
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, img.Bounds().Dx(), img.Bounds().Dy()}}
+	cal, _, err := detectSkillCalibrationFromLines(context.Background(), img, window, &fakeSkillMouse{window: window}, lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(cal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored skillVisionCalibration
+	if err := json.Unmarshal(encoded, &restored); err != nil {
+		t.Fatal(err)
+	}
+	current := window
+	current.ID = 2
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	valid := quickVerifySkillCalibration(context.Background(), img, current, restored, func(context.Context, image.Image) (int, error) { return 1, nil })
+	wrongPage := quickVerifySkillCalibration(context.Background(), img, current, restored, func(context.Context, image.Image) (int, error) { return 2, nil })
+	env := &fakeCaptureEnv{game: current, current: current}
+	guarded := verifySkillBeforeScan(context.Background(), env, current, cal, nil, func(skillRect) (image.Image, error) { return img, nil }, func(context.Context, image.Image) (int, error) { return 2, nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if valid != nil || wrongPage == nil || guarded == nil {
+		t.Fatalf("valid=%v wrongPage=%v guarded=%v", valid, wrongPage, guarded)
 	}
 }
 

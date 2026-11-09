@@ -297,7 +297,16 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		s.mu.Lock()
 		window, ok := s.captures[owner]
 		overlayID := s.captureOverlays[owner]
-		if !ok || overlayID == "" || window != request.Calibration.Input.Window || !isSkillGameWindow(window) || s.active != nil || s.runs[request.ScanID] != nil {
+		if !ok {
+			window = request.Calibration.Input.Window
+			overlayID = request.OverlayID
+			if !directIdentity.MatchString(overlayID) || validateSkillVerificationGeometry(request.Calibration) != nil {
+				s.mu.Unlock()
+				skillRespond(owner, request.RequestID, nil, fmt.Errorf("saved detection is unavailable; detect again"))
+				return
+			}
+		}
+		if overlayID == "" || window != request.Calibration.Input.Window || !isSkillGameWindow(window) || s.active != nil || s.runs[request.ScanID] != nil {
 			s.mu.Unlock()
 			skillRespond(owner, request.RequestID, nil, fmt.Errorf("calibration is unavailable or a scan is already active"))
 			return
@@ -377,12 +386,34 @@ func (s *skillService) execute(run *skillRun, vision *skillVision, delay time.Du
 	ctx := context.WithValue(run.ctx, skillProgressKey{}, func(stage string) { s.mu.Lock(); run.stage = stage; s.mu.Unlock() })
 	visibilityCtx := context.WithValue(ctx, skillProgressKey{}, func(string) {})
 	env := s.autoEnvironment(visibilityCtx, run.overlayID)
-	window, finish, err := beginSkillVisibility(ctx, env, &vision.cal.Input.Window)
+	window, finish, err := beginSkillVisibility(ctx, env, nil)
+	if err == nil {
+		width, height := window.Bounds.Right-window.Bounds.Left, window.Bounds.Bottom-window.Bounds.Top
+		if window.Title != vision.cal.Input.Window.Title || window.Bounds != vision.cal.Input.Window.Bounds || width <= 0 || height <= 0 || int64(width)*int64(height) > 20_000_000 {
+			err = fmt.Errorf("saved detection verification failed: game window moved or changed; detect again")
+		}
+	}
 	if err == nil {
 		vision.input.withHidden = func(operationCtx context.Context, region skillRect, action func() error) error {
 			return guardedSkillOperation(operationCtx, env, window, region, action)
 		}
 		err = skillWait(ctx, delay)
+	}
+	if err == nil {
+		skillProgress(ctx, "Verifying saved detection")
+		report.Stage = "detection verification"
+		err = verifySkillBeforeScan(ctx, env, window, vision.cal, report, s.autoCapture, func(ctx context.Context, pageImg image.Image) (int, error) {
+			return readSkillPage(ctx, pageImg, func(ctx context.Context, input image.Image) (string, error) {
+				return recognizeSkillImage(ctx, input, true)
+			})
+		})
+		if err != nil && ctx.Err() == nil {
+			err = fmt.Errorf("saved detection verification failed: %w; detect again", err)
+		}
+		if err == nil {
+			vision.cal.Input.Window = window
+			vision.input.cal.Window = window
+		}
 	}
 	if err == nil {
 		screen := &resumableSkillScreen{screen: vision, rearm: vision.input.rearm,

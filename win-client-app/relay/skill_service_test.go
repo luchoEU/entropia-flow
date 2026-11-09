@@ -192,6 +192,78 @@ func TestSkillServiceBindsScanToCalibrationOwnerAndCancels(t *testing.T) {
 	service.closeOwner(owner)
 }
 
+func TestRestoredScanRejectsMissingVerificationBeforeInput(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	owner := skillTestPeer()
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 1000, 800}}
+	mouse := &fakeSkillMouse{window: window}
+	service := newSkillService()
+	service.newMouse = func() (skillMouse, error) { return mouse, nil }
+	cal := skillVisionCalibration{
+		Input: skillInputCalibration{Window: window, Grid: skillRect{0, 0, 500, 500}, Forbidden: skillRect{800, 700, 950, 780}, Extract: skillPoint{600, 600}, Increment: skillPoint{700, 650}, NextPage: skillPoint{490, 40}},
+		Name:  skillRect{10, 10, 100, 30}, Points: skillRect{200, 10, 300, 30}, PageIndicator: skillRect{400, 500, 450, 520}, PanelTitle: skillRect{600, 520, 800, 550}, SelectedName: skillRect{10, 520, 300, 550}, ExtractButton: skillRect{590, 590, 610, 610}, EnabledButton: make([]byte, 400), Maximum: skillRect{650, 600, 700, 620}, Scrollbar: skillRect{480, 0, 490, 500}, RowHeight: 40, RowCount: 5, ScrollPoint: skillPoint{300, 300},
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.handle(owner, skillRPC{RequestID: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", Action: "start", ScanID: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", OverlayID: "overlay-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", Calibration: cal})
+	result := skillTestResponse(t, owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if result["error"] == nil || mouse.clicks != 0 || service.active != nil {
+		t.Fatalf("result=%v clicks=%d", result, mouse.clicks)
+	}
+}
+
+func TestScanRejectsChangedSavedLayoutWithoutClicking(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 1000, 800}}
+	mouse := &fakeSkillMouse{window: window}
+	cal := skillVisionCalibration{
+		Input: skillInputCalibration{Window: window, Grid: skillRect{0, 0, 500, 500}, Forbidden: skillRect{800, 700, 950, 780}, Extract: skillPoint{600, 600}, Increment: skillPoint{700, 650}, NextPage: skillPoint{490, 40}},
+		Name:  skillRect{10, 10, 100, 30}, Points: skillRect{200, 10, 300, 30}, PageIndicator: skillRect{400, 500, 450, 520}, PanelTitle: skillRect{600, 520, 800, 550}, SelectedName: skillRect{10, 520, 300, 550}, ExtractButton: skillRect{590, 590, 610, 610}, EnabledButton: make([]byte, 400), Maximum: skillRect{650, 600, 700, 620}, Scrollbar: skillRect{480, 0, 490, 500}, RowHeight: 40, RowCount: 5, ScrollPoint: skillPoint{300, 300},
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 1000, 800))
+	cal.Verification = []skillVerificationPatch{
+		{Name: "skill header", Region: skillRect{10, 0, 20, 5}, Pixels: make([]byte, 150)},
+		{Name: "points header", Region: skillRect{200, 0, 210, 5}, Pixels: make([]byte, 150)},
+		{Name: "page control", Region: skillRect{489, 39, 492, 42}, Pixels: make([]byte, 27)},
+		{Name: "extraction panel", Region: skillRect{600, 520, 610, 525}, Pixels: make([]byte, 150)},
+	}
+	for i := range cal.Verification[0].Pixels {
+		cal.Verification[0].Pixels[i] = 255
+	}
+	vision, err := newSkillVision(mouse, cal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newSkillService()
+	service.autoEnvironment = func(context.Context, string) skillCaptureEnvironment {
+		return &fakeCaptureEnv{game: window, current: window}
+	}
+	service.autoCapture = func(skillRect) (image.Image, error) { return img, nil }
+	service.saveScanDiagnostic = func(skillScanDiagnostic) string { return "saved" }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	run := &skillRun{ctx: ctx, cancel: cancel, state: "running", heartbeat: time.Now(), resume: make(chan struct{}, 1)}
+	service.active = run
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.execute(run, vision, 0)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if run.state != "stopped" || !strings.Contains(run.err, "verification failed") || mouse.clicks != 0 || mouse.scrolls != 0 {
+		t.Fatalf("state=%s err=%q clicks=%d scrolls=%d", run.state, run.err, mouse.clicks, mouse.scrolls)
+	}
+}
+
 func TestSkillServiceRejectsNonGameTitles(t *testing.T) {
 	// ARRANGE
 	bounds := skillRect{0, 0, 100, 100}

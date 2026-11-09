@@ -12,6 +12,7 @@ export interface SkillCalibrationPreview {
 export interface SkillScannerBackend {
     calibrate(signal: AbortSignal, prompt: (instruction: string) => Promise<void>): Promise<string>;
     autoCalibrate?(signal: AbortSignal, progress?: (stage: string) => void): Promise<SkillCalibrationPreview>;
+    restoreLastDetection?(): Promise<boolean>;
     scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void, onState?: (state: 'running' | 'paused' | 'resuming') => void, onStep?: (step: string) => void): Promise<void>;
     resume?(): Promise<void>;
     dispose?(): void;
@@ -38,6 +39,7 @@ export class SkillScannerUi {
     private container?: HTMLElement;
     private abort?: AbortController;
     private calibration = '';
+    private restoreGeneration = 0;
     private busy = false;
     private rows: SkillScanRow[] = [];
     private page = 0;
@@ -60,6 +62,14 @@ export class SkillScannerUi {
         this.backend = backend;
         this.calibration = '';
         this.paint();
+        const generation = ++this.restoreGeneration;
+        if (backend?.restoreLastDetection) void backend.restoreLastDetection().then(restored => {
+            if (restored && this.backend === backend && this.restoreGeneration === generation && !this.busy) {
+                this.calibration = 'Saved detection';
+                this.status = 'Saved detection ready. It will be checked before scanning.';
+                this.paint();
+            }
+        }).catch(() => {});
     }
 
     mount(container: HTMLElement): void {
@@ -87,6 +97,8 @@ export class SkillScannerUi {
     dispose(): void {
         this.stop();
         this.backend?.dispose?.();
+        this.backend = undefined;
+        this.restoreGeneration++;
         this.calibration = '';
         this.paint();
     }
@@ -94,6 +106,7 @@ export class SkillScannerUi {
     private async autoCalibrate(): Promise<void> {
         const backend = this.backend;
         if (!backend?.autoCalibrate || this.busy) return;
+        this.restoreGeneration++;
         const controller = new AbortController();
         this.abort = controller;
         this.busy = true; this.calibration = '';
@@ -110,7 +123,16 @@ export class SkillScannerUi {
             this.calibration = 'Automatic calibration';
             this.status = `Detection complete. Ready to start scanning.${preview.diagnostic ? ` ${preview.diagnostic}` : ''}`;
         } catch (error) {
-            if (backend === this.backend) this.status = controller.signal.aborted ? 'Calibration stopped.' : `Automatic detection failed during ${stage.toLowerCase()}: ${sentence(error)} Try detection again.`;
+            if (backend === this.backend) {
+                this.status = controller.signal.aborted ? 'Calibration stopped.' : `Automatic detection failed during ${stage.toLowerCase()}: ${sentence(error)} Try detection again.`;
+                if (backend.restoreLastDetection) {
+                    const restored = await backend.restoreLastDetection().catch(() => false);
+                    if (restored && backend === this.backend && this.abort === controller) {
+                        this.calibration = 'Saved detection';
+                        this.status += ' Last successful detection is still available.';
+                    }
+                }
+            }
         } finally {
             clearInterval(timer);
             if (this.abort === controller) this.abort = undefined;
@@ -147,11 +169,10 @@ export class SkillScannerUi {
             this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : 'Scan complete.';
         } catch (error) {
             this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : `Scan stopped: ${sentence(error)} Partial results are available.`;
-            this.calibration = '';
+            if (!controller.signal.aborted && error instanceof Error && /saved detection verification failed/i.test(error.message)) this.calibration = '';
         } finally {
             clearInterval(timer); updateElapsed(); this.paused = false; this.resuming = false; this.scanStep = '';
             if (this.abort === controller) this.abort = undefined;
-            if (controller.signal.aborted) this.calibration = '';
             this.scanOutcome = `${this.status}${scanDiagnostic ? ` ${scanDiagnostic}` : ''}`;
             await this.exportResults();
             this.busy = false; this.paint();

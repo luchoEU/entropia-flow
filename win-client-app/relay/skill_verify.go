@@ -1,11 +1,197 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"strings"
 	"unicode"
 )
+
+func skillVerificationCrop(img image.Image, origin skillPoint, region skillRect) (*image.RGBA, error) {
+	if img == nil || !region.valid() || !(skillRect{origin.X, origin.Y, origin.X + img.Bounds().Dx(), origin.Y + img.Bounds().Dy()}).containsRect(region) {
+		return nil, fmt.Errorf("verification region is unavailable")
+	}
+	out := image.NewRGBA(image.Rect(0, 0, region.Right-region.Left, region.Bottom-region.Top))
+	draw.Draw(out, out.Bounds(), img, image.Pt(img.Bounds().Min.X+region.Left-origin.X, img.Bounds().Min.Y+region.Top-origin.Y), draw.Src)
+	return out, nil
+}
+
+func quickVerifySkillCalibration(ctx context.Context, img image.Image, current skillWindow, cal skillVisionCalibration, readPage func(context.Context, image.Image) (int, error)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := validateSkillVerificationGeometry(cal); err != nil {
+		return err
+	}
+	if err := compareSkillVerification(img, current, cal); err != nil {
+		return err
+	}
+	origin := skillPoint{current.Bounds.Left, current.Bounds.Top}
+	pageImg, err := skillVerificationCrop(img, origin, cal.PageIndicator)
+	if err != nil {
+		return fmt.Errorf("page indicator changed; detect again")
+	}
+	page, err := readPage(ctx, pageImg)
+	if err != nil {
+		return fmt.Errorf("could not verify the page indicator: %w", err)
+	}
+	if page != 1 {
+		return fmt.Errorf("game must be on page 1; check the window or detect again")
+	}
+	thumbImg, err := skillVerificationCrop(img, origin, cal.Scrollbar)
+	if err != nil {
+		return fmt.Errorf("scrollbar changed; detect again")
+	}
+	top, _, err := skillThumbBounds(thumbImg, color.RGBA{R: cal.ThumbColor.R, G: cal.ThumbColor.G, B: cal.ThumbColor.B, A: 255})
+	if err != nil || !top {
+		return fmt.Errorf("scroll the skill list to the top before scanning")
+	}
+	button, err := skillVerificationCrop(img, origin, cal.ExtractButton)
+	if err != nil {
+		return fmt.Errorf("extraction button changed; detect again")
+	}
+	if _, err = classifySkillButton(button, cal.EnabledButton); err != nil {
+		return fmt.Errorf("extraction button changed; detect again")
+	}
+	height := cal.Maximum.Bottom - cal.Maximum.Top
+	search := skillRect{max(cal.PanelTitle.Left, cal.Maximum.Left-6*height), max(cal.PanelTitle.Bottom, cal.Input.Increment.Y-2*height), min(current.Bounds.Right, cal.Maximum.Right+6*height), cal.Maximum.Bottom}
+	digitArea := skillRect{search.Left, cal.Maximum.Top, search.Right, search.Bottom}
+	arrow, _, err := findCurrentSkillIncrement(img, origin, search, digitArea)
+	if err != nil || cal.Input.Forbidden.contains(arrow) {
+		return fmt.Errorf("extraction controls changed; detect again")
+	}
+	return ctx.Err()
+}
+
+func verifySkillBeforeScan(ctx context.Context, env skillCaptureEnvironment, window skillWindow, cal skillVisionCalibration, report *skillScanDiagnostic, capture func(skillRect) (image.Image, error), readPage func(context.Context, image.Image) (int, error)) error {
+	var img image.Image
+	if err := guardedSkillOperation(ctx, env, window, window.Bounds, func() error {
+		var err error
+		img, err = capture(window.Bounds)
+		return err
+	}); err != nil {
+		return err
+	}
+	if report != nil {
+		report.image = img
+		report.Region = window.Bounds
+	}
+	if err := quickVerifySkillCalibration(ctx, img, window, cal, readPage); err != nil {
+		return err
+	}
+	if current, err := env.inspect(window); err != nil || current != window {
+		return fmt.Errorf("game window or overlays changed; detect again")
+	}
+	return ctx.Err()
+}
+
+type skillVerificationPatch struct {
+	Name   string    `json:"name"`
+	Region skillRect `json:"region"`
+	Pixels []byte    `json:"pixels"`
+}
+
+func sampleSkillVerificationPatch(img image.Image, origin skillPoint, region skillRect) ([]byte, error) {
+	if img == nil || !region.valid() || int64(region.Right-region.Left)*int64(region.Bottom-region.Top) > 100_000 {
+		return nil, fmt.Errorf("invalid verification region")
+	}
+	bounds := skillRect{origin.X, origin.Y, origin.X + img.Bounds().Dx(), origin.Y + img.Bounds().Dy()}
+	if !bounds.containsRect(region) {
+		return nil, fmt.Errorf("verification region is outside the game window")
+	}
+	pixels := make([]byte, 0, (region.Right-region.Left)*(region.Bottom-region.Top)*3)
+	for y := region.Top; y < region.Bottom; y++ {
+		for x := region.Left; x < region.Right; x++ {
+			r, g, b, _ := img.At(img.Bounds().Min.X+x-origin.X, img.Bounds().Min.Y+y-origin.Y).RGBA()
+			pixels = append(pixels, byte(r>>8), byte(g>>8), byte(b>>8))
+		}
+	}
+	return pixels, nil
+}
+
+func compareSkillVerification(img image.Image, current skillWindow, cal skillVisionCalibration) error {
+	if !isSkillGameWindow(current) || current.Title != cal.Input.Window.Title || current.Bounds != cal.Input.Window.Bounds {
+		return fmt.Errorf("game window changed; detect again")
+	}
+	if len(cal.Verification) == 0 || len(cal.Verification) > 8 {
+		return fmt.Errorf("saved detection lacks verification data; detect again")
+	}
+	for _, patch := range cal.Verification {
+		if !current.Bounds.containsRect(patch.Region) {
+			return fmt.Errorf("invalid saved detection; detect again")
+		}
+		actual, err := sampleSkillVerificationPatch(img, skillPoint{current.Bounds.Left, current.Bounds.Top}, patch.Region)
+		if err != nil || len(actual) != len(patch.Pixels) || len(actual) == 0 {
+			return fmt.Errorf("saved detection cannot be verified; detect again")
+		}
+		different := 0
+		for i := 0; i < len(actual); i += 3 {
+			if absPanel(int(actual[i])-int(patch.Pixels[i])) > 40 || absPanel(int(actual[i+1])-int(patch.Pixels[i+1])) > 40 || absPanel(int(actual[i+2])-int(patch.Pixels[i+2])) > 40 {
+				different++
+			}
+		}
+		if different*100 > (len(actual)/3)*12 {
+			return fmt.Errorf("%s changed; detect again", patch.Name)
+		}
+	}
+	return nil
+}
+
+func buildSkillVerification(img image.Image, anchors skillCalibrationAnchors, cal skillVisionCalibration) ([]skillVerificationPatch, error) {
+	window := cal.Input.Window.Bounds
+	point := cal.Input.NextPage
+	regions := []skillVerificationPatch{
+		{Name: "skill header", Region: anchors.NameHeader},
+		{Name: "points header", Region: anchors.PointsHeader},
+		{Name: "page control", Region: skillRect{max(window.Left, point.X-6), max(window.Top, point.Y-6), min(window.Right, point.X+7), min(window.Bottom, point.Y+7)}},
+		{Name: "extraction panel", Region: skillRect{cal.PanelTitle.Left, cal.PanelTitle.Top, min(cal.PanelTitle.Right, cal.PanelTitle.Left+70), cal.PanelTitle.Bottom}},
+	}
+	for i := range regions {
+		pixels, err := sampleSkillVerificationPatch(img, skillPoint{window.Left, window.Top}, regions[i].Region)
+		if err != nil {
+			return nil, err
+		}
+		regions[i].Pixels = pixels
+	}
+	return regions, nil
+}
+
+func validateSkillVerificationGeometry(cal skillVisionCalibration) error {
+	if len(cal.Verification) != 4 {
+		return fmt.Errorf("saved detection lacks verification data; detect again")
+	}
+	seen := map[string]bool{}
+	for _, patch := range cal.Verification {
+		if seen[patch.Name] || !cal.Input.Window.Bounds.containsRect(patch.Region) {
+			return fmt.Errorf("invalid saved detection; detect again")
+		}
+		seen[patch.Name] = true
+		switch patch.Name {
+		case "skill header":
+			if patch.Region.Bottom > cal.Input.Grid.Top+cal.RowHeight/2 || patch.Region.Left < cal.Input.Grid.Left-10 || patch.Region.Right > cal.Name.Right {
+				return fmt.Errorf("invalid saved skill header; detect again")
+			}
+		case "points header":
+			if patch.Region.Bottom > cal.Input.Grid.Top+cal.RowHeight/2 || patch.Region.Left < cal.Points.Left-cal.RowHeight || patch.Region.Right > cal.Input.Grid.Right {
+				return fmt.Errorf("invalid saved points header; detect again")
+			}
+		case "page control":
+			if !patch.Region.contains(cal.Input.NextPage) || cal.Input.Forbidden.contains(cal.Input.NextPage) {
+				return fmt.Errorf("invalid saved page control; detect again")
+			}
+		case "extraction panel":
+			if !cal.PanelTitle.containsRect(patch.Region) || patch.Region.Left != cal.PanelTitle.Left {
+				return fmt.Errorf("invalid saved extraction panel; detect again")
+			}
+		default:
+			return fmt.Errorf("invalid saved verification data; detect again")
+		}
+	}
+	return nil
+}
 
 // verifySkillCalibration independently checks OCR alignment, pixel evidence,
 // control relationships, and the protected area before input can be enabled.

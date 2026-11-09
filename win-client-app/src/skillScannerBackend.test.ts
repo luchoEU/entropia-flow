@@ -5,6 +5,74 @@ import type { SkillScanRow } from './skillScan';
 
 const regionLabels = ['Grid', 'Skill name', 'Points', 'Page indicator', 'Scrollbar', 'Scroll point', 'Next page', 'Extract button', 'Panel title', 'Increment arrow', 'Maximum value', 'Confirm protected area'];
 
+it('persists and restores the last successful detection', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let saved = '';
+    const persistence = { loadCalibration: async () => saved, saveCalibration: async (value: string) => { saved = value; } };
+    const calibration = { input: { window: { id: 12 } }, verification: [{ name: 'skill header' }, { name: 'points header' }, { name: 'page control' }, { name: 'extraction panel' }] };
+    const preview = { image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: regionLabels.map(label => ({ label, left: 1, top: 1, right: 5, bottom: 5 })) };
+    const channel = { open: async () => {}, request: async () => ({ calibration, preview }), close: () => {} } as unknown as SkillScannerChannel;
+    const first = new WindowsSkillScannerBackend(() => channel, undefined, () => 'overlay-test', persistence);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await first.autoCalibrate(new AbortController().signal);
+    first.dispose();
+    const second = new WindowsSkillScannerBackend(() => channel, undefined, () => 'overlay-test', persistence);
+    const restored = await second.restoreLastDetection();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(restored).toBe(true);
+    expect((second as any).calibration).toEqual(calibration);
+});
+
+it('reconnects a restored detection and sends the scanner identity for verification', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const calibration = { input: { window: { id: 12 } }, verification: [{}, {}, {}, {}] };
+    let opened = false, startPayload: any;
+    const channel = { open: async () => { opened = true; }, request: async (action: string, payload: any) => {
+        if (action === 'start') { startPayload = payload; return { scanId: 'scan-1' }; }
+        return { state: 'completed', page: 7, rows: [] };
+    }, close: () => {} } as unknown as SkillScannerChannel;
+    const backend = new WindowsSkillScannerBackend(() => channel, () => 'scan-1', () => 'overlay-restored', { loadCalibration: async () => JSON.stringify(calibration) });
+    await backend.restoreLastDetection();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await backend.scan(new AbortController().signal, () => {}, () => {});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(opened).toBe(true);
+    expect(startPayload.overlayId).toBe('overlay-restored');
+    expect(startPayload.calibration).toEqual(calibration);
+});
+
+it('clears a saved detection when startup verification fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let saved = 'old';
+    const channel = { request: async (action: string) => action === 'start' ? { scanId: 'scan-1' } : { state: 'stopped', page: 0, rows: [], error: 'Saved detection verification failed: window moved; detect again' }, close: () => {} } as unknown as SkillScannerChannel;
+    const backend = new WindowsSkillScannerBackend(() => channel, () => 'scan-1', () => 'overlay-test', { saveCalibration: async value => { saved = value; } });
+    (backend as any).channel = channel; (backend as any).calibration = {};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = backend.scan(new AbortController().signal, () => {}, () => {});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('verification failed');
+    expect(saved).toBe('');
+    expect((backend as any).calibration).toBeUndefined();
+});
+
 it('saves the connection category when the overlay identity times out', async () => {
     // ============================================================================
     // ARRANGE
@@ -35,7 +103,7 @@ it('accepts a complete authenticated detection response and retains its calibrat
     const calibration = { input: { window: { id: 12 } } };
     const preview = { image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: regionLabels.map(label => ({ label, left: 1, top: 1, right: 5, bottom: 5 })) };
     const channel = { open: async () => {}, request: async (action: string, payload: any) => { actions.push(`${action}:${payload.delayMs}:${payload.overlayId}`); return { calibration, preview }; }, close: () => {} } as unknown as SkillScannerChannel;
-    const backend = new WindowsSkillScannerBackend(() => channel, undefined, () => "overlay-test");
+    const backend = new WindowsSkillScannerBackend(() => channel, undefined, () => "overlay-test", { saveCalibration: async () => {} });
     // ============================================================================
     // ACT
     // ============================================================================
@@ -154,7 +222,7 @@ it('waits for the overlay identity before starting detection', async () => {
     const calibration = { input: { window: { id: 12 } } };
     const preview = { image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: regionLabels.map(label => ({ label, left: 1, top: 1, right: 5, bottom: 5 })) };
     const channel = { open: async () => {}, request: async (_action: string, data: any) => { selected = data.overlayId; return { calibration, preview }; }, close: () => {} } as unknown as SkillScannerChannel;
-    const backend = new WindowsSkillScannerBackend(() => channel, undefined, () => ++reads > 1 ? 'overlay-ready' : undefined, { waitMs: 1000, intervalMs: 1 });
+    const backend = new WindowsSkillScannerBackend(() => channel, undefined, () => ++reads > 1 ? 'overlay-ready' : undefined, { waitMs: 1000, intervalMs: 1, saveCalibration: async () => {} });
     // ============================================================================
     // ACT
     // ============================================================================
@@ -173,7 +241,7 @@ it('saves an identity failure and permits a subsequent detection', async () => {
     const calibration = { input: { window: { id: 12 } } };
     const preview = { image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: regionLabels.map(label => ({ label, left: 1, top: 1, right: 5, bottom: 5 })) };
     const makeChannel = () => ({ open: async () => {}, request: async () => ({ calibration, preview }), close: () => { closed++; } } as unknown as SkillScannerChannel);
-    const backend = new WindowsSkillScannerBackend(makeChannel, undefined, () => available ? 'overlay-ready' : undefined, { waitMs: 5, intervalMs: 1, saveFailure: async () => { saved++; return 'Diagnostic saved: test'; } });
+    const backend = new WindowsSkillScannerBackend(makeChannel, undefined, () => available ? 'overlay-ready' : undefined, { waitMs: 5, intervalMs: 1, saveFailure: async () => { saved++; return 'Diagnostic saved: test'; }, saveCalibration: async () => {} });
     // ==========================================================================
     // ACT
     // ==========================================================================

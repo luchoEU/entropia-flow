@@ -1,6 +1,72 @@
 import { expect, it, jest } from 'bun:test';
 import { SkillScannerUi, type SkillScannerBackend } from './skillScannerUi';
 
+it('enables scanning when a saved detection is restored', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const ui = new SkillScannerUi();
+    ui.setBackend({ calibrate: async () => '', restoreLastDetection: async () => true, scan: async () => {} });
+    ui.mount(document.getElementById('root'));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await Promise.resolve(); await Promise.resolve();
+    const button = [...document.querySelectorAll('button')].find((b: any) => b.textContent === 'Start scan') as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(button.disabled).toBe(false);
+});
+
+it('requires a new detection after startup verification fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const ui = new SkillScannerUi(async () => 'saved.csv');
+    ui.setBackend({ calibrate: async () => '', restoreLastDetection: async () => true, scan: async () => { throw new Error('Saved detection verification failed: window changed; detect again'); } });
+    ui.mount(document.getElementById('root'));
+    await Promise.resolve(); await Promise.resolve();
+    const button = () => [...document.querySelectorAll('button')].find((b: any) => b.textContent === 'Start scan') as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button().click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(button().disabled).toBe(true);
+    expect(document.querySelector('[role=status]').textContent).toContain('detect again');
+});
+
+it('retains the last saved detection when a new detection fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const ui = new SkillScannerUi();
+    ui.setBackend({ calibrate: async () => '', restoreLastDetection: async () => true, autoCalibrate: async () => { throw new Error('Detection failed'); }, scan: async () => {} });
+    ui.mount(document.getElementById('root'));
+    await Promise.resolve(); await Promise.resolve();
+    const button = (label: string) => [...document.querySelectorAll('button')].find((b: any) => b.textContent === label) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button('Detect automatically').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(button('Start scan').disabled).toBe(false);
+    expect(document.querySelector('[role=status]').textContent).toContain('Last successful detection');
+});
+
 it('keeps scanning unavailable without a platform backend', () => {
     // ============================================================================
     // ARRANGE

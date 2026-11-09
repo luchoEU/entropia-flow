@@ -27,6 +27,11 @@ type skillCalibrationPreview struct {
 	Regions []skillPreviewRegion `json:"regions"`
 }
 
+func rapidSkillPageRetryRegion(window, header, points skillRect) skillRect {
+	height := points.Bottom - points.Top
+	return skillRect{max(window.Left, points.Left-3*height), max(window.Top, header.Top-6*height), min(window.Right, points.Right+3*height), min(window.Bottom, header.Top)}
+}
+
 // OCR the captured game image in a private temporary directory. Cancellation
 // also terminates the OCR process when the requesting overlay disconnects.
 func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
@@ -36,20 +41,7 @@ func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]sk
 	run := func(source image.Image, scale int) ([]skillOCRLine, error) {
 		lines, _, err := runRapidSkillOCR(ctx, source)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			output, fallbackErr := runSkillTesseract(ctx, source, "11", false, true)
-			if fallbackErr != nil {
-				return nil, fmt.Errorf("automatic calibration OCR failed: %v; %w", err, fallbackErr)
-			}
-			lines, fallbackErr = parseSkillOCRLines(output, skillPoint{})
-			if fallbackErr != nil {
-				return nil, fallbackErr
-			}
-			if report := skillDiagnosticFromContext(ctx); report != nil {
-				report.Fallback = "Tesseract full-screen fallback"
-			}
+			return nil, fmt.Errorf("automatic calibration RapidOCR failed: %w", err)
 		}
 		var tsv strings.Builder
 		tsv.WriteString("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n")
@@ -60,41 +52,54 @@ func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]sk
 			r := &lines[i].bounds
 			*r = skillRect{origin.X + r.Left/scale, origin.Y + r.Top/scale, origin.X + (r.Right+scale-1)/scale, origin.Y + (r.Bottom+scale-1)/scale}
 		}
-		fallbackUsed := false
-		completed, err := completeSkillPage(ctx, lines, func(ctx context.Context) ([]skillOCRLine, error) {
-			fallbackUsed = true
-			output, err := runSkillTesseract(ctx, source, "11", false, true)
+		retried := false
+		originalLines := lines
+		lines, err = completeSkillPage(ctx, lines, func(ctx context.Context) ([]skillOCRLine, error) {
+			retried = true
+			var header, points skillRect
+			for _, line := range lines {
+				if skillNameHeaderText(line.text) {
+					header = line.bounds
+				}
+				if skillPointsHeaderText(line.text) {
+					points = line.bounds
+				}
+			}
+			window := skillRect{origin.X, origin.Y, origin.X + img.Bounds().Dx(), origin.Y + img.Bounds().Dy()}
+			region := rapidSkillPageRetryRegion(window, header, points)
+			crop, err := skillVerificationCrop(img, origin, region)
 			if err != nil {
 				return nil, err
 			}
-			fallback, err := parseSkillOCRLines(output, skillPoint{})
+			retry, _, err := runRapidSkillOCR(ctx, enhanceSkillPage(crop))
 			if err != nil {
 				return nil, err
 			}
-			for i := range fallback {
-				r := &fallback[i].bounds
-				*r = skillRect{origin.X + r.Left/scale, origin.Y + r.Top/scale, origin.X + (r.Right+scale-1)/scale, origin.Y + (r.Bottom+scale-1)/scale}
+			for i := range retry {
+				b := &retry[i].bounds
+				*b = skillRect{region.Left + b.Left/3, region.Top + b.Top/3, region.Left + (b.Right+2)/3, region.Top + (b.Bottom+2)/3}
 			}
-			return fallback, nil
+			return retry, nil
 		})
-		if err == nil {
-			lines = completed
-		}
 		if report := skillDiagnosticFromContext(ctx); report != nil {
 			report.OCR = tsv.String()
 			report.OCRScale = scale
-			report.Lines = lines
-			if fallbackUsed {
-				if report.Fallback != "" {
-					report.Fallback += "; "
-				}
-				report.Fallback += "Tesseract page indicator fallback"
+			if err != nil {
+				report.Lines = originalLines
+			} else {
+				report.Lines = lines
+			}
+			if retried {
+				report.Fallback = "RapidOCR page indicator retry"
 				if err != nil {
 					report.Fallback += ": " + err.Error()
 				}
 			}
 		}
-		return lines, err
+		if err != nil {
+			return nil, err
+		}
+		return lines, nil
 	}
 	skillProgress(ctx, "Reading text")
 	b := img.Bounds()
@@ -165,31 +170,6 @@ func detectAutomaticSkillCalibration(ctx context.Context, img image.Image, windo
 	lines, err := autoSkillOCR(ctx, img, origin)
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
-	}
-	cal, preview, err := detectSkillCalibrationFromLines(ctx, img, window, mouse, lines)
-	if err == nil || err.Error() != "could not uniquely identify the extraction value" {
-		return cal, preview, err
-	}
-	anchors, anchorErr := findSkillCalibrationAnchors(lines)
-	if anchorErr != nil {
-		return cal, preview, err
-	}
-	fallback, fallbackErr := tesseractSkillPanelLines(ctx, img, origin, anchors)
-	if report := skillDiagnosticFromContext(ctx); report != nil {
-		if report.Fallback != "" {
-			report.Fallback += "; "
-		}
-		report.Fallback += "Tesseract extraction value fallback"
-		if fallbackErr != nil {
-			report.Fallback += ": " + fallbackErr.Error()
-		}
-	}
-	if fallbackErr != nil {
-		return cal, preview, fallbackErr
-	}
-	lines = append(lines, fallback...)
-	if report := skillDiagnosticFromContext(ctx); report != nil {
-		report.Lines = lines
 	}
 	return detectSkillCalibrationFromLines(ctx, img, window, mouse, lines)
 }
@@ -262,6 +242,13 @@ func detectSkillCalibrationFromLines(ctx context.Context, img image.Image, windo
 	}
 	if err = verifySkillCalibration(img, origin, lines, anchors, cal); err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, fmt.Errorf("automatic verification failed: %w", err)
+	}
+	cal.Verification, err = buildSkillVerification(img, anchors, cal)
+	if err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, fmt.Errorf("could not save verification data: %w", err)
+	}
+	if err = validateSkillVerificationGeometry(cal); err != nil {
+		return skillVisionCalibration{}, skillCalibrationPreview{}, err
 	}
 	regions := []skillPreviewRegion{
 		skillPreviewBox("Grid", cal.Input.Grid), skillPreviewBox("Skill name", cal.Name), skillPreviewBox("Points", cal.Points),
