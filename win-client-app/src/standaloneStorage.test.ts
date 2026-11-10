@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { StandaloneStorage } from './standaloneStorage';
 import InventoryStorage from '../../chrome-extension/src/background/inventory/inventoryStorage';
+import { STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 
 function createStorage() {
     const records = new Map<string, string>();
@@ -20,6 +21,34 @@ function createStorage() {
 }
 
 describe('standalone storage', () => {
+    it('reports the phase of a slow catalog read without exposing its content', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, entered!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { entered = resolve; });
+        const records = createStorage();
+        const diagnostics: any[] = [];
+        const writer = new StandaloneStorage(records, 'private namespace');
+        await writer.set(STORAGE_VIEW_STREAM, { privateLayout: 'secret' });
+        const area = new StandaloneStorage({ ...records, getData: async key => { entered(); await gate; return records.getData(key); } }, 'private namespace', { report: value => diagnostics.push(value), pendingMs: 5, slowMs: 0 });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const read = area.get(STORAGE_VIEW_STREAM);
+        await started;
+        await new Promise(resolve => setTimeout(resolve, 15));
+        release();
+        const value = await read;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(value).toEqual({ privateLayout: 'secret' });
+        expect(diagnostics).toEqual([expect.objectContaining({ state: 'pending', phase: 'native-read' }), expect.objectContaining({ state: 'complete', phase: 'parse' })]);
+        expect(JSON.stringify(diagnostics)).not.toContain('private');
+        expect(JSON.stringify(diagnostics)).not.toContain('secret');
+    });
     it('persists inventory through the shared extension storage implementation', async () => {
         // ============================================================================
         // ARRANGE

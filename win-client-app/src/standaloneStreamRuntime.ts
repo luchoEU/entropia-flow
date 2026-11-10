@@ -86,6 +86,12 @@ class StandaloneStreamRuntime {
     private publisher?: StreamPublisher;
     private timer?: ReturnType<typeof setInterval>;
     private tickPending?: Promise<void>;
+    private calculationDeferrals = 0;
+    private calculationGate?: Promise<void>;
+    private releaseCalculationGate?: () => void;
+    private refreshPending?: Promise<void>;
+    private refreshRequested = false;
+    private refreshTiming?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming;
     private logCalculation?: Promise<void>;
     private logRevision = 0;
     private readonly logTiming = new LogEventTiming();
@@ -159,7 +165,22 @@ class StandaloneStreamRuntime {
         this.onStage?.('Calculating and publishing stream data');
         await this.tick(true, true, true);
         if (!this.active || generation !== this.generation) return;
-        this.timer = setInterval(() => { void this.tick(); }, 200);
+        this.timer = setInterval(() => { if (!this.calculationDeferrals) void this.tick(); }, 200);
+    }
+
+    /** Defer new calculations until all transition holders release the gate. */
+    deferCalculations(): () => void {
+        if (!this.calculationDeferrals++) this.calculationGate = new Promise<void>(resolve => { this.releaseCalculationGate = resolve; });
+        let released = false;
+        return () => {
+            if (released) return;
+            released = true;
+            if (--this.calculationDeferrals === 0) {
+                const release = this.releaseCalculationGate;
+                this.calculationGate = undefined; this.releaseCalculationGate = undefined;
+                release?.();
+            }
+        };
     }
 
     setAccountState(state: StandaloneAccountStatus): void {
@@ -168,8 +189,29 @@ class StandaloneStreamRuntime {
         if (this.active && this.statusReady) void this.tick();
     }
 
+    /** Share refresh work while allowing mutation acknowledgements to complete. */
+    private requestRefresh(timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming): void {
+        this.refreshRequested = true;
+        if (timing) this.refreshTiming = timing;
+        if (this.refreshPending) return;
+        const pending = Promise.resolve().then(async () => {
+            while (this.active && this.refreshRequested) {
+                this.refreshRequested = false;
+                const nextTiming = this.refreshTiming; this.refreshTiming = undefined;
+                await this.tick(true, false, false, nextTiming);
+            }
+        });
+        this.refreshPending = pending;
+        void pending.catch(error => console.error('Standalone refresh scheduling failed', error)).finally(() => {
+            if (this.refreshPending === pending) this.refreshPending = undefined;
+            if (this.active && this.refreshRequested) this.requestRefresh();
+        });
+    }
+
     async command(type: string, payload: any, receivedAt = Date.now()): Promise<boolean> {
         if (!this.active || !this.publisher) return false;
+        const commandStarted = performance.now();
+        let refreshScheduled = false;
         if (type === 'change-state') markItemActionTiming(payload?.timing, 'delivery');
         switch (type) {
             case 'layout-agent-message':
@@ -289,7 +331,13 @@ class StandaloneStreamRuntime {
                 if (typeof payload.overlayId === 'string') {
                     if (!this.publisher.registerOverlay || !this.publisher.changeOverlayState) throw new Error('Overlay state is unavailable');
                     await this.publisher.registerOverlay(payload.overlayId, payload.layoutId);
-                    await this.publisher.changeOverlayState(payload.overlayId, payload.key, payload.value, payload.timing, payload.localOnly === true);
+                    const saved = this.publisher.changeOverlayState(payload.overlayId, payload.key, payload.value, payload.timing, payload.localOnly === true);
+                    if (payload.localOnly !== true) {
+                        const timing = payload.timing && typeof payload.key?.ownedEditField === 'string' ? { ...payload.timing, editorTarget: { overlayId: payload.overlayId, field: payload.key.ownedEditField } } : payload.timing;
+                        this.requestRefresh(timing); refreshScheduled = true;
+                    }
+                    await saved;
+                    if (payload.localOnly !== true) this.requestRefresh();
                 } else {
                     markItemActionTiming(payload?.timing, 'save-start');
                     await this.publisher.changeState(payload.layoutId, payload.key, payload.value);
@@ -406,7 +454,20 @@ class StandaloneStreamRuntime {
         const actionTiming = type === 'change-state' && payload?.timing && typeof payload.overlayId === 'string' && typeof payload.key?.ownedEditField === 'string'
             ? { ...payload.timing, editorTarget: { overlayId: payload.overlayId, field: payload.key.ownedEditField } }
             : type === 'hunter-item-action' ? payload?.timing : undefined;
-        await this.tick(true, false, false, actionTiming);
+        if (['register-overlay', 'unregister-overlay', 'used-layouts'].includes(type) || (type === 'change-state' && typeof payload?.overlayId === 'string')) {
+            if (!refreshScheduled) this.requestRefresh(actionTiming);
+            return true;
+        }
+        const refreshStarted = performance.now();
+        const traceCommand = ['register-overlay', 'unregister-overlay', 'change-state'].includes(type);
+        const report = (state: 'pending' | 'complete' | 'failed') => {
+            if (!traceCommand) return;
+            try { void Neutralino.debug?.log?.(`Backend command refresh: ${JSON.stringify({ type, state, mutationMs: Math.round(refreshStarted - commandStarted), refreshMs: Math.round(performance.now() - refreshStarted) })}`).catch(() => {}); } catch { /* Optional diagnostics. */ }
+        };
+        const timer = traceCommand ? setTimeout(() => report('pending'), 5000) : undefined;
+        try { await this.tick(true, false, false, actionTiming); if (performance.now() - refreshStarted >= 1000) report('complete'); }
+        catch (error) { report('failed'); throw error; }
+        finally { if (timer) clearTimeout(timer); }
         return true;
     }
 
@@ -477,6 +538,7 @@ class StandaloneStreamRuntime {
 
     private async tick(waitForPending = false, propagateFailure = false, acceptFirstPublication = false, itemTiming?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming): Promise<void> {
         markItemActionTiming(itemTiming, 'refresh-start');
+        while (this.calculationGate) await this.calculationGate;
         if (waitForPending) {
             while (this.tickPending) {
                 try { await this.tickPending; }
@@ -484,6 +546,7 @@ class StandaloneStreamRuntime {
                 if (acceptFirstPublication && this.firstPublished) return;
             }
         }
+        while (this.calculationGate) await this.calculationGate;
         if (acceptFirstPublication && this.firstPublished) return;
         if (!this.active || !this.publisher || this.tickPending || this.resettingSession) return;
         const publisher = this.publisher;

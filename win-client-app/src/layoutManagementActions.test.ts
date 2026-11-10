@@ -29,6 +29,43 @@ function fixture(readonly = false) {
 }
 
 describe('generic layout management actions', () => {
+    it('dispatches the role switch before busy state while guarding the action', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { api, calls } = fixture();
+        let release!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        api.switchRole = async role => { calls.push(['role', role]); await pending; };
+        const actions = createLayoutManagementActions(api);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const switching = actions.execute({ type: 'layout-role', name: 'hunter', unit: 'activeOverlayRole' });
+        const beforeCompletion = [...calls];
+        await expect(actions.execute({ type: 'layout-role', name: 'trader' })).rejects.toThrow('already in progress');
+        release(); await switching;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeCompletion).toEqual([['role', 'hunter'], ['busy', true]]);
+        expect(calls.slice(-2)).toEqual([['state', { key: 'activeOverlayRole', value: 'hunter' }], ['busy', false]]);
+    });
+    it('opens a client-local skill scanner from a chooser action', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { api, calls } = fixture();
+        api.loadLayout = async id => id === 'entropiaflow.client.skill-scanner' ? { name: 'Skill Scanner', readonly: true } : undefined;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await createLayoutManagementActions(api).execute({ type: 'layout-select', name: 'entropiaflow.client.skill-scanner' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calls).toContainEqual(['select', 'entropiaflow.client.skill-scanner']);
+    });
     it('allows any layout to select, inspect, favorite and switch roles', async () => {
         // ============================================================================
         // ARRANGE

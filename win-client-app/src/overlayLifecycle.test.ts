@@ -1,7 +1,397 @@
 import { describe, expect, it } from 'bun:test';
-import { snapshotRoleOverlays, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { removeClosedOverlayRecords } from './overlayLifecycle';
+import { scheduleIdentificationFallback } from './overlayLifecycle';
+import { launchRestoredOverlaysWithSettings } from './overlayLifecycle';
+import { DirectOverlaySaveReceiver, ActiveOverlayRole, readAcknowledgedOverlayRecords, readOverlayGeometry, snapshotRoleOverlays, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, planRoleWindowReuse, respondToRoleReuse, requestRoleReuse, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 describe('overlay restoration', () => {
+    it('pairs eligible saved overlays with outgoing processes without reusing editor windows', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const outgoing = [{ restorePid: '11', overlayId: 'old', layoutId: 'inventory' }, { restorePid: '12', overlayId: 'editor', layoutId: 'entropiaflow.client.editor' }];
+        const incoming = [{ overlayId: 'new', layoutId: 'hunting' }, { overlayId: 'other', layoutId: 'loot' }];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = planRoleWindowReuse(outgoing, incoming);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.pairs).toEqual([{ outgoing: outgoing[0], incoming: incoming[0] }]);
+        expect(result.close).toEqual([outgoing[1]]);
+        expect(result.open).toEqual([incoming[1]]);
+    });
+    it('acknowledges a valid reload request before navigating and ignores duplicates', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const token = '11111111-1111-4111-8111-111111111111';
+        let stored = token;
+        const events: string[] = [];
+        const api = { read: async () => stored, write: async (_key: string, value: string) => { stored = value; events.push(value); }, navigate: (value: string) => { events.push(`navigate:${value}`); } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await respondToRoleReuse('11', api);
+        await respondToRoleReuse('11', api);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(events).toEqual([`done:${token}`, `navigate:${token}`]);
+    });
+    it('waits for the matching reload acknowledgement and reports an unknown outcome on timeout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const token = '11111111-1111-4111-8111-111111111111';
+        let clock = 0, stored = '', wakes = 0;
+        const api = { write: async (_key: string, value: string) => { stored = value; }, read: async () => stored, remove: async () => { stored = ''; }, now: () => clock, sleep: async (ms: number) => { clock += ms; }, wake: () => { wakes++; } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = requestRoleReuse('11', token, api, 50);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(pending).rejects.toThrow('outcome is unknown');
+        expect(wakes).toBe(1);
+        expect(stored).toBe('');
+    });
+    it('accepts only the matching reload acknowledgement before returning', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const token = '11111111-1111-4111-8111-111111111111';
+        let clock = 0, stored = '', wakes = 0, reads = 0;
+        const api = { write: async (_key: string, value: string) => { stored = value; }, read: async () => ++reads === 1 ? 'done:unrelated' : `done:${token}`, remove: async () => { stored = ''; }, now: () => clock, sleep: async (ms: number) => { clock += ms; }, wake: () => { wakes++; } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await requestRoleReuse('11', token, api, 100);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(reads).toBe(2);
+        expect(wakes).toBe(1);
+        expect(stored).toBe('');
+    });
+    it('does not navigate or acknowledge a reload when writing the acknowledgement fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const token = '11111111-1111-4111-8111-111111111111';
+        let navigated = false;
+        const api = { read: async () => token, write: async () => { throw new Error('storage failed'); }, navigate: () => { navigated = true; } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const operation = respondToRoleReuse('11', api);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(operation).rejects.toThrow('storage failed');
+        expect(navigated).toBe(false);
+    });
+    it('removes a reload request when its write has an uncertain outcome', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const token = '11111111-1111-4111-8111-111111111111';
+        let stored = '';
+        const api = { write: async (_key: string, value: string) => { stored = value; throw new Error('connection lost'); }, read: async () => stored, remove: async () => { stored = ''; }, now: () => 0, sleep: async () => {}, wake: () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = requestRoleReuse('11', token, api);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('outcome is unknown');
+        expect(stored).toBe('');
+    });
+    it('does not pair a process or incoming overlay more than once', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const outgoing = [{ restorePid: '11', overlayId: 'old', layoutId: 'inventory' }, { restorePid: '11', overlayId: 'old-copy', layoutId: 'inventory' }];
+        const incoming = [{ overlayId: 'new', layoutId: 'hunting' }, { overlayId: 'new', layoutId: 'hunting' }];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const plan = planRoleWindowReuse(outgoing, incoming);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(plan.pairs).toHaveLength(0);
+        expect(plan.close).toEqual(outgoing);
+        expect(plan.open).toEqual(incoming);
+    });
+    it('keeps a shared overlay identity with its existing process across roles', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const outgoing = [{ restorePid: '11', overlayId: 'first', layoutId: 'inventory' }, { restorePid: '12', overlayId: 'shared', layoutId: 'loot' }];
+        const incoming = [{ overlayId: 'shared', layoutId: 'loot' }, { overlayId: 'new', layoutId: 'hunting' }];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const plan = planRoleWindowReuse(outgoing, incoming);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(plan.pairs).toEqual([{ outgoing: outgoing[1], incoming: incoming[0] }, { outgoing: outgoing[0], incoming: incoming[1] }]);
+    });
+    it('recognizes only completed identification for the same process and launch', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pending = new PendingOverlayLaunches<{ layoutId: string }>();
+        pending.add('launch', { layoutId: 'hunting' });
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const claim = pending.identify('launch', 42, async () => { await gate; });
+        const before = pending.completed('launch', 42);
+        release(); await claim;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toBe(false);
+        expect(pending.completed('launch', 42)).toBe(true);
+        expect(pending.completed('launch', 43)).toBe(false);
+        expect(pending.completed('unknown', 42)).toBe(false);
+    });
+    it('uses one prefetched settings snapshot for all concurrent restored launches', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let reads = 0, release!: (value: { inspector: boolean }) => void;
+        const settings = new Promise<{ inspector: boolean }>(resolve => { reads++; release = resolve; });
+        const launches: Array<{ id: number; settings: { inspector: boolean } }> = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = launchRestoredOverlaysWithSettings([1, 2, 3], settings, async (id, snapshot) => { launches.push({ id, settings: snapshot }); });
+        expect(launches).toEqual([]);
+        const snapshot = { inspector: true };
+        release(snapshot);
+        await result;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(reads).toBe(1);
+        expect(launches.map(item => item.id)).toEqual([1, 2, 3]);
+        expect(launches.every(item => item.settings === snapshot)).toBe(true);
+    });
+    it('cancels a delayed storage identification when direct initialization arrives', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let callback: (() => void) | undefined;
+        let sent = 0;
+        const schedule = (fn: () => void) => { callback = fn; return 1; };
+        const cancel = () => { callback = undefined; };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const stop = scheduleIdentificationFallback(true, () => { sent++; }, schedule, cancel);
+        stop();
+        callback?.();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent).toBe(0);
+    });
+    it('sends delayed identification on timeout and immediately without a launch token', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let callback: (() => void) | undefined;
+        let sent = 0;
+        const schedule = (fn: () => void) => { callback = fn; return 1; };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        scheduleIdentificationFallback(true, () => { sent++; }, schedule, () => {});
+        expect(sent).toBe(0);
+        callback?.();
+        scheduleIdentificationFallback(false, () => { sent++; }, schedule, () => {});
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent).toBe(2);
+    });
+    it('shares one initialization across concurrent direct and stored identification', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pending = new PendingOverlayLaunches<{ layoutId: string }>();
+        pending.add('launch', { layoutId: 'hunting' });
+        let release!: () => void, count = 0;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const initialize = async (value: { layoutId: string }) => { count++; expect(value.layoutId).toBe('hunting'); await gate; };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = pending.identify('launch', 42, initialize);
+        const duplicate = pending.identify('launch', 42, initialize);
+        const conflict = await pending.identify('launch', 43, initialize);
+        release();
+        const results = await Promise.all([first, duplicate]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results).toEqual([true, true]);
+        expect(conflict).toBe(false);
+        expect(count).toBe(1);
+        expect(await pending.identify('launch', 42, initialize)).toBe(true);
+        expect(count).toBe(1);
+    });
+    it('retries initialization after the first attempt fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pending = new PendingOverlayLaunches<string>(); pending.add('launch', 'saved');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await expect(pending.identify('launch', 42, async () => { throw new Error('write failed'); })).rejects.toThrow('write failed');
+        let received = '';
+        const retried = await pending.identify('launch', 42, async value => { received = value; });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(retried).toBe(true);
+        expect(received).toBe('saved');
+    });
+    it('removes closed records concurrently and waits for all removals on failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const started: string[] = [], completed: string[] = [];
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const removal = removeClosedOverlayRecords(['1', '2'], async pid => {
+            started.push(pid);
+            if (pid === '1') throw new Error('remove failed');
+            await gate; completed.push(pid);
+        });
+        let settled = false;
+        void removal.catch(() => { settled = true; });
+        await Promise.resolve(); await Promise.resolve();
+        const beforeRelease = { started: [...started], settled };
+        release();
+        await expect(removal).rejects.toThrow('remove failed');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRelease).toEqual({ started: ['1', '2'], settled: false });
+        expect(completed).toEqual(['2']);
+    });
+    it('reuses the committed active role and retains it if a write fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let reads = 0, writes = 0;
+        const role = new ActiveOverlayRole(async () => { reads++; return 'hunter'; }, async value => { writes++; if (value === 'trader') throw new Error('write failed'); });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = await role.get();
+        await role.set('collector');
+        await expect(role.set('trader')).rejects.toThrow('write failed');
+        const current = await role.get();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect({ initial, current, reads, writes }).toEqual({ initial: 'hunter', current: 'collector', reads: 1, writes: 2 });
+    });
+    it('retries an active-role read after storage fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let reads = 0;
+        const role = new ActiveOverlayRole(async () => { if (++reads === 1) throw new Error('read failed'); return 'hunter'; }, async () => {});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await expect(role.get()).rejects.toThrow('read failed');
+        const value = await role.get();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(value).toBe('hunter');
+        expect(reads).toBe(2);
+    });
+    it('does not let a delayed startup read overwrite a newer committed role', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: (value: string) => void;
+        const pending = new Promise<string>(resolve => { release = resolve; });
+        const role = new ActiveOverlayRole(() => pending, async () => {});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const startup = role.get();
+        await role.set('hunter');
+        release('all');
+        const loaded = await startup;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded).toBe('hunter');
+        expect(await role.get()).toBe('hunter');
+    });
+    it('saves outgoing overlays while the role groups are loading', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: (value: Record<string, string[]>) => void;
+        const groups = new Promise<Record<string, string[]>>(resolve => { release = resolve; });
+        let snapshotStarted = false; const opened: string[][] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const switching = switchRoleOverlays('all', 'hunter', groups, {
+            snapshot: async () => { snapshotStarted = true; return ['outgoing']; },
+            persist: async () => {}, close: async () => {}, activate: async () => {}, open: async rows => { opened.push(rows); },
+        });
+        await Promise.resolve();
+        const startedBeforeGroupsLoaded = snapshotStarted;
+        release({ hunter: ['incoming'] }); await switching;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(startedBeforeGroupsLoaded).toBe(true);
+        expect(opened).toEqual([['incoming']]);
+    });
+    it('reports each role switch stage without affecting switch behavior', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const stages: string[] = [];
+        const groups = { hunter: ['incoming'] } as Record<string, string[]>;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await switchRoleOverlays('all', 'hunter', groups, {
+            snapshot: async () => ['outgoing'], persist: async () => {}, close: async () => {},
+            activate: async () => {}, open: async () => {},
+            stage: value => { stages.push(value); },
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stages).toEqual(['snapshot-start', 'snapshot-complete', 'persist-start', 'persist-complete', 'close-start', 'close-complete', 'activate-start', 'activate-complete', 'open-start', 'open-complete']);
+        expect(groups.all).toEqual(['outgoing']);
+    });
     it('keeps the previous committed snapshot when geometry publication fails', async () => {
         // ============================================================================
         // ARRANGE
@@ -161,6 +551,86 @@ describe('overlay restoration', () => {
         // ============================================================================
         expect(position).toEqual({ x: 120, y: 250 });
     });
+    it('starts both native geometry reads without waiting for either one', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const started: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const read = readOverlayGeometry({
+            getPosition: async () => { started.push('position'); await gate; return { x: 12, y: 34 }; },
+            getSize: async () => { started.push('size'); return { width: 200, height: 100 }; },
+        });
+        const beforeRelease = [...started];
+        release();
+        const geometry = await read;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRelease).toEqual(['position', 'size']);
+        expect(geometry).toEqual({ position: { x: 12, y: 34 }, size: { width: 200, height: 100 } });
+    });
+    it('acknowledges duplicate direct save requests only after one successful save', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, saves = 0, acknowledgements = 0;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const receiver = new DirectOverlaySaveReceiver();
+        const token = '11111111-1111-4111-8111-111111111111';
+        const save = async () => { saves++; await gate; };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = receiver.respond(token, save, () => { acknowledgements++; });
+        const second = receiver.respond(token, save, () => { acknowledgements++; });
+        await Promise.resolve();
+        const before = acknowledgements;
+        release(); await Promise.all([first, second]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toBe(0);
+        expect(saves).toBe(1);
+        expect(acknowledgements).toBe(2);
+    });
+    it('does not acknowledge a failed direct save and permits a retry', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const receiver = new DirectOverlaySaveReceiver();
+        const token = '11111111-1111-4111-8111-111111111111';
+        let acknowledgements = 0;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await expect(receiver.respond(token, async () => { throw new Error('save failed'); }, () => { acknowledgements++; })).rejects.toThrow('save failed');
+        await receiver.respond(token, async () => {}, () => { acknowledgements++; });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(acknowledgements).toBe(1);
+    });
+    it('falls back to storage only for windows not acknowledged by direct saves', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const writes: string[] = [];
+        const storage = { read: async () => 'done:token', write: async (key: string) => { writes.push(key); }, remove: async () => {}, now: () => 0, sleep: async () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const remaining = await requestOverlaySaves(['11', '22'], 'token', storage, 100, () => {}, () => {}, undefined, async () => ['22']);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(remaining).toEqual([]);
+        expect(writes).toEqual(['overlay-save-22']);
+    });
     it('waits for each open window to save its latest position before taking a snapshot', async () => {
         // ============================================================================
         // ARRANGE
@@ -181,6 +651,34 @@ describe('overlay restoration', () => {
         // ============================================================================
         expect(timedOut).toEqual([]);
         expect(saved.sort()).toEqual(['11', '22']);
+        expect(storage.size).toBe(0);
+    });
+    it('wakes overlays after every save request is stored and tolerates a failed wake', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new Map<string, string>();
+        const observed: string[][] = [];
+        let now = 0;
+        const api = {
+            read: async (key: string) => storage.get(key),
+            write: async (key: string, value: string) => { storage.set(key, value); },
+            remove: async (key: string) => { storage.delete(key); },
+            now: () => now,
+            sleep: async () => { now += 10; storage.set('overlay-save-11', 'done:session'); storage.set('overlay-save-22', 'done:session'); },
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const timedOut = await requestOverlaySaves(['11', '22'], 'session', api, 100, () => {
+            observed.push([...storage.keys()].sort());
+            throw new Error('direct channel unavailable');
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(observed).toEqual([['overlay-save-11', 'overlay-save-22']]);
+        expect(timedOut).toEqual([]);
         expect(storage.size).toBe(0);
     });
     it('excludes stale records while saving each live outgoing overlay', async () => {
@@ -204,6 +702,102 @@ describe('overlay restoration', () => {
         expect(requested).toEqual(['2', '3', '4']);
         expect(discarded).toEqual(['3']);
         expect(result).toEqual([{ restorePid: '2', x: 20 }, { restorePid: '4', x: 4 }]);
+    });
+    it('omits a window closed while acknowledged records are being read', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const seen: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const records = await readAcknowledgedOverlayRecords(['2', '3'], {
+            read: async pid => { seen.push(`record:${pid}`); return { restorePid: pid }; },
+            closed: async pid => { seen.push(`closed:${pid}`); return pid === '3'; },
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(records).toEqual([{ restorePid: '2' }]);
+        expect(seen.sort()).toEqual(['closed:2', 'closed:3', 'record:2', 'record:3']);
+    });
+    it('reads saved windows while request cleanup is still in progress', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, readStarted!: () => void;
+        const cleanupGate = new Promise<void>(resolve => { release = resolve; });
+        const reading = new Promise<void>(resolve => { readStarted = resolve; });
+        let cleanupFinished = false, readBeforeCleanup = false;
+        const storage = {
+            read: async () => 'done:token', write: async () => {},
+            remove: async () => { await cleanupGate; cleanupFinished = true; },
+            now: () => 0, sleep: async () => {},
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const snapshot = snapshotRoleOverlays('1', {
+            read: async pids => {
+                if (pids) { readBeforeCleanup = !cleanupFinished; readStarted(); }
+                return [{ restorePid: '2' }];
+            },
+            save: (pids, afterWait) => requestOverlaySaves(pids, 'token', storage, 100, () => {}, () => {}, afterWait),
+            isAlive: async () => true, discard: async () => {},
+        });
+        await reading;
+        const beforeRelease = cleanupFinished;
+        release();
+        const result = await snapshot;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(readBeforeCleanup).toBe(true);
+        expect(beforeRelease).toBe(false);
+        expect(cleanupFinished).toBe(true);
+        expect(result).toEqual([{ restorePid: '2' }]);
+    });
+    it('waits for request cleanup before reporting a snapshot failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, cleanupStarted!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { cleanupStarted = resolve; });
+        let settled = false;
+        const storage = { read: async () => 'done:token', write: async () => {}, remove: async () => { cleanupStarted(); await gate; }, now: () => 0, sleep: async () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const operation = requestOverlaySaves(['2'], 'token', storage, 100, () => {}, () => {}, async () => { throw new Error('record read failed'); });
+        void operation.catch(() => { settled = true; });
+        await started; await Promise.resolve();
+        const beforeRelease = settled;
+        release();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(operation).rejects.toThrow('record read failed');
+        expect(beforeRelease).toBe(false);
+    });
+    it('rereads only acknowledged outgoing windows after saving', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const reads: Array<string[] | undefined> = [];
+        const records = [{ restorePid: '1', x: 1 }, { restorePid: '2', x: 2 }, { restorePid: '3', x: 3 }];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await snapshotRoleOverlays('1', {
+            read: async pids => { reads.push(pids); return pids ? [{ restorePid: '2', x: 20 }] : records; },
+            save: async () => ['3'], isAlive: async () => false, discard: async () => {},
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(reads).toEqual([undefined, ['2']]);
+        expect(result).toEqual([{ restorePid: '2', x: 20 }]);
     });
     it('does not proceed when a live outgoing overlay fails to save', async () => {
         // ============================================================================

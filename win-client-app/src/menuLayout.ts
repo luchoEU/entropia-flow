@@ -1,5 +1,18 @@
 import { MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE } from '../../chrome-extension/src/stream/chooserTemplate';
+import huntingLayout from '../../chrome-extension/src/view/application/helpers/layout/hunt.entropiaflow.layout.json';
+import globalsLayout from '../../chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json';
+import skillsLayout from '../../chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json';
+import lootLayout from '../../chrome-extension/src/view/application/helpers/layout/loot.entropiaflow.layout.json';
+import hunterItemsLayout from '../../chrome-extension/src/view/application/helpers/layout/hunter-items.entropiaflow.layout.json';
 export { MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE };
+const roleIndependentBuiltins = [huntingLayout, globalsLayout, skillsLayout, lootLayout, hunterItemsLayout];
+/** Customized and unknown layouts retain role state synchronization. */
+export function isRoleIndependentBuiltin(layout: { formulaJavaScript?: string; htmlTemplate?: string; cssTemplate?: string; state?: Record<string, unknown> }, instance?: Record<string, unknown>): boolean {
+    if (!instance || Object.prototype.hasOwnProperty.call(instance, 'activeOverlayRole')) return false;
+    if (layout.state && Object.prototype.hasOwnProperty.call(layout.state, 'activeOverlayRole')) return false;
+    if ([layout.formulaJavaScript, layout.htmlTemplate, layout.cssTemplate].some(value => typeof value === 'string' && value.includes('activeOverlayRole'))) return false;
+    return roleIndependentBuiltins.some(builtin => layout.formulaJavaScript === builtin.formulaJavaScript && layout.htmlTemplate === builtin.htmlTemplate && layout.cssTemplate === builtin.cssTemplate);
+}
 /// Menu Layout — extracted from render.ts so menuTest.ts can share templates + logic
 
 const PREFIX_LAYOUT_ID = 'entropiaflow.client.';
@@ -8,6 +21,19 @@ export const SKILL_SCANNER_LAYOUT_ID = PREFIX_LAYOUT_ID + 'skill-scanner';
 const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds'].map(id => `entropiaflow.${id}`)]);
 
 export const UNAVAILABLE_LAYOUT_ID = PREFIX_LAYOUT_ID + 'unavailable';
+export const WAITING_LAYOUT_ID = PREFIX_LAYOUT_ID + 'waiting';
+/** The loading view is transient and must not replace the window's real target. */
+export class LayoutTargetTracker {
+    private requested?: string;
+    constructor(private held = false) {}
+    reset(): void { this.requested = undefined; }
+    release(): void { this.held = false; }
+    hasAnnounced(layoutId: string): boolean { return this.requested === layoutId; }
+    shouldAnnounce(layoutId: string): boolean {
+        if (this.held || layoutId === WAITING_LAYOUT_ID || layoutId === this.requested) return false;
+        this.requested = layoutId; return true;
+    }
+}
 export const MENU_LAYOUT_ID = UNAVAILABLE_LAYOUT_ID;
 export const DESIGN_LAYOUT_ID = 'entropiaflow.design-systems';
 

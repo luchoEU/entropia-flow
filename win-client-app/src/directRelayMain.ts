@@ -45,9 +45,12 @@ export class DirectRelayMain {
     private retry?: ReturnType<typeof setTimeout>;
     private connecting = false;
     private readonly subscribers = new Set<string>();
-    private readonly pendingSubscriptions = new Map<string, string>();
+    private readonly pendingSubscriptions = new Map<string, { subscriptionId: string; started: number }>();
+    private subscriptionReports = 0;
     private readonly commands = new Map<string, Promise<{ id: string; ok: boolean; error?: string; unknown?: boolean }>>();
     private readonly inflight = new Set<Promise<unknown>>();
+    private readonly saveRequests = new Map<string, { pending: Set<string>; finish(): void }>();
+    private readonly savePids = new Map<string, string>();
     private readonly epoch = crypto.randomUUID();
 
     constructor(
@@ -55,16 +58,37 @@ export class DirectRelayMain {
         private readonly open: (url: string) => DirectSocket,
         private readonly snapshot: () => { sequence: number; snapshot: unknown },
         private readonly execute: (type: string, payload: unknown, destination: string, id: string) => Promise<void>,
-        private readonly prepare: () => Promise<void> = async () => {},
+        private readonly prepare: (mark?: (stage: string) => void) => Promise<void> = async () => {},
         private readonly reportFailure: (type: string, payload: unknown, error: unknown) => Promise<string | undefined> = async () => undefined,
+        private readonly identifyLaunch: (pid: number, launchId: string) => Promise<void> = async () => {},
     ) {}
 
     start(): void { if (!this.stopped) return; this.stopped = false; ++this.generation; void this.connect(); }
     get epochId(): string { return this.epoch; }
     get ready(): boolean { return this.authenticated && this.socket?.readyState === 1; }
     announceAvailable(): void { this.send('*overlays', 'main-available', {}); }
+    wakeOverlayStorage(): void { this.send('*overlays', 'overlay-storage-wake', {}); }
+    requestDirectOverlaySaves(pids: string[], token: string, timeoutMs = 200): Promise<string[]> | undefined {
+        if (!this.ready || !/^[a-f0-9-]{36}$/i.test(token) || this.saveRequests.has(token)) return undefined;
+        if (pids.some(pid => !/^[1-9]\d*$/.test(pid))) return undefined;
+        const pending = new Set(pids);
+        if (!pending.size) return Promise.resolve([]);
+        return new Promise(resolve => {
+            let timer: ReturnType<typeof setTimeout>;
+            const finish = () => {
+                const current = this.saveRequests.get(token);
+                if (!current || current.pending !== pending) return;
+                this.saveRequests.delete(token); clearTimeout(timer); resolve([...pending]);
+            };
+            this.saveRequests.set(token, { pending, finish });
+            timer = setTimeout(finish, timeoutMs);
+            this.send('*overlays', 'overlay-save-request', { token, pids: [...pending] });
+        });
+    }
+    private cancelSaveRequests(): void { for (const request of this.saveRequests.values()) request.finish(); }
+
     suspend(): void { this.subscribers.clear(); this.pendingSubscriptions.clear(); this.send('*overlays', 'direct-unavailable', {}); }
-    stop(): void { this.stopped = true; ++this.generation; this.authenticated = false; if (this.retry) clearTimeout(this.retry); this.retry = undefined; this.socket?.close(); this.socket = undefined; this.subscribers.clear(); this.pendingSubscriptions.clear(); }
+    stop(): void { this.cancelSaveRequests(); this.savePids.clear(); this.stopped = true; ++this.generation; this.authenticated = false; if (this.retry) clearTimeout(this.retry); this.retry = undefined; this.socket?.close(); this.socket = undefined; this.subscribers.clear(); this.pendingSubscriptions.clear(); }
     private schedule(): void { if (!this.stopped && !this.retry) this.retry = setTimeout(() => { this.retry = undefined; void this.connect(); }, 1000); }
     private async connect(): Promise<void> {
         if (this.stopped || this.connecting || this.socket) return;
@@ -77,7 +101,7 @@ export class DirectRelayMain {
             this.socket = socket;
             socket.onopen = () => { if (this.socket === socket) { try { socket.send(JSON.stringify({ type: 'auth', token, clientId: 'main' })); } catch { socket.close(); } } };
             socket.onmessage = event => { if (this.socket === socket) void this.receive(event.data); };
-            socket.onclose = () => { if (this.socket === socket) { this.socket = undefined; this.authenticated = false; this.subscribers.clear(); this.pendingSubscriptions.clear(); this.schedule(); } };
+            socket.onclose = () => { if (this.socket === socket) { this.socket = undefined; this.authenticated = false; this.subscribers.clear(); this.pendingSubscriptions.clear(); this.savePids.clear(); this.cancelSaveRequests(); this.schedule(); } };
             socket.onerror = () => { if (this.socket === socket) socket.close(); };
         } catch { this.schedule(); }
         finally { this.connecting = false; if (!this.stopped && generation !== this.generation && !this.socket) this.schedule(); }
@@ -85,6 +109,10 @@ export class DirectRelayMain {
     private send(to: string, type: string, data: unknown): void {
         if (!this.authenticated || this.socket?.readyState !== 1) return;
         try { this.socket.send(JSON.stringify({ type, to, data })); } catch { this.socket.close(); }
+    }
+    private subscriptionTiming(subscriptionId: string, started: number, stage: string): void {
+        if (this.subscriptionReports++ >= 4096) return;
+        try { void Neutralino.debug?.log?.(`Main subscription timing: ${JSON.stringify({ subscriptionId, stage, elapsedMs: Math.round(performance.now() - started) })}`).catch(() => {}); } catch { /* Diagnostics are optional. */ }
     }
     stamp(sequence: number, snapshot: any): Snapshot {
         return { epoch: this.epoch, sequence, snapshot: { ...snapshot, __directEpoch: this.epoch, __directSequence: sequence } };
@@ -116,9 +144,11 @@ export class DirectRelayMain {
                 catch { this.socket.close(); break; }
             }
         }
-        if (this.usable(snapshot)) for (const [id, subscriptionId] of this.pendingSubscriptions) {
+        if (this.usable(snapshot)) for (const [id, { subscriptionId, started }] of this.pendingSubscriptions) {
             this.pendingSubscriptions.delete(id); this.subscribers.add(id);
+            this.subscriptionTiming(subscriptionId, started, 'snapshot-available');
             this.send(id, 'stream-snapshot', { ...data, subscriptionId });
+            this.subscriptionTiming(subscriptionId, started, 'snapshot-sent');
         }
         return data;
     }
@@ -132,21 +162,43 @@ export class DirectRelayMain {
         if (message.type === 'authenticated' && (message as any).clientId === 'main') { this.authenticated = true; return; }
         const from = message.from;
         if (!this.authenticated || typeof from !== 'string' || !/^overlay-[a-f0-9-]{36}$/i.test(from)) return;
-        if (message.type === 'overlay-disconnected') { this.subscribers.delete(from); this.pendingSubscriptions.delete(from); return; }
+        if (message.type === 'overlay-disconnected') { this.subscribers.delete(from); this.pendingSubscriptions.delete(from); this.savePids.delete(from); return; }
+        if (message.type === 'overlay-save-pid') {
+            const { pid, launchId } = message.data ?? {};
+            if (typeof pid === 'string' && /^[1-9]\d*$/.test(pid) && Number.isSafeInteger(Number(pid))) {
+                this.savePids.set(from, pid);
+                if (typeof launchId === 'string' && /^[a-f0-9-]{36}$/i.test(launchId)) void this.identifyLaunch(Number(pid), launchId).catch(() => {});
+            }
+            return;
+        }
+        if (message.type === 'overlay-save-ack') {
+            const { token, pid } = message.data ?? {};
+            if (typeof token !== 'string' || typeof pid !== 'string' || this.savePids.get(from) !== pid) return;
+            const request = this.saveRequests.get(token);
+            if (!request || !request.pending.delete(pid)) return;
+            if (!request.pending.size) request.finish();
+            return;
+        }
         if (message.type === 'stream-subscribe') {
             const subscriptionId = message.data?.subscriptionId;
             if (typeof subscriptionId !== 'string' || !/^[a-f0-9-]{36}$/i.test(subscriptionId)) return;
             const socket = this.socket;
-            try { await this.prepare(); await Promise.all([...this.inflight]); }
+            const started = performance.now();
+            let phase = 'prepare';
+            this.subscriptionTiming(subscriptionId, started, 'received');
+            const timer = setTimeout(() => this.subscriptionTiming(subscriptionId, started, `pending-${phase}`), 5000);
+            try { await this.prepare(stage => { phase = stage; this.subscriptionTiming(subscriptionId, started, stage); }); this.subscriptionTiming(subscriptionId, started, 'prepare-complete'); phase = 'inflight'; await Promise.all([...this.inflight]); this.subscriptionTiming(subscriptionId, started, 'inflight-complete'); }
             catch (error) {
+                this.subscriptionTiming(subscriptionId, started, 'failed');
                 if (this.socket === socket && error instanceof DirectUnavailable) this.send(from, 'direct-unavailable', {});
                 else if (this.socket === socket) socket?.close();
                 return;
-            }
+            } finally { clearTimeout(timer); }
             if (!this.authenticated || this.socket !== socket) return;
             const current = this.current();
-            if (!this.usable(current.snapshot)) { this.pendingSubscriptions.set(from, subscriptionId); return; }
-            this.subscribers.add(from); this.send(from, 'stream-snapshot', { ...current, subscriptionId }); return;
+            if (!this.usable(current.snapshot)) { this.subscriptionTiming(subscriptionId, started, 'snapshot-pending'); this.pendingSubscriptions.set(from, { subscriptionId, started }); return; }
+            this.subscriptionTiming(subscriptionId, started, 'snapshot-available');
+            this.subscribers.add(from); this.send(from, 'stream-snapshot', { ...current, subscriptionId }); this.subscriptionTiming(subscriptionId, started, 'snapshot-sent'); return;
         }
         if (message.type !== 'overlay-command') return;
         const { id, type, payload, to } = message.data ?? {};

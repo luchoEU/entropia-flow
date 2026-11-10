@@ -11,7 +11,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { switchOverlayRole, identifyWindow, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
+import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -25,17 +25,20 @@ import { StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic } f
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
 import { dispatchMacMenuCommand, macSession, selectWindowMessages, validMenuSession, validOverviewRequest } from './macMenu';
-import { recordLayoutTiming, recordStreamOperation, flushStreamOperations, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
+import { OpeningOperationBatch, recordLayoutTiming, recordStreamOperation, flushStreamOperations, startLayoutTiming, stopLayoutTiming } from './layoutTiming';
 import { platform } from './clientPlatform';
 import { editorOpenResultKey, layoutWindowData } from './editorOpen';
 import { StreamStartup } from './streamAvailability';
 import { saveRefinedFailure, DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
 import { readDirectRelayCredentials } from './directOverlayChannel';
 import { StatePublicationGate } from './statePublicationGate';
-import { RoleSwitchDispatcher, WindowDispatchQueue } from './directOverlayCommands';
+import { DuplicateStoredMessages, EventLoopDelay, RoleSwitchDispatcher, WindowDispatchQueue, WindowMessagePoll, drainStoredWindowMessages } from './directOverlayCommands';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
+(globalThis as any).__flowQueueDiagnostic = (record: import('../../chrome-extension/src/stream/queueDiagnostics').QueueRecord) => {
+    try { void Neutralino.debug.log(`Backend queue timing: ${JSON.stringify(record)}`).catch(() => {}); } catch { /* Diagnostics cannot interrupt the client. */ }
+};
 
 // A global variable to hold our WebSocket connection
 let ws: WebSocket;
@@ -59,9 +62,17 @@ function rejectPendingDirectStates(): void {
     pendingDirectState.rejectAll();
 }
 const standaloneOverlayCommands = new OverlayCommandQueue();
-const openingTraces = new Map<string, { traceId: string; layoutId: string; started: number; published: boolean; tickCount: number; tickActive: boolean; operations: number; registrationObserved: boolean }>();
+const openingTraces = new Map<string, { traceId: string; layoutId: string; started: number; published: boolean; tickCount: number; tickActive: boolean; operations: OpeningOperationBatch; registrationObserved: boolean }>();
 function openingTraceLog(traceId: string, event: string, elapsedMs: number): void {
     void Neutralino.debug.log(`Layout opening backend: ${JSON.stringify({ traceId, event, elapsedMs: Math.round(elapsedMs) })}`).catch(() => {});
+}
+function targetDispatchTrace(type: unknown, payload: any, transport: 'direct' | 'storage'): () => void {
+    const traceId = type === 'layout-changed' && typeof payload?.openingTraceId === 'string' && /^[0-9a-f-]{36}$/i.test(payload.openingTraceId) ? payload.openingTraceId : undefined;
+    if (!traceId) return () => {};
+    const started = performance.now();
+    const report = (state: 'pending' | 'started') => { void Neutralino.debug.log(`Layout target dispatch: ${JSON.stringify({ traceId, transport, state, waitMs: Math.round(performance.now() - started) })}`).catch(() => {}); };
+    const timer = setTimeout(() => report('pending'), 5000);
+    return () => { clearTimeout(timer); report('started'); };
 }
 
 async function requestOverlayBackend(action: 'initialize-overlay' | 'remember-overlay', payload: { overlayId: string; layoutId: string; sourceOverlayId?: string; snapshotId?: string }): Promise<void> {
@@ -135,11 +146,13 @@ const directRelay = new DirectRelayMain(async () => {
     () => ({ sequence: _streamVer, snapshot: _streamData }),
     async (type, payload, destination, id) => {
       const started = performance.now();
+      const dispatchStarted = targetDispatchTrace(type, payload, 'direct');
       let phase = 'queued';
       const report = (state: string) => { void Neutralino.debug.log(`Direct command wait: ${JSON.stringify({ id, type, state, elapsedMs: Math.round(performance.now() - started) })}`).catch(() => {}); };
       const timer = setTimeout(() => report(phase), 5000);
       let deferred: Promise<void> | undefined;
       try { await runWindowDispatch(async () => {
+        dispatchStarted();
         phase = 'executing';
         if (destination === clientId) {
             await processWindowMessage({ type, payload, to: destination }, 'direct');
@@ -162,17 +175,21 @@ const directRelay = new DirectRelayMain(async () => {
         }
       }); if (deferred) await deferred; } finally { clearTimeout(timer); if (performance.now() - started >= 5000) report('finished'); }
     },
-    async () => {
+    async mark => {
         if (operatingMode === 'extension' && !extensionDirectCapable) throw new DirectUnavailable();
+        mark?.('poll-start');
         await pollWindowMessages();
+        mark?.('poll-complete');
+        mark?.('overlay-drain-start');
         await standaloneOverlayCommands.drain();
+        mark?.('overlay-drain-complete');
         if (operatingMode === 'extension' && !extensionDirectCapable) throw new DirectUnavailable();
     }, async (type, payload, error) => {
         const id = (payload as any)?.layoutId;
         const layout = (_streamData as any).layouts?.[id];
         if (type === 'change-state' && (id === 'entropiaflow.refined' || layout?.htmlTemplate?.includes('data-refined-calculator'))) return saveRefinedFailure('value', error);
         return undefined;
-    });
+    }, (pid, launchId) => identifyWindow(pid, launchId, true));
 let streamArguments: [string?, unknown?, unknown?] = [];
 let accountInitialized = false;
 const streamStartup = new StreamStartup((stage, failed) => {
@@ -223,9 +240,10 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             const snapshotStarted = performance.now();
             _streamData = applyDelta(_streamData, delta);
             for (const [overlayId, trace] of openingTraces) {
-                if (performance.now() - trace.started > 120000) { openingTraces.delete(overlayId); continue; }
+                if (performance.now() - trace.started > 120000) { trace.operations.close(); openingTraces.delete(overlayId); continue; }
                 if (!trace.published && (_streamData as any).layoutData?.[`overlay:${overlayId}`]?.__definitionId === trace.layoutId) {
                     trace.published = true;
+                    trace.operations.close();
                     openingTraceLog(trace.traceId, 'matching-snapshot-publication', performance.now() - trace.started);
                 }
             }
@@ -261,9 +279,8 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             recordStreamOperation(stage, event, index);
             if (!['builder', 'temporal', 'common', 'module', 'layout', 'publish'].includes(stage) || !['start', 'complete'].includes(event) || !Number.isSafeInteger(index) || index < 0 || index > 10000) return;
             for (const trace of openingTraces.values()) {
-                if (trace.published || trace.operations >= 64 || performance.now() - trace.started > 120000) continue;
-                trace.operations++;
-                openingTraceLog(trace.traceId, `shared-${stage}-${event}-${index}`, performance.now() - trace.started);
+                if (trace.published || performance.now() - trace.started > 120000) continue;
+                trace.operations.add(stage, event, index, performance.now() - trace.started);
             }
         },
         async (layoutId, layout, question, signal) => {
@@ -281,7 +298,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         },
         (event, calculated) => {
             for (const [overlayId, trace] of openingTraces) {
-                if (performance.now() - trace.started > 120000) { openingTraces.delete(overlayId); continue; }
+                if (performance.now() - trace.started > 120000) { trace.operations.close(); openingTraces.delete(overlayId); continue; }
                 if (event === 'started' && !trace.published && trace.tickCount < 4) { trace.tickCount++; trace.tickActive = true; }
                 else if (event === 'started' || !trace.tickActive) continue;
                 openingTraceLog(trace.traceId, event === 'started' ? 'shared-tick-started' : calculated ? 'shared-tick-finished-calculated' : 'shared-tick-finished-no-calculation', performance.now() - trace.started);
@@ -611,11 +628,13 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         const resultKey = `or-r-${requestId.replace(/-/g, '')}`;
                         roleSwitchDispatcher.schedule(async () => {
+                        const releaseCalculations = operatingMode === 'standalone' ? standaloneStream?.deferCalculations() : undefined;
                         try {
                             if (typeof role !== 'string') throw new Error('Invalid role request.');
                             await switchOverlayRole(role, pid);
                             await Neutralino.storage.setData(resultKey, JSON.stringify({ ok: true }));
                         } catch (error) { await Neutralino.storage.setData(resultKey, JSON.stringify({ error: error instanceof Error ? error.message : 'Role switch failed.' })); }
+                        finally { releaseCalculations?.(); }
                         });
                         break;
                     }
@@ -913,7 +932,7 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         openGameWindow();
                         break;
                     case 'identify':
-                        identifyWindow(message.payload.pid, typeof message.payload.launchId === 'string' ? message.payload.launchId : undefined);
+                        void identifyWindow(message.payload.pid, typeof message.payload.launchId === 'string' ? message.payload.launchId : undefined).catch(error => console.error('Could not initialize overlay', error));
                         waitingForIdentify = false;
                         break;
                     case 'overlay-focused':
@@ -921,9 +940,12 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         break;
                     case 'layout-changed':
                         if (typeof message.payload?.openingTraceId === 'string' && /^[0-9a-f-]{36}$/i.test(message.payload.openingTraceId) && typeof message.payload.overlayId === 'string' && typeof message.payload.layoutId === 'string' && openingTraces.get(message.payload.overlayId)?.traceId !== message.payload.openingTraceId) {
-                            if (openingTraces.size >= 256) openingTraces.delete(openingTraces.keys().next().value!);
-                            openingTraces.set(message.payload.overlayId, { traceId: message.payload.openingTraceId, layoutId: message.payload.layoutId, started: performance.now(), published: false, tickCount: 0, tickActive: false, operations: 0, registrationObserved: false });
-                            openingTraceLog(message.payload.openingTraceId, 'target-received', 0);
+                            if (openingTraces.size >= 256) { const oldest = openingTraces.keys().next().value!; openingTraces.get(oldest)?.operations.close(); openingTraces.delete(oldest); }
+                            openingTraces.get(message.payload.overlayId)?.operations.close();
+                            const traceId = message.payload.openingTraceId;
+                            const operations = new OpeningOperationBatch(items => { try { void Neutralino.debug.log(`Layout opening operations: ${JSON.stringify({ traceId, operations: items })}`).catch(() => {}); } catch { /* Optional diagnostics. */ } });
+                            openingTraces.set(message.payload.overlayId, { traceId, layoutId: message.payload.layoutId, started: performance.now(), published: false, tickCount: 0, tickActive: false, operations, registrationObserved: false });
+                            openingTraceLog(message.payload.openingTraceId, 'target-dispatched', 0);
                         }
                         layoutChanged(message.payload.pid, message.payload.layoutId, message.payload.overlayId);
                         break;
@@ -1008,28 +1030,50 @@ const voiceRequestOrder = new VoiceRequestOrder();
 const _windowDispatch = new WindowDispatchQueue();
 const roleSwitchDispatcher = new RoleSwitchDispatcher();
 function runWindowDispatch<T>(operation: () => Promise<T>): Promise<T> { return _windowDispatch.run(operation); }
-let _pollingMessages: Promise<void> | undefined;
-let _pollMessagesAgain = false;
-function pollWindowMessages(): Promise<void> {
-    if (_pollingMessages) { _pollMessagesAgain = true; return _pollingMessages; }
-    const pending = (async () => {
-      do {
-        _pollMessagesAgain = false;
-        const msgKeys = await Neutralino.storage.getKeys();
-        const messageKeys = selectWindowMessages(msgKeys, NL_OS === 'Darwin');
-        for (const key of messageKeys) {
-            const messageJson = await Neutralino.storage.getData(key);
-            await Neutralino.storage.setData(key, null!);
+let pollDiagnosticReports = 0;
+const duplicateWindowMessages = new DuplicateStoredMessages();
+const windowMessagePoll = new WindowMessagePoll(async () => {
+        const started = performance.now(), id = crypto.randomUUID();
+        const eventLoopDelay = new EventLoopDelay(50, started);
+        const eventLoopTimer = setInterval(() => eventLoopDelay.observe(performance.now()), 50);
+        const totals: Record<string, number> = {}, counts: Record<string, number> = {};
+        let phase = 'list';
+        const report = (state: string) => {
+            if (pollDiagnosticReports++ >= 2048) return;
+            eventLoopDelay.observe(performance.now());
+            try { void Neutralino.debug.log(`Window poll timing: ${JSON.stringify({ id, state, phase, elapsedMs: Math.round(performance.now() - started), eventLoopDelayMs: eventLoopDelay.maximumMs, totals, counts })}`).catch(() => {}); } catch { /* Diagnostics are optional. */ }
+        };
+        const step = async <T>(name: string, action: () => Promise<T>): Promise<T> => {
+            phase = name; const at = performance.now();
+            try { return await action(); } finally { totals[name] = (totals[name] ?? 0) + Math.round(performance.now() - at); }
+        };
+        const timer = setTimeout(() => report('pending'), 5000);
+        try {
+        const msgKeys = await step('list', () => Neutralino.storage.getKeys());
+        const messageKeys = selectWindowMessages(msgKeys, NL_OS === 'Darwin').filter(key => !duplicateWindowMessages.has(key));
+        counts.messages = messageKeys.length;
+        await drainStoredWindowMessages(messageKeys,
+            key => step('read', () => Neutralino.storage.getData(key)),
+            key => step('delete', () => Neutralino.storage.setData(key, null!)),
+            async (messageJson, key) => {
             const message = parseAndLogMessage(messageJson, 'window');
-            await runWindowDispatch(() => processWindowMessage(message, key));
-        }
-      } while (_pollMessagesAgain);
-    })();
-    _pollingMessages = pending;
-    void pending.finally(() => { if (_pollingMessages === pending) _pollingMessages = undefined; }).catch(() => {});
-    return pending;
-}
-const _pollIntervalId = setInterval(() => { void pollWindowMessages().catch(error => console.error('Window message polling failed', error)); }, 200);
+            const category = ['identify', 'layout-changed', 'change-state', 'dispatch', 'overlay-instance-request', 'overlay-geometry-request'].includes(message.type) ? message.type : 'other';
+            counts[category] = (counts[category] ?? 0) + 1;
+            const dispatchStarted = targetDispatchTrace(message.type, message.payload, 'storage');
+            await step('dispatch', () => runWindowDispatch(() => { dispatchStarted(); return processWindowMessage(message, key); }));
+        }, (messageJson, key) => {
+            let message: any;
+            try { message = JSON.parse(messageJson); } catch { return false; }
+            if (message?.to !== clientId || message?.type !== 'identify' || !isInitializedOverlayLaunch(message.payload?.pid, message.payload?.launchId)) return false;
+            counts['identify-duplicate'] = (counts['identify-duplicate'] ?? 0) + 1;
+            return duplicateWindowMessages.discard(key, async duplicateKey => { await Neutralino.storage.setData(duplicateKey, null!); });
+        });
+        phase = 'complete'; if (performance.now() - started >= 100) report('complete');
+        } catch (error) { report('failed'); throw error; }
+        finally { clearTimeout(timer); clearInterval(eventLoopTimer); }
+});
+function pollWindowMessages(): Promise<void> { return windowMessagePoll.request(); }
+const _pollIntervalId = setInterval(() => { void windowMessagePoll.periodic().catch(error => console.error('Window message polling failed', error)); }, 200);
 
 async function startRelayIfNotRunning() {
     await initializeWebSocketData();
@@ -1132,6 +1176,9 @@ const Socket = {
         await killRelay();
     }
 }
+
+export const wakeOverlayStorage = () => directRelay.wakeOverlayStorage();
+export const requestDirectOverlaySaves = (pids: string[], token: string) => directRelay.requestDirectOverlaySaves(pids, token);
 
 export {
     Socket,

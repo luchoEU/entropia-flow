@@ -1,4 +1,5 @@
 import { layoutVersionDiff } from '../../stream/layoutVersionDiff';
+import { DiagnosticQueue, type Step } from '../../stream/queueDiagnostics';
 import { getBackgroundSpec } from "../../stream/background";
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../stream/itemActionTiming';
 import { StreamRenderData, StreamRenderLayoutSet, StreamRenderObject, OverlayInstance, StreamSavedLayout, StreamSavedLayoutSet, StreamStateVariable, StreamStateVariablesSet } from "../../stream/data";
@@ -121,6 +122,7 @@ class StreamDataBuilder {
     private _overlayInstances: Record<string, OverlayInstance> = {}
     private _activeOverlays = new Set<string>()
     private _overlayWrites: Promise<void> = Promise.resolve()
+    private readonly _overlayDiagnostics = new DiagnosticQueue('overlay-mutation')
     private _unsavedOverlays = new Map<string, OverlayInstance>()
     private _overlayTransitions = new Map<string, number>()
     public overlaySaveFailure?: (error: unknown) => void
@@ -213,8 +215,8 @@ class StreamDataBuilder {
         this._isDirty = true
     }
 
-    private mutateOverlay(operation: () => Promise<void>): Promise<void> {
-        const result = this._overlayWrites.then(operation);
+    private mutateOverlay(operation: (step: Step) => Promise<void>, category = 'other'): Promise<void> {
+        const result = this._overlayDiagnostics.run(category, operation);
         this._overlayWrites = result.catch(() => {});
         return result;
     }
@@ -236,20 +238,20 @@ class StreamDataBuilder {
         const active = this._overlayInstances[id]
         if (!this._overlayTransitions.has(id) && this._activeOverlays.has(id) && active?.definitionId === definitionId) return Promise.resolve()
         this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
-        const result = this.mutateOverlay(async () => {
+        const result = this.mutateOverlay(async step => {
             const layout = this._builderState.layouts?.[definitionId];
             if (!layout || !id || !this.apiStorage.saveOverlay) throw new Error('Overlay definition is unavailable');
-            const existing = this._overlayInstances[id] ?? await this.apiStorage.loadOverlay?.(id);
+            const existing = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
             if (existing?.definitionId === definitionId) { this._overlayInstances[id] = existing; this._activeOverlays.add(id); this._isDirty = true; return; }
             const overlay: OverlayInstance = existing ? { ...existing, definitionId } : {
                 definitionId, state: {}, backgroundType: 0,
             };
-            await this.apiStorage.saveOverlay(id, overlay);
+            await step('overlay-save', () => this.apiStorage.saveOverlay!(id, overlay));
             this._overlayInstances[id] = overlay;
             this._unsavedOverlays.delete(id);
             this._activeOverlays.add(id);
             this._isDirty = true;
-        });
+        }, 'register');
         return result.finally(() => {
             const remaining = (this._overlayTransitions.get(id) ?? 1) - 1
             if (remaining) this._overlayTransitions.set(id, remaining); else this._overlayTransitions.delete(id)
@@ -267,7 +269,7 @@ class StreamDataBuilder {
     /** Initialize a newly opened instance from an active instance or the last closed copy. */
     public initializeOverlay(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void> {
         this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
-        const result = this.mutateOverlay(async () => {
+        const result = this.mutateOverlay(async step => {
             if (!id || !this._builderState.layouts?.[definitionId] || !this.apiStorage.saveOverlay || !this.apiStorage.loadOverlay) throw new Error('Overlay definition is unavailable');
             let source: OverlayInstance | undefined;
             if (sourceId) {
@@ -275,18 +277,18 @@ class StreamDataBuilder {
                 if (!this._activeOverlays.has(sourceId) || !source || source.definitionId !== definitionId) throw new Error('Source overlay is unavailable');
             } else if (snapshotId) {
                 if (!/^[a-f0-9-]{36}$/.test(snapshotId)) throw new Error('Invalid overlay snapshot');
-                source = await this.apiStorage.loadOverlay(`remembered:${definitionId}:${snapshotId}`);
+                source = await step('overlay-read', () => this.apiStorage.loadOverlay!(`remembered:${definitionId}:${snapshotId}`));
                 if (!source || source.definitionId !== definitionId) throw new Error('Remembered overlay is unavailable');
             }
             const overlay: OverlayInstance = source
                 ? { definitionId, state: structuredClone(source.state), backgroundType: source.backgroundType }
                 : { definitionId, state: {}, backgroundType: 0 };
-            await this.apiStorage.saveOverlay(id, overlay);
+            await step('overlay-save', () => this.apiStorage.saveOverlay!(id, overlay));
             this._overlayInstances[id] = overlay;
             this._unsavedOverlays.delete(id);
             this._activeOverlays.add(id);
             this._isDirty = true;
-        });
+        }, 'initialize');
         return result.finally(() => {
             const remaining = (this._overlayTransitions.get(id) ?? 1) - 1
             if (remaining) this._overlayTransitions.set(id, remaining); else this._overlayTransitions.delete(id)
@@ -295,74 +297,78 @@ class StreamDataBuilder {
 
     /** Serialize remembered copies with state writes, in close request order. */
     public rememberOverlay(id: string, definitionId: string, snapshotId: string): Promise<void> {
-        return this.mutateOverlay(async () => {
+        return this.mutateOverlay(async step => {
             if (typeof snapshotId !== 'string' || !/^[a-f0-9-]{36}$/.test(snapshotId)) throw new Error('Invalid overlay snapshot');
-            const overlay = this._overlayInstances[id] ?? await this.apiStorage.loadOverlay?.(id);
+            const overlay = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
             if (!overlay || overlay.definitionId !== definitionId || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable');
             const key = `remembered:${definitionId}:${snapshotId}`;
-            if (await this.apiStorage.loadOverlay?.(key)) throw new Error('Overlay snapshot already exists');
-            await this.apiStorage.saveOverlay(key, structuredClone(overlay));
-        });
+            if (await step('snapshot-read', async () => this.apiStorage.loadOverlay?.(key))) throw new Error('Overlay snapshot already exists');
+            await step('overlay-save', () => this.apiStorage.saveOverlay!(key, structuredClone(overlay)));
+        }, 'remember');
     }
 
     public setOverlayBackground(id: string, backgroundType: number, settings?: SettingsState): Promise<void> {
         this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
-        const result = this.mutateOverlay(async () => {
+        const result = this.mutateOverlay(async step => {
             const current = this._overlayInstances[id];
             if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable');
             if (!backgroundList(settings).some(background => background.type === backgroundType)) throw new Error('Background is unavailable');
             const next = { ...current, backgroundType };
-            await this.apiStorage.saveOverlay(id, next);
+            await step('overlay-save', () => this.apiStorage.saveOverlay!(id, next));
             this._overlayInstances[id] = next;
             this._unsavedOverlays.delete(id);
             this._isDirty = true;
-        });
+        }, 'background');
         return result.finally(() => {
             const remaining = (this._overlayTransitions.get(id) ?? 1) - 1
             if (remaining) this._overlayTransitions.set(id, remaining); else this._overlayTransitions.delete(id)
         })
     }
 
-    public changeOverlayState(id: string, key: string | Record<string, any>, value?: any, timing?: ItemActionTiming, background = false, localOnly = false): Promise<void> {
-        if (!background) return this.mutateOverlay(async () => {
+    public changeOverlayState(id: string, key: string | Record<string, any>, value?: any, timing?: ItemActionTiming, background = false, localOnly = false, waitForSave = false): Promise<void> {
+        if (!background) return this.mutateOverlay(async step => {
             const current = this._overlayInstances[id]
             if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable')
             const next = { ...current, state: { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) } }
-            await this.apiStorage.saveOverlay(id, next)
+            await step('overlay-save', () => this.apiStorage.saveOverlay!(id, next))
             this._overlayInstances[id] = next
             if (!localOnly) this._isDirty = true
-        })
-        if (this._overlayTransitions.has(id)) return this._overlayWrites.then(() => this.changeOverlayState(id, key, value, timing, true, localOnly))
+        }, 'change-state')
+        if (this._overlayTransitions.has(id)) return this._overlayWrites.then(() => this.changeOverlayState(id, key, value, timing, true, localOnly, waitForSave))
         const current = this._overlayInstances[id];
         if (!current || !this._activeOverlays.has(id) || !this.apiStorage.saveOverlay) return Promise.reject(new Error('Overlay is unavailable'));
-        const state = { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) };
+        const updates = typeof key === 'string' ? { [key]: value } : key;
+        if (!this._unsavedOverlays.has(id) && Object.entries(updates).every(([name, next]) =>
+            Object.prototype.hasOwnProperty.call(current.state, name) && Object.is(current.state[name], next))) return Promise.resolve();
+        const state = { ...current.state, ...updates };
         const next = { ...current, state };
         this._overlayInstances[id] = next;
         this._unsavedOverlays.set(id, next);
         if (!localOnly) this._isDirty = true;
         markItemActionTiming(timing, 'state-applied');
-        void this.mutateOverlay(async () => {
-            await this.apiStorage.saveOverlay!(id, next);
+        const saved = this.mutateOverlay(async step => {
+            await step('overlay-save', () => this.apiStorage.saveOverlay!(id, next));
             markItemActionTiming(timing, 'state-persisted');
             if (this._unsavedOverlays.get(id) === next) this._unsavedOverlays.delete(id);
-        }).catch(error => {
+        }, 'background-state');
+        void saved.catch(error => {
             markItemActionTiming(timing, 'state-save-failed');
             try { this.overlaySaveFailure?.(error) } catch { /* Reporting cannot break persistence. */ }
             console.error('Overlay state save failed');
         });
-        return Promise.resolve();
+        return waitForSave ? saved : Promise.resolve();
     }
 
     /** Persist state only if the same overlay still shows the expected definition. */
     public confirmOverlayState(id: string, definitionId: string, key: string, value: unknown): Promise<void> {
-        return this.mutateOverlay(async () => {
+        return this.mutateOverlay(async step => {
             const current = this._overlayInstances[id];
             if (!this._activeOverlays.has(id) || !current || current.definitionId !== definitionId || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable or has changed layouts');
             const next = { ...current, state: { ...current.state, [key]: value } };
-            await this.apiStorage.saveOverlay(id, next);
+            await step('overlay-save', () => this.apiStorage.saveOverlay!(id, next));
             this._overlayInstances[id] = next;
             this._isDirty = true;
-        });
+        }, 'confirm-state');
     }
 
     public async changeState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string, localOnly = false) {

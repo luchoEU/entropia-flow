@@ -1,4 +1,5 @@
 import { LAYOUT_DIFF_ID, layoutDiffLayout } from './layoutDiffLayout';
+import { DiagnosticQueue, type Step } from '../../chrome-extension/src/stream/queueDiagnostics';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { savedToExportLayout, exportToSavedLayout, removeLegacyLayoutSpecifications, definitionOnly } from '../../chrome-extension/src/stream/data.convert';
 import type { StreamExportLayout, StreamSavedLayout } from '../../chrome-extension/src/stream/data';
@@ -31,13 +32,13 @@ const FAVORITES_KEY = 'jotai-v1-favorites';
 /** Storage interface used by the existing stream builder in standalone mode. */
 class StandaloneStreamStorage {
     readonly traderSourceMode = 'standalone' as const;
-    private mutations: Promise<void> = Promise.resolve();
+    private readonly mutations = new DiagnosticQueue('standalone-storage');
     private readonly notifiedTrades = new Set<string>();
     constructor(private readonly area: IStorageArea, private readonly development = developmentClient) {}
 
     async processTradeNotifications(rows: Array<{serial: number, time: number, channel: string, player: string, message: string}>): Promise<void> {
-        await this.mutate(async () => {
-            const state = await this.area.get('jotai-v1-trade');
+        await this.mutate(async step => {
+            const state = await step('trade-read', () => this.area.get('jotai-v1-trade')) as any;
             if (!state?.notifications?.length || !rows.length) return;
             const grouped = new Map<string, string[]>();
             for (const row of rows) {
@@ -52,9 +53,9 @@ class StandaloneStreamStorage {
                 }
                 if (matched) this.notifiedTrades.add(key);
             }
-            for (const [filter, messages] of grouped) await Neutralino.os.showNotification(`New Trade Matches: ${filter}`, messages.join('\n'));
-            await this.area.set('jotai-v1-trade', { ...state, lastMessageCheckSerial: Math.max(...rows.map(row => row.serial)) });
-        });
+            for (const [filter, messages] of grouped) await step('notification', () => Neutralino.os.showNotification(`New Trade Matches: ${filter}`, messages.join('\n')));
+            await step('trade-write', () => this.area.set('jotai-v1-trade', { ...state, lastMessageCheckSerial: Math.max(...rows.map(row => row.serial)) }));
+        }, 'trade-notifications');
     }
 
     async loadTradeNotifications() { return (await this.area.get('jotai-v1-trade'))?.notifications ?? []; }
@@ -68,7 +69,7 @@ class StandaloneStreamStorage {
         await this.mutate(async () => {
             const current = await this.area.get(TRADER_FAVORITES_KEY) ?? { name: [] };
             await this.area.set(TRADER_FAVORITES_KEY, changeTraderFavorite(current, name, favorite));
-        });
+        }, 'trader-favorite');
     }
 
     async saveTraderAction(action: TraderItemAction): Promise<void> {
@@ -90,13 +91,11 @@ class StandaloneStreamStorage {
                 await this.area.set(next.key === 'options' ? TRADER_OPTIONS_KEY : TRADER_HIDDEN_KEY, next.value);
             }
             markItemActionTiming(action.timing, 'save-end');
-        });
+        }, 'trader-action');
     }
 
-    private async mutate<T>(operation: () => Promise<T>): Promise<T> {
-        const result = this.mutations.then(operation);
-        this.mutations = result.then(() => {}, () => {});
-        return result;
+    private async mutate<T>(operation: (step: Step) => Promise<T>, category = 'other'): Promise<T> {
+        return this.mutations.run(category, operation);
     }
 
     async loadLast() {
@@ -123,26 +122,26 @@ class StandaloneStreamStorage {
         await this.mutate(async () => {
             const current = await this.loadItems() as Parameters<typeof updateRefinedMarkup>[0];
             await this.area.set(STORAGE_VIEW_ITEMS, updateRefinedMarkup(current, name, value, unit));
-        });
+        }, 'refined-markup');
     }
 
     async saveHunterSessionLast(last: any): Promise<void> {
         const { c: _computed, ...persisted } = last;
-        await this.mutate(() => this.area.set(STORAGE_VIEW_LAST, persisted));
+        await this.mutate(() => this.area.set(STORAGE_VIEW_LAST, persisted), 'hunter-session');
     }
 
     async saveHunterInclusion(name: string, included: boolean): Promise<void> {
         await this.mutate(async () => {
             const current = await this.area.get(STORAGE_VIEW_LAST) ?? {};
             await this.area.set(STORAGE_VIEW_LAST, updateHunterInclusion(current, name, included));
-        });
+        }, 'hunter-inclusion');
     }
 
     async saveHunterMarkup(name: string, value: string, unit: string): Promise<void> {
         await this.mutate(async () => {
             const current = await this.loadItems();
             await this.area.set(STORAGE_VIEW_ITEMS, updateHunterMarkup(current, name, value, unit));
-        });
+        }, 'hunter-markup');
     }
 
     async loadStream(): Promise<StreamStateIn> {
@@ -234,7 +233,7 @@ class StandaloneStreamStorage {
         await this.area.set(FAVORITES_KEY, favorites);
     }
 
-    async createLayout(id: string, layout: StreamSavedLayout): Promise<void> { return this.mutate(() => this.createLayoutUnlocked(id, layout)); }
+    async createLayout(id: string, layout: StreamSavedLayout): Promise<void> { return this.mutate(() => this.createLayoutUnlocked(id, layout), 'create-layout'); }
 
     private async createLayoutUnlocked(id: string, layout: StreamSavedLayout): Promise<void> {
         const stream = await this.loadStream();
@@ -288,7 +287,7 @@ class StandaloneStreamStorage {
         });
     }
 
-    async cloneLayout(sourceId: string, id: string, name: string, author: string | undefined, lastModified: number): Promise<void> { return this.mutate(() => this.cloneLayoutUnlocked(sourceId, id, name, author, lastModified)); }
+    async cloneLayout(sourceId: string, id: string, name: string, author: string | undefined, lastModified: number): Promise<void> { return this.mutate(() => this.cloneLayoutUnlocked(sourceId, id, name, author, lastModified), 'clone-layout'); }
 
     private async cloneLayoutUnlocked(sourceId: string, id: string, name: string, author: string | undefined, lastModified: number): Promise<void> {
         const stream = await this.loadStream();
@@ -300,7 +299,7 @@ class StandaloneStreamStorage {
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 
-    async deleteLayout(id: string): Promise<void> { return this.mutate(() => this.deleteLayoutUnlocked(id)); }
+    async deleteLayout(id: string): Promise<void> { return this.mutate(() => this.deleteLayoutUnlocked(id), 'delete-layout'); }
 
     private async deleteLayoutUnlocked(id: string): Promise<void> {
         const stream = await this.loadStream();
@@ -314,7 +313,7 @@ class StandaloneStreamStorage {
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 
-    async restoreLayout(id: string): Promise<void> { return this.mutate(() => this.restoreLayoutUnlocked(id)); }
+    async restoreLayout(id: string): Promise<void> { return this.mutate(() => this.restoreLayoutUnlocked(id), 'restore-layout'); }
 
     private async restoreLayoutUnlocked(id: string): Promise<void> {
         const stream = await this.loadStream();
@@ -326,7 +325,7 @@ class StandaloneStreamStorage {
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 
-    async permanentlyDeleteLayout(id: string): Promise<void> { return this.mutate(() => this.permanentlyDeleteLayoutUnlocked(id)); }
+    async permanentlyDeleteLayout(id: string): Promise<void> { return this.mutate(() => this.permanentlyDeleteLayoutUnlocked(id), 'permanent-delete-layout'); }
 
     private async permanentlyDeleteLayoutUnlocked(id: string): Promise<void> {
         const stream = await this.loadStream();
@@ -354,7 +353,7 @@ class StandaloneStreamStorage {
         return structuredClone(stream.layoutEditing?.[id]?.conversation ?? []);
     }
 
-    async saveLayoutConversation(id: string, conversation: { role: 'user' | 'assistant' | 'system', text: string }[]): Promise<void> { return this.mutate(() => this.saveLayoutConversationUnlocked(id, conversation)); }
+    async saveLayoutConversation(id: string, conversation: { role: 'user' | 'assistant' | 'system', text: string }[]): Promise<void> { return this.mutate(() => this.saveLayoutConversationUnlocked(id, conversation), 'save-conversation'); }
 
     private async saveLayoutConversationUnlocked(id: string, conversation: { role: 'user' | 'assistant' | 'system', text: string }[]): Promise<void> {
         if (!Array.isArray(conversation) || conversation.some(message => !message || !['user', 'assistant', 'system'].includes(message.role) || typeof message.text !== 'string')) throw new Error('Invalid conversation');
@@ -379,7 +378,7 @@ class StandaloneStreamStorage {
         }
     }
 
-    async applyLayoutResult(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean = () => true): Promise<void> { return this.mutate(() => this.applyLayoutResultUnlocked(id, changes, current)); }
+    async applyLayoutResult(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean = () => true): Promise<void> { return this.mutate(() => this.applyLayoutResultUnlocked(id, changes, current), 'apply-layout'); }
 
     private async applyLayoutResultUnlocked(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean): Promise<void> {
         const stream = await this.loadStream();
@@ -421,7 +420,7 @@ class StandaloneStreamStorage {
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 
-    private async moveLayoutHistory(id: string, direction: 'undo' | 'redo', current: () => boolean): Promise<void> { return this.mutate(() => this.moveLayoutHistoryUnlocked(id, direction, current)); }
+    private async moveLayoutHistory(id: string, direction: 'undo' | 'redo', current: () => boolean): Promise<void> { return this.mutate(() => this.moveLayoutHistoryUnlocked(id, direction, current), 'layout-history'); }
 
     private async moveLayoutHistoryUnlocked(id: string, direction: 'undo' | 'redo', current: () => boolean): Promise<void> {
         const stream = await this.loadStream();
@@ -441,19 +440,19 @@ class StandaloneStreamStorage {
     async redoLayout(id: string, current: () => boolean = () => true): Promise<void> { await this.moveLayoutHistory(id, 'redo', current); }
 
     async saveOverlay(id: string, overlay: import('../../chrome-extension/src/stream/data').OverlayInstance): Promise<void> {
-        return this.mutate(async () => {
-            const stored = await this.area.get(STORAGE_VIEW_STREAM) as StreamStateIn | undefined;
-            const stream = stored?.definitionVersion === 2 && stored.layouts?.[overlay.definitionId] ? stored : await this.loadStream();
+        return this.mutate(async step => {
+            const stored = await step('catalog-read', () => this.area.get(STORAGE_VIEW_STREAM)) as StreamStateIn | undefined;
+            const stream = stored?.definitionVersion === 2 && stored.layouts?.[overlay.definitionId] ? stored : await step('catalog-load', () => this.loadStream());
             if (!stream.layouts[overlay.definitionId]) throw new Error('Overlay definition is unavailable');
-            await this.area.set(`overlay-instance:${id}`, overlay);
-        });
+            await step('overlay-write', () => this.area.set(`overlay-instance:${id}`, overlay));
+        }, 'overlay-save');
     }
 
     async loadOverlay(id: string): Promise<import('../../chrome-extension/src/stream/data').OverlayInstance | undefined> {
         return await this.area.get(`overlay-instance:${id}`);
     }
 
-    async saveLayout(layoutId: string, layout: StreamSavedLayout): Promise<void> { return this.mutate(() => this.saveLayoutUnlocked(layoutId, layout)); }
+    async saveLayout(layoutId: string, layout: StreamSavedLayout): Promise<void> { return this.mutate(() => this.saveLayoutUnlocked(layoutId, layout), 'save-layout'); }
 
     private async saveLayoutUnlocked(layoutId: string, layout: StreamSavedLayout): Promise<void> {
         const stream = await this.loadStream();

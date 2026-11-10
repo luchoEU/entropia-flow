@@ -1,7 +1,97 @@
 import { describe, expect, it } from 'bun:test';
-import { buildMenuData, resolveAvailableLayout, resolveChooserLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, normalizeChooserControls, chooserSettingsChoices } from './menuLayout';
+import { isRoleIndependentBuiltin } from './menuLayout';
+import skills from '../../chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json';
+import { buildMenuData, resolveAvailableLayout, resolveChooserLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, normalizeChooserControls, chooserSettingsChoices, LayoutTargetTracker } from './menuLayout';
 
 describe('layout menu rendering', () => {
+    it('allows automatic role sync only after the current target is announced', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const tracker = new LayoutTargetTracker(true);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = tracker.hasAnnounced('hunting');
+        tracker.release(); tracker.shouldAnnounce('hunting');
+        const after = tracker.hasAnnounced('hunting');
+        const other = tracker.hasAnnounced('skills');
+        tracker.reset();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([before, after, other, tracker.hasAnnounced('hunting')]).toEqual([false, true, false, false]);
+    });
+    it('skips role sync only for an unchanged role-independent built-in', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const edited = { ...skills, htmlTemplate: skills.htmlTemplate + '{{activeOverlayRole}}' };
+        const changedFormula = { ...skills, formulaJavaScript: skills.formulaJavaScript + '\nvar role = activeOverlayRole;' };
+        const explicitState = { ...skills, state: { activeOverlayRole: 'hunter' } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const results = [isRoleIndependentBuiltin(skills, {}), isRoleIndependentBuiltin(edited, {}), isRoleIndependentBuiltin(changedFormula, {}), isRoleIndependentBuiltin(explicitState, {}), isRoleIndependentBuiltin({}, {}), isRoleIndependentBuiltin(skills), isRoleIndependentBuiltin(skills, { activeOverlayRole: 'all' })];
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results).toEqual([true, false, false, false, false, false, false]);
+    });
+    it('does not announce temporary loading screens or reannounce the same target', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const tracker = new LayoutTargetTracker();
+        const views = ['entropiaflow.client.waiting', 'hunting', 'entropiaflow.client.waiting', 'hunting', 'skills'];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const announced = views.filter(id => tracker.shouldAnnounce(id));
+        tracker.reset();
+        const restored = tracker.shouldAnnounce('skills');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(announced).toEqual(['hunting', 'skills']);
+        expect(restored).toBe(true);
+    });
+    it('waits for restored initialization before announcing a layout target', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const tracker = new LayoutTargetTracker(true);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const premature = tracker.shouldAnnounce('entropiaflow.chooser');
+        tracker.release();
+        const restored = tracker.shouldAnnounce('hunting');
+        const repeated = tracker.shouldAnnounce('hunting');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(premature).toBe(false);
+        expect(restored).toBe(true);
+        expect(repeated).toBe(false);
+    });
+    it('announces the default layout after an empty launch initialization', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const tracker = new LayoutTargetTracker(true);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = tracker.shouldAnnounce('entropiaflow.chooser');
+        tracker.release();
+        const after = tracker.shouldAnnounce('entropiaflow.chooser');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toBe(false);
+        expect(after).toBe(true);
+    });
     it('shows shared layouts in Pilot and Hunter', () => {
         // ============================================================================
         // ARRANGE

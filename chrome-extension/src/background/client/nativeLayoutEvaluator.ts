@@ -11,10 +11,15 @@ import traderOwnedLayout from '../../view/application/helpers/layout/trader-owne
 import inventoryLayout from '../../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import variablesLayout from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import refinedLayout from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
+import historyLayout from '../../view/application/helpers/layout/history.entropiaflow.layout.json'
+import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 
 type NativeOptions = { signal?: AbortSignal; timeoutMs?: number }
 const auditedBuiltinLayouts = [huntingLayout.formulaJavaScript, globalsLayout.formulaJavaScript, skillsLayout.formulaJavaScript, lootLayout.formulaJavaScript, hunterItemsLayout.formulaJavaScript, traderAuctionLayout.formulaJavaScript, traderOwnedLayout.formulaJavaScript, inventoryLayout.formulaJavaScript, variablesLayout.formulaJavaScript, refinedLayout.formulaJavaScript]
-export function isAuditedDirectLayout(code?: string): boolean { return !code?.trim() || auditedBuiltinLayouts.includes(code) }
+// These formulas preserve the tracked input objects, but are not necessarily
+// eligible for the separate native layout evaluator below.
+const cacheSafeBuiltinLayouts = [STANDARD_CHOOSER_FORMULA, historyLayout.formulaJavaScript]
+export function isAuditedDirectLayout(code?: string): boolean { return !code?.trim() || auditedBuiltinLayouts.includes(code) || cacheSafeBuiltinLayouts.includes(code) }
 const modulePrograms = new Map<string, { wrapped: string; names: string[] } | null>()
 
 /** Only straight-line declarations can satisfy the interpreter's step limit without instrumentation. */

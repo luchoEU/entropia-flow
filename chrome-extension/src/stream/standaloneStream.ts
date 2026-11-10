@@ -215,7 +215,7 @@ class StandaloneStream {
     }
 
     async changeOverlayState(id: string, key: string | Record<string, any>, value: any, timing?: import('./itemActionTiming').ItemActionTiming, localOnly = false): Promise<void> {
-        await this.builder.changeOverlayState(id, key, value, timing, true, localOnly)
+        await this.builder.changeOverlayState(id, key, value, timing, true, localOnly, true)
     }
 
     async confirmOverlayState(id: string, definitionId: string, key: string, value: unknown): Promise<void> {

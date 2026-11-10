@@ -214,6 +214,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/popupDiagnostics.test.ts](win-client-app/src/popupDiagnostics.test.ts) | Popup diagnostic fidelity, retention, and failure tests |
 | [win-client-app/src/layoutTiming.ts](win-client-app/src/layoutTiming.ts) | Bounded standalone timing summaries and game-event snapshot correlation |
 | [win-client-app/src/layoutTiming.test.ts](win-client-app/src/layoutTiming.test.ts) | Timing aggregation, event correlation, and bounded logging coverage |
+| [chrome-extension/src/stream/queueDiagnostics.ts](chrome-extension/src/stream/queueDiagnostics.ts) | Bounded backend queue and storage timing diagnostics |
+| [win-client-app/src/queueDiagnostics.test.ts](win-client-app/src/queueDiagnostics.test.ts) | Backend queue contention and failure diagnostic tests |
 | [win-client-app/src/trayMenu.test.ts](win-client-app/src/trayMenu.test.ts) | Tray menu transition and duplicate-entry regression tests |
 | [win-client-app/src/trayMenu.ts](win-client-app/src/trayMenu.ts) | Tray menu entries and account-action presentation |
 | [win-client-app/types/neutralino-legacy.d.ts](win-client-app/types/neutralino-legacy.d.ts) | Neutralino global API declarations used by the client TypeScript build |

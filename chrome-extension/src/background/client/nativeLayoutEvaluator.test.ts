@@ -9,6 +9,8 @@ import traderOwned from '../../view/application/helpers/layout/trader-owned-item
 import inventory from '../../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import variables from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import refined from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
+import history from '../../view/application/helpers/layout/history.entropiaflow.layout.json'
+import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage'
 import { executeLayoutJavaScript } from './formulaJavaScript'
 import { serialize, deserialize } from 'v8'
@@ -355,4 +357,36 @@ it('audits only the unchanged Trader Owned Items formula and leaves its shared i
     expect(isAuditedDirectLayout(traderOwned.formulaJavaScript + '\ntraderInventory.owned.pop();')).toBe(false)
     expect(context).toEqual(before)
     expect(output.ownedView.rows.map((row: any) => row.n)).toEqual(expect.arrayContaining(['Ore', 'Missing']))
+})
+
+it('audits the unchanged chooser and history without modifying their shared inputs', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const context = {
+        layoutNavigation: { canManage: true, layouts: [{ id: 'one', name: 'One', roles: ['hunter'] }], favorites: { hunter: ['one'] }, roles: ['hunter'], trash: [{ name: 'Old' }] },
+        activeOverlayRole: 'hunter', chooserSearch: '', chooserView: '',
+        inventoryHistory: [
+            { meta: { date: 1, total: 2 }, itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'A' }, { n: 'Ore', q: '1', v: '2.00', c: 'B' }] },
+            { meta: { date: 2, total: 5 }, itemlist: [{ n: 'Ore', q: '2', v: '4.00', c: 'A' }, { n: 'Ore', q: '1', v: '2.00', c: 'C' }] },
+        ], inventorySessionBoundary: 1, historyExpanded: '0',
+    }
+    const before = JSON.parse(JSON.stringify(context))
+    const freeze = (value: any): void => { if (!value || typeof value !== 'object' || Object.isFrozen(value)) return; Object.values(value).forEach(freeze); Object.freeze(value) }
+    freeze(context)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const chooser = new Function(...Object.keys(context), '"use strict";\n' + STANDARD_CHOOSER_FORMULA)(...Object.values(context))
+    const historyResult = new Function(...Object.keys(context), '"use strict";\n' + history.formulaJavaScript)(...Object.values(context))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    for (const source of [STANDARD_CHOOSER_FORMULA, history.formulaJavaScript]) {
+        expect(isAuditedDirectLayout(source)).toBe(true)
+        expect(isAuditedDirectLayout(source + '\ninventoryHistory.pop();')).toBe(false)
+    }
+    expect(chooser.chooserData.rows).toHaveLength(1)
+    expect(historyResult.historyView.rows).toHaveLength(2)
+    expect(context).toEqual(before)
 })

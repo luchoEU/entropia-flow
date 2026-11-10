@@ -49,6 +49,49 @@ function installInventoryWorker(onPost?: (value: any) => void): () => void {
 }
 
 describe('shared formula modules', () => {
+    it('yields to pending work before an uncached direct inventory calculation and honors cancellation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const input = { inventoryHistory: [], inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const controller = new AbortController()
+        let release!: () => void, entered!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const yielding = new Promise<void>(resolve => { entered = resolve })
+        const stages: string[] = []
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = evaluateSharedModulesAsync([module], input as any, new Map(), undefined, {
+            directEvaluation: true, trustedPlainContext: true, signal: controller.signal,
+            yieldBeforeDirect: async () => { entered(); await gate }, timing: stage => stages.push(stage),
+        })
+        await yielding
+        controller.abort(); release()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+        expect(stages).not.toContain('module.direct')
+    })
+    it('bounds high-frequency direct profiling without changing formula results', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const code = 'function inner(n) { return n + 1; } var total = 0; for (var i = 0; i < 100; i++) total += inner(i);';
+        const samples: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const expected = executeDirectJavaScript(code, {}, false);
+        const actual = executeDirectJavaScript(code, {}, false, { names: ['inner'], record: name => samples.push(name), maxSamples: { inner: 8 } });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actual).toEqual(expected);
+        expect(samples).toHaveLength(8);
+    });
     const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
     beforeAll(() => {
         if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, writable: true, value: (value: unknown) => deserialize(serialize(value)) })
@@ -153,6 +196,114 @@ describe('shared formula modules', () => {
         expect(repeatedStages).toContain('module.direct.cache.hit')
         expect(repeated).toEqual(first)
         expect(changed).toEqual(evaluateSharedModules([module], changedInput as any))
+    }, 30000)
+    it('matches inventory differences without invoking the full matcher for single-sided items', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const item = (name: string, value: string) => ({ n: name, q: '1', v: value, c: 'CARRIED' })
+        const input = {
+            inventoryHistory: [
+                { meta: { date: 1 }, itemlist: [item('Removed', '1.00'), item('Same', '2.00')] },
+                { meta: { date: 2 }, itemlist: [item('Added', '3.00'), item('Same', '2.00')] },
+            ],
+            inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {},
+        }
+        const stages: string[] = []
+        const expected = evaluateSharedModules([module], input as any)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const actual = await evaluateSharedModulesAsync([module], input as any, new Map(), undefined, {
+            directEvaluation: true, directCacheSafe: false, trustedPlainContext: true, timing: stage => stages.push(stage),
+        })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actual).toEqual(expected)
+        expect(stages).toContain('module.inventory.function.getDifference')
+        expect(stages).not.toContain('module.inventory.function.legacyDifference.sample')
+    }, 30000)
+    it('matches the full matcher for one-sided groups with multiple stacks', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const item = (name: string, q: string, value: string, c: string) => ({ n: name, q, v: value, c })
+        const input = { inventoryHistory: [
+            { meta: { date: 1 }, itemlist: [item('Removed', '3', '0.00', 'A'), item('Removed', '1', '2.00', 'B')] },
+            { meta: { date: 2 }, itemlist: [item('Added', '3', '1.00', 'A'), item('Added', '1', '0.00', 'B')] },
+        ], inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const stages: string[] = []
+        const expected = evaluateSharedModules([module], input as any)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const actual = await evaluateSharedModulesAsync([module], input as any, new Map(), undefined, {
+            directEvaluation: true, directCacheSafe: false, trustedPlainContext: true, timing: stage => stages.push(stage),
+        })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actual).toEqual(expected)
+        expect(stages).toContain('module.inventory.function.getDifference')
+        expect(stages).not.toContain('module.inventory.function.legacyDifference.sample')
+    }, 30000)
+    it('skips the full matcher for unchanged multi-stack groups without changing results', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const stacks = [{ n: 'Ammo', q: '1', v: '0.10', c: 'A' }, { n: 'Ammo', q: '4', v: '0.40', c: 'B' }]
+        const input = { inventoryHistory: [
+            { meta: { date: 1 }, itemlist: stacks.map(item => ({ ...item })) },
+            { meta: { date: 2 }, itemlist: stacks.map(item => ({ ...item })) },
+        ], inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const stages: string[] = []
+        const expected = evaluateSharedModules([module], input as any)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const actual = await evaluateSharedModulesAsync([module], input as any, new Map(), undefined, {
+            directEvaluation: true, directCacheSafe: false, trustedPlainContext: true, timing: stage => stages.push(stage),
+        })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actual).toEqual(expected)
+        expect(stages).toContain('module.inventory.function.getDifference')
+        expect(stages).not.toContain('module.inventory.function.legacyDifference.sample')
+    }, 30000)
+    it('retains the full matcher for reordered or accessor-backed multi-stack groups', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const row = (q: string, c: string) => ({ n: 'Ammo', q, v: '1.00', c })
+        const original = [row('1', 'A'), row('2', 'B')]
+        const reordered = [row('2', 'B'), row('1', 'A')]
+        const accessor = row('1', 'A')
+        Object.defineProperty(accessor, 'q', { enumerable: true, get: () => '1' })
+        const inputs = [reordered, [accessor, row('2', 'B')]].map(itemlist => ({
+            inventoryHistory: [{ meta: { date: 1 }, itemlist: original }, { meta: { date: 2 }, itemlist }],
+            inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {},
+        }))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const stages: string[][] = []
+        const actual = await Promise.all(inputs.map(async input => {
+            const samples: string[] = []; stages.push(samples)
+            return evaluateSharedModulesAsync([module], input as any, new Map(), undefined, {
+                directEvaluation: true, directCacheSafe: false, trustedPlainContext: true, timing: stage => samples.push(stage),
+            })
+        }))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(actual).toEqual(inputs.map(input => evaluateSharedModules([module], input as any)))
+        expect(stages.every(samples => samples.includes('module.inventory.function.legacyDifference.sample'))).toBe(true)
     }, 30000)
     it('does not reuse direct results when a relevant input is unverified', async () => {
         // ============================================================================

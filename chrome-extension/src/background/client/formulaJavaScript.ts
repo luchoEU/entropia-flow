@@ -170,11 +170,15 @@ function profileDirectFunctions(code: string, names: readonly string[]): string 
 }
 
 /** Evaluate directly in the client runtime, with no sandbox or execution deadline. */
-export function executeDirectJavaScript(code: string, context: Record<string, any>, layout: boolean, profile?: { names: readonly string[]; record: (name: string, duration: number) => void }): StreamStateVariable[] {
+export function executeDirectJavaScript(code: string, context: Record<string, any>, layout: boolean, profile?: { names: readonly string[]; record: (name: string, duration: number) => void; maxSamples?: Record<string, number> }): StreamStateVariable[] {
     if (profile && !Object.prototype.hasOwnProperty.call(context, '__flowDirectEnter') && !Object.prototype.hasOwnProperty.call(context, '__flowDirectExit')) {
-        const stacks = new Map<string, number[]>()
-        Object.defineProperty(context, '__flowDirectEnter', { configurable: true, value: (name: string) => { const stack = stacks.get(name) ?? []; stack.push(performance.now()); stacks.set(name, stack) } })
-        Object.defineProperty(context, '__flowDirectExit', { configurable: true, value: (name: string) => { const start = stacks.get(name)?.pop(); if (start !== undefined) try { profile.record(name, performance.now() - start) } catch { /* Optional diagnostics. */ } } })
+        const stacks = new Map<string, number[]>(), counts = new Map<string, number>()
+        Object.defineProperty(context, '__flowDirectEnter', { configurable: true, value: (name: string) => {
+            const count = counts.get(name) ?? 0, limit = profile.maxSamples?.[name] ?? Infinity;
+            counts.set(name, count + 1);
+            const stack = stacks.get(name) ?? []; stack.push(count < limit ? performance.now() : NaN); stacks.set(name, stack)
+        } })
+        Object.defineProperty(context, '__flowDirectExit', { configurable: true, value: (name: string) => { const start = stacks.get(name)?.pop(); if (start !== undefined && Number.isFinite(start)) try { profile.record(name, performance.now() - start) } catch { /* Optional diagnostics. */ } } })
         try { return executeDirectJavaScript(profileDirectFunctions(code, profile.names), context, layout) }
         finally { delete context.__flowDirectEnter; delete context.__flowDirectExit }
     }

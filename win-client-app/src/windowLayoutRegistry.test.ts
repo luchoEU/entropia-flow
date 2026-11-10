@@ -2,6 +2,72 @@ import { describe, expect, it } from 'bun:test';
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 
 describe('restored overlay layouts', () => {
+    it('publishes a restored group together and transfers or removes each reservation', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const updates: string[][] = [], registrations: unknown[] = [];
+        const registry = new WindowLayoutRegistry(ids => updates.push(ids), items => registrations.push(...items));
+        registry.set(1, 'chooser'); updates.length = 0;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        registry.reserveMany([{ launchId: 'a', layoutId: 'hunting', overlayId: 'one' }, { launchId: 'b', layoutId: 'skills', overlayId: 'two' }]);
+        const initial = [...updates];
+        registry.restore(2, { layoutId: 'hunting', overlayId: 'one' }, 'a');
+        const removed = registry.cancelReservation('b');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial).toEqual([['chooser', 'hunting', 'skills']]);
+        expect(updates.at(-1)).toEqual(['chooser', 'hunting']);
+        expect(registrations).toContainEqual({ overlayId: 'one', layoutId: 'hunting' });
+        expect(registrations).toContainEqual({ overlayId: 'two', layoutId: 'skills' });
+        expect(registry.find('hunting')).toBe(2);
+        expect(removed).toBe(true);
+        expect(registry.cancelReservation('a')).toBe(false);
+        expect(registry.hasOverlay('one')).toBe(true);
+        expect(registry.hasOverlay('two')).toBe(false);
+    });
+    it('publishes one final layout set when multiple windows close together', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const updates: string[][] = [];
+        const registry = new WindowLayoutRegistry(ids => updates.push(ids));
+        registry.set(1, 'chooser'); registry.set(2, 'hunting'); registry.set(3, 'skills');
+        updates.length = 0;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        registry.removeMany([2, 3]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(updates).toEqual([['chooser']]);
+        expect(registry.find('hunting')).toBeUndefined();
+        expect(registry.find('skills')).toBeUndefined();
+    });
+    it('sends only changed overlay registrations and replays all on explicit publication', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sent: { overlayId: string; layoutId: string }[][] = [];
+        const registry = new WindowLayoutRegistry(() => {}, items => sent.push(items));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        registry.set(1, 'one', 'first');
+        registry.set(2, 'two', 'second');
+        registry.set(1, 'one', 'first');
+        const incremental = sent.flat();
+        registry.publish();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(incremental).toEqual([{ overlayId: 'first', layoutId: 'one' }, { overlayId: 'second', layoutId: 'two' }]);
+        expect(sent.at(-1)).toEqual([{ overlayId: 'first', layoutId: 'one' }, { overlayId: 'second', layoutId: 'two' }]);
+    });
     it('replays restored layouts and retains one while another window closes', () => {
         // ============================================================================
         // ARRANGE

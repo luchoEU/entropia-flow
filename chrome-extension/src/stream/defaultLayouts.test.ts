@@ -49,6 +49,30 @@ describe('default stream layouts', () => {
             expect(empty).toMatchObject({ sinceHit: 'Unavailable', lastInterval: 'Unavailable', hitCount: 0 })
         } finally { jest.useRealTimers() }
     })
+    it('shows the latest hit interval alongside the existing peak hit counter', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers().setSystemTime(10000)
+        const layout = createInitialStreamState().layouts['entropiaflow.received-damage']
+        const calculate = (history: any[]) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { vehicleDamage: { history } }).map(v => [v.name, v.value]))
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const values = calculate([{ time: 9700, value: 1 }, { time: 9000, value: 2 }, { time: 9500, value: 3 }])
+            const single = calculate([{ time: 9700, value: 1 }])
+            const html = renderHtmlTemplate(layout.htmlTemplate!, values)
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(values).toMatchObject({ lastInterval: '0.2 s', topHits: 3 })
+            expect(single).toMatchObject({ lastInterval: 'Unavailable', topHits: 1 })
+            expect(html).toContain('between last hits')
+            expect(html).toContain('0.2 s')
+            expect(html).toContain('top hits')
+        } finally { jest.useRealTimers() }
+    })
     it('counts hits in the configured interval without changing DPS', () => {
         // ============================================================================
         // ARRANGE

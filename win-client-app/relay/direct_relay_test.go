@@ -55,6 +55,38 @@ func TestDirectRelayAuthenticatesAndBindsSender(t *testing.T) {
 	}
 }
 
+func TestDirectRelayRoutesSaveRequestAndAcknowledgement(t *testing.T) {
+	// ARRANGE
+	d := &directRelay{clients: make(map[string]*directPeer), token: strings.Repeat("a", 64)}
+	server := httptest.NewServer(http.HandlerFunc(d.handle))
+	defer server.Close()
+	main := directConnect(t, server.URL, d.token, "main")
+	id := "overlay-11111111-1111-4111-8111-111111111111"
+	overlay := directConnect(t, server.URL, d.token, id)
+	token := "22222222-2222-4222-8222-222222222222"
+	// ACT
+	if err := main.WriteJSON(map[string]any{"type": "overlay-save-request", "to": "*overlays", "data": map[string]any{"token": token, "pids": []string{"11"}}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = overlay.SetReadDeadline(time.Now().Add(time.Second))
+	var request map[string]any
+	if err := overlay.ReadJSON(&request); err != nil {
+		t.Fatal(err)
+	}
+	if err := overlay.WriteJSON(map[string]any{"type": "overlay-save-ack", "to": "main", "data": map[string]string{"token": token, "pid": "11"}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = main.SetReadDeadline(time.Now().Add(time.Second))
+	var ack map[string]any
+	if err := main.ReadJSON(&ack); err != nil {
+		t.Fatal(err)
+	}
+	// ASSERT
+	if request["type"] != "overlay-save-request" || request["from"] != "main" || ack["type"] != "overlay-save-ack" || ack["from"] != id {
+		t.Fatalf("unexpected save messages: %v, %v", request, ack)
+	}
+}
+
 func TestDirectRelayReportsCorrelatedSnapshotTiming(t *testing.T) {
 	// ARRANGE
 	d := &directRelay{clients: make(map[string]*directPeer), token: strings.Repeat("a", 64)}

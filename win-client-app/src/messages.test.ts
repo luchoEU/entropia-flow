@@ -1,9 +1,242 @@
 import { describe, expect, it } from 'bun:test';
-import { sendMessageToMain, sendOverviewRequest, setOverlayDirectChannel, flushWindowMessages } from './messages';
+import { sendMessageToMain, sendOverviewRequest, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, receiveUpdates, WINDOW_STREAM_POLL_MS } from './messages';
 import { sendHunterItemAction } from './hunterItemActionBridge';
 import { DirectOverlayChannel } from './directOverlayChannel';
 
 describe('window message queue', () => {
+    it('identifies role and focus messages without logging their payloads', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const logs: string[] = [];
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { debug: { log: async (message: string) => { logs.push(message); } }, storage: { setData: async () => {} } };
+        setOverlayDirectChannel();
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await sendMessageToMain('overlay-focused', { privateValue: 'secret' });
+            await sendMessageToMain('overlay-role-request', { role: 'secret' });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const diagnostics = logs.filter(value => value.startsWith('Window message timing:')).map(value => JSON.parse(value.slice('Window message timing: '.length)));
+            expect(diagnostics.map(value => value.category)).toEqual(['overlay-focused', 'overlay-role-request']);
+            expect(logs.join(' ')).not.toContain('secret');
+        } finally { await flushWindowMessages(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
+    it('sends a role request after a direct focus notification without waiting for its acknowledgement', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const sent: string[] = [];
+        let releaseFocus!: () => void, releaseRole!: () => void;
+        const focusAck = new Promise<void>(resolve => { releaseFocus = resolve; });
+        const roleAck = new Promise<void>(resolve => { releaseRole = resolve; });
+        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { setData: async () => {} } };
+        setOverlayDirectChannel({ transitioning: false, outcomeUnknown: false, isBeforeTransitionFence: () => false,
+            send: (type: string, _payload: unknown, _to: string, onSent: () => void) => { sent.push(type); onSent(); return type === 'overlay-focused' ? focusAck : roleAck; } } as any);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const focus = sendMessageToMain('overlay-focused', { pid: 42 });
+            await Promise.resolve();
+            const role = sendMessageToMain('overlay-role-request', { pid: 42, role: 'hunter' });
+            const after = sendMessageToMain('layout-changed', {});
+            await Promise.resolve();
+            const beforeAcknowledgement = [...sent];
+            releaseFocus(); releaseRole();
+            await Promise.all([focus, role, after]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(beforeAcknowledgement).toEqual(['overlay-focused', 'overlay-role-request']);
+            expect(sent).toEqual(['overlay-focused', 'overlay-role-request', 'layout-changed']);
+        } finally { releaseFocus(); releaseRole(); await flushWindowMessages(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
+    it('pipelines consecutive focus notifications before the role request in order', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const sent: string[] = [];
+        let release!: () => void;
+        const acknowledgements = new Promise<void>(resolve => { release = resolve; });
+        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { setData: async () => {} } };
+        setOverlayDirectChannel({ transitioning: false, outcomeUnknown: false, isBeforeTransitionFence: () => false,
+            send: (type: string, _payload: unknown, _to: string, onSent: () => void) => { sent.push(type); onSent(); return acknowledgements; } } as any);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const first = sendMessageToMain('overlay-focused', { pid: 42 });
+            await Promise.resolve();
+            const second = sendMessageToMain('overlay-focused', { pid: 42 });
+            const role = sendMessageToMain('overlay-role-request', { pid: 42, role: 'hunter' });
+            const beforeAcknowledgements = [...sent];
+            release();
+            await Promise.all([first, second, role]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(beforeAcknowledgements).toEqual(['overlay-focused', 'overlay-focused', 'overlay-role-request']);
+        } finally { release(); await flushWindowMessages(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
+    it('does not replay a pipelined role request whose direct outcome is unknown', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const sent: string[] = [], stored: string[] = [];
+        let releaseFocus!: () => void, failRole!: (error: Error) => void;
+        const focusAck = new Promise<void>(resolve => { releaseFocus = resolve; });
+        const roleAck = new Promise<void>((_resolve, reject) => { failRole = reject; });
+        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { setData: async (_key: string, value: string) => { stored.push(value); } } };
+        setOverlayDirectChannel({ transitioning: false, outcomeUnknown: false, isBeforeTransitionFence: () => false,
+            send: (type: string, _payload: unknown, _to: string, onSent: () => void) => { sent.push(type); onSent(); return type === 'overlay-focused' ? focusAck : roleAck; } } as any);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const focus = sendMessageToMain('overlay-focused', { pid: 42 });
+            await Promise.resolve();
+            const role = sendMessageToMain('overlay-role-request', { pid: 42, role: 'hunter' });
+            const outcome = role.then(() => 'success', error => error.message);
+            failRole(new Error('The direct command outcome is unknown.'));
+            releaseFocus();
+            await focus;
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(await outcome).toBe('The direct command outcome is unknown.');
+            expect(sent).toEqual(['overlay-focused', 'overlay-role-request']);
+            expect(stored).toEqual([]);
+        } finally { releaseFocus(); await flushWindowMessages(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
+    it('can write startup identification while the direct subscription is stalled', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const writes: string[] = [];
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { setData: async (_key: string, value: string) => { writes.push(value); } } };
+        let release!: () => void;
+        const transition = new Promise<void>(resolve => { release = resolve; });
+        setOverlayDirectChannel({ transitioning: true, isBeforeTransitionFence: () => false, noteTransitionWait: () => {}, waitForTransition: () => transition, outcomeUnknown: false, resynchronizeAfter: () => {} } as any);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = sendMessageToMain('identify', { pid: 42 });
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+            const beforeRelease = [...writes];
+            release(); await pending;
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(beforeRelease).toHaveLength(1);
+            expect(JSON.parse(beforeRelease[0]).type).toBe('identify');
+        } finally { release(); await flushWindowMessages(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
+    it('delivers fallback snapshots after direct transport becomes unavailable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        let enabled = false, reads = 0;
+        const received: unknown[] = [];
+        (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { reads++; return key === 'stream' ? '{"value":42}' : '1'; } } };
+        const interval = receiveUpdates('stream', WINDOW_STREAM_POLL_MS, value => received.push(value), undefined, undefined, () => enabled);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await new Promise(resolve => setTimeout(resolve, WINDOW_STREAM_POLL_MS + 30));
+            const readsWhileDirect = reads;
+            enabled = true;
+            await new Promise(resolve => setTimeout(resolve, WINDOW_STREAM_POLL_MS + 30));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(readsWhileDirect).toBe(0);
+            expect(received).toEqual([{ value: 42 }]);
+        } finally { clearInterval(interval); (globalThis as any).Neutralino = previous; }
+    });
+    it('drains messages queued before authentication before subscribing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const logs: string[] = [], sent: any[] = [], writes: string[] = [];
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { debug: { log: async (message: string) => { logs.push(message); } }, storage: { setData: async (_key: string, value: string) => { writes.push(JSON.parse(value).payload.layoutId); } } };
+        const socket: any = { readyState: 1, onopen: null, onmessage: null, onclose: null, onerror: null, send(value: string) { sent.push(JSON.parse(value)); }, close() { this.readyState = 3; this.onclose?.({}); } };
+        let id = 0;
+        const channel = new DirectOverlayChannel(async () => ({ port: 16522, token: 'private' }), () => socket, () => {}, () => String(++id), flushWindowMessages);
+        channel.configureQueueFence(windowMessageQueueState, 'anonymous-window');
+        setOverlayDirectChannel(channel); channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen({});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            const pending = sendMessageToMain('layout-changed', { layoutId: 'private-layout' });
+            const next = sendMessageToMain('layout-changed', { layoutId: 'second' });
+            socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'overlay-1' }) });
+            for (let i = 0; i < 30; i++) await Promise.resolve();
+            const observed = [...logs];
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(observed.some(message => message.includes('"event":"fence-cycle"'))).toBe(false);
+            expect(observed.some(message => message.includes('"windowId":"anonymous-window"'))).toBe(true);
+            expect(observed.join(' ')).not.toContain('private-layout');
+            expect(writes).toEqual(['private-layout', 'second']);
+            expect(sent.some(message => message.type === 'stream-subscribe')).toBe(true);
+            await pending; await next;
+        } finally { channel.stop(); await flushWindowMessages(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
+    it('distinguishes a target waiting behind another message from its storage write', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const events: string[] = [], logs: string[] = [];
+        let release!: () => void, started!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const firstStarted = new Promise<void>(resolve => { started = resolve; });
+        let writes = 0;
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { debug: { log: async (message: string) => { logs.push(message); } }, storage: { setData: async () => { if (++writes === 1) { started(); await gate; } } } };
+        setOverlayDirectChannel();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            const first = sendMessageToMain('overview-data', {});
+            await firstStarted;
+            const second = sendMessageToMain('layout-changed', { openingTraceId: '00000000-0000-4000-8000-000000000000' }, undefined, event => events.push(event));
+            await Promise.resolve();
+            const whileQueued = [...events];
+            release(); await first; await second;
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(whileQueued).toEqual([]);
+            expect(events).toEqual(['target-queue-started', 'target-transition-complete', 'target-storage-write-start', 'target-storage-write-complete']);
+            const targetLog = logs.find(value => value.startsWith('Layout target sender:'))!;
+            expect(targetLog).toContain('"pendingAhead":1');
+            expect(targetLog).toContain('"blockedBy":"other"');
+            const diagnostics = logs.filter(value => value.startsWith('Window message timing:')).map(value => JSON.parse(value.slice('Window message timing: '.length)));
+            expect(diagnostics.map(value => value.category)).toEqual(['other', 'layout-changed']);
+            expect(diagnostics[1].stages).toHaveProperty('storage-complete');
+            expect(diagnostics[1].pendingAhead).toBe(1);
+        } finally { release(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
     it('fences in-flight storage writes before subscribing and holds later commands until synchronization', async () => {
         // ============================================================================
         // ARRANGE
@@ -46,6 +279,36 @@ describe('window message queue', () => {
             expect(beforeSnapshot).toEqual(['auth', 'visibility-register', 'stream-subscribe']);
             expect(writes).toHaveLength(1);
             expect(direct.data.payload.value).toBe('second');
+        } finally { channel.stop(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
+    it('sends a later message through storage if the transition disconnects', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const writes: string[] = [], sent: any[] = [];
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { storage: { setData: async (_key: string, value: string) => { writes.push(JSON.parse(value).payload.value); } } };
+        const socket: any = { readyState: 1, send(value: string) { sent.push(JSON.parse(value)); }, close() { this.readyState = 3; this.onclose?.({}); } };
+        const channel = new DirectOverlayChannel(async () => ({ port: 16522, token: 'private' }), () => socket, () => {}, () => 'id', flushWindowMessages);
+        channel.configureQueueFence(windowMessageQueueState);
+        setOverlayDirectChannel(channel);
+        try {
+            channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen({});
+            socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'overlay-id' }) });
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const later = sendMessageToMain('change-state', { value: 'later' }, 'chrome-extension');
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+            const beforeDisconnect = [...writes];
+            socket.close(); await later;
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(beforeDisconnect).toEqual([]);
+            expect(writes).toEqual(['later']);
+            expect(sent.some(message => message.type === 'overlay-command')).toBe(false);
         } finally { channel.stop(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
     });
     it('resynchronizes after a storage-only command before sending later direct commands', async () => {

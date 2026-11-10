@@ -57,7 +57,7 @@ function quoteShell(value: string): string { return `'${value.replace(/'/g, "'\\
 /** Each Mac editor is a separate app identity so accessibility tools can target it. */
 async function openMacEditorWindow(url: string, options: Neutralino.window.WindowOptions): Promise<void> {
     const root = NL_PATH.replace(/\/+$/, '');
-    const command = [ `${root}/launch-editor`, root, url, JSON.stringify(options) ].map(quoteShell).join(' ');
+    const command = [ `${root}/launch-editor`, root, url, JSON.stringify(options), String(Date.now()) ].map(quoteShell).join(' ');
     await Neutralino.os.spawnProcess(command);
 }
 

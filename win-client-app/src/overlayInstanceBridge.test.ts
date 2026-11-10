@@ -2,6 +2,34 @@ import { describe, expect, it } from 'bun:test';
 import { requestOverlayResult, type OverlayRequestTransport } from './overlayInstanceBridge';
 import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
 
+it('identifies a command waiting behind another command for the same overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).__flowQueueDiagnostic;
+    const records: any[] = [];
+    (globalThis as any).__flowQueueDiagnostic = (record: unknown) => records.push(record);
+    const queue = new OverlayCommandQueue();
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const ready = new Promise<void>(resolve => { entered = resolve; });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    try {
+        const first = queue.run('register-overlay', async () => { entered(); await gate; }, 'private-overlay');
+        await ready;
+        const second = queue.run('change-state', async () => {}, 'private-overlay');
+        await new Promise(resolve => setTimeout(resolve, 270));
+        release(); await Promise.all([first, second]); await Promise.resolve();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(records.some(record => record.category === 'change-state' && record.blockedBy === 'register-overlay' && record.waitMs >= 250)).toBe(true);
+        expect(JSON.stringify(records)).not.toContain('private-overlay');
+    } finally { release(); (globalThis as any).__flowQueueDiagnostic = previous; }
+});
+
 it('lets independent overlay state updates proceed while preserving per-overlay and barrier order', async () => {
     // ============================================================================
     // ARRANGE

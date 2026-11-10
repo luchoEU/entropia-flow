@@ -15,6 +15,54 @@ class FakeSocket {
 }
 
 describe('direct overlay channel', () => {
+    it('delivers direct save requests only from the authenticated main endpoint', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'save');
+        const requests: unknown[] = [];
+        channel.onSaveRequest((token, pids) => requests.push({ token, pids }));
+        const launchId = '22222222-2222-4222-8222-222222222222';
+        channel.bindSavePid('11', launchId);
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: 'overlay-save' });
+        const token = '11111111-1111-4111-8111-111111111111';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.receive({ type: 'overlay-save-request', from: 'other', data: { token, pids: ['11'] } });
+        socket.receive({ type: 'overlay-save-request', from: 'main', data: { token, pids: ['11'] } });
+        channel.acknowledgeSave(token, '11');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(requests).toEqual([{ token, pids: ['11'] }]);
+        expect(socket.sent).toContainEqual({ type: 'overlay-save-pid', to: 'main', data: { pid: '11', launchId } });
+        expect(socket.sent.at(-1)).toEqual({ type: 'overlay-save-ack', to: 'main', data: { token, pid: '11' } });
+        channel.stop();
+    });
+    it('wakes storage request handling only for authenticated main messages', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'wake');
+        let wakes = 0;
+        channel.onStorageWake(() => { wakes++; });
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: 'overlay-wake' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.receive({ type: 'overlay-storage-wake', from: 'other' });
+        socket.receive({ type: 'overlay-storage-wake', from: 'main' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(wakes).toBe(1);
+        channel.stop();
+    });
     it('hides the scanner only when a guarded region overlaps it', async () => {
         // ============================================================================
         // ARRANGE

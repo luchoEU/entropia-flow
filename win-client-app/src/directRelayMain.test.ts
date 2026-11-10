@@ -4,6 +4,125 @@ import { DirectOverlayChannel } from './directOverlayChannel';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
 describe('direct relay main client', () => {
+    it('accepts a valid launch identification hint only from an authenticated overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket: any = { readyState: 1, send: () => {}, close: () => {} };
+        const hints: unknown[] = [];
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence: 0, snapshot: {} }), async () => {}, undefined, undefined, async (pid, launch) => { hints.push([pid, launch]); });
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        const launch = '11111111-1111-4111-8111-111111111111';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-pid', from: 'other', data: { pid: '42', launchId: launch } }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-pid', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { pid: '42', launchId: 'invalid' } }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-pid', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { pid: '42', launchId: launch } }) });
+        await Promise.resolve();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(hints).toEqual([[42, launch]]);
+        endpoint.stop();
+    });
+    it('accepts only matching direct save acknowledgements and returns unconfirmed windows', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sent: any[] = [];
+        const socket: any = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value)), close: () => {} };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence: 0, snapshot: {} }), async () => {});
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        const token = '11111111-1111-4111-8111-111111111111';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = endpoint.requestDirectOverlaySaves(['11', '22'], token, 20)!;
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-pid', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { pid: '11' } }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-pid', from: 'overlay-22222222-2222-4222-8222-222222222222', data: { pid: '33' } }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-ack', from: 'overlay-22222222-2222-4222-8222-222222222222', data: { token, pid: '22' } }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-ack', from: 'other', data: { token, pid: '22' } }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-ack', from: 'overlay-22222222-2222-4222-8222-222222222222', data: { token: 'wrong', pid: '22' } }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-ack', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { token, pid: '11' } }) });
+        const unconfirmed = await pending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent.at(-1)).toEqual({ type: 'overlay-save-request', to: '*overlays', data: { token, pids: ['11', '22'] } });
+        expect(unconfirmed).toEqual(['22']);
+        endpoint.stop();
+    });
+    it('returns unacknowledged direct saves immediately when the relay disconnects', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket: any = { readyState: 1, send: () => {}, close: () => {} };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence: 0, snapshot: {} }), async () => {});
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = endpoint.requestDirectOverlaySaves(['11'], '11111111-1111-4111-8111-111111111111', 10000)!;
+        socket.onclose();
+        const unconfirmed = await pending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(unconfirmed).toEqual(['11']);
+        endpoint.stop();
+    });
+    it('broadcasts a storage wake only over an authenticated connection', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sent: any[] = [];
+        const socket: any = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value)), close: () => {} };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence: 0, snapshot: {} }), async () => {});
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        endpoint.wakeOverlayStorage();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        endpoint.wakeOverlayStorage();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent.filter(value => value.type === 'overlay-storage-wake')).toEqual([{ type: 'overlay-storage-wake', to: '*overlays', data: {} }]);
+        endpoint.stop();
+    });
+    it('records the subscription barrier and delayed snapshot without logging content', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const logs: string[] = [];
+        (globalThis as any).Neutralino = { debug: { log: async (value: string) => { logs.push(value); } } };
+        const socket: any = { readyState: 1, send: () => {}, close: () => {} };
+        const id = '33333333-3333-4333-8333-333333333333';
+        const endpoint = new DirectRelayMain(async () => ({ port: 1234, token: 'secret-token' }), () => socket, () => ({ sequence: 1, snapshot: {} }), async () => {}, async mark => { mark?.('poll-start'); mark?.('poll-complete'); });
+        try {
+            endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+            socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            socket.onmessage({ data: JSON.stringify({ type: 'stream-subscribe', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { subscriptionId: id } }) });
+            for (let i = 0; i < 8; i++) await Promise.resolve();
+            endpoint.publish(2, { layouts: {}, privateValue: 'secret-content' });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const records = logs.map(value => JSON.parse(value.slice('Main subscription timing: '.length)));
+            expect(records.map(value => value.stage)).toEqual(['received', 'poll-start', 'poll-complete', 'prepare-complete', 'inflight-complete', 'snapshot-pending', 'snapshot-available', 'snapshot-sent']);
+            expect(records.every(value => value.subscriptionId === id)).toBe(true);
+            expect(logs.join(' ')).not.toContain('secret');
+        } finally { endpoint.stop(); (globalThis as any).Neutralino = previous; }
+    });
     it('records correlated serialization and send timing without snapshot contents', async () => {
         // ============================================================================
         // ARRANGE

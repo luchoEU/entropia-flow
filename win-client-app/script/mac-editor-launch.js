@@ -1,3 +1,4 @@
+const launcherStarted = Date.now();
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -28,16 +29,62 @@ function createEditorBundle(root, id, kind = 'editor') {
     return bundle;
 }
 
-function launch(root, url, options) {
-    const bundle = createEditorBundle(root, crypto.randomUUID(), url.split('?')[0] === '/streamView.html' ? 'overlay' : 'editor');
+// A reservation is never reclaimed merely because its launcher disappeared:
+// the application started by `open` could still be alive after such a crash.
+function reservePreparedBundle(root, kind, limit = 32) {
+    if (kind !== 'editor' && kind !== 'overlay') throw new Error('Invalid window type');
+    const slots = path.join(root, 'prepared-app-slots', kind);
+    fs.mkdirSync(slots, { recursive: true });
+    const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+    const binary = path.join(root, 'bin', `neutralino-mac_${arch}`);
+    const stat = fs.statSync(binary);
+    const signature = JSON.stringify([1, stat.dev, stat.ino, stat.size, stat.mtimeMs, arch]);
+    for (let index = 0; index < limit; index++) {
+        const lock = path.join(slots, `${index}.lock`);
+        try { fs.mkdirSync(lock); }
+        catch (error) { if (error.code === 'EEXIST') continue; throw error; }
+        let released = false;
+        const release = () => { if (!released) { released = true; fs.rmSync(lock, { recursive: true, force: true }); } };
+        try {
+            const id = `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+            const directory = path.join(root, 'editor-apps', `${kind}-${id}`);
+            const bundle = path.join(directory, kind === 'overlay' ? 'Entropia Flow.app' : 'Entropia Flow Editor.app');
+            const marker = path.join(directory, 'prepared-signature');
+            let valid = false;
+            try { valid = fs.readFileSync(marker, 'utf8') === signature && fs.existsSync(path.join(bundle, 'Contents', 'Info.plist')) && fs.existsSync(path.join(bundle, 'Contents', 'MacOS', `neutralino-mac_${arch}`)); } catch { /* Prepare the slot. */ }
+            if (!valid) {
+                fs.rmSync(directory, { recursive: true, force: true });
+                createEditorBundle(root, id, kind);
+                fs.writeFileSync(marker, signature);
+            }
+            return { bundle, release };
+        } catch (error) { release(); throw error; }
+    }
+    return undefined;
+}
+
+function reportLaunchTiming(root, request, launcher, bundle, dispatch, append = fs.appendFile) {
+    try { append(path.join(root, 'diagnostics', 'mac-window-launch.log'), JSON.stringify({ request, launcher, bundle, dispatch }) + '\n', () => {}); }
+    catch { /* Optional diagnostics must not affect launching. */ }
+}
+
+function launch(root, url, options, requestedAt) {
+    const kind = url.split('?')[0] === '/streamView.html' ? 'overlay' : 'editor';
+    let prepared;
+    try { prepared = reservePreparedBundle(root, kind); } catch { /* A unique bundle remains available. */ }
+    const bundle = prepared?.bundle ?? createEditorBundle(root, crypto.randomUUID(), kind);
+    const bundleReady = Date.now();
     const child = spawn('open', editorLaunchArguments(root, bundle, url, options), { stdio: 'ignore' });
-    const cleanup = () => fs.rmSync(path.dirname(bundle), { recursive: true, force: true });
+    const request = Number(requestedAt);
+    reportLaunchTiming(root, Number.isSafeInteger(request) && request > 0 ? request : null, launcherStarted, bundleReady, Date.now());
+    const cleanup = () => prepared ? prepared.release() : fs.rmSync(path.dirname(bundle), { recursive: true, force: true });
     child.once('error', error => { cleanup(); console.error(error.message); process.exitCode = 1; });
-    child.once('exit', code => { cleanup(); if (code) process.exitCode = code; });
+    // A failed or interrupted `open -W` does not prove that the app has exited.
+    child.once('exit', code => { if (code === 0 || !prepared) cleanup(); if (code !== 0) process.exitCode = code || 1; });
 }
 
 if (require.main === module) {
-    try { launch(process.argv[2], process.argv[3], JSON.parse(process.argv[4])); }
+    try { launch(process.argv[2], process.argv[3], JSON.parse(process.argv[4]), process.argv[5]); }
     catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = { createEditorBundle, editorLaunchArguments, launch };
+module.exports = { createEditorBundle, editorLaunchArguments, launch, reportLaunchTiming, reservePreparedBundle };

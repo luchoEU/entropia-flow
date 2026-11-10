@@ -48,8 +48,15 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
         if (!handlesLayoutManagementAction(action.type)) throw new Error('This action is unavailable.');
         if (busy) throw new Error('A layout action is already in progress.');
         busy = true;
-        api.setBusy(true);
         try {
+            if (action.type === 'layout-role') {
+                const switching = api.switchRole(action.name);
+                api.setBusy(true);
+                await switching;
+                if (action.unit && /^[A-Za-z_$][\w$]*$/.test(action.unit) && api.isActive()) await api.setState(action.unit, action.name);
+                return;
+            }
+            api.setBusy(true);
             if (action.type === 'copy') { await api.copy(action.value ?? ''); if (action.closeOnSuccess && api.isActive()) await api.close(); return; }
             if (action.type === 'conversation-select') { await api.selectConversation(action.value ?? action.name); return; }
             if (action.type === 'conversation-send') { const input = (action.value ?? '').trim(); if (input) await api.conversationAction('layout-agent-message', { id: action.name, input }); return; }
@@ -60,7 +67,6 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
             if (action.type === 'layout-import') { await api.importLayout(); return; }
             if (action.type === 'layout-restore') { await api.restoreLayout(action.name); return; }
             if (action.type === 'layout-purge') { await api.purgeLayout(action.name); return; }
-            if (action.type === 'layout-role') { await api.switchRole(action.name); if (action.unit && /^[A-Za-z_$][\w$]*$/.test(action.unit) && api.isActive()) await api.setState(action.unit, action.name); return; }
             const id = action.name;
             const layout = await api.loadLayout(id);
             if (!layout) throw new Error('This layout is no longer available.');

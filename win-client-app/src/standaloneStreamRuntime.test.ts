@@ -36,6 +36,94 @@ it('correlates state persistence and refresh to the initiating editor click', as
 });
 
 describe('standalone stream runtime', () => {
+    it('defers calculations during a role transition while persisting state, then resumes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let saves = 0, calculations = 0;
+        const publisher = { registerOverlay: async () => {}, changeOverlayState: async () => { saves++; }, tick: async () => { calculations++; return true; } };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), {} as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = publisher;
+        const release = runtime.deferCalculations();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('change-state', { overlayId: 'one', layoutId: 'layout', key: 'x', value: 1 });
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+        const during = { saves, calculations };
+        release();
+        await (runtime as any).refreshPending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(during).toEqual({ saves: 1, calculations: 0 });
+        expect(calculations).toBeGreaterThan(0);
+    });
+    it('acknowledges registration without waiting for an in-progress refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const publisher = { registerOverlay: async () => {} };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), {} as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = publisher;
+        (runtime as any).tick = async () => gate;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let completed = false;
+        const command = runtime.command('register-overlay', { overlayId: 'one', layoutId: 'layout' }).then(() => { completed = true; });
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+        const beforeRelease = completed;
+        release(); await command;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRelease).toBe(true);
+    });
+    it('coalesces overlapping changes and publishes the newest state after the running refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, entered!: () => void, state = 0;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { entered = resolve; });
+        const published: number[] = [];
+        const publisher = { registerOverlay: async () => {}, changeOverlayState: async (_id: string, _key: string, value: number) => { state = value; }, tick: async () => { const snapshot = state; if (!published.length) { entered(); await gate; } published.push(snapshot); return true; } };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), {} as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = publisher;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('change-state', { overlayId: 'one', layoutId: 'layout', key: 'count', value: 1 });
+        await started;
+        await runtime.command('change-state', { overlayId: 'one', layoutId: 'layout', key: 'count', value: 2 });
+        await runtime.command('change-state', { overlayId: 'one', layoutId: 'layout', key: 'count', value: 3 });
+        release(); await (runtime as any).refreshPending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(published).toEqual([1, 3]);
+    });
+    it('does not acknowledge an overlay state change when its durable save fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const publisher = { registerOverlay: async () => {}, changeOverlayState: async () => { throw new Error('save failed'); }, tick: async () => true };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), {} as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = publisher;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = runtime.command('change-state', { overlayId: 'one', layoutId: 'layout', key: 'count', value: 1 });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('save failed');
+        await (runtime as any).refreshPending;
+        (runtime as any).active = false;
+    });
     it('clears a previous conversation error without resetting an active update', async () => {
         // ============================================================================
         // ARRANGE

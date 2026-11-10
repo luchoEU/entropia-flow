@@ -12,9 +12,53 @@ const validatedInventoryRevisions = new WeakMap<SharedFormulaCache, string>()
 const compactedInventory = new WeakMap<SharedFormulaCache, { revision: string, history: StreamRenderObject[string] }>()
 type DirectComparisonCache = { revision: string, locale: string, entries: WeakMap<object, WeakMap<object, unknown>>, count: number, bytes: number }
 const directComparisons = new WeakMap<SharedFormulaCache, DirectComparisonCache>()
-const directInventoryMemoSource = DEFAULT_INVENTORY_FORMULA
+function yieldToPendingEvents(): Promise<void> {
+    if (typeof MessageChannel === 'undefined') return new Promise(resolve => setTimeout(resolve, 0))
+    return new Promise(resolve => {
+        const channel = new MessageChannel()
+        channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve() }
+        channel.port2.postMessage(null)
+    })
+}
+// The one-sided singleton cases produce the same fresh rows as the full matcher.
+// Apply this only to the exact bundled source, never to user-edited modules.
+const directInventoryFastSource = DEFAULT_INVENTORY_FORMULA.replace(
+    '        if (current.length === 1 && prior.length === 1) {',
+    `        if (current.length && prior.length === 0) {
+            _sortList(current);
+            for (var j = 0; j < current.length; j++) result.push(pos(current[j], result.length));
+        }
+        else if (current.length === 0 && prior.length) {
+            _sortList(prior);
+            for (var j = 0; j < prior.length; j++) result.push(neg(prior[j], result.length));
+        }
+        else if (current.length === 1 && prior.length === 1) {`
+)
+// Identical, ordered primitive stacks sort identically and the full matcher
+// would discard each pair. Accessor-backed or unusual rows take the old path.
+const directInventoryUnchangedSource = directInventoryFastSource.replace(
+    '        if (current.length && prior.length === 0) {',
+    `        if (current.length > 1 && current.length === prior.length) {
+            var flowSame = true;
+            try {
+                for (var flowIndex = 0; flowIndex < current.length && flowSame; flowIndex++) {
+                    for (var flowField of ['q', 'v', 'c']) {
+                        var flowA = Object.getOwnPropertyDescriptor(current[flowIndex], flowField);
+                        var flowB = Object.getOwnPropertyDescriptor(prior[flowIndex], flowField);
+                        if (!flowA || !flowB || !Object.prototype.hasOwnProperty.call(flowA, 'value') || !Object.prototype.hasOwnProperty.call(flowB, 'value') ||
+                            (typeof flowA.value !== 'string' && (flowField === 'c' || typeof flowA.value !== 'number')) || flowA.value !== flowB.value) { flowSame = false; break; }
+                    }
+                }
+            } catch (ignored) { flowSame = false; }
+            if (flowSame) continue;
+        }
+        if (current.length && prior.length === 0) {`
+)
+const memoInventorySource = (source: string) => source
     .replace('function getDifference(inventory, previous) {', 'function __flowOriginalDifference(inventory, previous) {')
     .replace('function legacyDifference(inventory, previous) {', 'function getDifference(inventory, previous) { return __flowMemoDifference(inventory, previous, __flowOriginalDifference); }\nfunction legacyDifference(inventory, previous) {')
+const directInventoryMemoSource = memoInventorySource(directInventoryFastSource)
+const directInventoryUnchangedMemoSource = memoInventorySource(directInventoryUnchangedSource)
 
 
 /** Run user source only inside the same bounded interpreter, isolated in a disposable worker. */
@@ -251,7 +295,7 @@ export function evaluateSharedModules(modules: SharedFormulaModule[], common: St
 }
 
 /** Evaluate modules without monopolizing the background event loop. */
-export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
+export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; yieldBeforeDirect?: () => Promise<void> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
     const outputs: StreamRenderObject = {}
     const errors: Record<string, string> = {}
     const measure = <T>(stage: string, operation: () => T): T => {
@@ -326,8 +370,13 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     }) !== undefined
                     const profile = options.timing && (inventory || trader) ? {
                         names: inventory ? ['sessionChanges', 'getDifference', 'legacyDifference', '_sortList'] : ['join'],
-                        record: (name: string, duration: number) => options.timing?.(`module.${inventory ? 'inventory' : 'trader'}.function.${name}`, duration),
+                        maxSamples: inventory ? { legacyDifference: 32, _sortList: 32 } : undefined,
+                        record: (name: string, duration: number) => options.timing?.(`module.${inventory ? 'inventory' : 'trader'}.function.${name}${inventory && (name === 'legacyDifference' || name === '_sortList') ? '.sample' : ''}`, duration),
                     } : undefined
+                    if (inventory || trader) {
+                        await (options.yieldBeforeDirect ?? yieldToPendingEvents)()
+                        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                    }
                     let nativeTrader: unknown
                     if (trader && validated) try {
                         nativeTrader = measure('module.trader.native', () => calculateBundledTrader(context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError))
@@ -349,7 +398,8 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                                 }
                             }
                         }
-                        let source = module.source
+                        const unchangedStacks = inventory && !Object.prototype.hasOwnProperty.call(context, 'Object')
+                        let source = inventory ? unchangedStacks ? directInventoryUnchangedSource : directInventoryFastSource : module.source
                         let cleanup = () => {}
                         if (inventory && validated && cache && directContext !== context && !Object.prototype.hasOwnProperty.call(directContext, '__flowMemoDifference')) {
                             const revision = options.trackedHistoryRevision ?? options.trackedInventoryRevision!
@@ -381,7 +431,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                                 return result
                             } })
                             cleanup = () => { delete directContext.__flowMemoDifference }
-                            source = directInventoryMemoSource
+                            source = unchangedStacks ? directInventoryUnchangedMemoSource : directInventoryMemoSource
                         }
                         let values: Record<string, any>
                         try { values = Object.fromEntries(measure('module.direct', () => executeDirectJavaScript(source, directContext, false, profile)).map(variable => [variable.name, variable.value])) }

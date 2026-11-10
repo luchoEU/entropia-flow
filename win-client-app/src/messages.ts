@@ -8,6 +8,7 @@ import type { DirectOverlayChannel } from './directOverlayChannel';
 import { isDirectOverlayCommand } from './directOverlayCommands';
 
 let overlayDirectChannel: DirectOverlayChannel | undefined;
+export const WINDOW_STREAM_POLL_MS = 200;
 export function getOverlayDirectId(): string | undefined { return overlayDirectChannel?.visibilityId; }
 export function getOverlayConnectionDiagnostic(): { step: string; failure?: string } { return overlayDirectChannel?.connectionDiagnostic ?? { step: 'channel-not-initialized', failure: 'channel-unavailable' }; }
 function setOverlayDirectChannel(channel?: DirectOverlayChannel): void { overlayDirectChannel = channel; }
@@ -46,23 +47,76 @@ function receiveUpdates(key: string, interval: number, callback: (data: any) => 
 
 let messageWrites: Promise<void> = Promise.resolve();
 let messageSequence = 0;
-function sendMessageToMain(type: string, payload: any, to: string = 'entropia-flow-client'): Promise<void> {
-    const key = `${Date.now().toString().padStart(13, '0')}-${String(++messageSequence).padStart(10, '0')}-${Math.floor(Math.random() * 1000000)}`;
+let queuedMessages = 0;
+let activeMessageType: string | undefined;
+let activeMessageSequence: number | undefined;
+let activeFocusDirectChannel: DirectOverlayChannel | undefined;
+let pipelinedFocusCount = 0;
+let messageDiagnosticCount = 0;
+const diagnosticMessageCategories = new Set(['identify', 'layout-changed', 'change-state', 'dispatch', 'overlay-instance-request', 'overlay-geometry-request', 'overlay-role-request', 'overlay-focused']);
+export const windowDiagnosticId = crypto.randomUUID();
+export function windowMessageQueueState(): { lastEnqueued: number; active?: number; pending: number } { return { lastEnqueued: messageSequence, active: activeMessageSequence, pending: queuedMessages }; }
+type MessageTimingEvent = 'target-queue-started' | 'target-transition-complete' | 'target-direct-send' | 'target-storage-write-start' | 'target-storage-write-complete' | 'target-send-failed';
+function sendMessageToMain(type: string, payload: any, to: string = 'entropia-flow-client', timing?: (event: MessageTimingEvent) => void): Promise<void> {
+    const mark = (event: MessageTimingEvent) => { try { timing?.(event); } catch { /* Optional diagnostics. */ } };
+    const traceId = type === 'layout-changed' && typeof payload?.openingTraceId === 'string' && /^[a-f0-9-]{36}$/i.test(payload.openingTraceId) ? payload.openingTraceId : undefined;
+    const queuedAt = performance.now(), pendingAhead = queuedMessages;
+    const blockedBy = activeMessageType && diagnosticMessageCategories.has(activeMessageType) ? activeMessageType : activeMessageType ? 'other' : undefined;
+    queuedMessages++;
+    const sequence = ++messageSequence;
+    const category = diagnosticMessageCategories.has(type) ? type : 'other';
+    const stages: Record<string, number> = { enqueued: 0 };
+    let phase = 'queued';
+    const stage = (name: string) => { phase = name; stages[name] = Math.round(performance.now() - queuedAt); };
+    const report = (state: string) => {
+        if (messageDiagnosticCount++ >= 2048) return;
+        try { void Neutralino.debug?.log?.(`Window message timing: ${JSON.stringify({ windowId: windowDiagnosticId, sequence, category, state, phase, elapsedMs: Math.round(performance.now() - queuedAt), pendingAhead, stages })}`).catch(() => {}); } catch { /* Diagnostics never affect messages. */ }
+    };
+    const diagnosticTimer = setTimeout(() => report('pending'), 5000);
+    const key = `${Date.now().toString().padStart(13, '0')}-${String(sequence).padStart(10, '0')}-${Math.floor(Math.random() * 1000000)}`;
+    // Once focus is on the ordered direct connection, further focus messages
+    // and the role request can follow without waiting for acknowledgements.
+    // Keep the normal queue barrier until both commands have settled.
+    let earlyDirect: Promise<void> | undefined;
+    const channel = overlayDirectChannel;
+    if ((type === 'overlay-role-request' || type === 'overlay-focused') && to === 'entropia-flow-client' && pendingAhead === 1 + pipelinedFocusCount &&
+        activeMessageType === 'overlay-focused' && channel && channel === activeFocusDirectChannel && !channel.transitioning && !channel.outcomeUnknown) {
+        try { earlyDirect = channel.send(type, payload, to, () => stage('direct-pipelined')); }
+        catch (error) { earlyDirect = Promise.reject(error); }
+        if (earlyDirect && type === 'overlay-focused') pipelinedFocusCount++;
+        if (earlyDirect) void earlyDirect.catch(() => {});
+    }
     let write: Promise<void>;
     write = messageWrites.then(async () => {
-        if (overlayDirectChannel?.transitioning) await overlayDirectChannel.waitForTransition();
-        if (isDirectOverlayCommand(type, to)) {
-            const direct = overlayDirectChannel?.send(type, payload, to);
-            if (direct) { await direct; return; }
+        activeMessageType = type;
+        activeMessageSequence = sequence;
+        stage('queue-start');
+        if (traceId) {
+            try { void Neutralino.debug?.log?.(`Layout target sender: ${JSON.stringify({ traceId, event: 'queue-started', waitMs: Math.round(performance.now() - queuedAt), pendingAhead, blockedBy })}`).catch(() => {}); } catch { /* Optional diagnostics. */ }
+        }
+        mark('target-queue-started');
+        if (earlyDirect) { await earlyDirect; stage('acknowledged'); return; }
+        const beforeFence = overlayDirectChannel?.isBeforeTransitionFence?.(sequence) ?? false;
+        const identifyFallback = type === 'identify' && to === 'entropia-flow-client' && !!overlayDirectChannel?.transitioning;
+        if (overlayDirectChannel?.transitioning && !beforeFence && !identifyFallback) { stage('transition-wait'); overlayDirectChannel.noteTransitionWait?.(sequence, traceId); await overlayDirectChannel.waitForTransition(); }
+        stage('transition-complete');
+        mark('target-transition-complete');
+        if (!beforeFence && !identifyFallback && isDirectOverlayCommand(type, to)) {
+            const direct = overlayDirectChannel?.send(type, payload, to, () => { stage('direct-send'); mark('target-direct-send'); if (type === 'overlay-focused') activeFocusDirectChannel = overlayDirectChannel; });
+            if (direct) { await direct; stage('acknowledged'); return; }
         }
         if (overlayDirectChannel?.outcomeUnknown) throw new Error('A previous direct command has an unknown outcome. Reconnect before making another change.');
         if (type === 'change-state') markItemActionTiming(payload?.timing, 'message-write-start');
         const prefix = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && type === 'mac-menu-command' ? 'mac-command-' : 'message-';
+        mark('target-storage-write-start');
+        stage('storage-start');
         await Neutralino.storage.setData(prefix + key, JSON.stringify({ type, payload, to }));
+        stage('storage-complete');
+        mark('target-storage-write-complete');
         if (type === 'change-state') markItemActionTiming(payload?.timing, 'message-write-end');
         if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') void windowWake.notify().catch(() => {});
         overlayDirectChannel?.resynchronizeAfter(write);
-    });
+    }).then(() => { stage('complete'); report('complete'); }, error => { mark('target-send-failed'); report('failed'); throw error; }).finally(() => { clearTimeout(diagnosticTimer); queuedMessages--; if (activeMessageType === 'overlay-focused') { activeFocusDirectChannel = undefined; pipelinedFocusCount = 0; } activeMessageType = undefined; activeMessageSequence = undefined; });
     messageWrites = write.catch(() => {});
     return write;
 }
@@ -72,8 +126,8 @@ function sendOverviewRequest(id: string, pid: number, session?: string, originPi
     return Neutralino.storage.setData(`overview-request-${pid}`, JSON.stringify({ type: 'overview-data', payload: { id, pid, session, originPid, time: Date.now() }, to: 'entropia-flow-client' }));
 }
 
-function sendInitMessageToWindow(pid: number, payload?: any) {
-    Neutralino.storage.setData(interpolate(STORE_INIT, pid.toString()), payload ? JSON.stringify(payload) : '');
+function sendInitMessageToWindow(pid: number, payload?: any): Promise<void> {
+    return Neutralino.storage.setData(interpolate(STORE_INIT, pid.toString()), payload ? JSON.stringify(payload) : '');
 }
 
 function flushWindowMessages(): Promise<void> { return messageWrites; }

@@ -1,9 +1,28 @@
 const { describe, it, expect } = require('bun:test');
-const { createEditorBundle, editorLaunchArguments } = require('./mac-editor-launch');
+const { createEditorBundle, editorLaunchArguments, reportLaunchTiming, reservePreparedBundle } = require('./mac-editor-launch');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+
+describe('Mac launch timing', () => {
+    it('writes only the fixed launch timestamps without blocking or exposing window data', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let written;
+        const append = (_file, data, callback) => { written = JSON.parse(data); callback(new Error('diagnostics unavailable')); };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        expect(() => reportLaunchTiming('/private/root', 100, 120, 150, 160, append)).not.toThrow();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(written).toEqual({ request: 100, launcher: 120, bundle: 150, dispatch: 160 });
+        expect(JSON.stringify(written)).not.toContain('private');
+    });
+});
 
 function runShutdownHarness(legacy) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-shutdown-test-'));
@@ -139,6 +158,85 @@ describe.skipIf(process.platform !== 'darwin')('Mac native shutdown', () => {
 });
 
 describe('Mac editor launcher', () => {
+    it('reserves distinct prepared identities and reuses a bundle only after release', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prepared-overlay-'));
+        const name = `neutralino-mac_${process.arch === 'arm64' ? 'arm64' : 'x64'}`;
+        fs.mkdirSync(path.join(root, 'bin'));
+        fs.writeFileSync(path.join(root, 'bin', name), 'first executable');
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const first = reservePreparedBundle(root, 'overlay');
+            const second = reservePreparedBundle(root, 'overlay');
+            const original = fs.statSync(path.join(first.bundle, 'Contents', 'Info.plist')).ino;
+            first.release();
+            const reused = reservePreparedBundle(root, 'overlay');
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(first.bundle).not.toBe(second.bundle);
+            expect(reused.bundle).toBe(first.bundle);
+            expect(fs.statSync(path.join(reused.bundle, 'Contents', 'Info.plist')).ino).toBe(original);
+            reused.release(); second.release();
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+    it('refreshes an idle bundle when the executable changes and skips an abandoned reservation', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prepared-overlay-'));
+        const name = `neutralino-mac_${process.arch === 'arm64' ? 'arm64' : 'x64'}`;
+        fs.mkdirSync(path.join(root, 'bin'));
+        const binary = path.join(root, 'bin', name);
+        fs.writeFileSync(binary, 'old');
+        try {
+            const abandoned = reservePreparedBundle(root, 'overlay');
+            const old = reservePreparedBundle(root, 'overlay');
+            old.release();
+            fs.writeFileSync(binary, 'new executable');
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const refreshed = reservePreparedBundle(root, 'overlay');
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(refreshed.bundle).toBe(old.bundle);
+            expect(refreshed.bundle).not.toBe(abandoned.bundle);
+            expect(fs.readFileSync(path.join(refreshed.bundle, 'Contents', 'MacOS', name), 'utf8')).toBe('new executable');
+            refreshed.release(); abandoned.release();
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+    it('falls back when every slot is reserved and never releases a subsequent reservation twice', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prepared-overlay-'));
+        const name = `neutralino-mac_${process.arch === 'arm64' ? 'arm64' : 'x64'}`;
+        fs.mkdirSync(path.join(root, 'bin'));
+        fs.writeFileSync(path.join(root, 'bin', name), 'executable');
+        try {
+            const first = reservePreparedBundle(root, 'overlay', 1);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const unavailable = reservePreparedBundle(root, 'overlay', 1);
+            first.release();
+            const replacement = reservePreparedBundle(root, 'overlay', 1);
+            first.release();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(unavailable).toBeUndefined();
+            expect(replacement.bundle).toBe(first.bundle);
+            expect(reservePreparedBundle(root, 'overlay', 1)).toBeUndefined();
+            replacement.release();
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
     it('creates separate addressable application identities for overlay windows', () => {
         // ============================================================================
         // ARRANGE

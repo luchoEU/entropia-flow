@@ -33,6 +33,11 @@ export class DirectOverlayChannel {
     private transitionFence?: Promise<void>;
     private transitionGeneration = 0;
     private transitionTimer?: ReturnType<typeof setTimeout>;
+    private handshakeTimer?: ReturnType<typeof setTimeout>;
+    private handshake?: { id: string; started: number; fenceThrough?: number; cycle: boolean; stages: Record<string, number> };
+    private queueFenceState?: () => { lastEnqueued: number; active?: number; pending: number };
+    private diagnosticWindowId?: string;
+    private handshakeReports = 0;
     private readonly transitionWaiters: Array<() => void> = [];
     private clientId = '';
     private connectionStep = 'not-started';
@@ -52,6 +57,26 @@ export class DirectOverlayChannel {
         private readonly readAuthority: () => Promise<string> = () => Neutralino.storage.getData('direct-current-epoch'),
         private readonly visibilityLeaseMs: number = 15000) {}
 
+    private storageWake?: () => void;
+    private saveRequest?: (token: string, pids: string[]) => void;
+    private savePid?: string;
+    private launchId?: string;
+    bindSavePid(pid: string, launchId?: string): void {
+        if (!/^[1-9]\d*$/.test(pid)) throw new Error('Invalid overlay process ID.');
+        if (launchId && !/^[a-f0-9-]{36}$/i.test(launchId)) throw new Error('Invalid overlay launch ID.');
+        this.savePid = pid; this.launchId = launchId; this.registerSavePid();
+    }
+    private registerSavePid(): void {
+        if (!this.savePid || !this.authenticated || this.socket?.readyState !== 1) return;
+        try { this.socket.send(JSON.stringify({ type: 'overlay-save-pid', to: 'main', data: { pid: this.savePid, ...(this.launchId ? { launchId: this.launchId } : {}) } })); } catch { this.socket.close(); }
+    }
+    onStorageWake(callback: () => void): void { this.storageWake = callback; }
+    onSaveRequest(callback: (token: string, pids: string[]) => void): void { this.saveRequest = callback; }
+    acknowledgeSave(token: string, pid: string): void {
+        if (!this.authenticated || this.socket?.readyState !== 1 || !/^[a-f0-9-]{36}$/i.test(token) || pid !== this.savePid) return;
+        try { this.socket.send(JSON.stringify({ type: 'overlay-save-ack', to: 'main', data: { token, pid } })); }
+        catch { this.socket.close(); }
+    }
     private visibilitySession?: { id: string; wasVisible: boolean };
     private visibilityWork: Promise<void> = Promise.resolve();
     private visibilityTimer?: ReturnType<typeof setTimeout>;
@@ -100,7 +125,23 @@ export class DirectOverlayChannel {
     }
     get ready(): boolean { return this.synced && this.authenticated && this.socket?.readyState === 1; }
     get transitioning(): boolean { return this.transition; }
+    isBeforeTransitionFence(sequence: number): boolean { return this.transition && this.handshake?.fenceThrough !== undefined && sequence <= this.handshake.fenceThrough; }
     get outcomeUnknown(): boolean { return this.uncertain; }
+    configureQueueFence(read: () => { lastEnqueued: number; active?: number; pending: number }, windowId?: string): void { this.queueFenceState = read; this.diagnosticWindowId = windowId; }
+    private handshakeEvent(event: string, openingTraceId?: string): void {
+        const handshake = this.handshake;
+        if (!handshake || this.handshakeReports >= 1024) return;
+        const elapsedMs = Math.round(performance.now() - handshake.started);
+        handshake.stages[event] = elapsedMs;
+        this.handshakeReports++;
+        try { void Neutralino.debug?.log?.(`Direct handshake timing: ${JSON.stringify({ id: handshake.id, subscriptionId: this.subscriptionId, windowId: this.diagnosticWindowId, event, elapsedMs, fenceCycle: handshake.cycle, ...(openingTraceId ? { openingTraceId } : {}) })}`).catch(() => {}); } catch { /* Optional diagnostics. */ }
+    }
+    noteTransitionWait(sequence: number, openingTraceId?: string): void {
+        const handshake = this.handshake;
+        if (!handshake || handshake.cycle || handshake.fenceThrough === undefined || sequence > handshake.fenceThrough) return;
+        handshake.cycle = true;
+        this.handshakeEvent('fence-cycle', typeof openingTraceId === 'string' && /^[a-f0-9-]{36}$/i.test(openingTraceId) ? openingTraceId : undefined);
+    }
     waitForTransition(): Promise<void> { return this.transition ? new Promise(resolve => this.transitionWaiters.push(resolve)) : Promise.resolve(); }
     /** A storage-only command must be drained by main before subsequent direct commands. */
     resynchronizeAfter(fence: Promise<void>): void {
@@ -136,7 +177,7 @@ export class DirectOverlayChannel {
     stop(): void { this.stopped = true; ++this.generation; if (this.retry) clearTimeout(this.retry); this.retry = undefined; this.socket?.close(); this.disconnect(); }
 
     /** Undefined means nothing was sent and the caller may safely use storage. */
-    send(type: string, payload: unknown, to: string): Promise<void> | undefined {
+    send(type: string, payload: unknown, to: string, onSent?: () => void): Promise<void> | undefined {
         if (!this.ready || !this.socket) return this.uncertain ? Promise.reject(new Error('A previous direct command has an unknown outcome. Reconnect before making another change.')) : undefined;
         const id = this.uuid();
         const action = payload as any;
@@ -148,7 +189,7 @@ export class DirectOverlayChannel {
         return new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => { void Neutralino.debug?.log?.(`Direct command timeout: ${JSON.stringify({ id, type })}`).catch(() => {}); this.pending.delete(id); this.uncertain = true; this.synced = false; this.socket?.close(); reject(new Error('The direct command outcome is unknown.')); }, 20000);
             this.pending.set(id, { resolve, reject, timer });
-            try { this.socket!.send(JSON.stringify({ type: 'overlay-command', to: 'main', data: { id, type, payload, to } })); }
+            try { this.socket!.send(JSON.stringify({ type: 'overlay-command', to: 'main', data: { id, type, payload, to } })); try { onSent?.(); } catch { /* Optional diagnostics. */ } }
             catch { clearTimeout(timer); this.pending.delete(id); this.uncertain = true; this.synced = false; this.socket?.close(); reject(new Error('The direct command outcome is unknown.')); }
         });
     }
@@ -170,6 +211,7 @@ export class DirectOverlayChannel {
     }
     private schedule(): void { if (!this.stopped && !this.retry) this.retry = setTimeout(() => { this.retry = undefined; void this.open(this.generation); }, 1000); }
     private disconnect(): void {
+        this.handshakeEvent('disconnect');
         this.socket = undefined; this.authenticated = false; this.synced = false;
         this.visibilityWork = this.visibilityWork.catch(() => {}).then(() => this.restoreVisibility());
         this.matchedTimings.clear();
@@ -187,6 +229,7 @@ export class DirectOverlayChannel {
             if (message?.type !== 'authenticated' || message.clientId !== this.clientId) return;
             this.authenticated = true;
             this.connectionStep = 'authenticated'; this.connectionFailure = undefined;
+            this.registerSavePid();
             try { socket.send(JSON.stringify({ type: 'visibility-register', to: 'relay' })); } catch { socket.close(); return; }
             this.subscribe(socket);
             return;
@@ -200,12 +243,20 @@ export class DirectOverlayChannel {
             return;
         }
         if (message?.from !== 'main') return;
+        if (message.type === 'overlay-storage-wake') { try { this.storageWake?.(); } catch { /* A wake is only a hint. */ } return; }
+        if (message.type === 'overlay-save-request') {
+            const { token, pids } = message.data ?? {};
+            if (typeof token !== 'string' || !/^[a-f0-9-]{36}$/i.test(token) || !Array.isArray(pids) || pids.length > 1024 || !pids.every(pid => typeof pid === 'string' && /^[1-9]\d*$/.test(pid))) return;
+            try { this.saveRequest?.(token, pids); } catch { /* Storage fallback remains available. */ }
+            return;
+        }
         if (message.type === 'main-disconnected' || message.type === 'direct-unavailable') {
             if (this.pending.size) this.uncertain = true;
             for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The direct command outcome is unknown.')); }
             this.pending.clear(); this.synced = false; this.endTransition(); return;
         }
         if (message.type === 'main-available') {
+            this.registerSavePid();
             if (this.pending.size) this.uncertain = true;
             for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The direct command outcome is unknown.')); }
             this.pending.clear(); this.synced = false; this.subscribe(socket); return;
@@ -242,30 +293,43 @@ export class DirectOverlayChannel {
             this.matchedTimings.set(matching.id, matching);
             if (this.matchedTimings.size > 16) this.matchedTimings.delete(this.matchedTimings.keys().next().value!);
         }
+        this.handshakeEvent('snapshot-received');
         this.onSnapshot(value.snapshot); this.synced = true; this.uncertain = false; this.endTransition();
     }
     private subscribe(socket: WebSocket, suppliedFence?: Promise<void>): void {
         const priorFence = this.transition ? this.transitionFence : undefined;
+        const priorHandshake = this.transition ? this.handshake : undefined;
         this.transition = true;
         const generation = ++this.transitionGeneration;
         this.subscriptionId = this.uuid();
         this.subscriptionSent = false;
         const subscriptionId = this.subscriptionId;
         if (this.transitionTimer) clearTimeout(this.transitionTimer);
-        this.transitionTimer = setTimeout(() => { if (this.socket === socket && this.transition && this.transitionGeneration === generation) socket.close(); }, 20000);
+        if (this.handshakeTimer) clearTimeout(this.handshakeTimer);
+        let queueState: { lastEnqueued: number; active?: number; pending: number } | undefined;
+        try { queueState = this.queueFenceState?.(); } catch { /* Optional diagnostics. */ }
+        this.handshake = priorHandshake ?? { id: crypto.randomUUID(), started: performance.now(), fenceThrough: suppliedFence ? queueState?.active : queueState?.lastEnqueued, cycle: false, stages: {} };
+        this.handshakeEvent('transition-start');
+        this.handshakeTimer = setTimeout(() => { if (this.transition && this.transitionGeneration === generation) this.handshakeEvent('pending'); }, 5000);
+        this.transitionTimer = setTimeout(() => { if (this.socket === socket && this.transition && this.transitionGeneration === generation) { this.handshakeEvent('timeout'); socket.close(); } }, 20000);
         let fence: Promise<void>;
         try { fence = priorFence ?? suppliedFence ?? this.beforeSubscribe(); this.transitionFence = fence; } catch { socket.close(); return; }
         void fence.then(() => {
             if (this.socket !== socket || socket.readyState !== 1 || !this.authenticated || this.transitionGeneration !== generation) return;
-            try { socket.send(JSON.stringify({ type: 'stream-subscribe', to: 'main', data: { subscriptionId } })); this.subscriptionSent = true; } catch { socket.close(); }
+            this.handshakeEvent('fence-complete');
+            try { socket.send(JSON.stringify({ type: 'stream-subscribe', to: 'main', data: { subscriptionId } })); this.subscriptionSent = true; this.handshakeEvent('subscription-sent'); } catch { socket.close(); }
         }, () => socket.close());
     }
     private endTransition(): void {
+        if (this.transition) this.handshakeEvent('transition-end');
         this.transition = false;
         this.transitionFence = undefined;
         ++this.transitionGeneration;
         if (this.transitionTimer) clearTimeout(this.transitionTimer);
         this.transitionTimer = undefined;
+        if (this.handshakeTimer) clearTimeout(this.handshakeTimer);
+        this.handshakeTimer = undefined;
+        this.handshake = undefined;
         for (const resolve of this.transitionWaiters.splice(0)) resolve();
     }
     private markEditorReceipt(snapshot: Record<string, unknown>): boolean {

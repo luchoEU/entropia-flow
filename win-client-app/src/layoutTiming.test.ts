@@ -1,14 +1,125 @@
-import { describe, expect, it } from 'bun:test';
-import { LayoutOpeningTiming, LayoutTiming, LogEventTiming, openingContentStatus } from './layoutTiming';
+import { describe, expect, it, jest } from 'bun:test';
+import { LayoutOpeningTiming, LayoutTiming, LogEventTiming, OpeningOperationBatch, openingContentStatus, summarizePageStartup } from './layoutTiming';
 
 describe('standalone layout timing', () => {
+    it('reports only valid fixed page startup timestamps', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const marks = { head: 10.2, neutralino: 20.8, stream: 42.4, privateValue: 'secret' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = summarizePageStartup(marks, 54.4, 73.8);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({ head: 10, neutralino: 21, stream: 42, client: 54, ready: 74 });
+        expect(summarizePageStartup({ head: -1, neutralino: Infinity }, NaN, 2)).toEqual({ ready: 2 });
+        expect(JSON.stringify(result)).not.toContain('secret');
+    });
+    it('batches bounded opening operations while preserving timestamps before and at publication', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers();
+        const batches: unknown[] = [];
+        const trace = new OpeningOperationBatch(batch => batches.push(batch));
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            trace.add('builder', 'start', 0, 10);
+            trace.add('builder', 'complete', 0, 15);
+            trace.add('private-value', 'start', 0, 16);
+            jest.advanceTimersByTime(1000);
+            for (let i = 0; i < 100; i++) trace.add('module', 'start', i, 20 + i);
+            trace.close();
+            jest.advanceTimersByTime(1000);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(batches).toHaveLength(2);
+            expect(batches[0]).toEqual([{ stage: 'builder', event: 'start', index: 0, elapsedMs: 10 }, { stage: 'builder', event: 'complete', index: 0, elapsedMs: 15 }]);
+            expect((batches[1] as unknown[])).toHaveLength(62);
+        } finally { jest.useRealTimers(); }
+    });
+    it('records bounded document visibility when a matching frame waits', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers();
+        const messages: string[] = [];
+        let state: { visibility: 'visible' | 'hidden'; focused: boolean } = { visibility: 'visible', focused: true };
+        const timing = new LayoutOpeningTiming(async message => { messages.push(message); }, () => 0, 'window', () => state);
+        try {
+            timing.begin('layout', 'render');
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            timing.mark('frame-scheduled');
+            state = { visibility: 'hidden', focused: false };
+            jest.advanceTimersByTime(10000);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const report = JSON.parse(messages[0].replace('Layout opening timing: ', ''));
+            expect(report.visibility).toEqual({ scheduled: { visibility: 'visible', focused: true }, reported: { visibility: 'hidden', focused: false } });
+        } finally { jest.useRealTimers(); }
+    });
+    it('retains first-render milestones in a pending report', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers();
+        let now = 0;
+        const messages: string[] = [];
+        const timing = new LayoutOpeningTiming(async message => { messages.push(message); }, () => now);
+        try {
+            timing.begin('layout', 'render');
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            now = 10; timing.mark('title-update-start');
+            now = 20; timing.mark('title-update-complete');
+            now = 30; timing.mark('template-render-start');
+            now = 40; timing.mark('template-render-complete');
+            now = 50; timing.mark('native-size-start');
+            now = 10000; jest.advanceTimersByTime(10000);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const details = JSON.parse(messages[0].replace('Layout opening timing: ', '')).details;
+            expect(details).toEqual({ 'title-update-start': 10, 'title-update-complete': 20, 'template-render-start': 30, 'template-render-complete': 40, 'native-size-start': 50 });
+        } finally { jest.useRealTimers(); }
+    });
+    it('records completion even when the pending diagnostic write has not finished', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers();
+        const messages: string[] = [];
+        const timing = new LayoutOpeningTiming(message => { messages.push(message); return new Promise<void>(() => {}); });
+        try {
+            timing.begin('layout', 'data');
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            jest.advanceTimersByTime(10000);
+            timing.finish('complete');
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(messages.map(message => JSON.parse(message.replace('Layout opening timing: ', '')).status)).toEqual(['pending', 'complete']);
+        } finally { jest.useRealTimers(); }
+    });
     it('records first matching receipt and render queue delays without exposing the layout', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         let now = 0;
         const messages: string[] = [];
-        const timing = new LayoutOpeningTiming(async message => { messages.push(message); }, () => now);
+        const timing = new LayoutOpeningTiming(async message => { messages.push(message); }, () => now, 'anonymous-window');
         timing.begin('private layout', 'data');
         const traceId = timing.traceId();
         // ============================================================================
@@ -24,6 +135,7 @@ describe('standalone layout timing', () => {
         // ============================================================================
         const report = JSON.parse(messages[0].replace('Layout opening timing: ', ''));
         expect(report.traceId).toBe(traceId);
+        expect(report.windowId).toBe('anonymous-window');
         expect(report.details).toEqual({ 'matching-data-received': 100, 'matching-data-received-source': 'direct', 'render-queued': 200, 'render-started': 350 });
         expect(messages[0]).not.toContain('private layout');
     });

@@ -77,32 +77,150 @@ export function excludeClosed<T extends { restorePid?: string }>(windows: T[], k
 
 export const MINIMIZED_OVERLAY_SIZE = 28;
 
+/** Cache the role only after a successful read or committed write. */
+export class ActiveOverlayRole {
+    private current?: string;
+    private loading?: Promise<string>;
+    constructor(private readonly read: () => Promise<string | undefined>, private readonly write: (role: string) => Promise<void>) {}
+    get(): Promise<string> {
+        if (this.current !== undefined) return Promise.resolve(this.current);
+        if (!this.loading) {
+            const pending = Promise.resolve().then(() => this.read()).then(value => this.current ??= value || 'all');
+            this.loading = pending;
+            void pending.finally(() => { if (this.loading === pending) this.loading = undefined; }).catch(() => {});
+        }
+        return this.loading;
+    }
+    async set(role: string): Promise<void> { await this.write(role); this.current = role; }
+}
+
+/** Read independent native geometry fields concurrently. */
+export async function readOverlayGeometry(api: { getPosition(): Promise<{ x: number; y: number }>; getSize(): Promise<{ width?: number; height?: number }> }): Promise<{ position: { x: number; y: number }; size: { width?: number; height?: number } }> {
+    const [position, size] = await Promise.all([api.getPosition(), api.getSize()]);
+    return { position, size };
+}
+
 /** Save the outgoing group before closing it and restoring the incoming group. */
-export async function switchRoleOverlays<T>(previous: string, next: string, groups: Record<string, T[]>, api: {
-    snapshot(): Promise<T[]>; persist(): Promise<void>; close(rows: T[]): Promise<void>;
+export async function switchRoleOverlays<T>(previous: string, next: string, groups: Record<string, T[]> | Promise<Record<string, T[]>>, api: {
+    snapshot(): Promise<T[]>; persist(groups: Record<string, T[]>): Promise<void>; close(rows: T[]): Promise<void>;
     activate(): Promise<void>; open(rows: T[]): Promise<void>;
+    stage?(name: string): void;
 }): Promise<void> {
     if (previous === next) return;
-    const outgoing = await api.snapshot();
-    groups[previous] = outgoing;
-    await api.persist();
+    const stage = (name: string) => { try { api.stage?.(name); } catch { /* Diagnostics cannot affect switching. */ } };
+    stage('snapshot-start');
+    const [outgoing, loadedGroups] = await Promise.all([api.snapshot(), groups]);
+    stage('snapshot-complete');
+    loadedGroups[previous] = outgoing;
+    stage('persist-start');
+    await api.persist(loadedGroups);
+    stage('persist-complete'); stage('close-start');
     await api.close(outgoing);
+    stage('close-complete'); stage('activate-start');
     await api.activate();
-    await api.open(groups[next] ?? []);
+    stage('activate-complete'); stage('open-start');
+    await api.open(loadedGroups[next] ?? []);
+    stage('open-complete');
+}
+
+type ReusableRoleWindow = { restorePid?: string; overlayId?: string; layoutId: string; initialState?: unknown; openRequest?: unknown; originPid?: unknown };
+
+/** Reuse only ordinary persisted overlays; editors and incomplete records keep the old path. */
+export function planRoleWindowReuse<T extends ReusableRoleWindow>(outgoing: T[], incoming: T[]): { pairs: { outgoing: T; incoming: T }[]; close: T[]; open: T[] } {
+    const eligible = (row: T) => !!row.overlayId && !!row.layoutId && !row.layoutId.startsWith('entropiaflow.client.') && !row.initialState && !row.openRequest && !row.originPid;
+    const counts = <U>(items: U[], key: (item: U) => string | undefined) => {
+        const result = new Map<string, number>();
+        for (const item of items) { const value = key(item); if (value) result.set(value, (result.get(value) ?? 0) + 1); }
+        return result;
+    };
+    const pids = counts(outgoing, row => row.restorePid);
+    const identities = counts(incoming, row => row.overlayId);
+    const available = outgoing.filter(row => {
+        return eligible(row) && !!row.restorePid && /^[1-9]\d*$/.test(row.restorePid) && pids.get(row.restorePid) === 1;
+    });
+    const pairs: { outgoing: T; incoming: T }[] = [];
+    const targets = incoming.filter(row => eligible(row) && identities.get(row.overlayId!) === 1);
+    for (const row of targets) {
+        const matching = available.findIndex(candidate => candidate.overlayId === row.overlayId);
+        if (matching >= 0) pairs.push({ outgoing: available.splice(matching, 1)[0], incoming: row });
+    }
+    const paired = new Set(pairs.map(pair => pair.incoming));
+    for (const row of targets) if (!paired.has(row) && available.length) pairs.push({ outgoing: available.shift()!, incoming: row });
+    const reusedOutgoing = new Set(pairs.map(pair => pair.outgoing)), reusedIncoming = new Set(pairs.map(pair => pair.incoming));
+    return { pairs, close: outgoing.filter(row => !reusedOutgoing.has(row)), open: incoming.filter(row => !reusedIncoming.has(row)) };
+}
+
+/** Acknowledge before navigation; duplicate wakes cannot repeat an acknowledged reload. */
+export async function respondToRoleReuse(pid: string, api: { read(key: string): Promise<string | undefined>; write(key: string, value: string): Promise<void>; navigate(token: string): void }): Promise<void> {
+    if (!/^[1-9]\d*$/.test(pid)) return;
+    const key = `overlay-role-reuse-${pid}`;
+    const token = await api.read(key);
+    if (!token || !/^[a-f0-9-]{36}$/i.test(token)) return;
+    await api.write(key, `done:${token}`);
+    api.navigate(token);
+}
+
+/** Never repeat an unconfirmed reload: it may already be in progress. */
+export class RoleReuseOutcomeUnknownError extends Error {
+    constructor() { super('The overlay reload outcome is unknown.'); this.name = 'RoleReuseOutcomeUnknownError'; }
+}
+
+export async function requestRoleReuse(pid: string, token: string, api: { read(key: string): Promise<string | undefined>; write(key: string, value: string): Promise<void>; remove(key: string): Promise<void>; now(): number; sleep(ms: number): Promise<void>; wake(): void }, timeoutMs = 4000): Promise<void> {
+    if (!/^[1-9]\d*$/.test(pid) || !/^[a-f0-9-]{36}$/i.test(token)) throw new Error('Invalid overlay reload request.');
+    const key = `overlay-role-reuse-${pid}`;
+    try {
+        await api.write(key, token);
+        api.wake();
+        const deadline = api.now() + timeoutMs;
+        while (api.now() < deadline) {
+            if (await api.read(key) === `done:${token}`) return;
+            await api.sleep(25);
+        }
+        throw new RoleReuseOutcomeUnknownError();
+    } catch { throw new RoleReuseOutcomeUnknownError();
+    } finally { await api.remove(key).catch(() => {}); }
+}
+
+/** Finish every independent removal even if one fails. */
+export async function removeClosedOverlayRecords<T>(rows: T[], remove: (row: T) => Promise<void>): Promise<void> {
+    const results = await Promise.allSettled(rows.map(row => remove(row)));
+    const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (failure) throw failure.reason;
+}
+
+/** Read saved records and close markers without listing unrelated storage keys. */
+export async function readAcknowledgedOverlayRecords<T>(pids: string[], api: { read(pid: string): Promise<T | undefined>; closed(pid: string): Promise<boolean> }): Promise<T[]> {
+    const rows = await Promise.all(pids.map(async pid => {
+        const [row, closed] = await Promise.all([api.read(pid), api.closed(pid)]);
+        return closed ? undefined : row;
+    }));
+    return rows.filter(row => row !== undefined) as T[];
 }
 
 /** Snapshot only outgoing windows that confirmed a save; ignore confirmed dead processes. */
 export async function snapshotRoleOverlays<T extends { restorePid?: string }>(chooserPid: string, api: {
-    read(): Promise<T[]>; save(pids: string[]): Promise<string[]>; isAlive(pid: string): Promise<boolean>; discard(row: T): Promise<void>;
+    read(pids?: string[]): Promise<T[]>; save(pids: string[], afterWait?: (timedOut: string[]) => Promise<void>): Promise<string[]>; isAlive(pid: string): Promise<boolean>; discard(row: T): Promise<void>; stage?(name: string): void;
 }): Promise<T[]> {
+    const stage = (name: string) => { try { api.stage?.(name); } catch { /* Optional diagnostics. */ } };
+    stage("snapshot-initial-read-start");
     const initial = (await api.read()).filter(row => row.restorePid && row.restorePid !== chooserPid);
+    stage("snapshot-initial-read-complete");
     const pids = initial.map(row => row.restorePid!);
-    const timedOut = await api.save(pids);
-    const alive = await Promise.all(timedOut.map(pid => api.isAlive(pid)));
-    if (alive.some(Boolean)) throw new Error('Some overlays could not save their position. Please try again.');
-    await Promise.all(initial.filter(row => timedOut.includes(row.restorePid!)).map(row => api.discard(row)));
-    const included = new Set(pids.filter(pid => !timedOut.includes(pid)));
-    return (await api.read()).filter(row => !!row.restorePid && included.has(row.restorePid));
+    let final: T[] | undefined;
+    const readSaved = async (timedOut: string[]) => {
+        const alive = await Promise.all(timedOut.map(pid => api.isAlive(pid)));
+        if (alive.some(Boolean)) throw new Error('Some overlays could not save their position. Please try again.');
+        await Promise.all(initial.filter(row => timedOut.includes(row.restorePid!)).map(row => api.discard(row)));
+        const included = new Set(pids.filter(pid => !timedOut.includes(pid)));
+        stage("snapshot-final-read-start");
+        final = (await api.read([...included])).filter(row => !!row.restorePid && included.has(row.restorePid));
+        stage("snapshot-final-read-complete");
+    };
+    stage("snapshot-save-start");
+    const timedOut = await api.save(pids, readSaved);
+    stage("snapshot-save-complete");
+    if (final === undefined) await readSaved(timedOut);
+    return final!;
 }
 
 /** A clean shutdown is authoritative; interrupted sessions recover only recent records. */
@@ -117,11 +235,46 @@ export async function launchRestoredOverlays<T>(windows: T[], open: (window: T) 
     await Promise.all(windows.map(window => open(window)));
 }
 
+/** Share the already-started settings read across the concurrently launched group. */
+export async function launchRestoredOverlaysWithSettings<T, S>(windows: T[], settings: Promise<S>, open: (window: T, settings: S) => Promise<void>): Promise<void> {
+    if (!windows.length) return;
+    const snapshot = await settings;
+    await launchRestoredOverlays(windows, window => open(window, snapshot));
+}
+
+/** Allow the direct launch hint to initialize the window before using storage. */
+export function scheduleIdentificationFallback<T>(hasLaunchToken: boolean, send: () => void, schedule: (callback: () => void, delay: number) => T, cancel: (timer: T) => void): () => void {
+    if (!hasLaunchToken) { send(); return () => {}; }
+    let pending = true;
+    const timer = schedule(() => { if (pending) { pending = false; send(); } }, 250);
+    return () => { if (pending) { pending = false; cancel(timer); } };
+}
+
 export class PendingOverlayLaunches<T> {
     private readonly pending = new Map<string, T>();
+    private readonly claims = new Map<string, { pid: number; result: Promise<boolean>; complete: boolean }>();
     add(id: string, data: T): void { this.pending.set(id, data); }
     take(id: string): T | undefined { const data = this.pending.get(id); this.pending.delete(id); return data; }
     discard(id: string): void { this.pending.delete(id); }
+    known(id: string): boolean { return this.pending.has(id) || this.claims.has(id); }
+    completed(id: string, pid: number): boolean { const claim = this.claims.get(id); return !!claim && claim.pid === pid && claim.complete; }
+    identify(id: string, pid: number, initialize: (data: T) => Promise<void>): Promise<boolean> {
+        const existing = this.claims.get(id);
+        if (existing) return existing.pid === pid ? existing.result : Promise.resolve(false);
+        const data = this.pending.get(id);
+        if (data === undefined) return Promise.resolve(false);
+        const claim = { pid, result: undefined as unknown as Promise<boolean>, complete: false };
+        claim.result = Promise.resolve().then(() => initialize(data)).then(() => {
+            claim.complete = true; this.pending.delete(id);
+            for (const [key, entry] of this.claims) {
+                if (this.claims.size <= 256) break;
+                if (entry.complete && key !== id) this.claims.delete(key);
+            }
+            return true;
+        }, error => { if (this.claims.get(id) === claim) this.claims.delete(id); throw error; });
+        this.claims.set(id, claim);
+        return claim.result;
+    }
 }
 
 interface SaveStorage {
@@ -130,6 +283,28 @@ interface SaveStorage {
     remove(key: string): Promise<void>;
 }
 const saveRequestKey = (pid: string) => `overlay-save-${pid}`;
+
+/** Repeated direct requests share the same save and never acknowledge a failed write. */
+export class DirectOverlaySaveReceiver {
+    private readonly saves = new Map<string, Promise<void>>();
+    private readonly completed: string[] = [];
+    async respond(token: string, save: () => Promise<void>, acknowledge: () => void): Promise<void> {
+        if (!/^[a-f0-9-]{36}$/i.test(token)) return;
+        let pending = this.saves.get(token);
+        if (!pending) {
+            if (this.saves.size >= 256) return;
+            pending = Promise.resolve().then(save);
+            this.saves.set(token, pending);
+            const entry = pending;
+            void pending.then(() => {
+                this.completed.push(token);
+                if (this.completed.length > 128) this.saves.delete(this.completed.shift()!);
+            }, () => { if (this.saves.get(token) === entry) this.saves.delete(token); });
+        }
+        await pending;
+        acknowledge();
+    }
+}
 
 /** Respond only after the window's current geometry has been persisted. */
 export async function respondToOverlaySave(pid: string, storage: SaveStorage, save: () => Promise<void>): Promise<void> {
@@ -141,19 +316,39 @@ export async function respondToOverlaySave(pid: string, storage: SaveStorage, sa
 }
 
 /** Ask live overlays to flush their geometry before the clean-shutdown snapshot. */
-export async function requestOverlaySaves(pids: string[], token: string, storage: SaveStorage & { now(): number; sleep(ms: number): Promise<void> }, timeoutMs = 4000): Promise<string[]> {
-    const unique = [...new Set(pids.filter(pid => /^\d+$/.test(pid)))];
+export async function requestOverlaySaves(pids: string[], token: string, storage: SaveStorage & { now(): number; sleep(ms: number): Promise<void> }, timeoutMs = 4000, wake: () => void = () => {}, report: (name: string) => void = () => {}, afterWait?: (timedOut: string[]) => Promise<void>, direct?: (pids: string[], token: string) => Promise<string[] | undefined>): Promise<string[]> {
+    const stage = (name: string) => { try { report(name); } catch { /* Optional diagnostics. */ } };
+    let unique = [...new Set(pids.filter(pid => /^\d+$/.test(pid)))];
+    if (direct && unique.length) {
+        stage("save-direct-start");
+        try {
+            const remaining = await direct(unique, token);
+            if (remaining !== undefined) { const requested = new Set(unique); if (remaining.every(pid => requested.has(pid))) unique = [...new Set(remaining)]; }
+        } catch { /* An idempotent save can fall back to storage. */ }
+        stage("save-direct-complete");
+    }
+    if (!unique.length) { await afterWait?.([]); return []; }
+    stage("save-publish-start");
     await Promise.all(unique.map(pid => storage.write(saveRequestKey(pid), token)));
+    stage("save-publish-complete");
+    try { wake(); } catch { /* Polling remains the fallback. */ }
     const pending = new Set(unique);
     const deadline = storage.now() + timeoutMs;
+    let result: string[] | undefined;
     try {
         while (pending.size && storage.now() < deadline) {
             await Promise.all([...pending].map(async pid => { if (await storage.read(saveRequestKey(pid)) === `done:${token}`) pending.delete(pid); }));
             if (pending.size) await storage.sleep(50);
         }
-        return [...pending];
+        stage("save-wait-complete");
+        result = [...pending];
+        return result;
     } finally {
-        await Promise.all(unique.map(pid => storage.remove(saveRequestKey(pid)).catch(() => {})));
+        stage("save-cleanup-start");
+        const cleanup = Promise.all(unique.map(pid => storage.remove(saveRequestKey(pid)).catch(() => {}))).then(() => { stage("save-cleanup-complete"); });
+        const continuation = result !== undefined && afterWait ? Promise.resolve().then(() => afterWait(result!)) : Promise.resolve();
+        const [, outcome] = await Promise.allSettled([cleanup, continuation]);
+        if (outcome.status === 'rejected') throw outcome.reason;
     }
 }
 
