@@ -53,6 +53,8 @@ The client is a local development build for the current Mac. Public distribution
 
 ## Window sizing
 
+- A newly opened overlay showing a chooser starts at a usable size that fits its initial chooser controls and content, subject to screen bounds. If the content exceeds the available screen space, keep it reachable by scrolling. Determine the initial size after chooser data is available; subsequent content updates do not override a user-chosen size. Restored overlays retain their saved geometry under the normal screen constraints.
+- Verify a fresh chooser opened at startup and through the new-window command in the running Mac client, including its search, roles, cards, and scrolling. Cover delayed chooser data, content changes, manual resizing, restored geometry, and screen constraints with regression tests.
 - Automatic updates and resizing must not make overlays visibly jump. Preserve screen constraints and user-driven movement.
 - Users can drag new and restored overlays between monitors, including borderless windows, without snapping back during the gesture. Preserve layout interaction and apply screen size constraints on the destination monitor.
 - Verify the Hunting layout stays in place during updates and resizing. Add regression tests and preserve Windows behavior.

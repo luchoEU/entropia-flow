@@ -7,7 +7,7 @@ import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
-import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -20,6 +20,28 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('updates the unmodified current chooser sizing without changing a copy', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const chooser = stream.layouts['entropiaflow.chooser'];
+        const oldCss = MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }' + STANDARD_CHOOSER_CARD_CSS;
+        chooser.cssTemplate = oldCss;
+        stream.layouts.copy = { ...chooser, name: 'Copy' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.chooser'].cssTemplate).not.toBe(oldCss);
+        expect(loaded.layouts.copy.cssTemplate).toBe(oldCss);
+    });
     it('saves overlay state without rebuilding the layout catalog when the definition is already stored', async () => {
         // ============================================================================
         // ARRANGE

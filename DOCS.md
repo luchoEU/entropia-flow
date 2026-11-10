@@ -154,6 +154,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_auto_test.go](win-client-app/relay/skill_auto_test.go) | Automatic calibration preview coordinate tests |
 | [chrome-extension/src/stream/hunterSessionReset.test.ts](chrome-extension/src/stream/hunterSessionReset.test.ts) | Hunter reset and undo tests |
 | [chrome-extension/src/stream/chooserTemplate.ts](chrome-extension/src/stream/chooserTemplate.ts) | Built-in layout chooser template and styles |
+| [chrome-extension/src/stream/chooserSizing.test.ts](chrome-extension/src/stream/chooserSizing.test.ts) | Browser coverage for chooser sizing and scrolling |
 | [chrome-extension/src/stream/hunterSessionReset.ts](chrome-extension/src/stream/hunterSessionReset.ts) | Hunter session reset and undo coordination |
 | [win-client-app/relay/skill_visibility.go](win-client-app/relay/skill_visibility.go) | Relay-coordinated overlay visibility for game capture |
 | [win-client-app/relay/skill_visibility_test.go](win-client-app/relay/skill_visibility_test.go) | Relay overlay visibility coordination tests |

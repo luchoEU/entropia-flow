@@ -21,7 +21,7 @@ All feature work should be done on `feature/*` branches and merged into `develop
 
 1. Understand the problem or feature request
 2. Update the relevant specification for every change, including bug fixes and features
-3. Ask the user to review the updated specification and wait for explicit confirmation before implementation proceeds
+3. Ask the user to review the updated specification and wait for explicit confirmation before implementation proceeds. When working on an active goal, proceed with implementation and testing without waiting; the user reviews the completed work at the end.
 4. Implement the changes and write tests (see Testing section below; follow the test-first approach for bug fixes)
 5. Build the project — no TypeScript or compilation errors
 6. Run `npm test` — all tests pass, no regressions

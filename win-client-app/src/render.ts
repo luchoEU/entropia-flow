@@ -895,6 +895,10 @@ async function renderNow(s: RenderRequest) {
         }
         const stream = document.getElementById('stream');
         if (stream) { stream.style.width = `${size.width}px`; stream.style.height = `${size.height}px`; }
+        if (!s.minimized && layout.resizeMode === 'reflow') {
+            const root = stream?.querySelector<HTMLElement>('.layout-root');
+            if (root) { root.style.width = `${size.width}px`; root.style.height = `${size.height}px`; root.style.overflow = 'auto'; }
+        }
         size = { width: Math.floor(size.width), height: Math.floor(size.height) };
         const clientNav = document.getElementById('entropia-flow-client-nav')
         if (clientNav) {
