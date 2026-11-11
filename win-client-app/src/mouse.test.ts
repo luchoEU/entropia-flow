@@ -1,6 +1,61 @@
 import { expect, it } from 'bun:test';
 import { Mouse } from './mouse';
 
+it('allows selectable layout text and the native context menu', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM('<div id="entropia-flow-client-hover-area"><p id="text">A message</p><input></div>');
+    const previous = { window: globalThis.window, document: globalThis.document, neutralino: (globalThis as any).Neutralino };
+    (globalThis as any).window = dom.window; (globalThis as any).document = dom.window.document;
+    const hover = dom.window.document.getElementById('entropia-flow-client-hover-area');
+    let drags = 0;
+    (globalThis as any).Neutralino = { window: { unsetDraggableRegion: async () => {}, setDraggableRegion: async () => hover.addEventListener('pointerdown', () => drags++) } };
+    try {
+        Mouse.init(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+        const text = dom.window.document.getElementById('text');
+        const context = new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        text.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 50, clientY: 50 }));
+        text.dispatchEvent(context);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(drags).toBe(0);
+        expect(context.defaultPrevented).toBe(false);
+        await new Promise(resolve => setTimeout(resolve, 220));
+    } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
+});
+
+it('leaves platform cut shortcuts available in editable inputs', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM('<div id="entropia-flow-client-hover-area"><input value="selected text"></div>');
+    const previous = { window: globalThis.window, document: globalThis.document, neutralino: (globalThis as any).Neutralino };
+    (globalThis as any).window = dom.window; (globalThis as any).document = dom.window.document;
+    (globalThis as any).Neutralino = { window: { unsetDraggableRegion: async () => {}, setDraggableRegion: async () => {} } };
+    try {
+        Mouse.init(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+        const input = dom.window.document.querySelector('input');
+        const macCut = new dom.window.KeyboardEvent('keydown', { key: 'x', metaKey: true, bubbles: true, cancelable: true });
+        const windowsCut = new dom.window.KeyboardEvent('keydown', { key: 'x', ctrlKey: true, bubbles: true, cancelable: true });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        input.dispatchEvent(macCut); input.dispatchEvent(windowsCut);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(macCut.defaultPrevented).toBe(false);
+        expect(windowsCut.defaultPrevented).toBe(false);
+    } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
+});
+
 it('lets scanner and window controls receive clicks while keeping the surrounding area draggable', async () => {
     // ============================================================================
     // ARRANGE
@@ -42,7 +97,7 @@ it('lets scanner and window controls receive clicks while keeping the surroundin
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(dragTargets).toEqual(['DIV', 'skill-status', 'skill-background']);
+        expect(dragTargets).toEqual(['DIV', 'skill-background']);
         expect(clicked).toEqual(['summary span', 'button', '#minimize', '#close', '#reset']);
     } finally {
         (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino;
@@ -158,7 +213,7 @@ it('drags layout backgrounds while keeping selectable rows and scrollbars usable
         // ======================================================================
         // ASSERT
         // ======================================================================
-        expect(drags).toEqual(['background', 'scroll-content']);
+        expect(drags).toEqual(['background']);
     } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
 });
 
@@ -167,7 +222,7 @@ it('only starts conversation window dragging from its handle', async () => {
     // ARRANGE
     // ============================================================================
     const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
-    const dom = new JSDOM('<div id="entropia-flow-client-hover-area"><section data-layout-conversation><span id="handle" data-conversation-drag>⠿</span><div id="message">Selectable message</div><select id="selector"></select><button id="button">Send</button></section></div>');
+    const dom = new JSDOM('<div id="entropia-flow-client-hover-area"><section><span id="handle" data-flow-drag-handle>⠿</span><div id="message">Selectable message</div><select id="selector"></select><button id="button">Send</button></section></div>');
     const previous = { window: globalThis.window, document: globalThis.document, neutralino: (globalThis as any).Neutralino };
     (globalThis as any).window = dom.window; (globalThis as any).document = dom.window.document;
     const hover = dom.window.document.getElementById('entropia-flow-client-hover-area');

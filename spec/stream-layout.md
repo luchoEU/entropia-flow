@@ -30,6 +30,10 @@ A definition has an internal identifier that is not presented to users. Its save
 
 An overlay has an internal identifier, a definition reference, independent current state, position, size, and background choice. Identifiers are not user-facing. Window restoration records identify overlays rather than treating a definition as an instance. Definition and overlay changes persist independently; changing one overlay does not change another using the same definition. Editing a shared definition updates all overlays referencing it without resetting their independent state, background, or geometry.
 
+Layout text can be selected and copied with the platform copy shortcut (Cmd+C on macOS, Ctrl+C on Windows) or a right-click Copy action. Editable inputs support cut using the platform shortcut (Cmd+X on macOS, Ctrl+X on Windows) and a right-click Cut action, and paste using the platform shortcut (Cmd+V on macOS, Ctrl+V on Windows) and a right-click Paste action. Right-clicking editable text provides the usual editing actions. This behavior applies generically to layouts without identifying particular layout definitions. Preserve layout-defined interaction, window dragging and resizing, and drag recovery. Verify selection, copying, cutting, and pasting in layout content and inputs on macOS and Windows.
+
+Layouts may designate a window drag handle using `data-flow-drag-handle`; when present, window dragging starts only from a handle. Otherwise, selectable text and interactive controls remain available for their normal interactions while other eligible areas can drag the window.
+
 When opening a layout in a new overlay or selecting it in a fresh chooser:
 
 - If another overlay displaying the layout is open, copy the current state, background, and size of the most recently opened such overlay. Keep the new overlay at the layout chooser's position, adjusting only as needed to keep it accessible on an available screen. The copies are independent after opening.

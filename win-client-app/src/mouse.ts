@@ -153,9 +153,10 @@ const Mouse = {
             const minimizedIcon = hoverArea.classList.contains('entropia-flow-client-minimized') && !!target?.closest?.('#entropia-flow-client-minimize');
             _suppressRestore = false;
             _minimizedStart = minimizedIcon ? { x: e.screenX, y: e.screenY } : undefined;
-            const conversation = hoverArea.querySelector('[data-layout-conversation]');
-            const outsideConversationHandle = !minimizedIcon && !!conversation && !target?.closest?.('[data-conversation-drag]');
-            if (isInEdgeMargin(e) || outsideConversationHandle || (!minimizedIcon && target?.closest?.(INTERACTIVE_TARGET)) || isScrollbarGutter(e, target)) {
+            const hasDragHandle = !!hoverArea.querySelector('[data-flow-drag-handle]');
+            const dragHandle = !!target?.closest?.('[data-flow-drag-handle]');
+            const selectableText = !dragHandle && Array.from(target?.childNodes || []).some(node => node.nodeType === 3 && !!node.textContent?.trim()) && window.getComputedStyle(target!).userSelect !== 'none';
+            if (isInEdgeMargin(e) || (!minimizedIcon && ((hasDragHandle && !dragHandle) || target?.closest?.(INTERACTIVE_TARGET) || selectableText)) || isScrollbarGutter(e, target)) {
                 e.stopImmediatePropagation();
                 return;
             }
@@ -203,8 +204,7 @@ const Mouse = {
         document.addEventListener('dblclick', () => {
             cancelDrag();
         });
-        document.addEventListener('contextmenu', (event) => {
-            event.preventDefault();
+        document.addEventListener('contextmenu', () => {
             cancelDrag();
         });
     },

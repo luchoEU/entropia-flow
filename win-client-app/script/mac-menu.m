@@ -83,6 +83,16 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
     self.commands = @[newWindow, settings, self.signIn, version, exit];
     for (NSMenuItem *item in self.commands) { item.enabled = NO; [menu addItem:item]; }
     menu.autoenablesItems = NO; root.submenu = menu; [bar addItem:root];
+    NSMenuItem *editRoot = [[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""];
+    NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
+    [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+    [edit addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
+    [edit addItem:[NSMenuItem separatorItem]];
+    [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+    editRoot.submenu = edit; [bar addItem:editRoot];
 }
 - (void)refresh:(NSTimer *)timer {
     [self install];

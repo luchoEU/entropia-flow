@@ -111,7 +111,7 @@ describe('customization layout settings', () => {
         expect(layout.name).toBe('Customization chat');
         expect(label?.querySelector('select')).not.toBeNull();
         expect(layout.cssTemplate).toContain('.conversation-selector{display:flex;');
-        expect(dom.window.document.querySelector('[data-conversation-drag]')?.getAttribute('title')).toBe('Drag to move');
+        expect(dom.window.document.querySelector('[data-flow-drag-handle]')?.getAttribute('title')).toBe('Drag to move');
         expect(layout.cssTemplate).toContain('user-select:text');
         expect(dom.window.document.querySelector('h1,h2')).toBeNull();
         expect(dom.window.document.body.textContent).not.toContain('Starting voice sends');
