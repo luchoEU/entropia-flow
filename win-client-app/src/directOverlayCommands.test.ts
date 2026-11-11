@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { respondToOverlaySave } from './overlayLifecycle';
-import { AdaptiveStoragePoll, DuplicateStoredMessages, EventLoopDelay, isDirectOverlayCommand, RoleSwitchDispatcher, WindowDispatchQueue, WindowMessagePoll, drainStoredWindowMessages } from './directOverlayCommands';
+import { AdaptiveStoragePoll, WindowStoragePoll, DuplicateStoredMessages, EventLoopDelay, isDirectOverlayCommand, RoleSwitchDispatcher, WindowDispatchQueue, WindowMessagePoll, drainStoredWindowMessages } from './directOverlayCommands';
 
 it('records the largest missed event-loop interval during a poll', () => {
     // ============================================================================
@@ -78,6 +78,21 @@ it('reduces fallback checks while connected and restores the short interval on d
     // ASSERT
     // ============================================================================
     expect(samples).toEqual([true, false, false, true, true, true]);
+});
+
+it('throttles Mac scans only while the direct relay is connected', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const poll = new WindowStoragePoll();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const samples = [poll.due(0, 'Darwin', true), poll.due(200, 'Darwin', true), poll.due(400, 'Darwin', false), poll.due(600, 'Darwin', false), poll.due(800, 'Windows', true), poll.due(1000, 'Windows', true)];
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(samples).toEqual([true, false, true, true, true, true]);
 });
 
 it('reads stored messages concurrently while deleting and dispatching in order', async () => {

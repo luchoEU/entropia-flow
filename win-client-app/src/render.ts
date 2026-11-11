@@ -14,7 +14,7 @@ import type { StandaloneAccountStatus } from '../../chrome-extension/src/stream/
 import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
-import { sendMessageToMain, windowDiagnosticId } from "./messages";
+import { sendMessageToMain, sendComparisonOpen, windowDiagnosticId } from "./messages";
 import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice, keepWindowOnScreen } from "./position";
 import { initialReflowViewport, type ViewportSize } from './windowSizePreference';
 import { copyTextToClipboard, interpolate } from "./utils";
@@ -26,7 +26,7 @@ import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOr
 import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
 import { deferLayoutSizing, nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
 import { LayoutOpeningTiming, openingContentStatus, recordLayoutTiming } from './layoutTiming';
-import { ConversationOpenHandshake, definitionOpenReady, definitionRenderData, editorOpenResultKey, requestEditorOpen } from './editorOpen';
+import { ConversationOpenHandshake, definitionOpenReady, definitionRenderData, invalidatesOpeningPreview, openingRenderAcknowledged, editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow, createOverlayTitleUpdater } from './clientPlatform';
 import { readOverlayGeometry, OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
@@ -92,15 +92,14 @@ const conversationController = new ConversationController({
     send: (type, payload) => sendMessageToMain(type, payload, 'chrome-extension'),
     select: id => { if (pendingOverlayOpen?.conversationTarget && pendingOverlayOpen.conversationTarget !== id) conversationOpenHandshake?.fail('The conversation target changed before the chat opened.'); return requestConversationTarget(_overlayId, _layoutId, id); },
     ready: (id, error) => { if (error) conversationOpenHandshake?.fail(error); else conversationOpenHandshake?.ready(id); },
-    openDiff: async id => {
-        const stream = await (await managementStorage()).loadStream();
-        const target = stream.layouts[id];
+    openDiff: async (id, snapshot) => {
+        const requestedAt = Date.now();
+        const stream = snapshot ? undefined : await (await managementStorage()).loadStream();
+        const target = snapshot?.layout ?? stream?.layouts[id];
         if (!target || target.readonly) throw new Error('Select an editable layout to compare.');
-        const data = layoutVersionDiff(target, stream.layoutEditing?.[id], undefined, undefined);
-        const first = data.versions.find(version => version.first)?.id ?? '';
-        const second = data.versions.find(version => version.second)?.id ?? '';
+        const data = layoutVersionDiff(target, snapshot?.history ?? stream?.layoutEditing?.[id], undefined, undefined);
         await requestEditorOpen(id, crypto.randomUUID(), {
-            send: (layoutId, requestId) => sendMessageToMain('open-layout-diff', { id: layoutId, requestId, first, second }),
+            send: (layoutId, requestId) => sendComparisonOpen({ id: layoutId, requestId, comparison: data, requestedAt }),
             read: key => Neutralino.storage.getData(key), remove: key => Neutralino.storage.setData(key, null!),
             sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
         });
@@ -112,7 +111,7 @@ const conversationController = new ConversationController({
     }),
 });
 
-let pendingOverlayOpen: { request: string; state: Record<string, string>; conversationTarget?: string } | undefined;
+let pendingOverlayOpen: { request: string; layoutId: string; state: Record<string, string>; conversationTarget?: string; initialized?: boolean; previewShown?: boolean } | undefined;
 let revealPreparedWindow = false;
 let initialReflowSize: { layoutId: string; size: ViewportSize } | undefined;
 let definitionPreview: { layoutId: string; overlayId: string; state: Record<string, string>; data: Record<string, unknown>; requestedAt?: number } | undefined;
@@ -210,7 +209,7 @@ async function initializeOverlayContext(initData: WindowData): Promise<void> {
     const target = initData.initialState.conversationTarget;
     initialConversationLayoutId = target ? initData.layoutId : '';
     if (initData.openRequest) {
-        pendingOverlayOpen = { request: initData.openRequest, state: initData.initialState, conversationTarget: target };
+        pendingOverlayOpen = { request: initData.openRequest, layoutId: initData.layoutId, state: initData.initialState, conversationTarget: target };
         if (target) {
             const request = initData.openRequest;
             conversationOpenHandshake = new ConversationOpenHandshake(target, error => {
@@ -625,7 +624,7 @@ function nextLayout() {
 }
 
 function changeState(keyOrUpdates: string | Record<string, any>, value?: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming, localOnly = false) {
-    if (keyOrUpdates === 'layoutSnapshotIds' || (typeof keyOrUpdates === 'object' && Object.prototype.hasOwnProperty.call(keyOrUpdates, 'layoutSnapshotIds'))) definitionPreview = undefined;
+    if (definitionPreview && invalidatesOpeningPreview(definitionPreview.state, keyOrUpdates)) definitionPreview = undefined;
     _lastActionLayoutId = undefined;
     void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value, ...(timing ? { timing } : {}), ...(localOnly ? { localOnly: true } : {}) }, 'chrome-extension')
         .catch(error => { void showPopupError('Layout action failed', String(error), 'overlay'); });
@@ -858,7 +857,7 @@ async function renderNow(s: RenderRequest) {
         if (root) { conversationController.mount(root, typeof instanceData?.conversationTarget === 'string' ? instanceData.conversationTarget : ''); initializingConversation = false; }
         else if ((!initializingConversation && !conversationOpenHandshake) || _layoutId !== initialConversationLayoutId) conversationController.dispose();
     }
-    const matchingOpen = size && pendingOverlayOpen && !pendingOverlayOpen.conversationTarget && s.layoutId === _layoutId;
+    const matchingOpen = size && pendingOverlayOpen && !pendingOverlayOpen.conversationTarget && s.layoutId === _layoutId && s.layoutId === pendingOverlayOpen.layoutId;
     const liveOpenReady = matchingOpen && liveInstanceData && definitionOpenReady(pendingOverlayOpen!.state, liveInstanceData);
     if (NL_OS === 'Darwin' && !deferSizing && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
@@ -935,9 +934,10 @@ async function renderNow(s: RenderRequest) {
         revealPreparedWindow = false;
         await Neutralino.window.show(); await Neutralino.window.focus();
         const requestedAt = initial?.requestedAt;
-        if (requestedAt) requestAnimationFrame(() => { void Neutralino.debug.log(`Definition first content: ${JSON.stringify({ elapsedMs: Date.now() - requestedAt, source: selectedData.preview ? 'published-preview' : 'live' })}`).catch(() => {}); });
+        if (requestedAt) requestAnimationFrame(() => { void Neutralino.debug.log(`${s.layoutId === 'entropiaflow.layout-diff' ? 'Comparison' : 'Definition'} first content: ${JSON.stringify({ elapsedMs: Date.now() - requestedAt, source: selectedData.preview ? 'published-preview' : 'live' })}`).catch(() => {}); });
     }
-    if (!deferSizing && liveOpenReady && pendingOverlayOpen) {
+    if (matchingOpen && !deferSizing && selectedData.preview && pendingOverlayOpen) pendingOverlayOpen.previewShown = true;
+    if (pendingOverlayOpen && openingRenderAcknowledged({ matching: !!matchingOpen, sized: !deferSizing, liveReady: !!liveOpenReady, preview: selectedData.preview, previewShown: pendingOverlayOpen.previewShown, initialized: !!pendingOverlayOpen.initialized, failed: !!liveInstanceData?.__layoutError })) {
         const request = pendingOverlayOpen.request; pendingOverlayOpen = undefined;
         void Neutralino.storage.setData(editorOpenResultKey(request), JSON.stringify({ ok: true }));
     }
@@ -1202,6 +1202,11 @@ async function setInitData(initData: WindowData) {
     const contextReady = initializeOverlayContext(initData);
     if (definitionPreview && !_availability.waiting) await render({ layoutId: _layoutId, minimized: _minimized });
     await contextReady;
+    if (pendingOverlayOpen && !pendingOverlayOpen.conversationTarget) pendingOverlayOpen.initialized = true;
+    if (pendingOverlayOpen && openingRenderAcknowledged({ matching: _layoutId === initData.layoutId, sized: true, liveReady: false, preview: false, previewShown: pendingOverlayOpen.previewShown, initialized: !!pendingOverlayOpen.initialized, failed: !!overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId)?.__layoutError })) {
+        const request = pendingOverlayOpen.request; pendingOverlayOpen = undefined;
+        void Neutralino.storage.setData(editorOpenResultKey(request), JSON.stringify({ ok: true })).catch(console.error);
+    }
     openingTiming.mark('context-ready');
     if (_storeReady) { await storeWindowData(); openingTiming.mark('initial-save-complete'); }
     openingTiming.stage('data');

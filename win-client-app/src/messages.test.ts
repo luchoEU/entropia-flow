@@ -1,9 +1,54 @@
 import { describe, expect, it } from 'bun:test';
-import { sendMessageToMain, sendOverviewRequest, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, receiveUpdates, WINDOW_STREAM_POLL_MS } from './messages';
+import { sendMessageToMain, sendComparisonOpen, sendOverviewRequest, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, receiveUpdates, WINDOW_STREAM_POLL_MS } from './messages';
 import { sendHunterItemAction } from './hunterItemActionBridge';
 import { DirectOverlayChannel } from './directOverlayChannel';
 
 describe('window message queue', () => {
+    it('uses the authenticated direct channel for an independent comparison during a transition', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const sent: unknown[] = [], writes: unknown[] = [];
+        (globalThis as any).Neutralino = { storage: { setData: async (...args: unknown[]) => { writes.push(args); } } };
+        setOverlayDirectChannel({ transitioning: true, sendIndependentComparison: (payload: unknown) => { sent.push(payload); return Promise.resolve(); } } as any);
+        const payload = { id: 'hunt', requestId: '11111111-1111-4111-8111-111111111111' };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await sendComparisonOpen(payload);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(sent).toEqual([payload]);
+            expect(writes).toEqual([]);
+        } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
+    it('sends an independent comparison request while a subscription transition is pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const writes: Array<{ key: string; value: string }> = [];
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => { writes.push({ key, value }); } } };
+        setOverlayDirectChannel({ transitioning: true, waitForTransition: () => new Promise(() => {}) } as any);
+        const payload = { id: 'hunt', requestId: '11111111-1111-4111-8111-111111111111' };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await sendComparisonOpen(payload);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(writes).toHaveLength(1);
+            expect(writes[0].key).toBe(`message-c-${payload.requestId}`);
+            expect(writes[0].key).toMatch(/^[a-zA-Z0-9_-]{1,50}$/);
+            expect(JSON.parse(writes[0].value)).toEqual({ type: 'open-layout-diff', payload, to: 'entropia-flow-client' });
+        } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
     it('identifies role and focus messages without logging their payloads', async () => {
         // ============================================================================
         // ARRANGE

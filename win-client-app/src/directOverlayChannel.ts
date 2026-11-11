@@ -179,6 +179,17 @@ export class DirectOverlayChannel {
     /** Undefined means nothing was sent and the caller may safely use storage. */
     send(type: string, payload: unknown, to: string, onSent?: () => void): Promise<void> | undefined {
         if (!this.ready || !this.socket) return this.uncertain ? Promise.reject(new Error('A previous direct command has an unknown outcome. Reconnect before making another change.')) : undefined;
+        return this.sendCommand(type, payload, to, onSent);
+    }
+
+    /** Comparison launch is independent of snapshot subscription ordering. */
+    sendIndependentComparison(payload: unknown): Promise<void> | undefined {
+        if (this.uncertain) return Promise.reject(new Error('A previous direct command has an unknown outcome. Reconnect before opening a comparison.'));
+        if (!this.authenticated || this.socket?.readyState !== 1) return undefined;
+        return this.sendCommand('open-layout-diff', payload, 'entropia-flow-client');
+    }
+
+    private sendCommand(type: string, payload: unknown, to: string, onSent?: () => void): Promise<void> {
         const id = this.uuid();
         const action = payload as any;
         if (type === 'change-state' && action?.timing && typeof action.overlayId === 'string' && typeof action.key?.ownedEditField === 'string') {

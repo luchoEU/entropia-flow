@@ -15,6 +15,30 @@ class FakeSocket {
 }
 
 describe('direct overlay channel', () => {
+    it('sends a comparison after authentication while its stream subscription is pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket();
+        const commandId = '11111111-1111-4111-8111-111111111111';
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => commandId);
+        const payload = { id: 'hunt', requestId: '22222222-2222-4222-8222-222222222222' };
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: `overlay-${commandId}` });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = channel.sendIndependentComparison(payload);
+        const command = socket.sent.find(item => item.type === 'overlay-command');
+        socket.receive({ type: 'overlay-command-result', from: 'main', data: { id: commandId, ok: true } });
+        await pending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(channel.ready).toBe(false);
+        expect(command).toEqual({ type: 'overlay-command', to: 'main', data: { id: commandId, type: 'open-layout-diff', payload, to: 'entropia-flow-client' } });
+        channel.stop();
+    });
     it('delivers direct save requests only from the authenticated main endpoint', async () => {
         // ============================================================================
         // ARRANGE

@@ -4,6 +4,29 @@ import { DirectOverlayChannel } from './directOverlayChannel';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
 describe('direct relay main client', () => {
+    it('dispatches an independent comparison before the overlay subscription completes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sent: any[] = [], executed: unknown[] = [];
+        const socket: any = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value)), close: () => {} };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence: 0, snapshot: {} }), async (type, payload, to) => { executed.push({ type, payload, to }); });
+        const id = '11111111-1111-4111-8111-111111111111';
+        const payload = { id: 'hunt', requestId: '22222222-2222-4222-8222-222222222222' };
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-command', from: `overlay-${id}`, data: { id, type: 'open-layout-diff', payload, to: 'entropia-flow-client' } }) });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(executed).toEqual([{ type: 'open-layout-diff', payload, to: 'entropia-flow-client' }]);
+        expect(sent).toContainEqual({ type: 'overlay-command-result', to: `overlay-${id}`, data: { id, ok: true } });
+        endpoint.stop();
+    });
     it('reports a prepared overlay ready only while its subscription is live', async () => {
         // ============================================================================
         // ARRANGE

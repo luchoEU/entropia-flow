@@ -12,7 +12,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, stopPreparedDefinitionWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
+import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, stopPreparedDefinitionWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -33,7 +33,7 @@ import { StreamStartup } from './streamAvailability';
 import { saveRefinedFailure, DirectRelayMain, DirectUnavailable, UnknownDirectOutcome } from './directRelayMain';
 import { readDirectRelayCredentials } from './directOverlayChannel';
 import { StatePublicationGate } from './statePublicationGate';
-import { DuplicateStoredMessages, EventLoopDelay, RoleSwitchDispatcher, WindowDispatchQueue, WindowMessagePoll, drainStoredWindowMessages } from './directOverlayCommands';
+import { WindowStoragePoll, DuplicateStoredMessages, EventLoopDelay, RoleSwitchDispatcher, WindowDispatchQueue, WindowMessagePoll, drainStoredWindowMessages } from './directOverlayCommands';
 
 const DEBUG = false;
 const SCREEN_REFRESH_INTERVAL = 5000;
@@ -850,12 +850,14 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         break;
                     }
                     case 'open-layout-diff': {
-                        const { id, requestId, first, second } = message.payload ?? {};
+                        const { id, requestId, first, second, comparison, requestedAt } = message.payload ?? {};
                         if (typeof id !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         void (async () => {
                             try {
                                 if (operatingMode !== 'standalone') throw new Error('Layout comparison is unavailable.');
-                                await openGameWindow(undefined, undefined, layoutWindowData(LAYOUT_DIFF_ID, { layoutDiffTarget: id, layoutDiffFirst: typeof first === 'string' ? first : '', layoutDiffSecond: typeof second === 'string' ? second : '' }, requestId));
+                                const state = { layoutDiffTarget: id, layoutDiffFirst: typeof first === 'string' ? first : '', layoutDiffSecond: typeof second === 'string' ? second : '' };
+                                const preview = comparison && typeof comparison === 'object' && !Array.isArray(comparison) ? { ...state, layoutVersionData: comparison, __definitionId: LAYOUT_DIFF_ID } : undefined;
+                                await openLayoutDiffWindow({ ...layoutWindowData(LAYOUT_DIFF_ID, state, requestId), overlayId: crypto.randomUUID(), ...(preview ? { definitionPreview: preview } : {}), ...(Number.isSafeInteger(requestedAt) && requestedAt > 0 ? { requestedAt } : {}) });
                             } catch (error) { await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })); }
                         })();
                         break;
@@ -1076,7 +1078,11 @@ const windowMessagePoll = new WindowMessagePoll(async () => {
         finally { clearTimeout(timer); clearInterval(eventLoopTimer); }
 });
 function pollWindowMessages(): Promise<void> { return windowMessagePoll.request(); }
-const _pollIntervalId = setInterval(() => { void windowMessagePoll.periodic().catch(error => console.error('Window message polling failed', error)); }, 200);
+const mainStoragePoll = new WindowStoragePoll();
+const _pollIntervalId = setInterval(() => {
+    if (!mainStoragePoll.due(Date.now(), typeof NL_OS === 'undefined' ? '' : NL_OS, directRelay.ready)) return;
+    void windowMessagePoll.periodic().catch(error => console.error('Window message polling failed', error));
+}, 200);
 
 async function startRelayIfNotRunning() {
     await initializeWebSocketData();

@@ -1,7 +1,64 @@
 import { describe, expect, it } from 'bun:test';
-import { ConversationOpenHandshake, PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { ConversationOpenHandshake, PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, openingRenderAcknowledged, invalidatesOpeningPreview, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
 
 describe('opening a layout overview from management', () => {
+    it('acknowledges a displayed preview only after initialization succeeds', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pending = { matching: true, sized: true, liveReady: false, preview: true, initialized: false };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const beforeInitialization = openingRenderAcknowledged(pending);
+        const afterInitialization = openingRenderAcknowledged({ ...pending, initialized: true });
+        const otherLayout = openingRenderAcknowledged({ ...pending, initialized: true, matching: false });
+        const unsized = openingRenderAcknowledged({ ...pending, initialized: true, sized: false });
+        const live = openingRenderAcknowledged({ ...pending, preview: false, liveReady: true });
+        const failed = openingRenderAcknowledged({ ...pending, initialized: true, previewShown: true, failed: true });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeInitialization).toBe(false);
+        expect(afterInitialization).toBe(true);
+        expect(otherLayout).toBe(false);
+        expect(unsized).toBe(false);
+        expect(live).toBe(true);
+        expect(failed).toBe(false);
+    });
+    it('remembers a displayed preview while its state initializes and the user changes a selector', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previewWasDisplayed = true;
+        const initializationFinished = true;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const acknowledged = openingRenderAcknowledged({ matching: true, sized: true, liveReady: false, preview: false, previewShown: previewWasDisplayed, initialized: initializationFinished });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(acknowledged).toBe(true);
+    });
+    it('discards an opening preview when a comparison selector changes', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = { layoutDiffTarget: 'hunt', layoutDiffFirst: 'v4', layoutDiffSecond: 'v5' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const selectorChanged = invalidatesOpeningPreview(state, 'layoutDiffFirst');
+        const targetChanged = invalidatesOpeningPreview(state, { layoutDiffTarget: 'other' });
+        const unrelated = invalidatesOpeningPreview(state, 'background');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(selectorChanged).toBe(true);
+        expect(targetChanged).toBe(true);
+        expect(unrelated).toBe(false);
+    });
     it('leases only a connected prepared window once and rejects stale arrivals', () => {
         // ============================================================================
         // ARRANGE
@@ -75,6 +132,27 @@ describe('opening a layout overview from management', () => {
         expect(current).toEqual({ data: live, preview: false });
         expect(failure).toEqual({ data: { __layoutError: 'Failed' }, preview: false });
         expect(mismatch).toEqual({ data: waiting, preview: false });
+    });
+    it('shows the requested comparison preview until the matching independent overlay data arrives', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = { layoutDiffTarget: 'hunt', layoutDiffFirst: 'v4', layoutDiffSecond: 'v5' };
+        const preview = { ...state, layoutVersionData: { targetName: 'Hunt', changes: ['change'] } };
+        const uninitialized = { layoutDiffTarget: '', layoutDiffFirst: '', layoutDiffSecond: '' };
+        const live = { ...state, layoutVersionData: { targetName: 'Hunt', changes: ['updated'] } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = definitionRenderData(state, preview, uninitialized);
+        const updated = definitionRenderData(state, preview, live);
+        const unrelated = definitionRenderData(state, { ...preview, layoutDiffTarget: 'other' }, uninitialized);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial).toEqual({ data: preview, preview: true });
+        expect(updated).toEqual({ data: live, preview: false });
+        expect(unrelated).toEqual({ data: uninitialized, preview: false });
     });
     it('acknowledges the rendered Definition target when raw state fields are omitted', () => {
         // ============================================================================

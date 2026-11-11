@@ -125,6 +125,28 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
     }
 }
 
+/** Lease the ready hidden overlay for an independent comparison when available. */
+async function openLayoutDiffWindow(data: WindowData): Promise<void> {
+    const pid = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? preparedDefinitionWindow.take(hasReadyOverlay) : undefined;
+    if (pid !== undefined) {
+        const reservation = crypto.randomUUID();
+        const preparedData = { ...data, revealPrepared: true };
+        usedLayouts.reserveMany([{ launchId: reservation, layoutId: data.layoutId, overlayId: data.overlayId, initialState: data.initialState }]);
+        try {
+            await sendInitMessageToWindow(pid, preparedData);
+            wakeOverlayStorage();
+            usedLayouts.restore(pid, preparedData, reservation);
+            setTimeout(() => { void prepareDefinitionWindow(); }, 1000);
+            return;
+        } catch (error) {
+            if (usedLayouts.cancelReservation(reservation) && data.overlayId && !usedLayouts.hasOverlay(data.overlayId)) sendMessageToRelay('unregister-overlay', { overlayId: data.overlayId });
+            console.warn('Could not assign prepared comparison window', error);
+            setTimeout(() => { void prepareDefinitionWindow(); }, 1000);
+        }
+    }
+    await openGameWindow(undefined, undefined, data);
+}
+
 async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number, mode?: 'chat', availableLayouts?: Record<string, { name?: string; author?: string; purpose?: string }>, requestedAt?: number) {
     const started = Date.now();
     const stages: Record<string, number> = {};
@@ -469,6 +491,7 @@ async function snapshotOverlayWindows(): Promise<void> {
 export {
     switchOverlayRole,
     openGameWindow,
+    openLayoutDiffWindow,
     openLayoutEditorWindow,
     openLayoutManagerWindow,
     openDesignSystemsWindow,

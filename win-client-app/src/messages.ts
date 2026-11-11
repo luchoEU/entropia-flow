@@ -126,6 +126,14 @@ function sendOverviewRequest(id: string, pid: number, session?: string, originPi
     return Neutralino.storage.setData(`overview-request-${pid}`, JSON.stringify({ type: 'overview-data', payload: { id, pid, session, originPid, time: Date.now() }, to: 'entropia-flow-client' }));
 }
 
+/** A self-contained, read-only comparison launch does not depend on stream delivery order. */
+async function sendComparisonOpen(payload: { id: string; requestId: string; [key: string]: unknown }): Promise<void> {
+    const direct = overlayDirectChannel?.sendIndependentComparison?.(payload);
+    if (direct) return direct;
+    await Neutralino.storage.setData(`message-c-${payload.requestId}`, JSON.stringify({ type: 'open-layout-diff', payload, to: 'entropia-flow-client' }));
+    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') void windowWake.notify().catch(() => {});
+}
+
 function sendInitMessageToWindow(pid: number, payload?: any): Promise<void> {
     return Neutralino.storage.setData(interpolate(STORE_INIT, pid.toString()), payload ? JSON.stringify(payload) : '');
 }
@@ -136,6 +144,7 @@ export {
     receiveUpdates,
     setOverlayDirectChannel,
     sendMessageToMain,
+    sendComparisonOpen,
     sendOverviewRequest,
     sendInitMessageToWindow,
     flushWindowMessages

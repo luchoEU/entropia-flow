@@ -2,6 +2,9 @@ import { setupLiveVoice } from './liveVoiceControl';
 import { readClientSettings, saveClientSettings } from './clientSettings';
 import { checkAlternatives, type ProbeResult } from './geminiRecovery';
 import type { StandaloneStreamStorage } from './standaloneStreamStorage';
+import type { layoutVersionDiff } from '../../chrome-extension/src/stream/layoutVersionDiff';
+
+export type ComparisonSnapshot = { layout: NonNullable<Parameters<typeof layoutVersionDiff>[0]>; history: Parameters<typeof layoutVersionDiff>[1] };
 
 type VoiceStop = ReturnType<typeof setupLiveVoice>;
 type ConversationMessage = { role: 'user' | 'assistant' | 'system'; text: string };
@@ -12,7 +15,7 @@ type Api = {
     send(type: string, payload: Record<string, unknown>): Promise<void>;
     select(id: string): Promise<void> | void;
     openDefinition(id: string): Promise<void>;
-    openDiff?(id: string): Promise<void>;
+    openDiff?(id: string, snapshot?: ComparisonSnapshot): Promise<void>;
     voice?: typeof setupLiveVoice;
     ready?(id: string, error?: string): void;
 };
@@ -25,6 +28,7 @@ export class ConversationController {
     private selectionRevision = 0;
     private draft = '';
     private historyPending?: { id: string; undo: number; redo: number };
+    private comparisonSnapshot?: { id: string; data: ComparisonSnapshot };
     private error = '';
     private voice?: VoiceStop;
     private voiceButton?: HTMLButtonElement;
@@ -60,7 +64,7 @@ export class ConversationController {
         }
         const targetChanged = target !== this.target;
         if (targetChanged) {
-            this.stopVoice(); this.clearRecovery(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.lastMessages = []; this.progress = undefined; this.historyPending = undefined; this.generation++;
+            this.stopVoice(); this.clearRecovery(); this.target = target; this.draft = ''; this.error = ''; this.messagesKey = ''; this.lastMessages = []; this.progress = undefined; this.historyPending = undefined; this.comparisonSnapshot = undefined; this.generation++;
         }
         this.root = root;
         root.querySelector('[data-conversation-status]')?.remove();
@@ -96,7 +100,7 @@ export class ConversationController {
         };
         definition.onclick = () => { void this.run(() => this.api.openDefinition(this.target)); };
         const diff = root.querySelector<HTMLButtonElement>('[data-conversation-diff]');
-        if (diff) diff.onclick = () => { void this.run(() => this.api.openDiff?.(this.target) ?? Promise.reject(new Error('Layout comparison is unavailable.'))); };
+        if (diff) diff.onclick = () => { const snapshot = !this.historyPending && !this.progress && this.comparisonSnapshot?.id === this.target ? this.comparisonSnapshot.data : undefined; void this.run(() => this.api.openDiff?.(this.target, snapshot) ?? Promise.reject(new Error('Layout comparison is unavailable.'))); };
         clear.onclick = () => { this.ignoredFailure = this.recovery?.id ?? ''; this.clearRecovery(); this.progress = undefined; void this.run(() => this.api.send('clear-layout-conversation', { id: this.target })); };
         voice.onclick = () => { this.ensureVoice(); this.voiceButton?.click(); this.syncVoice(); };
         const moveVersion = (direction: 'undo' | 'redo') => {
@@ -264,6 +268,7 @@ export class ConversationController {
             const history = stream.layoutEditing?.[id];
             const undo = history?.undo?.length ?? 0, redo = history?.redo?.length ?? 0;
             if (this.historyPending?.id === id && (this.historyPending.undo !== undo || this.historyPending.redo !== redo || status?.state === 'error')) this.historyPending = undefined;
+            this.comparisonSnapshot = editable && layout && status?.state !== 'updating' && !this.historyPending && !this.progress ? { id, data: { layout, history } } : undefined;
             root.dataset.historyUndo = String(undo); root.dataset.historyRedo = String(redo);
             const versions = root.querySelector<HTMLElement>('[data-conversation-versions]');
             const previous = root.querySelector<HTMLButtonElement>('[data-conversation-previous]');
@@ -299,6 +304,7 @@ export class ConversationController {
             if (id) this.api.ready?.(id, layout ? undefined : 'This layout is no longer available.');
         } catch (error) {
             if (generation === this.generation && root === this.root && root.isConnected) {
+                this.comparisonSnapshot = undefined;
                 const message = `Could not load conversation: ${error instanceof Error ? error.message : String(error)}`;
                 this.progress = undefined;
                 this.renderMessages(root, this.lastMessages, `${message}. Please try again.`, !!id);
@@ -308,5 +314,5 @@ export class ConversationController {
         finally { this.refreshing = false; if (this.refreshAgain) { this.refreshAgain = false; void this.refresh(); } }
     }
     private stopVoice(): void { this.voice?.(); this.voice = undefined; this.observer?.disconnect(); this.observer = undefined; this.voiceButton = undefined; this.voiceStatus = undefined; }
-    dispose(): void { this.generation++; this.selectionRevision++; this.pendingSelection = undefined; this.refreshAgain = false; this.stopVoice(); this.clearRecovery(); if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.target = ''; this.draft = ''; this.messagesKey = ''; this.messagesElement = undefined; this.lastMessages = []; this.progress = undefined; }
+    dispose(): void { this.generation++; this.selectionRevision++; this.pendingSelection = undefined; this.refreshAgain = false; this.stopVoice(); this.clearRecovery(); if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.target = ''; this.draft = ''; this.messagesKey = ''; this.messagesElement = undefined; this.lastMessages = []; this.progress = undefined; this.comparisonSnapshot = undefined; }
 }

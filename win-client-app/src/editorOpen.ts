@@ -72,6 +72,16 @@ function definitionRenderData(state: Record<string, string>, preview: Record<str
     return { data: live, preview: false };
 }
 
+/** A preview is valid only while its initializing state remains unchanged. */
+function invalidatesOpeningPreview(state: Record<string, string>, update: string | Record<string, unknown>): boolean {
+    return (typeof update === 'string' ? [update] : Object.keys(update)).some(key => Object.prototype.hasOwnProperty.call(state, key));
+}
+
+/** An initial preview can acknowledge an open only after its state is initialized. */
+function openingRenderAcknowledged(input: { matching: boolean; sized: boolean; liveReady: boolean; preview: boolean; previewShown?: boolean; initialized: boolean; failed?: boolean }): boolean {
+    return !input.failed && input.matching && input.sized && (input.liveReady || ((input.preview || !!input.previewShown) && input.initialized));
+}
+
 /** Confirm only the requested chat after both persistence and view initialization. */
 class ConversationOpenHandshake {
     private persisted = false;
@@ -116,4 +126,4 @@ async function openEditorForSelection(id: string, handlers: {
     catch (error) { if (handlers.isCurrent()) handlers.error(error); }
 }
 
-export { PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, ConversationOpenHandshake, DEFINITION_LAYOUT_ID, layoutWindowData, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };
+export { PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, invalidatesOpeningPreview, openingRenderAcknowledged, ConversationOpenHandshake, DEFINITION_LAYOUT_ID, layoutWindowData, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };

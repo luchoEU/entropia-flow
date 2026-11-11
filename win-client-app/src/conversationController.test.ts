@@ -26,8 +26,37 @@ describe('layout conversation overlay', () => {
         // ASSERT
         // ============================================================================
         expect(button.hidden).toBe(false);
-        expect(openDiff).toHaveBeenCalledWith('a');
+        expect(openDiff).toHaveBeenCalledWith('a', expect.objectContaining({ layout: expect.objectContaining({ name: 'Alpha' }) }));
         controller.dispose(); dom.window.close();
+    });
+
+    it('does not reuse the previous target or a snapshot while history navigation is pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
+        const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
+        let release!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        const layouts = { a: { name: 'Alpha' }, b: { name: 'Beta' } };
+        const storage = { loadStream: async () => ({ layouts, layoutEditing: { a: { undo: [{}], redo: [] } } }), loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
+        const openDiff = mock(async (_id: string, _snapshot?: unknown) => {});
+        const controller = new ConversationController({ storage: async () => storage as any, send: async () => pending, select: () => {}, openDefinition: async () => {}, openDiff });
+        controller.mount(root, 'a'); await flush();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        root.querySelector<HTMLButtonElement>('[data-conversation-previous]')!.click();
+        root.querySelector<HTMLButtonElement>('[data-conversation-diff]')!.click(); await flush();
+        controller.mount(root, 'b');
+        root.querySelector<HTMLButtonElement>('[data-conversation-diff]')!.click(); await flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(openDiff.mock.calls[0]).toEqual(['a', undefined]);
+        expect(openDiff.mock.calls[1][0]).toBe('b');
+        expect((openDiff.mock.calls[1][1] as any)?.layout?.name).not.toBe('Alpha');
+        release(); controller.dispose(); dom.window.close();
     });
 
     it('navigates persistent versions and updates the position', async () => {

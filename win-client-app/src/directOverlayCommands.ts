@@ -2,7 +2,7 @@
 const local = new Set([
     'overlay-instance-request', 'overlay-geometry-request', 'overlay-role-request', 'hunter-item-action-request', 'refined-markup-request',
     'voice-request', 'open-layout-manager', 'open-design-system', 'create-design-system-editor', 'create-layout-editor',
-    'edit-layout', 'open-layout-chat', 'assign-layout-author', 'rename-layout-from-overview', 'clone-layout-from-overview',
+    'edit-layout', 'open-layout-chat', 'open-layout-diff', 'assign-layout-author', 'rename-layout-from-overview', 'clone-layout-from-overview',
     'focus-or-open-layout-overlay', 'delete-layout-from-overview', 'open-layout-overlay', 'overview-closed',
     'menu', 'identify', 'overlay-focused', 'layout-changed', 'layout-closed', 'retry-standalone-stream',
 ]);
@@ -30,6 +30,17 @@ export class AdaptiveStoragePoll {
     due(now: number, connected: boolean): boolean {
         if (now < this.last || now - this.last >= (connected ? 1000 : 250)) { this.last = now; return true; }
         return false;
+    }
+}
+
+/** Preserve the normal timer cadence except for Mac's connected fallback. */
+export class WindowStoragePoll {
+    private readonly adaptive = new AdaptiveStoragePoll();
+    due(now: number, platform: string, connected: boolean): boolean {
+        if (platform !== 'Darwin') return true;
+        if (connected) return this.adaptive.due(now, true);
+        this.adaptive.due(now, false);
+        return true;
     }
 }
 
