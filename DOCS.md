@@ -425,7 +425,16 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/direct_secret_unix.go](win-client-app/relay/direct_secret_unix.go) | Unix-protected relay session bootstrap |
 | [win-client-app/relay/direct_secret_windows.go](win-client-app/relay/direct_secret_windows.go) | Windows-protected relay session bootstrap |
 | [win-client-app/relay/logtarget_test.go](win-client-app/relay/logtarget_test.go) | Game-log mode routing coverage |
-| [win-client-app/relay/accountsession.go](win-client-app/relay/accountsession.go) | In-memory authenticated account request boundary |
+| [win-client-app/relay/accountjar.go](win-client-app/relay/accountjar.go) | Account cookie tracking for protected session persistence |
+| [win-client-app/relay/accountstore.go](win-client-app/relay/accountstore.go) | Verified account-session storage and restoration |
+| [win-client-app/relay/accountstore_darwin.go](win-client-app/relay/accountstore_darwin.go) | macOS Keychain-protected session storage |
+| [win-client-app/relay/accountstore_darwin_test.go](win-client-app/relay/accountstore_darwin_test.go) | macOS Keychain-protected session integration test |
+| [win-client-app/relay/accountstore_crypto.go](win-client-app/relay/accountstore_crypto.go) | Authenticated encryption for saved account sessions |
+| [win-client-app/relay/accountstore_windows.go](win-client-app/relay/accountstore_windows.go) | Windows user-protected session storage |
+| [win-client-app/relay/accountstore_windows_test.go](win-client-app/relay/accountstore_windows_test.go) | Windows user-protected session integration test |
+| [win-client-app/relay/accountstore_other.go](win-client-app/relay/accountstore_other.go) | Unsupported-platform session storage handling |
+| [win-client-app/relay/accountstore_test.go](win-client-app/relay/accountstore_test.go) | Session restoration, failure, and sign-out tests |
+| [win-client-app/relay/accountsession.go](win-client-app/relay/accountsession.go) | Authenticated account request and verified session boundary |
 | [win-client-app/relay/accountsession_test.go](win-client-app/relay/accountsession_test.go) | Account request restriction and sign-out coverage |
 | [win-client-app/relay/accountworker.go](win-client-app/relay/accountworker.go) | Private process-pipe protocol for standalone account requests |
 | [win-client-app/relay/accountparent_windows.go](win-client-app/relay/accountparent_windows.go) | Account worker parent-process lifetime monitoring on Windows |

@@ -8,7 +8,7 @@ describe('account controls', () => {
         // ============================================================================
         const states = [undefined, { status: 'signed-out' }, { status: 'signing-in' },
             { status: 'sign-in-required', avatar: 'Avatar' }, { status: 'waiting', avatar: 'Avatar' },
-            { status: 'error', avatar: 'Avatar' }, { status: 'error' }];
+            { status: 'error', avatar: 'Avatar' }, { status: 'error' }, { status: 'sign-out-failed' }];
         // ============================================================================
         // ACT
         // ============================================================================
@@ -17,7 +17,7 @@ describe('account controls', () => {
         // ASSERT
         // ============================================================================
         expect(result).toEqual([[undefined, false], [true, false], [false, false], [true, false],
-            [false, true], [false, true], [true, false]]);
+            [false, true], [false, true], [true, false], [false, false]]);
     });
     it('shows only the appropriate action, retaining cancellation while signing in', () => {
         // ============================================================================

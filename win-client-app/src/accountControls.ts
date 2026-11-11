@@ -1,6 +1,7 @@
 type AccountPresentation = { status: string; avatar?: string };
 
 export function accountNeedsSignIn(account: AccountPresentation): boolean {
+    if (account.status === 'sign-out-failed') return false;
     return account.status === 'sign-in-required' || account.status === 'signed-out'
         || (!account.avatar && !['connected', 'refreshing', 'waiting', 'paused', 'signing-in'].includes(account.status));
 }

@@ -39,6 +39,10 @@ func main() {
 		if err != nil {
 			os.Exit(1)
 		}
+		session.store, err = newProtectedAccountStore()
+		if err != nil {
+			os.Exit(1)
+		}
 		if err := runAccountWorker(os.Stdin, os.Stdout, session, runAccountLogin); err != nil {
 			os.Exit(1)
 		}

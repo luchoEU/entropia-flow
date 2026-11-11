@@ -253,3 +253,61 @@ describe('standalone account controller', () => {
         expect(f.states.at(-1).status).toBe('signed-out');
     });
 });
+
+describe('persisted account session', () => {
+    it('restores a verified account on startup and removes it on sign-out', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const f = fixture();
+        let saved = true;
+        let starts = 0;
+        const worker = {
+            start: async () => {}, stop: async () => {}, request: fetch,
+            status: async () => saved ? { status: 'connected' as const, avatar: 'Full Avatar' } : { status: 'signed-out' as const },
+            signIn: async () => ({ status: 'connected' as const, avatar: 'Full Avatar' }),
+            signOut: async () => { saved = false; },
+        };
+        const backend = { loadInventory: async () => [], getInventoryManager: () => ({}), start: async () => { starts++; }, stop: async () => {}, setInterval: async () => {}, requestRefresh: async () => {} };
+        const create = () => new StandaloneAccountController({ settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend, setStream: async () => {}, onState: state => f.states.push(state) });
+        const controller = create();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await controller.initialize();
+        const connected = f.states.at(-1);
+        await controller.signOut();
+        await create().initialize();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(connected).toMatchObject({ status: 'waiting', avatar: 'Full Avatar' });
+        expect(starts).toBe(1);
+        expect(saved).toBe(false);
+        expect(f.states.at(-1).status).toBe('signed-out');
+    });
+});
+
+it('reports a failure to delete the saved session', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const f = fixture();
+    const worker = { start: async () => {}, stop: async () => {}, request: fetch,
+        status: async () => ({ status: 'signed-out' as const }),
+        signIn: async () => ({ status: 'connected' as const, avatar: 'Full Avatar' }),
+        signOut: async () => { throw new Error('denied'); } };
+    const backend = { loadInventory: async () => [], getInventoryManager: () => ({}), start: async () => {}, stop: async () => {}, setInterval: async () => {}, requestRefresh: async () => {} };
+    const controller = new StandaloneAccountController({ settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend, setStream: async () => {}, onState: state => f.states.push(state) });
+    await controller.initialize();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await controller.signOut();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(f.states.at(-1)).toMatchObject({ status: 'sign-out-failed', message: 'The saved sign-in could not be removed. Please retry sign-out.' });
+});

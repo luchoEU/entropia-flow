@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"time"
 )
 
 type accountCommand struct {
@@ -20,6 +22,7 @@ type accountReply struct {
 	HTTPCode int    `json:"httpCode,omitempty"`
 	Body     string `json:"body,omitempty"`
 	Error    string `json:"error,omitempty"`
+	Warning  string `json:"warning,omitempty"`
 }
 
 type accountLoginFunc func(*AccountSession) (string, error)
@@ -59,10 +62,26 @@ func handleAccountCommand(session *AccountSession, command accountCommand, login
 			reply.Status = "connected"
 			reply.Avatar = avatar
 		} else {
-			reply.Status = "signed-out"
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			restored, err := session.restoreSession(ctx)
+			cancel()
+			if err == nil {
+				reply.Status = "connected"
+				reply.Avatar = restored
+			} else if errors.Is(err, errAccountSessionMissing) || errors.Is(err, errAccountSessionRejected) {
+				reply.Status = "signed-out"
+			} else {
+				reply.Error = "Saved account session could not be restored. Check your connection and retry."
+			}
 		}
 	case "signout":
-		if err := session.clear(); err != nil {
+		err := session.clear()
+		if session.store != nil {
+			if deleteErr := session.store.delete(); deleteErr != nil {
+				err = deleteErr
+			}
+		}
+		if err != nil {
 			reply.Error = "sign-out failed"
 		} else {
 			reply.Status = "signed-out"
@@ -81,6 +100,12 @@ func handleAccountCommand(session *AccountSession, command accountCommand, login
 		} else {
 			reply.Status = "connected"
 			reply.Avatar = avatar
+			if err := session.saveSession(); err != nil {
+				reply.Warning = "Signed in, but the session could not be saved for restart."
+				if session.store != nil && session.store.delete() != nil {
+					reply.Warning = "Signed in, but the previous saved session could not be removed. Please sign out and retry."
+				}
+			}
 		}
 	case "request":
 		result, err := session.request(context.Background(), command.Operation)

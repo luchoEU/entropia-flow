@@ -21,9 +21,10 @@ interface Reply {
     httpCode?: number;
     body?: string;
     error?: string;
+    warning?: string;
 }
 
-type AccountStatus = { status: 'signed-out' } | { status: 'connected'; avatar: string };
+type AccountStatus = { status: 'signed-out' } | { status: 'connected'; avatar: string; warning?: string };
 
 const MAX_BUFFER_SIZE = 16 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 35_000;
@@ -74,7 +75,7 @@ class StandaloneAccountWorker {
     private toStatus(reply: Reply): AccountStatus {
         if (reply.status === 'signed-out') return { status: 'signed-out' };
         if (reply.status === 'connected' && typeof reply.avatar === 'string' && reply.avatar.trim()) {
-            return { status: 'connected', avatar: reply.avatar.trim() };
+            return { status: 'connected', avatar: reply.avatar.trim(), warning: reply.warning };
         }
         throw new Error('Invalid account status');
     }

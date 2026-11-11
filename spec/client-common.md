@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 2.8.1 | **Last modified:** 2026-11-09
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.0.0 | **Last modified:** 2026-11-11
 
 ## Scope
 
@@ -84,10 +84,12 @@ This specification defines behavior common to both desktop clients. The [Windows
 ## Sign-in and remembered credentials
 
 - The user completes the account site's own sign-in and verification. Normally credentials are entered in the site's interface; the separately consented [Mac credential flow](macos-development-client.md#remembered-mac-sign-in) may collect and fill them as specified there. Verify the authenticated session before handing it to the account service; do not bypass the site's security controls or automatically submit saved credentials.
+- Securely persist the verified account session using operating-system protection restricted to the current user. Restore and verify it on startup before selecting the account or resuming authenticated monitoring. Preserve it through app updates. Never put session secrets in ordinary application storage, logs, diagnostics, or layouts.
+- If the restored session has expired or is rejected, clear it and offer sign-in. A transient network failure must not erase it or be presented as an expired session; allow retry. Report storage and restoration failures without claiming the session was saved or restored.
 - With the user's consent, offer to save and later fill the username and password using the platform's supported protected credential facility, including after restart or update. Saving is optional. Do not extract credentials from the page, put them in application storage, logs, diagnostics, pipes, or the relay, or expose session secrets in the UI.
 - After verification, allow a bounded 15-second period to respond to a password-save prompt, with an option to finish sooner. An unanswered prompt must not indefinitely delay completion. Destroy the login web view after completion; authenticated monitoring uses the verified session through the existing narrow handoff.
-- Sign-out clears the authenticated session but retains saved credentials. Cancellation and interrupted sign-in must not leave a reusable authenticated browser session; clear session-bearing website data without deleting saved credentials. If cleanup fails, do not silently reuse that browser session.
-- Verify saving and later autofill, prompt timing, restart and update, sign-out, cancellation, interruption, and the site's additional verification on each supported platform and the real site. Report any runtime, signing, site, or platform limitation; do not claim autofill based only on configuration or mocks. Do not access, print, or record the user's credentials during validation.
+- Sign-out clears the active and persisted authenticated session but retains saved credentials. Cancellation and interrupted sign-in must not leave a reusable authenticated browser session; clear session-bearing website data without deleting saved credentials. If cleanup fails, do not silently reuse that browser session.
+- Verify session restoration, expiry, transient failures, sign-out, and updates, as well as credential saving and later autofill, prompt timing, cancellation, interruption, and the site's additional verification on each supported platform and the real site. Report any runtime, signing, site, or platform limitation; do not claim success based only on configuration or mocks. Do not access, print, or record the user's credentials during validation.
 
 ## Related specs
 

@@ -18,6 +18,8 @@ interface AccountWorker {
     start(): Promise<void>;
     stop(): Promise<void>;
     signIn(): Promise<AccountStatus>;
+    status?(): Promise<AccountStatus>;
+    signOut?(): Promise<void>;
     request: typeof fetch;
 }
 
@@ -44,6 +46,7 @@ class StandaloneAccountController {
     private backend?: AccountBackend;
     private generation = 0;
     private signingIn = false;
+    private signingOut?: Promise<void>;
     private savedView?: { avatar: string; backend: AccountBackend; lastUpdated?: number };
     private state: AccountState = { status: 'signed-out', monitoring: true, intervalSeconds: 60 };
 
@@ -62,9 +65,11 @@ class StandaloneAccountController {
             this.savedView = { avatar, backend, lastUpdated: latest?.meta.date };
             this.publish({ avatar, lastUpdated: latest?.meta.date });
             await this.options.setStream(avatar, backend.getInventoryManager(), backend.getViewSettings?.());
-            return;
+        } else {
+            this.publish();
         }
-        this.publish();
+        const worker = this.options.makeWorker();
+        if (worker.status) await this.connect(true, worker);
     }
 
     private publish(update: Partial<AccountState> = {}): void {
@@ -73,6 +78,11 @@ class StandaloneAccountController {
     }
 
     async signIn(): Promise<void> {
+        await this.signingOut;
+        await this.connect(false);
+    }
+
+    private async connect(restore: boolean, initialWorker?: AccountWorker): Promise<void> {
         if (this.signingIn) return;
         this.signingIn = true;
         const generation = ++this.generation;
@@ -83,16 +93,19 @@ class StandaloneAccountController {
             this.backend = undefined;
             await this.worker?.stop();
             if (generation !== this.generation) return;
-            worker = this.options.makeWorker();
+            worker = initialWorker ?? this.options.makeWorker();
             this.worker = worker;
             await worker.start();
             if (generation !== this.generation) { await worker.stop(); return; }
-            const account = await worker.signIn();
+            const account = restore ? await worker.status!() : await worker.signIn();
             if (generation !== this.generation) { await worker.stop(); return; }
-            if (account.status !== 'connected') throw new Error('Sign-in was not completed');
+            if (account.status !== 'connected') {
+                if (restore) { await worker.stop(); this.worker = undefined; this.publish({ status: 'signed-out' }); return; }
+                throw new Error('Sign-in was not completed');
+            }
             const backend = this.options.makeBackend(account.avatar, worker,
                 (status, message, nextRefreshAt) => {
-                    if (generation === this.generation) this.publish({ status, message, nextRefreshAt });
+                    if (generation === this.generation) this.publish({ status, message: message ?? account.warning, nextRefreshAt });
                 },
                 list => {
                     if (generation !== this.generation) return;
@@ -109,7 +122,7 @@ class StandaloneAccountController {
             await this.options.settings.set('lastAvatar', account.avatar);
             if (generation !== this.generation) { await backend.stop(); return; }
             this.savedView = { avatar: account.avatar, backend, lastUpdated: latest?.meta.date };
-            this.publish({ status: this.state.monitoring ? 'waiting' : 'paused', avatar: account.avatar, lastUpdated: latest?.meta.date, message: undefined });
+            this.publish({ status: this.state.monitoring ? 'waiting' : 'paused', avatar: account.avatar, lastUpdated: latest?.meta.date, message: account.warning });
             // Start eligible account refreshes while the local stream is initializing.
             await Promise.all([
                 this.options.setStream(account.avatar, backend.getInventoryManager(), backend.getViewSettings?.()),
@@ -122,7 +135,7 @@ class StandaloneAccountController {
             if (generation === this.generation) {
                 this.worker = undefined;
                 this.backend = undefined;
-                this.publish({ status: 'signed-out', avatar: this.savedView?.avatar, lastUpdated: this.savedView?.lastUpdated, nextRefreshAt: undefined, message: 'Sign-in was cancelled or could not be completed.' });
+                this.publish({ status: 'signed-out', avatar: this.savedView?.avatar, lastUpdated: this.savedView?.lastUpdated, nextRefreshAt: undefined, message: restore ? 'Saved sign-in could not be restored. Restart to retry, or sign in again.' : 'Sign-in was cancelled or could not be completed.' });
                 await this.options.setStream(this.savedView?.avatar, this.savedView?.backend.getInventoryManager(), this.savedView?.backend.getViewSettings?.()).catch(() => {});
             }
         } finally {
@@ -131,6 +144,13 @@ class StandaloneAccountController {
     }
 
     async signOut(): Promise<void> {
+        if (this.signingOut) return this.signingOut;
+        const task = this.finishSignOut();
+        this.signingOut = task;
+        try { await task; } finally { if (this.signingOut === task) this.signingOut = undefined; }
+    }
+
+    private async finishSignOut(): Promise<void> {
         const generation = ++this.generation;
         const backend = this.backend;
         this.backend = undefined;
@@ -140,6 +160,15 @@ class StandaloneAccountController {
         await backend?.stop();
         await worker?.stop();
         if (generation !== this.generation) return;
+        const cleanup = this.options.makeWorker();
+        if (cleanup.signOut) {
+            try {
+                await cleanup.start();
+                await cleanup.signOut();
+            } catch {
+                if (generation === this.generation) this.publish({ status: 'sign-out-failed', message: 'The saved sign-in could not be removed. Please retry sign-out.' });
+            } finally { await cleanup.stop(); }
+        }
     }
 
     async setMonitoring(enabled: boolean): Promise<void> {

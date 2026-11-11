@@ -26,13 +26,14 @@ var accountPaths = map[string]string{
 var avatarNamePattern = regexp.MustCompile(`avatarName\s*:\s*("(?:\\.|[^"\\])*")`)
 var inlineScriptPattern = regexp.MustCompile(`(?is)<script(?:\s[^>]*)?>(.*?)</script\s*>`)
 
-// AccountSession holds authentication only in memory, separate from application storage.
+// AccountSession keeps active authentication separate from application storage.
 type AccountSession struct {
 	mu         sync.RWMutex
 	client     *http.Client
 	active     bool
 	avatar     string
 	generation uint64
+	store      accountStore
 }
 
 type AccountResponse struct {
@@ -61,10 +62,11 @@ func (s *AccountSession) setCookies(cookies []*http.Cookie) error {
 		return errors.New("no account session cookies")
 	}
 	origin, _ := url.Parse(accountOrigin)
-	jar, err := cookiejar.New(nil)
+	baseJar, err := cookiejar.New(nil)
 	if err != nil {
 		return err
 	}
+	jar := newAccountJar(baseJar)
 	for _, cookie := range cookies {
 		if cookie == nil {
 			return errors.New("invalid account session cookie")
@@ -121,12 +123,25 @@ func (s *AccountSession) request(ctx context.Context, operation string) (Account
 	if !verified {
 		return AccountResponse{}, errors.New("account is not verified")
 	}
+	s.mu.RLock()
+	jar, _ := s.client.Jar.(*accountJar)
+	s.mu.RUnlock()
+	var before uint64
+	if jar != nil {
+		_, before = jar.snapshot()
+	}
 	response, err := s.requestPath(ctx, http.MethodPost, path, generation)
 	s.mu.RLock()
 	current := s.active && s.avatar != "" && s.generation == generation
 	s.mu.RUnlock()
 	if !current {
 		return AccountResponse{}, errors.New("account session changed")
+	}
+	if err == nil && jar != nil {
+		_, after := jar.snapshot()
+		if before != after && s.saveSession() != nil {
+			return AccountResponse{}, errors.New("updated account session could not be saved")
+		}
 	}
 	return response, err
 }
@@ -139,6 +154,9 @@ func (s *AccountSession) verifyAvatar(ctx context.Context) (string, error) {
 	response, err := s.requestPath(ctx, http.MethodGet, "/account/inventory", generation)
 	if err != nil {
 		return "", err
+	}
+	if response.Status == http.StatusUnauthorized {
+		return "", errAccountSessionRejected
 	}
 	if response.Status != http.StatusOK {
 		return "", errors.New("account verification failed")
