@@ -28,7 +28,7 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
     };
     stop.settled = () => stopping;
     stop.updateLayout = (layout: VoiceLayoutContext) => active?.updateLayout(layout);
-    button.title = 'Voice sends microphone audio and this conversation to Google while active.';
+    button.title = 'Voice sends microphone audio and this conversation to Google; delegated requests go to the selected chat provider.';
     button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => {
         if (starting) return;

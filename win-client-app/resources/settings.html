@@ -84,6 +84,15 @@
             </p>            
         </div>
         <div class='setting'>
+            <label for="chatProvider">Chat and editing provider</label>
+            <select id="chatProvider"><option value="gemini">Gemini</option><option value="openai">OpenAI</option></select>
+            <p><label for="openaiApiKey">OpenAI API key</label> <input type="password" id="openaiApiKey" autocomplete="off" spellcheck="false" /> <button id="getOpenaiApiKey" type="button">Get key ↗</button></p>
+            <p><label for="openaiModel">OpenAI model ID</label> <input type="text" id="openaiModel" autocomplete="off" spellcheck="false" /></p>
+            <button id="saveChatProvider" type="button">Save provider settings</button>
+            <p id="chatProviderStatus" class="info" role="status" aria-live="polite"></p>
+            <p class="info">The key is saved locally. OpenAI manages API access and billing. Live voice uses Gemini and sends audio and conversation to Google; delegated requests use the selected chat provider.</p>
+        </div>
+        <div class='setting'>
             <label for="geminiApiKey">Gemini API key</label>
             <input type="password" id="geminiApiKey" autocomplete="off" spellcheck="false" />
             <button id="getGeminiApiKey" type="button">Get key ↗</button>

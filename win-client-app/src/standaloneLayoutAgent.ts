@@ -112,12 +112,12 @@ class StandaloneLayoutAgent {
                 try {
                     const settings = await readClientSettings();
                     const failure = error as { code?: unknown; status?: unknown };
-                    await writeDebug(this.id, 'activity', crypto.randomUUID(), { time: Date.now(), source: 'agent', model: settings.geminiModel, stage, status: 'failed', error: { name: error instanceof Error ? error.name : 'Error', message, code: failure?.code, status: failure?.status } }, settings.geminiApiKey ?? '');
+                    await writeDebug(this.id, 'activity', crypto.randomUUID(), { time: Date.now(), source: 'agent', model: settings.chatProvider === 'openai' ? settings.openaiModel : settings.geminiModel, stage, status: 'failed', error: { name: error instanceof Error ? error.name : 'Error', message, code: failure?.code, status: failure?.status } }, (settings.chatProvider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey) ?? '');
                 } catch { diagnosticFailed = true; console.error('Could not save layout failure diagnostics.'); }
                 const failure = error as { code?: unknown };
                 const settings = await readClientSettings();
                 if (current()) this.status('error', diagnosticFailed ? `${message} (Could not save diagnostics.)` : message,
-                    stage === 'request' && failure?.code === 503 ? { code: 503, model: settings.geminiModel ?? '', requestId: crypto.randomUUID() } : undefined);
+                    stage === 'request' && settings.chatProvider !== 'openai' && failure?.code === 503 ? { code: 503, model: settings.geminiModel ?? '', requestId: crypto.randomUUID() } : undefined);
             }
         } finally {
             if (timing) { timing.stages[stage] = Date.now() - stageStarted; timing.outcome ??= 'interrupted'; }

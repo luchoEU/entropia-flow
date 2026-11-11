@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.2.1 | **Last modified:** 2026-11-11
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.3.0 | **Last modified:** 2026-11-11
 
 ## Purpose and scope
 
@@ -151,6 +151,15 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 - Test panel presentation and resizing, interval editing and persistence, hit timing and interval boundaries, multiple hits in the same second, idle updates, unavailable values, and role filtering in both client modes.
 
 **Tray runtime:** Use a Neutralino runtime that removes stale tray entries when the menu shrinks. Validate tray transitions on Windows; runtime updates preserve window, tray, update, and macOS behavior and require a binary update. Repeated sign-in visibility transitions must not duplicate actions or leave extra separators.
+
+### Chat and editing provider
+
+- Settings offers Gemini and OpenAI as chat and editing providers. Existing installations retain Gemini as their default and keep their saved settings.
+- For OpenAI, enter an OpenAI API key and a model ID in Settings, then select OpenAI as the provider. Save the key and model locally and retain each provider's settings when switching. Link to the OpenAI API key page and explain that API access and billing are managed by OpenAI.
+- Use the selected provider for standalone layout and design-system chat, editing, and questions, including requests delegated by voice. Preserve conversation, tool lookup, validation, history, diagnostics, cancellation, and credential-redaction behavior. Send model requests only to the selected provider and identify that provider in errors.
+- Report missing credentials, invalid or unsupported model IDs, service and save failures, and allow retry without silently switching providers or models. Never expose API keys in diagnostics, conversation, or error messages.
+- Live voice remains a separately configured Gemini Live session and requires its own Gemini API key. Explain that voice audio and conversation are sent to Google and delegated requests are sent to the selected chat provider.
+- Verify provider selection and persistence, migration, OpenAI configuration and requests, tool calls, delegated requests, failures, cancellation, and credential redaction.
 
 ### Gemini settings and discovery
 

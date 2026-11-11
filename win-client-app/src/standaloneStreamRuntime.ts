@@ -257,7 +257,8 @@ class StandaloneStreamRuntime {
                             if ((this.conversationEpoch.get(payload.id) ?? 0) !== epoch) return;
                             return writeDebug(payload.id, 'activity', `timing-${timing.requestId}`, { source: 'request timing', ...timing, finishedAt, deliveryMs: Math.max(0, timing.receivedAt - timing.submittedAt), processingTotalMs: finishedAt - timing.receivedAt }).catch(() => {});
                         });
-                        const secret = (await readClientSettings()).geminiApiKey ?? '';
+                        const settings = await readClientSettings();
+                        const secret = (settings.chatProvider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey) ?? '';
                         await writeDebug(payload.id, 'activity', activityId, activity, secret).catch(() => {});
                         const { result } = await request;
                         if ((this.conversationEpoch.get(payload.id) ?? 0) !== epoch) return;

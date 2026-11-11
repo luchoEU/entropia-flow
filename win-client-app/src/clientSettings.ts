@@ -15,6 +15,9 @@ interface ClientSettings {
     conversationLayoutId?: string;
     definitionLayoutId?: string;
     operatingMode?: OperatingMode;
+    chatProvider?: 'gemini' | 'openai';
+    openaiApiKey?: string;
+    openaiModel?: string;
     geminiApiKey?: string;
     geminiModel?: string;
     geminiVoiceModel?: string;
@@ -30,6 +33,7 @@ const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
     autoUpdateEnabled: true,
     devToolsEnabled: false,
     operatingMode: 'extension',
+    chatProvider: 'gemini',
     geminiModel: 'gemini-3.8-flash',
     geminiVoiceModel: 'gemini-3.8-live',
 };
@@ -43,6 +47,9 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
         conversationLayoutId: typeof settings?.conversationLayoutId === 'string' ? settings.conversationLayoutId : '',
         definitionLayoutId: typeof settings?.definitionLayoutId === 'string' ? settings.definitionLayoutId : '',
         operatingMode: settings?.operatingMode === 'standalone' ? 'standalone' : 'extension',
+        chatProvider: settings?.chatProvider === 'openai' ? 'openai' : 'gemini',
+        openaiApiKey: typeof settings?.openaiApiKey === 'string' ? settings.openaiApiKey.trim() : '',
+        openaiModel: typeof settings?.openaiModel === 'string' ? settings.openaiModel.trim() : '',
         geminiApiKey: typeof settings?.geminiApiKey === 'string' ? settings.geminiApiKey.trim() : '',
         geminiVoiceModel: typeof settings?.geminiVoiceModel === 'string' && settings.geminiVoiceModel.trim() ? settings.geminiVoiceModel.trim() : DEFAULT_CLIENT_SETTINGS.geminiVoiceModel,
         geminiModel: typeof settings?.geminiModel === 'string' && settings.geminiModel.trim() ? settings.geminiModel : DEFAULT_CLIENT_SETTINGS.geminiModel,

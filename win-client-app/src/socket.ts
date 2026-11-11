@@ -262,16 +262,24 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         manager,
         async (layout, conversation, input, signal, layoutId, requestId) => {
             const settings = await readClientSettings();
-            if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
+            const provider = settings.chatProvider ?? 'gemini';
+            const apiKey = provider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey;
+            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel ?? 'gemini-3.8-flash';
+            if (!apiKey) throw new Error(`Set an ${provider === 'openai' ? 'OpenAI' : 'Gemini'} API key in client settings.`);
+            if (!model) throw new Error('Set an OpenAI model ID in client settings.');
             const types = '';
             const designs = await designSystems.load();
-            return createLayoutGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', types, designs.systems[designs.selectedId], { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) })(layout, conversation, input, signal, layoutId, requestId);
+            return createLayoutGenerator(apiKey, model, types, designs.systems[designs.selectedId], { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) }, provider)(layout, conversation, input, signal, layoutId, requestId);
         },
         designSystems,
         async (system, messages, input, signal) => {
             const settings = await readClientSettings();
-            if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
-            return createDesignGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash')(system, messages, input, signal);
+            const provider = settings.chatProvider ?? 'gemini';
+            const apiKey = provider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey;
+            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel ?? 'gemini-3.8-flash';
+            if (!apiKey) throw new Error(`Set an ${provider === 'openai' ? 'OpenAI' : 'Gemini'} API key in client settings.`);
+            if (!model) throw new Error('Set an OpenAI model ID in client settings.');
+            return createDesignGenerator(apiKey, model, provider)(system, messages, input, signal);
         },
         viewSettings,
         stage => { if (generation === streamGeneration) streamStartup.stage(attempt, stage, stage !== 'Calculating and publishing stream data'); },
@@ -287,10 +295,14 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         },
         async (layoutId, layout, question, signal) => {
             const settings = await readClientSettings();
-            if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
+            const provider = settings.chatProvider ?? 'gemini';
+            const apiKey = provider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey;
+            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel ?? 'gemini-3.8-flash';
+            if (!apiKey) throw new Error(`Set an ${provider === 'openai' ? 'OpenAI' : 'Gemini'} API key in client settings.`);
+            if (!model) throw new Error('Set an OpenAI model ID in client settings.');
             const types = '';
             const designs = await designSystems.load();
-            return answerLayoutQuestion(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', layout, types, designs.systems[designs.selectedId], question, signal, { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) }, layoutId);
+            return answerLayoutQuestion(apiKey, model, layout, types, designs.systems[designs.selectedId], question, signal, { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) }, layoutId, provider);
         },
         diagnostic => {
             if (generation !== streamGeneration) return;

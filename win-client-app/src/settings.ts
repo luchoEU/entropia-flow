@@ -247,7 +247,7 @@ const voiceSelector = new GeminiModelSelector(geminiVoiceModel, geminiVoiceModel
 refreshGeminiModels.addEventListener('click', () => { void voiceSelector.refreshForKey(geminiApiKey.value.trim()); });
 refreshGeminiVoiceModels.addEventListener('click', () => { void modelSelector.refreshForKey(geminiApiKey.value.trim()); });
 let geminiSettingsWrites: Promise<void> = Promise.resolve();
-function updateGeminiSettings(change: { geminiApiKey?: string; geminiModel?: string; geminiVoiceModel?: string }): Promise<void> {
+function updateGeminiSettings(change: { geminiApiKey?: string; geminiModel?: string; geminiVoiceModel?: string; chatProvider?: 'gemini' | 'openai'; openaiApiKey?: string; openaiModel?: string }): Promise<void> {
     const write = geminiSettingsWrites.then(async () => {
         const settings = await readClientSettings();
         await saveClientSettings({ ...settings, ...change });
@@ -260,6 +260,27 @@ const keyAutosave = new GeminiKeyAutosave(geminiApiKey, geminiApiKeyStatus,
     key => { void modelSelector.refreshForKey(key); void voiceSelector.refreshForKey(key); },
     () => { modelSelector.invalidate(); voiceSelector.invalidate(); });
 
+const chatProvider = document.getElementById('chatProvider') as HTMLSelectElement;
+const openaiApiKey = document.getElementById('openaiApiKey') as HTMLInputElement;
+const openaiModel = document.getElementById('openaiModel') as HTMLInputElement;
+const chatProviderStatus = document.getElementById('chatProviderStatus') as HTMLElement;
+let providerSettingsEdited = false;
+for (const element of [chatProvider, openaiApiKey, openaiModel]) element.addEventListener('input', () => { providerSettingsEdited = true; });
+document.getElementById('saveChatProvider')?.addEventListener('click', async () => {
+    const provider = chatProvider.value === 'openai' ? 'openai' : 'gemini';
+    if (provider === 'openai' && (!openaiApiKey.value.trim() || !openaiModel.value.trim())) {
+        chatProviderStatus.textContent = 'Enter an OpenAI API key and model ID.'; return;
+    }
+    try {
+        await updateGeminiSettings({ chatProvider: provider, openaiApiKey: openaiApiKey.value.trim(), openaiModel: openaiModel.value.trim() });
+        chatProviderStatus.textContent = 'Provider settings saved.';
+    } catch { chatProviderStatus.textContent = 'Could not save provider settings. Please retry.'; }
+});
+document.getElementById('getOpenaiApiKey')?.addEventListener('click', async () => {
+    try { await Neutralino.os.open('https://platform.openai.com/api-keys'); }
+    catch { chatProviderStatus.textContent = 'Visit https://platform.openai.com/api-keys to create a key.'; }
+});
+
 function updateUrlDisplay(url: string) {
     devManifestUrlText.textContent = normalizeManifestUrl(url);
 }
@@ -267,6 +288,11 @@ function updateUrlDisplay(url: string) {
 async function loadClientSettings() {
     try {
         const settings = await readClientSettings();
+        if (!providerSettingsEdited) {
+            chatProvider.value = settings.chatProvider ?? 'gemini';
+            openaiApiKey.value = settings.openaiApiKey ?? '';
+            openaiModel.value = settings.openaiModel ?? '';
+        }
         if (!keyAutosave.hasEdits) {
             geminiApiKey.value = settings.geminiApiKey ?? '';
             void modelSelector.refresh(settings.geminiApiKey ?? '', settings.geminiModel ?? 'gemini-3.8-flash');

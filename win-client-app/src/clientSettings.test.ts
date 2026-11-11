@@ -10,6 +10,27 @@ import {
 } from "./clientSettings";
 
 describe('client settings', () => {
+    it('defaults legacy settings to Gemini and preserves separate OpenAI settings', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const legacy = { autoUpdateEnabled: true, geminiApiKey: 'google', geminiModel: 'gemini-model' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const migrated = normalizeClientSettings(legacy);
+        const selected = normalizeClientSettings({ ...migrated, chatProvider: 'openai', openaiApiKey: ' key ', openaiModel: ' model ' });
+        const switched = normalizeClientSettings({ ...selected, chatProvider: 'gemini' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(migrated.chatProvider).toBe('gemini');
+        expect(selected.openaiApiKey).toBe('key');
+        expect(selected.openaiModel).toBe('model');
+        expect(switched.openaiApiKey).toBe('key');
+        expect(switched.geminiApiKey).toBe('google');
+    });
+
     const originalNeutralino = (globalThis as any).Neutralino;
     const originalOs = (globalThis as any).NL_OS;
 
