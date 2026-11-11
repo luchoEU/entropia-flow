@@ -225,6 +225,8 @@ describe('definition lookup', () => {
             // ============================================================================
             expect(result.explanation).toContain('saved formula');
             expect(requests).toHaveLength(2);
+            expect(requests[0].system_instruction.parts[0].text).toContain('Never invent definitions, values, behavior, or lookup results.');
+            expect(requests[0].system_instruction.parts[0].text).toContain('Distinguish inference from retrieved facts.');
             expect(requests[1].contents[2].parts[0].functionResponse.response.result.definition.formulaJavaScript).toBe('return 1');
             expect(record.toolExchanges[0].result).toMatchObject({ id: 'hunt', state: 'saved' });
             expect(JSON.stringify(record)).not.toContain('private-key');

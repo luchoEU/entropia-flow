@@ -153,7 +153,9 @@ const Mouse = {
             const minimizedIcon = hoverArea.classList.contains('entropia-flow-client-minimized') && !!target?.closest?.('#entropia-flow-client-minimize');
             _suppressRestore = false;
             _minimizedStart = minimizedIcon ? { x: e.screenX, y: e.screenY } : undefined;
-            if (isInEdgeMargin(e) || (!minimizedIcon && target?.closest?.(INTERACTIVE_TARGET)) || isScrollbarGutter(e, target)) {
+            const conversation = hoverArea.querySelector('[data-layout-conversation]');
+            const outsideConversationHandle = !minimizedIcon && !!conversation && !target?.closest?.('[data-conversation-drag]');
+            if (isInEdgeMargin(e) || outsideConversationHandle || (!minimizedIcon && target?.closest?.(INTERACTIVE_TARGET)) || isScrollbarGutter(e, target)) {
                 e.stopImmediatePropagation();
                 return;
             }

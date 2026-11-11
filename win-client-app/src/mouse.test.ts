@@ -161,3 +161,29 @@ it('drags layout backgrounds while keeping selectable rows and scrollbars usable
         expect(drags).toEqual(['background', 'scroll-content']);
     } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
 });
+
+it('only starts conversation window dragging from its handle', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM('<div id="entropia-flow-client-hover-area"><section data-layout-conversation><span id="handle" data-conversation-drag>⠿</span><div id="message">Selectable message</div><select id="selector"></select><button id="button">Send</button></section></div>');
+    const previous = { window: globalThis.window, document: globalThis.document, neutralino: (globalThis as any).Neutralino };
+    (globalThis as any).window = dom.window; (globalThis as any).document = dom.window.document;
+    const hover = dom.window.document.getElementById('entropia-flow-client-hover-area');
+    const drags: string[] = [];
+    (globalThis as any).Neutralino = { window: { unsetDraggableRegion: async () => {}, setDraggableRegion: async () => hover.addEventListener('pointerdown', (event: any) => drags.push(event.target.id)) } };
+    try {
+        Mouse.init(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const id of ['message', 'selector', 'button', 'handle']) {
+            dom.window.document.getElementById(id).dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 50, clientY: 50 }));
+        }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(drags).toEqual(['handle']);
+    } finally { dom.window.document.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true })); (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
+});
