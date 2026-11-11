@@ -355,12 +355,12 @@ class StandaloneStreamStorage {
     async setLayoutManagerNotice(message: string): Promise<void> { await this.area.set('layout-manager-notice', message); }
     async loadLayoutManagerNotice(): Promise<string> { return (await this.area.get('layout-manager-notice') as string | undefined) ?? ''; }
 
-    async setLayoutAgentStatus(id: string, status: { state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; failure?: { code: number; model: string; requestId: string } }): Promise<void> {
+    async setLayoutAgentStatus(id: string, status: { state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; requestId?: string; failure?: { code: number; model: string; requestId: string } }): Promise<void> {
         await this.area.set(`layout-agent-status:${id}`, status);
     }
 
-    async loadLayoutAgentStatus(id: string): Promise<{ state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; failure?: { code: number; model: string; requestId: string } }> {
-        return (await this.area.get(`layout-agent-status:${id}`) as { state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; failure?: { code: number; model: string; requestId: string } } | undefined) ?? { state: 'ready' };
+    async loadLayoutAgentStatus(id: string): Promise<{ state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; requestId?: string; failure?: { code: number; model: string; requestId: string } }> {
+        return (await this.area.get(`layout-agent-status:${id}`) as { state: 'updating' | 'ready' | 'error', detail?: string; startedAt?: number; requestId?: string; failure?: { code: number; model: string; requestId: string } } | undefined) ?? { state: 'ready' };
     }
 
     async loadLayoutConversation(id: string): Promise<{ role: 'user' | 'assistant' | 'system', text: string }[]> {

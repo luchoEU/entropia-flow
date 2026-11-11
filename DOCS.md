@@ -98,6 +98,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/openaiVoiceSession.test.ts](win-client-app/src/openaiVoiceSession.test.ts) | OpenAI voice delegation and interruption coverage |
 | [win-client-app/src/openaiModels.ts](win-client-app/src/openaiModels.ts) | OpenAI model discovery and compatibility filtering |
 | [win-client-app/src/openaiVoiceSession.ts](win-client-app/src/openaiVoiceSession.ts) | OpenAI Realtime voice and editing delegation |
+| [win-client-app/src/conversationDeliveryTiming.test.ts](win-client-app/src/conversationDeliveryTiming.test.ts) | Conversation delivery correlation and privacy coverage |
+| [win-client-app/src/conversationDeliveryTiming.ts](win-client-app/src/conversationDeliveryTiming.ts) | Correlated conversation delivery diagnostics |
 | [win-client-app/src/openaiChat.ts](win-client-app/src/openaiChat.ts) | OpenAI chat and definition lookup transport |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |

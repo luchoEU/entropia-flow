@@ -45,9 +45,16 @@ async function removeDiagnostic(name: string): Promise<void> {
     else await Neutralino.storage.setData(name, null!);
 }
 let diagnosticFailureReported = false;
-async function writeDebug(id: string, category: string, item: string, value: unknown, secret = '', preserveFullText = false): Promise<void> {
+async function writeDebug(id: string, category: string, item: string, value: unknown, secret = '', preserveFullText = false, submittedAt?: number): Promise<void> {
     try {
         const name = await key(id, category, item);
+        const marker = submittedAt === undefined ? undefined : `ldc_${await hash(id)}`;
+        const cleared = async () => {
+            if (!marker || submittedAt === undefined) return false;
+            try { const value = await Neutralino.storage.getData(marker); return Number(value) >= submittedAt; }
+            catch (error) { if (['NE_ST_NOSTKEX', 'NE_ST_NOSTDIR'].includes((error as { code?: string })?.code ?? '')) return false; throw error; }
+        };
+        if (await cleared()) return;
         const directory = await diagnosticDirectory();
         const sanitized = sanitize(value, secret, preserveFullText);
         if (!directory) await Neutralino.storage.setData(name, sanitized);
@@ -60,6 +67,7 @@ async function writeDebug(id: string, category: string, item: string, value: unk
                 await Promise.all(stats.slice(100).filter(entry => entry.item !== name).map(entry => removeDiagnostic(entry.item)));
             }
         }
+        if (await cleared()) { try { await removeDiagnostic(name); } catch (error) { if (!['NE_FS_NOPAT', 'NE_ST_NOSTKEX', 'ENOENT'].includes((error as { code?: string })?.code ?? '')) throw error; } }
         diagnosticFailureReported = false;
     } catch (error) {
         if (!diagnosticFailureReported) {
@@ -85,6 +93,7 @@ async function clearDebug(id: string): Promise<void> {
     await Promise.all((await diagnosticKeys(await prefix(id))).map(removeDiagnostic));
 }
 async function clearConversationDebug(id: string): Promise<void> {
+    await Neutralino.storage.setData(`ldc_${await hash(id)}`, String(Date.now()));
     const base = await prefix(id);
     const keys = (await diagnosticKeys(base)).filter(name => name.startsWith(`${base}e_`) || name.startsWith(`${base}a_`));
     await Promise.all(keys.map(removeDiagnostic));

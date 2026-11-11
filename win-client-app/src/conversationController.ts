@@ -1,3 +1,4 @@
+import { recordConversationDelivery } from './conversationDeliveryTiming';
 import { setupLiveVoice } from './liveVoiceControl';
 import { readClientSettings, saveClientSettings } from './clientSettings';
 import { checkAlternatives, type ProbeResult } from './geminiRecovery';
@@ -297,6 +298,8 @@ export class ConversationController {
             if (failure?.code === 503 && failure.requestId !== this.ignoredFailure && this.recovery?.id !== failure.requestId && last?.role === 'user') void this.startRecovery(failure.requestId, failure.model, last.text);
             else if (!failure && this.recovery) this.clearRecovery();
             if (status?.state === 'updating') {
+                const previousStage = this.progress?.seenUpdating ? this.progress.stage : undefined;
+                if (status.requestId && previousStage !== status.detail) recordConversationDelivery({ id, timing: { requestId: status.requestId, submittedAt: this.progress?.started } }, `status-${status.detail ?? 'loading'}-displayed`);
                 this.progress ??= { started: Date.now(), seenUpdating: true, assistantCount: messages.filter(message => message.role === 'assistant').length, stage: status.detail ?? '' };
                 this.progress.seenUpdating = true;
                 this.progress.stage = status.detail ?? '';

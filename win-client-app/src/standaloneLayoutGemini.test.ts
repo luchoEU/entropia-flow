@@ -1,9 +1,43 @@
 import { describe, expect, it } from 'bun:test';
 import { createLayoutGenerator } from './standaloneLayoutGemini';
 import { OverlayDesignSystems, DEFAULT_SYSTEM_ID } from './overlayDesignSystems';
-import { callGeminiWithTools } from '../../chrome-extension/src/view/services/geminiService';
+import { callGemini, callGeminiWithTools } from '../../chrome-extension/src/view/services/geminiService';
 
 describe('standalone layout Gemini generator', () => {
+    it('does not wait for diagnostic writes before sending or completing a request', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = globalThis.fetch; let sent = false;
+        globalThis.fetch = (async () => { sent = true; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'done' }] } }] })); }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await Promise.race([callGemini('key', 'instructions', [], 'question', 'model', undefined, undefined, () => new Promise(() => {})), new Promise<string>(resolve => setTimeout(() => resolve('timed out'), 100))]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(sent).toBe(true); expect(result).toBe('done');
+        } finally { globalThis.fetch = original; }
+    });
+    it('continues when the diagnostic response copy is unavailable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = globalThis.fetch;
+        globalThis.fetch = (async () => { const response = new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'done' }] } }] })); response.clone = () => { throw new Error('diagnostic copy unavailable'); }; return response; }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await callGemini('key', 'instructions', [], 'question', 'model', undefined, undefined, async () => {});
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result).toBe('done');
+        } finally { globalThis.fetch = original; }
+    });
     it('times each tool result and preserves results when diagnostics fail', async () => {
         // ============================================================================
         // ARRANGE
@@ -127,7 +161,8 @@ describe('standalone layout Gemini generator', () => {
             // ASSERT
             // ============================================================================
             const snapshot = JSON.parse([...records.values()][0]);
-            expect(snapshot.system).toBe(request.system_instruction.parts[0].text);
+            expect(snapshot.system).toBeUndefined();
+            expect(snapshot.rounds[0].request.system_instruction.parts[0].text).toBe(request.system_instruction.parts[0].text);
             expect(snapshot.input).toBe('Explain');
             expect(snapshot.status).toBe('completed');
             expect(snapshot.response).toBe('{"explanation":"Done"}');

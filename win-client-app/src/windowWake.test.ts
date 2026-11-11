@@ -40,4 +40,21 @@ describe('window message wake', () => {
         // ============================================================================
         expect(sent).toHaveLength(1);
     });
+    it('reports a wake only when it is sent or fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const outcomes: string[] = [];
+        const socket = { readyState: 0, send: (_message: string) => {}, onopen: null as (() => void) | null, onclose: null as (() => void) | null, onerror: null as (() => void) | null };
+        const wake = new WindowWake(async () => 16522, () => socket);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await wake.notify(outcome => outcomes.push(outcome));
+        const beforeOpen = outcomes.slice(); socket.readyState = 1; socket.onopen?.();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeOpen).toEqual([]); expect(outcomes).toEqual(['sent']);
+    });
 });

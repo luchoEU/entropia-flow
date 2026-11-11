@@ -1,3 +1,4 @@
+import { recordConversationDelivery } from './conversationDeliveryTiming';
 import { rememberCurrentOverlay } from './overlayLifecycle';
 import { showPopupError } from './popupDiagnostics';
 import { LAYOUT_DIFF_ID } from './layoutDiffLayout';
@@ -147,6 +148,7 @@ const directRelay = new DirectRelayMain(async () => {
     () => ({ sequence: _streamVer, snapshot: _streamData }),
     async (type, payload, destination, id) => {
       const started = performance.now();
+      if (type === 'layout-agent-message') recordConversationDelivery(payload, 'main-direct-received', { path: 'direct' });
       const dispatchStarted = targetDispatchTrace(type, payload, 'direct');
       let phase = 'queued';
       const report = (state: string) => { void Neutralino.debug.log(`Direct command wait: ${JSON.stringify({ id, type, state, elapsedMs: Math.round(performance.now() - started) })}`).catch(() => {}); };
@@ -154,13 +156,16 @@ const directRelay = new DirectRelayMain(async () => {
       let deferred: Promise<void> | undefined;
       try { await runWindowDispatch(async () => {
         dispatchStarted();
+        if (type === 'layout-agent-message') recordConversationDelivery(payload, 'main-dispatch-start', { path: 'direct' });
         phase = 'executing';
         if (destination === clientId) {
             await processWindowMessage({ type, payload, to: destination }, 'direct');
         } else if (!allowRelayDestination(operatingMode, destination)) {
             phase = 'backend-queued';
             const overlayId = (payload as { overlayId?: unknown })?.overlayId;
+            if (type === 'layout-agent-message') recordConversationDelivery(payload, 'main-backend-queued', { path: 'direct' });
             const execute = () => standaloneOverlayCommands.run(type, async () => {
+                if (type === 'layout-agent-message') recordConversationDelivery(payload, 'main-backend-start', { path: 'direct' });
                 phase = 'backend-executing';
                 if (!standaloneStream || !await standaloneStream.command(type, payload)) throw new Error('Standalone stream is unavailable');
             }, typeof overlayId === 'string' ? overlayId : undefined);
@@ -596,7 +601,9 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
         if (trace) trace.registrationObserved = true;
         const registrationStarted = performance.now();
         if (trace) openingTraceLog(trace.traceId, 'registration-queued', registrationStarted - trace.started);
+        if (type === 'layout-agent-message') recordConversationDelivery(payload, 'main-backend-queued', { path: 'storage' });
         void standaloneOverlayCommands.run(type, async () => {
+            if (type === 'layout-agent-message') recordConversationDelivery(payload, 'main-backend-start', { path: 'storage' });
             if (trace) openingTraceLog(trace.traceId, 'registration-started', performance.now() - trace.started);
             const handled = await standaloneStream?.command(type, payload);
             if (trace) openingTraceLog(trace.traceId, 'registration-finished', performance.now() - trace.started);
@@ -1067,18 +1074,23 @@ const windowMessagePoll = new WindowMessagePoll(async () => {
         };
         const timer = setTimeout(() => report('pending'), 5000);
         try {
+        const pollStartedAt = Date.now();
         const msgKeys = await step('list', () => Neutralino.storage.getKeys());
+        const discoveredAt = Date.now();
+        const deliveryTimes = new Map<string, Record<string, number>>();
         const messageKeys = selectWindowMessages(msgKeys, NL_OS === 'Darwin').filter(key => !duplicateWindowMessages.has(key));
         counts.messages = messageKeys.length;
         await drainStoredWindowMessages(messageKeys,
-            key => step('read', () => Neutralino.storage.getData(key)),
-            key => step('delete', () => Neutralino.storage.setData(key, null!)),
+            key => { const times: Record<string, number> = { 'main-poll-start': pollStartedAt, 'main-discovered': discoveredAt, 'main-read-start': Date.now() }; deliveryTimes.set(key, times); return step('read', () => Neutralino.storage.getData(key)).then(value => { times['main-read-complete'] = Date.now(); return value; }); },
+            key => { const times = deliveryTimes.get(key); if (times) times['main-remove-start'] = Date.now(); return step('delete', () => Neutralino.storage.setData(key, null!)).then(() => { if (times) times['main-remove-complete'] = Date.now(); }); },
             async (messageJson, key) => {
             const message = parseAndLogMessage(messageJson, 'window');
+            if (message.type === 'layout-agent-message') { for (const [event, at] of Object.entries(deliveryTimes.get(key) ?? {})) recordConversationDelivery(message.payload, event, { path: 'storage', at }); recordConversationDelivery(message.payload, 'main-dispatch-queued', { path: 'storage' }); }
+            deliveryTimes.delete(key);
             const category = ['identify', 'layout-changed', 'change-state', 'dispatch', 'overlay-instance-request', 'overlay-geometry-request'].includes(message.type) ? message.type : 'other';
             counts[category] = (counts[category] ?? 0) + 1;
             const dispatchStarted = targetDispatchTrace(message.type, message.payload, 'storage');
-            await step('dispatch', () => runWindowDispatch(() => { dispatchStarted(); return processWindowMessage(message, key); }));
+            await step('dispatch', () => runWindowDispatch(() => { dispatchStarted(); if (message.type === 'layout-agent-message') recordConversationDelivery(message.payload, 'main-dispatch-start', { path: 'storage' }); return processWindowMessage(message, key); }));
         }, (messageJson, key) => {
             let message: any;
             try { message = JSON.parse(messageJson); } catch { return false; }

@@ -70,7 +70,7 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
             .filter(message => message.role !== 'system')
             .map(message => ({ role: message.role === 'user' ? 'user' : 'model', parts: [{ text: message.text }] }));
         const requestId = crypto.randomUUID();
-        const snapshot = { layoutId, model, correlationId, time: Date.now(), status: 'pending', system, history, input };
+        const snapshot = { layoutId, model, correlationId, time: Date.now(), status: 'pending', history, input };
         let writes = Promise.resolve();
         const record = (value: unknown) => {
             writes = writes.then(() => writeDebug(layoutId, 'editing', requestId, value, apiKey, true)).catch(() => { console.error('Could not save layout editing diagnostics.'); });
@@ -84,7 +84,7 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
         const toolExchanges: unknown[] = [];
         const rounds: unknown[] = [];
         try {
-            raw = provider === 'openai' ? await callOpenAI(apiKey, system, history, input, model, signal, sources ? definitionLookup(sources) : undefined, status => { httpStatus = status; }, async exchange => { toolExchanges.push(exchange); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }, async event => { rounds.push(event); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }) : sources ? await callGeminiWithTools(apiKey, system, history, input, model, signal, definitionLookup(sources), status => { httpStatus = status; }, async exchange => { toolExchanges.push(exchange); }, async event => { rounds.push(event); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }) : await callGemini(apiKey, system, history, input, model, signal, status => { httpStatus = status; });
+            raw = provider === 'openai' ? await callOpenAI(apiKey, system, history, input, model, signal, sources ? definitionLookup(sources) : undefined, status => { httpStatus = status; }, async exchange => { toolExchanges.push(exchange); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }, async event => { rounds.push(event); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }) : sources ? await callGeminiWithTools(apiKey, system, history, input, model, signal, definitionLookup(sources), status => { httpStatus = status; }, async exchange => { toolExchanges.push(exchange); }, async event => { rounds.push(event); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }) : await callGemini(apiKey, system, history, input, model, signal, status => { httpStatus = status; }, async event => { rounds.push(event); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); });
             stage = 'response parsing';
             const match = raw.match(/\{[\s\S]*\}/);
             if (!match) throw new Error('Model did not return a JSON object');
@@ -114,7 +114,7 @@ async function answerLayoutQuestion(apiKey: string, model: string, layout: Strea
     const requestId = crypto.randomUUID();
     let writes = Promise.resolve();
     const record = (status: string, response?: string) => {
-        if (sources && layoutId) writes = writes.then(() => writeDebug(layoutId, 'editing', requestId, { time: Date.now(), model, status, system: toolSystem, input: question, toolExchanges: exchanges, rounds, response }, apiKey, true)).catch(() => { console.error('Could not save layout editing diagnostics.'); });
+        if (sources && layoutId) writes = writes.then(() => writeDebug(layoutId, 'editing', requestId, { time: Date.now(), model, status, input: question, toolExchanges: exchanges, rounds, response }, apiKey, true)).catch(() => { console.error('Could not save layout editing diagnostics.'); });
         return writes;
     };
     let raw: string;

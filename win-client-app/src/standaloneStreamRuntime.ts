@@ -1,3 +1,4 @@
+import { recordConversationDelivery } from './conversationDeliveryTiming';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import type { OverviewVariable } from '../../chrome-extension/src/stream/overviewVariables';
 import { readClientSettings } from './clientSettings';
@@ -105,6 +106,7 @@ class StandaloneStreamRuntime {
     private accountState: StandaloneAccountStatus = { status: 'signed-out', monitoring: true };
     private statusReady = false;
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
+    private readonly conversationTiming = new Map<string, any>();
     private readonly conversationEpoch = new Map<string, number>();
     private readonly voiceEdits = new Map<string, { sessionId: string }>();
     private readonly designAgents = new Map<string, StandaloneDesignAgent>();
@@ -220,6 +222,8 @@ class StandaloneStreamRuntime {
             case 'voice-layout-edit':
             case 'voice-layout-record': {
                 if (!this.generateLayout || typeof payload?.id !== 'string' || typeof payload?.input !== 'string') throw new Error('Layout agent is unavailable');
+                if (type === 'layout-agent-message') { this.conversationTiming.set(payload.id, payload); recordConversationDelivery(payload, 'agent-entry', { at: receivedAt }); }
+                else this.conversationTiming.delete(payload.id);
                 let agent = this.layoutAgents.get(payload.id);
                 if (!agent) {
                     const id = payload.id;
@@ -230,7 +234,10 @@ class StandaloneStreamRuntime {
                             if (state === 'updating' && (detail === 'loading' || !startedAt)) startedAt = Date.now();
                             const requestStartedAt = state === 'updating' ? startedAt : undefined;
                             if (state !== 'updating') startedAt = 0;
-                            statusWrites = statusWrites.then(async () => { await this.api.setLayoutAgentStatus(id, { state, detail, failure, startedAt: requestStartedAt }); this.publisher?.invalidateConversationData?.(); }).catch(error => console.error('Layout agent status could not be saved', error));
+                            const correlation = this.conversationTiming.get(id);
+                            const statusStage = state === 'updating' && ['loading', 'request', 'validation', 'saving'].includes(detail ?? '') ? detail! : state;
+                            if (correlation) recordConversationDelivery(correlation, `status-${statusStage}-queued`);
+                            statusWrites = statusWrites.then(async () => { await this.api.setLayoutAgentStatus(id, { state, detail, failure, startedAt: requestStartedAt, requestId: correlation?.timing?.requestId }); if (correlation) recordConversationDelivery(correlation, `status-${statusStage}-persisted`); this.publisher?.invalidateConversationData?.(); if (correlation && this.publisher?.invalidateConversationData) recordConversationDelivery(correlation, `status-${statusStage}-invalidated`); }).catch(error => { if (correlation) recordConversationDelivery(correlation, `status-${statusStage}-failed`, { outcome: 'failed' }); console.error('Layout agent status could not be saved', error); });
                         },
                         async () => { await this.publisher?.refreshLayouts(); await this.tick(); },
                         async (layoutId, layout) => { if (!this.publisher) throw new Error('Standalone stream is unavailable'); await this.publisher.validateLayout(layoutId, layout); });

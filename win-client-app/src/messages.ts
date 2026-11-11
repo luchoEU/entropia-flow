@@ -1,3 +1,4 @@
+import { recordConversationDelivery } from './conversationDeliveryTiming';
 // Storage is the durable queue; a relay signal wakes the Mac client immediately.
 
 import { STORE_INIT, STORE_MESSAGE, STORE_VER } from "./const";
@@ -61,6 +62,8 @@ function sendMessageToMain(type: string, payload: any, to: string = 'entropia-fl
     const mark = (event: MessageTimingEvent) => { try { timing?.(event); } catch { /* Optional diagnostics. */ } };
     const traceId = type === 'layout-changed' && typeof payload?.openingTraceId === 'string' && /^[a-f0-9-]{36}$/i.test(payload.openingTraceId) ? payload.openingTraceId : undefined;
     const queuedAt = performance.now(), pendingAhead = queuedMessages;
+    const delivery = (event: string, details: { path?: 'direct' | 'storage'; count?: number; outcome?: string } = {}) => { if (type === 'layout-agent-message') recordConversationDelivery(payload, event, details); };
+    delivery('sender-enqueued', { count: pendingAhead });
     const blockedBy = activeMessageType && diagnosticMessageCategories.has(activeMessageType) ? activeMessageType : activeMessageType ? 'other' : undefined;
     queuedMessages++;
     const sequence = ++messageSequence;
@@ -90,7 +93,7 @@ function sendMessageToMain(type: string, payload: any, to: string = 'entropia-fl
     write = messageWrites.then(async () => {
         activeMessageType = type;
         activeMessageSequence = sequence;
-        stage('queue-start');
+        stage('queue-start'); delivery('sender-queue-start');
         if (traceId) {
             try { void Neutralino.debug?.log?.(`Layout target sender: ${JSON.stringify({ traceId, event: 'queue-started', waitMs: Math.round(performance.now() - queuedAt), pendingAhead, blockedBy })}`).catch(() => {}); } catch { /* Optional diagnostics. */ }
         }
@@ -98,25 +101,28 @@ function sendMessageToMain(type: string, payload: any, to: string = 'entropia-fl
         if (earlyDirect) { await earlyDirect; stage('acknowledged'); return; }
         const beforeFence = overlayDirectChannel?.isBeforeTransitionFence?.(sequence) ?? false;
         const identifyFallback = type === 'identify' && to === 'entropia-flow-client' && !!overlayDirectChannel?.transitioning;
-        if (overlayDirectChannel?.transitioning && !beforeFence && !identifyFallback) { stage('transition-wait'); overlayDirectChannel.noteTransitionWait?.(sequence, traceId); await overlayDirectChannel.waitForTransition(); }
-        stage('transition-complete');
+        if (overlayDirectChannel?.transitioning && !beforeFence && !identifyFallback) { stage('transition-wait'); delivery('sender-transition-wait'); overlayDirectChannel.noteTransitionWait?.(sequence, traceId); await overlayDirectChannel.waitForTransition(); }
+        stage('transition-complete'); delivery('sender-transition-complete');
         mark('target-transition-complete');
         if (!beforeFence && !identifyFallback && isDirectOverlayCommand(type, to)) {
-            const direct = overlayDirectChannel?.send(type, payload, to, () => { stage('direct-send'); mark('target-direct-send'); if (type === 'overlay-focused') activeFocusDirectChannel = overlayDirectChannel; });
+            const direct = overlayDirectChannel?.send(type, payload, to, () => { stage('direct-send'); delivery('sender-direct-send', { path: 'direct' }); mark('target-direct-send'); if (type === 'overlay-focused') activeFocusDirectChannel = overlayDirectChannel; });
             if (direct) { await direct; stage('acknowledged'); return; }
         }
         if (overlayDirectChannel?.outcomeUnknown) throw new Error('A previous direct command has an unknown outcome. Reconnect before making another change.');
         if (type === 'change-state') markItemActionTiming(payload?.timing, 'message-write-start');
         const prefix = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && type === 'mac-menu-command' ? 'mac-command-' : 'message-';
         mark('target-storage-write-start');
-        stage('storage-start');
+        stage('storage-start'); delivery('sender-storage-start', { path: 'storage' });
         await Neutralino.storage.setData(prefix + key, JSON.stringify({ type, payload, to }));
-        stage('storage-complete');
+        stage('storage-complete'); delivery('sender-storage-complete', { path: 'storage' });
         mark('target-storage-write-complete');
         if (type === 'change-state') markItemActionTiming(payload?.timing, 'message-write-end');
-        if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') void windowWake.notify().catch(() => {});
+        if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') {
+            if (type === 'layout-agent-message') { delivery('sender-wake-requested', { path: 'storage' }); void windowWake.notify(outcome => delivery('sender-wake-result', { path: 'storage', outcome })).catch(() => {}); }
+            else void windowWake.notify().catch(() => {});
+        }
         overlayDirectChannel?.resynchronizeAfter(write);
-    }).then(() => { stage('complete'); report('complete'); }, error => { mark('target-send-failed'); report('failed'); throw error; }).finally(() => { clearTimeout(diagnosticTimer); queuedMessages--; if (activeMessageType === 'overlay-focused') { activeFocusDirectChannel = undefined; pipelinedFocusCount = 0; } activeMessageType = undefined; activeMessageSequence = undefined; });
+    }).then(() => { stage('complete'); delivery('sender-complete'); report('complete'); }, error => { delivery('sender-failed', { outcome: 'failed' }); mark('target-send-failed'); report('failed'); throw error; }).finally(() => { clearTimeout(diagnosticTimer); queuedMessages--; if (activeMessageType === 'overlay-focused') { activeFocusDirectChannel = undefined; pipelinedFocusCount = 0; } activeMessageType = undefined; activeMessageSequence = undefined; });
     messageWrites = write.catch(() => {});
     return write;
 }

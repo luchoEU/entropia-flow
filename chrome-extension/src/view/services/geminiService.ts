@@ -43,7 +43,8 @@ export async function callGemini(
     userMessage: string,
     modelName: string = 'gemini-3.5-flash',
     signal?: AbortSignal,
-    onResponse?: (status: number) => void
+    onResponse?: (status: number) => void,
+    onRound?: (event: { round: number; request?: unknown; response?: unknown; status?: number }) => Promise<void>
 ): Promise<string> {
     const url = `${GEMINI_API_BASE}/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`
 
@@ -59,6 +60,8 @@ export async function callGemini(
         }
     }
 
+    const recordRound = (event: { round: number; request?: unknown; response?: unknown; status?: number }) => { try { void onRound?.(event).catch(() => {}) } catch { /* Diagnostics do not change model requests. */ } }
+    recordRound({ round: 1, request: JSON.parse(JSON.stringify(body)) })
     const response = await fetch(url, {
         method: 'POST',
         signal,
@@ -66,6 +69,9 @@ export async function callGemini(
         body: JSON.stringify(body),
     })
     onResponse?.(response.status)
+    if (onRound) {
+        try { recordRound({ round: 1, response: await response.clone().text(), status: response.status }) } catch { /* A diagnostic read cannot fail the model request. */ }
+    }
 
     if (!response.ok) {
         const err = await response.json().catch(() => ({})) as { error?: GeminiError }

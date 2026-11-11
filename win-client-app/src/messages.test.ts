@@ -4,6 +4,39 @@ import { sendHunterItemAction } from './hunterItemActionBridge';
 import { DirectOverlayChannel } from './directOverlayChannel';
 
 describe('window message queue', () => {
+    it('records a queued conversation message without delaying its delivery', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const diagnostics: any[] = []; let release!: () => void; let started!: () => void;
+        const blocked = new Promise<void>(resolve => { release = resolve; });
+        const ready = new Promise<void>(resolve => { started = resolve; }); let messages = 0;
+        (globalThis as any).NL_OS = 'Linux';
+        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { getData: async () => undefined, setData: async (key: string, value: string) => {
+            if (key.startsWith('ld_')) { try { const record = JSON.parse(value); if (record.source === 'conversation delivery') diagnostics.push(record); } catch {} return; }
+            if (key.startsWith('message-') && ++messages === 1) { started(); await blocked; }
+        } } };
+        setOverlayDirectChannel();
+        const payload = { id: 'layout', input: 'private', timing: { requestId: '22222222-2222-4222-8222-222222222222', submittedAt: Date.now() } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const first = sendMessageToMain('identify', {}); await ready;
+            const second = sendMessageToMain('layout-agent-message', payload, 'chrome-extension');
+            release(); await Promise.all([first, second]);
+            for (let i = 0; i < 300 && !diagnostics.length; i++) await new Promise(resolve => setTimeout(resolve, 2));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const trace = diagnostics.find(item => item.requestId === payload.timing.requestId);
+            expect(trace.events['sender-enqueued'].count).toBeGreaterThanOrEqual(1);
+            expect(trace.events['sender-queue-start'].at).toBeGreaterThanOrEqual(trace.events['sender-enqueued'].at);
+            expect(trace.events['sender-storage-complete'].path).toBe('storage');
+            expect(JSON.stringify(trace)).not.toContain('private');
+        } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
     it('uses the authenticated direct channel for an independent comparison during a transition', async () => {
         // ============================================================================
         // ARRANGE

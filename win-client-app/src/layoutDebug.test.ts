@@ -2,6 +2,35 @@ import { describe, expect, it } from 'bun:test';
 import { diagnosticStore, sanitize, writeDebug, readDebug, clearDebug, clearVoiceDebug, clearConversationDebug } from './layoutDebug';
 
 describe('layout diagnostics', () => {
+    it('removes a late delivery diagnostic when the conversation is cleared', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const data = new Map<string, string>(); let release!: () => void, started!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const writing = new Promise<void>(resolve => { started = resolve; });
+        (globalThis as any).NL_OS = 'Linux';
+        (globalThis as any).Neutralino = { storage: {
+            getData: async (key: string) => data.get(key), getKeys: async () => [...data.keys()],
+            setData: async (key: string, value: string | null) => {
+                if (key.startsWith('ld_') && value !== null) { started(); await gate; }
+                if (value === null) data.delete(key); else data.set(key, value);
+            },
+        } };
+        const submittedAt = Date.now() - 1000;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = writeDebug('layout', 'activity', 'delivery-one', { event: 'queued' }, '', false, submittedAt);
+            await writing; await clearConversationDebug('layout'); release(); await pending;
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect([...data.keys()].filter(key => key.startsWith('ld_'))).toEqual([]);
+        } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
     it('shares UUID-based layout and session records using valid Neutralino keys', async () => {
         // ============================================================================
         // ARRANGE
@@ -49,7 +78,7 @@ describe('layout diagnostics', () => {
         (globalThis as any).NL_PATH = '/Users/test/App Folder';
         const files = new Map<string, string>();
         (globalThis as any).NL_OS = 'Darwin';
-        (globalThis as any).Neutralino = { os: { getPath: async () => '/Users/test/Documents' }, filesystem: {
+        (globalThis as any).Neutralino = { storage: { setData: async () => {} }, os: { getPath: async () => '/Users/test/Documents' }, filesystem: {
             writeFile: async (path: string, value: string) => { files.set(path, value); },
             readFile: async (path: string) => files.get(path),
             readDirectory: async () => [...files.keys()].map(path => ({ entry: path.split('/').pop(), path, type: 'FILE' })),
