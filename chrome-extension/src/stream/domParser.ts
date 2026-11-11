@@ -54,6 +54,14 @@ export function domToReact(node: Node, keyIndex = { value: 0 }, uncontrolledInpu
         }
     }
 
+    // Option state must be boolean; an empty HTML attribute is still true.
+    // Set false explicitly as well so redraws clear a previous selection.
+    if (tagName === 'option') {
+        props.selected = el.hasAttribute('selected');
+        if (el.hasAttribute('disabled')) props.disabled = true;
+        if (el.hasAttribute('value')) props.value = el.getAttribute('value');
+    }
+
     // Convert children recursively
     const children: React.ReactNode[] = [];
     el.childNodes.forEach(child => {

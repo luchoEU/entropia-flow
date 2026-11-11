@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { JSDOM } from '../../chrome-extension/node_modules/jsdom';
 import Mustache from '../../chrome-extension/node_modules/mustache';
-import { executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
+import { executeDirectJavaScript, executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
 import { definitionSystemLayout } from './definitionLayout';
 
 function calculate(context: Record<string, unknown>) {
@@ -9,6 +9,27 @@ function calculate(context: Record<string, unknown>) {
 }
 
 describe('Layout Definition', () => {
+    it('keeps shared inputs unchanged when the bundled formula runs directly', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const context = {
+            inventoryHistory: [{ itemlist: [{ n: 'Ore', q: '1' }] }],
+            layoutCatalog: [{ id: 'a', name: 'A', formulaJavaScript: 'items', images: [{ name: 'icon', value: 'https://example.com/a.png' }] }],
+            layoutSnapshots: { a: { definitionId: 'a', data: { items: [1] }, variables: [{ source: 'local', name: 'items', value: [1] }], referencedVariables: [{ source: 'local', name: 'items', value: '[1]', description: '' }] } },
+            layoutSnapshotIds: 'a', definitionSection_variables: '1',
+        };
+        const before = JSON.stringify(context);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = executeDirectJavaScript(definitionSystemLayout().formulaJavaScript, context, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.some(item => item.name === 'sections')).toBe(true);
+        expect(JSON.stringify(context)).toBe(before);
+    });
     it('shows status after the selector only for progress or errors', () => {
         // ============================================================================
         // ARRANGE
@@ -31,6 +52,111 @@ describe('Layout Definition', () => {
         expect(busy.querySelector('.definition-selector')?.nextElementSibling?.textContent).toBe('Updating…');
         expect(error.querySelector('.definition-selector')?.nextElementSibling?.textContent).toBe('Save failed');
         expect(missing.querySelector('.definition-status')?.textContent).toContain('no longer available');
+    });
+    it('shows the originating layout as text without a target selector', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'Hunting' }], layoutSnapshots: {}, layoutSnapshotIds: 'a', definitionFixedTarget: '1' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        const missing = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate({ ...input, layoutCatalog: [] }))).window.document;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(document.querySelector('.definition-selector')?.textContent).toContain('Hunting');
+        expect(document.querySelector('select[data-state-input="layoutSnapshotIds"]')).toBeNull();
+        expect(missing.querySelector('.definition-status')?.textContent).toBe('This layout is no longer available.');
+        expect(missing.querySelector('select[data-state-input="layoutSnapshotIds"]')).toBeNull();
+    });
+    it('keeps restored associated definitions scoped to their originating family', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'Root' }, { id: 'b', name: 'Copy', clonedFrom: 'a' }, { id: 'c', name: 'Other' }], layoutSnapshotIds: 'a', layoutSnapshotKey: 'overlay:one' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        const select = document.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([...select.options].map(option => option.value)).toEqual(['', 'a', 'b']);
+        expect(select.dataset.stateClear).not.toContain('layoutSnapshotKey');
+    });
+    it('shows the originating clone family as an ordered selectable tree', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'z', name: 'Other' }, { id: 'c', name: 'Child', clonedFrom: 'b' }, { id: 'a', name: 'Root' }, { id: 'b', name: 'Branch', clonedFrom: 'a' }, { id: 'd', name: 'Alpha', clonedFrom: 'a' }], layoutSnapshotIds: 'b', definitionFixedTarget: '1' };
+        const render = (context: Record<string, unknown>) => new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(context))).window.document;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const select = render(input).querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!;
+        const changed = render({ ...input, layoutSnapshotIds: 'c' }).querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!;
+        const all = render({ ...input, definitionFixedTarget: '0', layoutSnapshotIds: '' }).querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([...select.options].map(option => option.value)).toEqual(['', 'a', 'd', 'b', 'c']);
+        expect(select.value).toBe('b');
+        expect(select.options[4].textContent).toContain('└ Child');
+        expect(changed.value).toBe('c');
+        expect([...changed.options].map(option => option.value)).toEqual(['', 'a', 'd', 'b', 'c']);
+        expect([...all.options].map(option => option.value)).toEqual(['', 'z', 'a', 'd', 'b', 'c']);
+    });
+    it('includes missing-source layouts and cyclic relationships without looping', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = { layoutCatalog: [{ id: 'a', name: 'A', clonedFrom: 'b' }, { id: 'b', name: 'B', clonedFrom: 'a' }, { id: 'c', name: 'C', clonedFrom: 'missing' }], layoutSnapshotIds: 'a', definitionFixedTarget: '1' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const document = new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate(input))).window.document;
+        const all = calculate({ ...input, definitionFixedTarget: '0' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([...document.querySelectorAll('select[data-state-input="layoutSnapshotIds"] option')].map(option => option.getAttribute('value'))).toEqual(['', 'a', 'b']);
+        expect(all.targets.map((item: { id: string }) => item.id)).toEqual(['a', 'b', 'c']);
+    });
+    it('shows the initial layout and the cloned target through the live renderer', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = (dom.window as any)[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = definitionSystemLayout();
+            const context = { layoutCatalog: [{ id: 'a', name: 'Original' }, { id: 'b', name: 'Copy', clonedFrom: 'a' }], definitionFixedTarget: '1' };
+            const draw = (target: string) => (render as any)({ viewId: 'definition-live-selection', data: calculate({ ...context, layoutSnapshotIds: target }), layout }, () => {}, 1);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await draw('a');
+            const initial = dom.window.document.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!.value;
+            await draw('b');
+            const clone = dom.window.document.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!.value;
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(initial).toBe('a');
+            expect(clone).toBe('b');
+        } finally {
+            for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldFrame;
+            dom.window.close();
+        }
     });
     it('shows an explicit purpose selector for an editable definition', () => {
         // ============================================================================

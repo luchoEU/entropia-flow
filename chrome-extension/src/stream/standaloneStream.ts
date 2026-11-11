@@ -1,4 +1,6 @@
 import { HunterSessionReset } from './hunterSessionReset'
+import { highlightOverviewCode, overviewRows } from './overviewVariables'
+import { executeDirectJavaScript } from '../background/client/formulaJavaScript'
 import { IApiStorage, StreamDataBuilder } from '../background/client/streamDataBuilder'
 import { InventoryVariablesBuilder } from '../background/inventory/inventoryVariablesBuilder'
 import { LastDeltaVariablesBuilder } from '../background/inventory/lastDeltaVariablesBuilder'
@@ -34,7 +36,7 @@ class StandaloneStream {
     private readonly hunterSession: HunterSessionReset
 
     constructor(
-        api: IApiStorage,
+        private readonly api: IApiStorage,
         private readonly inventory: InventoryManager,
         private readonly settings: ViewSettings,
         getLogoUrl: (dark: boolean) => string,
@@ -150,6 +152,33 @@ class StandaloneStream {
         return [...common, ...shared, ...local, ...imageRows]
     }
 
+    /** Build a first Definition render from the source overlay's last published values. */
+    definitionPreview(definitionId: string, targetId: string, originId: string, initialState: Record<string, string>): Record<string, unknown> | undefined {
+        const layouts = this.builder.getSavedLayouts()
+        const definition = layouts[definitionId], target = layouts[targetId]
+        const published = this.latestRenderData?.layoutData[`overlay:${originId}`]
+        const state = this.builder.overviewOverlayState(originId, targetId)
+        if (!definition || !target || targetId === definitionId || !definition.formulaJavaScript || !this.api.cacheSafeLayoutSources?.includes(definition.formulaJavaScript) ||
+            !published || published.__definitionId !== targetId || published.__layoutError || !state || initialState.layoutSnapshotIds !== targetId || initialState.layoutSnapshotKey !== `overlay:${originId}`) return undefined
+        try {
+            if (!Object.entries(state).every(([key, value]) => JSON.stringify(published[key]) === JSON.stringify(value))) return undefined
+            const data = this.overviewData(targetId, originId)
+            const variables = this.overviewVariables(targetId, originId)
+            if (!data || !variables) return undefined
+            const highlighted = highlightOverviewCode(target)
+            const catalog = Object.entries(layouts).map(([id, layout]) => ({
+                id, name: layout.name, clonedFrom: layout.clonedFrom, author: layout.author, description: layout.description,
+                lastModified: layout.lastModified, readonly: !!layout.readonly, purpose: layout.purpose ?? 'normal', resizeMode: layout.resizeMode ?? 'scale',
+                roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '',
+                cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], ...(id === targetId ? { highlightedSource: highlighted } : {}),
+            }))
+            const snapshot = { definitionId: targetId, data, variables, referencedVariables: overviewRows(target, data, variables, state) }
+            const context = { layoutCatalog: catalog, layoutSnapshots: { [`overlay:${originId}`]: snapshot }, ...initialState }
+            const calculated = Object.fromEntries(executeDirectJavaScript(definition.formulaJavaScript, context, true).map(item => [item.name, item.value]))
+            return { ...calculated, ...initialState, __definitionId: definitionId }
+        } catch { return undefined }
+    }
+
     overviewState(layoutId: string, overlayId?: string): Record<string, unknown> | undefined {
         return overlayId ? this.builder.overviewOverlayState(overlayId, layoutId) : undefined
     }
@@ -196,8 +225,8 @@ class StandaloneStream {
         await this.builder.setBackground(layoutId, backgroundType)
     }
 
-    async registerOverlay(id: string, definitionId: string): Promise<void> {
-        await this.builder.registerOverlay(id, definitionId)
+    async registerOverlay(id: string, definitionId: string, initialState?: Record<string, string>): Promise<void> {
+        await this.builder.registerOverlay(id, definitionId, initialState)
     }
 
     async initializeOverlay(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void> {

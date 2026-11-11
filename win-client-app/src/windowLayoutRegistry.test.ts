@@ -2,6 +2,41 @@ import { describe, expect, it } from 'bun:test';
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 
 describe('restored overlay layouts', () => {
+    it('registers the Definition target while its window is launching', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const registrations: unknown[] = [];
+        const layouts: string[][] = [];
+        const registry = new WindowLayoutRegistry(ids => layouts.push(ids), items => registrations.push(...items));
+        const initialState = { layoutSnapshotIds: 'hunt', definitionFixedTarget: '1' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        registry.reserveMany([{ launchId: 'launch', layoutId: 'definition', overlayId: 'new', initialState }]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layouts.at(-1)).toEqual(['definition']);
+        expect(registrations).toEqual([{ overlayId: 'new', layoutId: 'definition', initialState }]);
+        expect(registry.hasOverlay('new')).toBe(true);
+    });
+    it('includes initial Definition state in the registration', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const registrations: unknown[] = [];
+        const registry = new WindowLayoutRegistry(() => {}, items => registrations.push(...items));
+        const initialState = { layoutSnapshotIds: 'hunt', definitionFixedTarget: '1' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        registry.restore(1, { layoutId: 'definition', overlayId: 'one', initialState });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(registrations).toEqual([{ overlayId: 'one', layoutId: 'definition', initialState }]);
+    });
     it('publishes a restored group together and transfers or removes each reservation', () => {
         // ============================================================================
         // ARRANGE

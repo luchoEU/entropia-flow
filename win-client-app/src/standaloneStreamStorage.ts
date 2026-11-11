@@ -32,6 +32,8 @@ const FAVORITES_KEY = 'jotai-v1-favorites';
 
 /** Storage interface used by the existing stream builder in standalone mode. */
 class StandaloneStreamStorage {
+    /** The bundled Definition only reads shared inputs; edited formulas are excluded. */
+    readonly cacheSafeLayoutSources = [definitionSystemLayout().formulaJavaScript];
     readonly traderSourceMode = 'standalone' as const;
     private readonly mutations = new DiagnosticQueue('standalone-storage');
     private readonly notifiedTrades = new Set<string>();

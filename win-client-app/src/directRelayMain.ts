@@ -66,6 +66,9 @@ export class DirectRelayMain {
     start(): void { if (!this.stopped) return; this.stopped = false; ++this.generation; void this.connect(); }
     get epochId(): string { return this.epoch; }
     get ready(): boolean { return this.authenticated && this.socket?.readyState === 1; }
+    hasReadyOverlay(pid: number): boolean {
+        return this.ready && [...this.savePids].some(([id, saved]) => saved === String(pid) && this.subscribers.has(id));
+    }
     announceAvailable(): void { this.send('*overlays', 'main-available', {}); }
     wakeOverlayStorage(): void { this.send('*overlays', 'overlay-storage-wake', {}); }
     requestDirectOverlaySaves(pids: string[], token: string, timeoutMs = 200): Promise<string[]> | undefined {

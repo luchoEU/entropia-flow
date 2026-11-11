@@ -1,5 +1,43 @@
 import { describe, expect, it } from 'bun:test';
-import { WindowSizePreference } from './windowSizePreference';
+import { WindowSizePreference, initialReflowViewport } from './windowSizePreference';
+import { layoutResize } from '../../chrome-extension/src/stream/layoutResize';
+
+it('reproduces a reflow layout shrinking to its small natural content without an opening viewport', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const smallNaturalContent = { width: 100, height: 50 };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = layoutResize('reflow', smallNaturalContent);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual({ width: 100, height: 50, scale: 1 });
+});
+
+it('uses the opening geometry for reflow without overriding a saved user size', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const opening = { width: 800, height: 650 };
+    const saved = { width: 420, height: 300 };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const initial = initialReflowViewport('reflow', undefined, opening);
+    const restored = initialReflowViewport('reflow', saved, opening);
+    const scale = initialReflowViewport('scale', undefined, opening);
+    const invalid = initialReflowViewport('reflow', undefined, { width: 0, height: 650 });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(initial).toEqual(opening);
+    expect(restored).toBeUndefined();
+    expect(scale).toBeUndefined();
+    expect(invalid).toBeUndefined();
+});
 
 describe('overlay window size preference', () => {
     it('keeps a user resize across refreshes and restores it after minimization', () => {

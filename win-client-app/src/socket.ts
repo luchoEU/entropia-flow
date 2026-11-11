@@ -11,7 +11,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
+import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutEditorWindow, stopPreparedDefinitionWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -769,11 +769,11 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                     case 'edit-layout':
                     case 'open-layout-chat':
                         if (typeof message.payload?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(message.payload.requestId)) {
-                            const { id, requestId, originPid } = message.payload;
+                            const { id, requestId, originPid, requestedAt } = message.payload;
                             void (async () => {
                                 try {
                                     if (operatingMode !== 'standalone' || typeof id !== 'string') throw new Error('The layout editor is unavailable');
-                                    await openLayoutEditorWindow(id, requestId, originPid, message.type === 'open-layout-chat' ? 'chat' : undefined);
+                                    await openLayoutEditorWindow(id, requestId, originPid, message.type === 'open-layout-chat' ? 'chat' : undefined, (_streamData as any).layouts, requestedAt);
                                 } catch (error) {
                                     const detail = error instanceof Error ? error.message : 'Could not open the layout editor';
                                     await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: detail }));
@@ -1146,6 +1146,7 @@ const Socket = {
         _screenRefreshIntervalId = setInterval(requestScreens, SCREEN_REFRESH_INTERVAL);
     },
     exit: async () => {
+        await stopPreparedDefinitionWindow();
         await snapshotOverlayWindows();
         stopLayoutTiming();
         exiting = true;
@@ -1179,6 +1180,8 @@ const Socket = {
     }
 }
 
+export const currentDefinitionPreview = (definitionId: string, targetId: string, originId: string, initialState: Record<string, string>) => standaloneStream?.definitionPreview(definitionId, targetId, originId, initialState);
+export const hasReadyOverlay = (pid: number) => directRelay.hasReadyOverlay(pid);
 export const wakeOverlayStorage = () => directRelay.wakeOverlayStorage();
 export const requestDirectOverlaySaves = (pids: string[], token: string) => directRelay.requestDirectOverlaySaves(pids, token);
 

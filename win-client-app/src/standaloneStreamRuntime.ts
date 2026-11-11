@@ -40,6 +40,7 @@ interface StreamPublisher {
     describeVariables(layoutId: string): Promise<string>;
     overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined;
     overviewVariables?(layoutId: string, overlayId?: string): OverviewVariable[] | undefined;
+    definitionPreview?(definitionId: string, targetId: string, originId: string, initialState: Record<string, string>): Record<string, unknown> | undefined;
     overviewState?(layoutId: string, overlayId?: string): Record<string, unknown> | undefined;
     validateLayout(id: string, layout: StreamSavedLayout): Promise<void>;
     setUsedLayouts(ids: string[]): void;
@@ -47,7 +48,7 @@ interface StreamPublisher {
     toggleFavorite(role: string, layoutId: string): Promise<void>;
     setBackground(layoutId: string, backgroundType: number): Promise<void>;
     changeState(layoutId: string, key: string, value: unknown): Promise<void>;
-    registerOverlay?(id: string, definitionId: string): Promise<void>;
+    registerOverlay?(id: string, definitionId: string, initialState?: Record<string, string>): Promise<void>;
     initializeOverlay?(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void>;
     rememberOverlay?(id: string, definitionId: string, snapshotId: string): Promise<void>;
     unregisterOverlay?(id: string): void;
@@ -287,7 +288,7 @@ class StandaloneStreamRuntime {
             case 'unregister-overlay': this.publisher.unregisterOverlay?.(payload.overlayId); break;
             case 'register-overlay':
                 if (!this.publisher.registerOverlay) throw new Error('Overlay registration is unavailable');
-                await this.publisher.registerOverlay(payload.overlayId, payload.layoutId); break;
+                await this.publisher.registerOverlay(payload.overlayId, payload.layoutId, payload.initialState); break;
             case 'initialize-overlay':
                 if (!this.publisher.initializeOverlay) throw new Error('Overlay initialization is unavailable');
                 await this.publisher.initializeOverlay(payload.overlayId, payload.layoutId, payload.sourceOverlayId, payload.snapshotId); break;
@@ -480,6 +481,10 @@ class StandaloneStreamRuntime {
     async describeVariables(layoutId: string): Promise<string> {
         if (!this.active || !this.publisher) throw new Error('Standalone stream is unavailable');
         return this.publisher.describeVariables(layoutId);
+    }
+
+    definitionPreview(definitionId: string, targetId: string, originId: string, initialState: Record<string, string>): Record<string, unknown> | undefined {
+        return this.active ? this.publisher?.definitionPreview?.(definitionId, targetId, originId, initialState) : undefined;
     }
 
     overviewData(layoutId: string, consumerId = 0, overlayId?: string): Record<string, any> | undefined {

@@ -1,5 +1,10 @@
 export type ViewportSize = { width: number; height: number };
 
+/** Use launch geometry as the initial viewport for a reflow layout. */
+export function initialReflowViewport(mode: string | undefined, saved: ViewportSize | undefined, opening: ViewportSize | undefined): ViewportSize | undefined {
+    return mode === 'reflow' && !saved && opening && validSize(opening) ? { ...opening } : undefined;
+}
+
 export class WindowSizePreference {
     private lastViewport?: ViewportSize;
     private userSize?: ViewportSize;

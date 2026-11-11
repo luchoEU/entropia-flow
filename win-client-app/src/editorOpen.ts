@@ -19,7 +19,7 @@ function layoutWindowData(viewId: string, initialState: Record<string, string>, 
 
 function definitionWindowData(id: string, requestId?: string, originPid?: number, originOverlayId?: string, viewId?: string) {
     if (!viewId) throw new Error('Select a Layout Definition in Settings.');
-    return layoutWindowData(viewId, { layoutSnapshotIds: id, ...(originOverlayId ? { layoutSnapshotKey: `overlay:${originOverlayId}` } : {}) }, requestId, originPid);
+    return { ...layoutWindowData(viewId, { layoutSnapshotIds: id, definitionFixedTarget: '1', ...(originOverlayId ? { layoutSnapshotKey: `overlay:${originOverlayId}` } : {}) }, requestId, originPid), overlayId: crypto.randomUUID() };
 }
 
 function conversationWindowData(id: string, requestId?: string, originPid?: number, viewId?: string) {
@@ -32,6 +32,45 @@ function layoutEditorUrl(id: string, requestId?: string, originPid?: number, mod
 }
 
 function editorOpenResultKey(requestId: string): string { return `eor-${requestId}`; }
+
+/** A prepared native window belongs to one launch and can be leased only once. */
+class PreparedDefinitionWindow {
+    private current?: { launchId: string; pid?: number };
+    begin(launchId: string): boolean {
+        if (this.current) return false;
+        this.current = { launchId };
+        return true;
+    }
+    identified(launchId: string, pid: number): boolean {
+        if (this.current?.launchId !== launchId || !Number.isSafeInteger(pid) || pid <= 0) return false;
+        if (this.current.pid !== undefined && this.current.pid !== pid) return false;
+        this.current.pid = pid;
+        return true;
+    }
+    take(ready: (pid: number) => boolean): number | undefined {
+        const pid = this.current?.pid;
+        if (pid === undefined || !ready(pid)) return undefined;
+        this.current = undefined;
+        return pid;
+    }
+    cancel(launchId: string): void { if (this.current?.launchId === launchId) this.current = undefined; }
+    clear(): number | undefined { const pid = this.current?.pid; this.current = undefined; return pid; }
+}
+
+/** Confirm the requested Definition from its calculated target when raw state is omitted. */
+function definitionOpenReady(state: Record<string, string>, data: Record<string, unknown>): boolean {
+    if (data.__layoutError) return false;
+    if (Object.entries(state).every(([key, value]) => data[key] === value)) return true;
+    return typeof state.layoutSnapshotIds === 'string' && data.targetId === state.layoutSnapshotIds &&
+        data.hasTarget === true && (state.definitionFixedTarget !== '1' || data.fixedTarget === true);
+}
+
+/** Prefer a matching live Definition; use a verified initial preview only while it is pending. */
+function definitionRenderData(state: Record<string, string>, preview: Record<string, unknown> | undefined, live: Record<string, unknown> | undefined): { data: Record<string, unknown> | undefined; preview: boolean } {
+    if (live && (live.__layoutError || definitionOpenReady(state, live))) return { data: live, preview: false };
+    if (preview && definitionOpenReady(state, preview)) return { data: preview, preview: true };
+    return { data: live, preview: false };
+}
 
 /** Confirm only the requested chat after both persistence and view initialization. */
 class ConversationOpenHandshake {
@@ -77,4 +116,4 @@ async function openEditorForSelection(id: string, handlers: {
     catch (error) { if (handlers.isCurrent()) handlers.error(error); }
 }
 
-export { ConversationOpenHandshake, DEFINITION_LAYOUT_ID, layoutWindowData, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };
+export { PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, ConversationOpenHandshake, DEFINITION_LAYOUT_ID, layoutWindowData, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };

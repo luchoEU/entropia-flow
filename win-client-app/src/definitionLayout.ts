@@ -2,6 +2,7 @@
 const formulaJavaScript = String.raw`
 var catalog = typeof layoutCatalog !== 'undefined' && Array.isArray(layoutCatalog) ? layoutCatalog : [];
 var snapshots = typeof layoutSnapshots === 'object' && layoutSnapshots ? layoutSnapshots : {};
+var fixedTarget = (typeof definitionFixedTarget !== 'undefined' && definitionFixedTarget === '1') || (typeof layoutSnapshotKey === 'string' && layoutSnapshotKey.indexOf('overlay:') === 0);
 var targetId = typeof layoutSnapshotIds === 'string' ? layoutSnapshotIds : '';
 var target = catalog.filter(function(item) { return item.id === targetId; })[0];
 var snapshotKey = typeof layoutSnapshotKey === 'string' && layoutSnapshotKey ? layoutSnapshotKey : targetId;
@@ -48,12 +49,28 @@ var associated = snapshotKey.indexOf('overlay:') === 0 && snapshot === candidate
 var variables = { rows:rows, columns:columns, filter:filter, rowStatus:!allRows ? 'No variables are available or referenced.' : !rows.length ? 'No variables match the filter.' : '', overlayContext:associated ? 'Values from the associated overlay.' : 'No associated overlay; overlay state is unavailable.' };
 var highlighted = target && target.highlightedSource || {};
 var sections = [section('information','Information',expanded(typeof definitionSection_information === 'undefined' ? '' : definitionSection_information),information), section('variables','Variables',expanded(typeof definitionSection_variables === 'undefined' ? '' : definitionSection_variables),variables), section('images','Images',expanded(typeof definitionSection_images === 'undefined' ? '' : definitionSection_images),{items:images}), section('javascript','JavaScript',expanded(typeof definitionSection_javascript === 'undefined' ? '' : definitionSection_javascript),{highlighted:highlighted.javascript}), section('css','CSS',expanded(typeof definitionSection_css === 'undefined' ? '' : definitionSection_css),{highlighted:highlighted.css}), section('html','HTML',expanded(typeof definitionSection_html === 'undefined' ? '' : definitionSection_html),{highlighted:highlighted.html})];
-return { sections:sections, targets:catalog.slice().sort(function(a,b) { return String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)); }).map(function(item) { return { id:item.id, name:item.name, selected:item.id === targetId }; }), targetId:targetId, hasTarget:!!target, readonly:!!(target && target.readonly), busy:typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1', status:message || (typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1' ? 'Updating…' : targetId && !target ? 'This layout is no longer available. Choose another layout.' : '') };
+var treeResult = (function() {
+  var sorted = catalog.slice().sort(function(a,b) { return String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)); });
+  var items = Object.create(null), parent = Object.create(null), visited = Object.create(null), trees = [];
+  sorted.forEach(function(x) { items[x.id] = x; });
+  sorted.forEach(function(x) { if (items[x.clonedFrom] && x.clonedFrom !== x.id) parent[x.id] = x.clonedFrom; });
+  sorted.forEach(function(x) { var path = [], id = x.id; while (id && path.indexOf(id) < 0) { path.push(id); id = parent[id]; } if (id) delete parent[id]; });
+  function visit(x, depth, tree) {
+    if (visited[x.id]) return;
+    visited[x.id] = true;
+    tree.push({ id:x.id, name:(depth ? Array(depth + 1).join('  ') + '└ ' : '') + x.name, selected:x.id === targetId });
+    sorted.forEach(function(child) { if (parent[child.id] === x.id) visit(child, depth + 1, tree); });
+  }
+  sorted.forEach(function(x) { if (!parent[x.id]) { var tree = []; visit(x, 0, tree); trees.push(tree); } });
+  var family = trees.filter(function(tree) { return tree.some(function(x) { return x.id === targetId; }); })[0] || [];
+  return { showSelector:!fixedTarget || family.length > 1, targets:fixedTarget ? family : [].concat.apply([], trees) };
+})();
+return { sections:sections, fixedTarget:fixedTarget, showSelector:treeResult.showSelector, targetName:target ? target.name : targetId, targets:treeResult.targets, targetId:targetId, hasTarget:!!target, readonly:!!(target && target.readonly), busy:typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1', status:message || (typeof layoutActionBusy !== 'undefined' && layoutActionBusy === '1' ? 'Updating…' : targetId && !target ? (treeResult.showSelector ? 'This layout is no longer available. Choose another layout.' : 'This layout is no longer available.') : '') };
 `;
 
 const contentTemplate = `
 <section class="definition flow-panel flow-text">
-  <label class="definition-selector">Layout <select class="flow-select" aria-label="Layout" data-state-input="layoutSnapshotIds" data-state-clear="definitionEditing,definitionName,layoutSnapshotKey"><option value="" {{^hasTarget}}selected{{/hasTarget}} disabled>Choose a layout</option>{{#targets}}<option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>{{/targets}}</select></label>
+  <div class="definition-selector">{{^showSelector}}<span>Layout</span> <span>{{targetName}}</span>{{/showSelector}}{{#showSelector}}<label>Layout <select class="flow-select" aria-label="Layout" data-state-input="layoutSnapshotIds" data-state-clear="definitionEditing,definitionName{{^fixedTarget}},layoutSnapshotKey{{/fixedTarget}}"><option value="" {{^hasTarget}}selected{{/hasTarget}} disabled>Choose a layout</option>{{#targets}}<option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>{{/targets}}</select></label>{{/showSelector}}</div>
   {{#status}}<div class="definition-status" role="status">{{status}}</div>{{/status}}
   {{#hasTarget}}
   {{#readonly}}<p>Read-only. Clone this layout to edit it.</p>{{/readonly}}

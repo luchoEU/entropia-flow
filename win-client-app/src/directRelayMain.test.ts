@@ -4,6 +4,31 @@ import { DirectOverlayChannel } from './directOverlayChannel';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
 describe('direct relay main client', () => {
+    it('reports a prepared overlay ready only while its subscription is live', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket: any = { readyState: 1, send: () => {}, close: () => {} };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence: 1, snapshot: { layouts: {} } }), async () => {});
+        const overlay = 'overlay-11111111-1111-4111-8111-111111111111';
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-save-pid', from: overlay, data: { pid: '42' } }) });
+        const before = endpoint.hasReadyOverlay(42);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.onmessage({ data: JSON.stringify({ type: 'stream-subscribe', from: overlay, data: { subscriptionId: '22222222-2222-4222-8222-222222222222' } }) });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const ready = endpoint.hasReadyOverlay(42);
+        socket.onmessage({ data: JSON.stringify({ type: 'overlay-disconnected', from: overlay }) });
+        const after = endpoint.hasReadyOverlay(42);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([before, ready, after]).toEqual([false, true, false]);
+        endpoint.stop();
+    });
     it('accepts a valid launch identification hint only from an authenticated overlay', async () => {
         // ============================================================================
         // ARRANGE

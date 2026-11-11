@@ -14,6 +14,47 @@ import { renderHtmlTemplate } from './template'
 import { serialize, deserialize } from 'v8'
 
 describe('standalone stream publisher', () => {
+    it('prepares a Definition from the matching published overlay and rejects newer unrendered state', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const { definitionSystemLayout } = require('../../../win-client-app/src/definitionLayout')
+        const definition = definitionSystemLayout()
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        ;(api as any).cacheSafeLayoutSources = [definition.formulaJavaScript]
+        ;(api as any).loadOverlay = async () => undefined
+        ;(api as any).saveOverlay = async () => {}
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue({ layouts: { definition, source: { name: 'Source', author: '', lastModified: 0, backgroundType: 0, formulaJavaScript: 'return { value: count };', htmlTemplate: '{{value}}' } }, modules: [] } as any)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {}, undefined, undefined, undefined, undefined, true)
+        try {
+            await stream.initialize()
+            stream.setUsedLayouts(['source'])
+            await stream.registerOverlay('origin', 'source')
+            await stream.changeOverlayState('origin', 'count', 'one')
+            await stream.tick(0)
+            const initial = { layoutSnapshotIds: 'source', layoutSnapshotKey: 'overlay:origin', definitionFixedTarget: '1' }
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const preview = stream.definitionPreview('definition', 'source', 'origin', initial)
+            await stream.changeOverlayState('origin', 'count', 'two')
+            const stale = stream.definitionPreview('definition', 'source', 'origin', initial)
+            const wrong = stream.definitionPreview('definition', 'source', 'other', initial)
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(preview?.targetId).toBe('source')
+            expect(preview?.hasTarget).toBe(true)
+            expect((preview?.sections as any[])?.find((section: any) => section.key === 'variables').variables.rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'value', value: 'one' })]))
+            expect(stale).toBeUndefined()
+            expect(wrong).toBeUndefined()
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
     it('tracks inventory, session, and item updates while reusing unchanged inventory results', async () => {
         // ============================================================================
         // ARRANGE

@@ -1,7 +1,32 @@
 import { describe, expect, it } from 'bun:test';
-import { ConversationOpenHandshake, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { ConversationOpenHandshake, PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
 
 describe('opening a layout overview from management', () => {
+    it('leases only a connected prepared window once and rejects stale arrivals', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pool = new PreparedDefinitionWindow();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = pool.begin('first');
+        const duplicate = pool.begin('second');
+        const stale = pool.identified('other', 11);
+        const identified = pool.identified('first', 11);
+        const disconnected = pool.take(() => false);
+        const leased = pool.take(() => true);
+        const repeated = pool.take(() => true);
+        const next = pool.begin('second');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([first, duplicate, stale, identified]).toEqual([true, false, false, true]);
+        expect(disconnected).toBeUndefined();
+        expect(leased).toBe(11);
+        expect(repeated).toBeUndefined();
+        expect(next).toBe(true);
+    });
     it('requires the selected Definition layout instead of using a hidden fallback', () => {
         // ============================================================================
         // ARRANGE
@@ -27,6 +52,50 @@ describe('opening a layout overview from management', () => {
         // ASSERT
         // ============================================================================
         expect(oldGateAcknowledges).toBe(false);
+    });
+    it('uses matching preview data only until matching live data arrives', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = { layoutSnapshotIds: 'hunt', definitionFixedTarget: '1' };
+        const preview = { targetId: 'hunt', hasTarget: true, fixedTarget: true, value: 'published' };
+        const waiting = { targetId: '', hasTarget: false };
+        const live = { targetId: 'hunt', hasTarget: true, fixedTarget: true, value: 'new' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const initial = definitionRenderData(state, preview, waiting);
+        const current = definitionRenderData(state, preview, live);
+        const failure = definitionRenderData(state, preview, { __layoutError: 'Failed' });
+        const mismatch = definitionRenderData(state, { ...preview, targetId: 'other' }, waiting);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial).toEqual({ data: preview, preview: true });
+        expect(current).toEqual({ data: live, preview: false });
+        expect(failure).toEqual({ data: { __layoutError: 'Failed' }, preview: false });
+        expect(mismatch).toEqual({ data: waiting, preview: false });
+    });
+    it('acknowledges the rendered Definition target when raw state fields are omitted', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = { layoutSnapshotIds: 'hunt', definitionFixedTarget: '1', layoutSnapshotKey: 'overlay:origin' };
+        const rendered = { targetId: 'hunt', hasTarget: true, fixedTarget: true };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const ready = definitionOpenReady(state, rendered);
+        const wrongTarget = definitionOpenReady(state, { ...rendered, targetId: 'other' });
+        const missingTarget = definitionOpenReady(state, { ...rendered, hasTarget: false });
+        const error = definitionOpenReady(state, { ...rendered, __layoutError: 'Failed' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ready).toBe(true);
+        expect(wrongTarget).toBe(false);
+        expect(missingTarget).toBe(false);
+        expect(error).toBe(false);
     });
     it('acknowledges chat only after the requested target loads and its initial state is saved', () => {
         // ============================================================================
@@ -78,7 +147,9 @@ describe('opening a layout overview from management', () => {
         // ASSERT
         // ============================================================================
         expect(opened.layoutId).toBe(DEFINITION_LAYOUT_ID);
-        expect(opened.initialState).toEqual({ layoutSnapshotIds: target, layoutSnapshotKey: 'overlay:origin-overlay' });
+        expect(opened.overlayId).toMatch(/^[a-f0-9-]{36}$/);
+        expect(unassociated.overlayId).not.toBe(opened.overlayId);
+        expect(opened.initialState).toEqual({ layoutSnapshotIds: target, definitionFixedTarget: '1', layoutSnapshotKey: 'overlay:origin-overlay' });
         expect(opened.originPid).toBe(123);
         expect(opened.openRequest).toBe(request);
         expect(unassociated.originPid).toBeUndefined();

@@ -56,6 +56,7 @@ function yieldToEvents(): Promise<void> {
 
 interface IApiStorage {
     readonly traderSourceMode?: 'standalone' | 'extension'
+    readonly cacheSafeLayoutSources?: readonly string[]
     readonly clientLayoutNavigation?: Array<{ id: string; name: string; author: string; description: string; roles: string[]; readonly: boolean }>
     loadLast(): Promise<LastRequiredState>
     saveHunterSessionLast?(last: LastRequiredState): Promise<void>
@@ -242,7 +243,7 @@ class StreamDataBuilder {
         }
     }
 
-    public registerOverlay(id: string, definitionId: string): Promise<void> {
+    public registerOverlay(id: string, definitionId: string, initialState?: Record<string, string>): Promise<void> {
         const active = this._overlayInstances[id]
         if (!this._overlayTransitions.has(id) && this._activeOverlays.has(id) && active?.definitionId === definitionId) return Promise.resolve()
         this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
@@ -252,7 +253,7 @@ class StreamDataBuilder {
             const existing = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
             if (existing?.definitionId === definitionId) { this._overlayInstances[id] = existing; this._activeOverlays.add(id); this._isDirty = true; return; }
             const overlay: OverlayInstance = existing ? { ...existing, definitionId } : {
-                definitionId, state: {}, backgroundType: 0,
+                definitionId, state: initialState ? { ...initialState } : {}, backgroundType: 0,
             };
             await step('overlay-save', () => this.apiStorage.saveOverlay!(id, overlay));
             this._overlayInstances[id] = overlay;
@@ -652,7 +653,7 @@ class StreamDataBuilder {
         let trackedHistoryRevision: string | undefined
         if (this.trustedPlainContext && this._trackedInventorySources) try { trackedHistoryRevision = this._trackedInventorySources(); trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, trackedHistoryRevision]) } catch { /* Use validation when tracking is unavailable. */ }
         const directCacheSafe = this.directEvaluation && !validatingId && !!requestedLayouts && Object.entries(layouts)
-            .filter(([id]) => requestedLayouts.has(id)).every(([, layout]) => isAuditedDirectLayout(layout.formulaJavaScript))
+            .filter(([id]) => requestedLayouts.has(id)).every(([, layout]) => isAuditedDirectLayout(layout.formulaJavaScript) || (!!layout.formulaJavaScript && this.apiStorage.cacheSafeLayoutSources?.includes(layout.formulaJavaScript) === true))
         const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
@@ -706,7 +707,7 @@ class StreamDataBuilder {
             const source = JSON.stringify([layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate])
             let cached = this._highlightedSources.get(id)
             if (!cached || cached.source !== source) { cached = { source, highlighted: highlightOverviewCode(layout) }; this._highlightedSources.set(id, cached) }
-            return { id, name: layout.name, author: layout.author, description: layout.description, lastModified: layout.lastModified, readonly: !!layout.readonly, purpose: layout.purpose ?? 'normal', resizeMode: layout.resizeMode ?? 'scale', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '', cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], highlightedSource: cached.highlighted }
+            return { id, name: layout.name, clonedFrom: layout.clonedFrom, author: layout.author, description: layout.description, lastModified: layout.lastModified, readonly: !!layout.readonly, purpose: layout.purpose ?? 'normal', resizeMode: layout.resizeMode ?? 'scale', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '', cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], highlightedSource: cached.highlighted }
         }) : []
         if (useCatalog) for (const id of this._highlightedSources.keys()) if (!Object.prototype.hasOwnProperty.call(layouts, id)) this._highlightedSources.delete(id)
         if (!requestedLayouts && useCatalog) for (const [, layout] of work) {
@@ -808,8 +809,8 @@ class StreamDataBuilder {
                 const recursiveNames = new Set(layoutVariables.filter(v => containsRecursiveOverviewRow(v.value, v.name, this._overviewMetadataMarker)).map(v => v.name));
                 const referencedVariables = overviewRows(layout, snapshotData, snapshotVariables, state).map(row => ({
                     ...row, [this._overviewMetadataMarker]: true,
-                    ...(row.source === 'local' && recursiveNames.has(row.name) && row.copyValue && row.copyValue.length > 2048
-                        ? { copyValue: `${row.copyValue.slice(0, 2048)}…`, copyValueTruncated: true } : {}),
+                    ...(row.source === 'local' && recursiveNames.has(row.name) && row.copyValue && row.copyValue.length > 768
+                        ? { copyValue: `${row.copyValue.slice(0, 768)}…`, copyValueTruncated: true } : {}),
                 }));
                 snapshots[id] = { definitionId, data: snapshotData, variables: snapshotVariables, referencedVariables, state };
             }

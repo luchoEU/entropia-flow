@@ -2,7 +2,7 @@ import { showPopupError } from './popupDiagnostics';
 import { Socket } from "./socket";
 import { Tray } from "./tray";
 import { Updater } from "./updater";
-import { openLastGameWindows } from "./windows";
+import { openLastGameWindows, prepareDefinitionWindow } from "./windows";
 import { initMacMenu, prepareMacMenuStartup } from './macMenu';
 import { reportMacStartupFailure } from './macStartup';
 import { StandaloneStorage } from './standaloneStorage';
@@ -32,6 +32,7 @@ async function start(): Promise<void> {
     Tray.init();
     if (NL_OS === 'Windows') Updater.init();
     await Promise.all([startup, openLastGameWindows()]);
+    if (NL_OS === 'Darwin') setTimeout(() => { void prepareDefinitionWindow(); }, 1000);
 }
 
 void start().catch(error => {

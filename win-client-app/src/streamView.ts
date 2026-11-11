@@ -63,7 +63,7 @@ const roleReusePoll = new WindowMessagePoll(async () => {
     } catch (error) { console.warn('Could not reload overlay for role switch', error); }
 });
 const storageFallback = new AdaptiveStoragePoll();
-directChannel.onStorageWake(() => { void saveRequestPoll.request(); void roleClosePoll.request(); void roleReusePoll.request(); });
+directChannel.onStorageWake(() => { void saveRequestPoll.request(); void roleClosePoll.request(); void roleReusePoll.request(); if (!initComplete) void initPoll.request(); });
 Neutralino.events.on('ready', () => {
     try { void Neutralino.debug.log(`Overlay page startup: ${JSON.stringify({ windowId: windowDiagnosticId, origin: Math.round(performance.timeOrigin), marks: summarizePageStartup((window as any).__flowPageStartup, pageClientStarted, performance.now()) })}`).catch(() => {}); } catch { /* Optional diagnostics. */ }
     setOverlayDirectChannel(directChannel);
@@ -99,12 +99,15 @@ window.addEventListener('beforeunload', () => {
 });
 
 const initKey = interpolate(STORE_INIT, NL_PID);
-const initInterval = setInterval(async () => {
+let initComplete = false;
+const initPoll = new WindowMessagePoll(async () => {
+    if (initComplete) return;
     try {
         const d = await Neutralino.storage.getData(initKey);
         identificationFinished = true;
         cancelIdentifyFallback();
         await Neutralino.storage.setData(initKey, null!);
+        initComplete = true;
         console.log('Received init data:', d);
         clearInterval(initInterval);
         if (d.length > 0) {
@@ -112,8 +115,10 @@ const initInterval = setInterval(async () => {
             try { await setInitData(initData); }
             catch (error) {
                 if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })).catch(() => {});
+                if (initData.revealPrepared) await Neutralino.window.show().catch(() => {});
                 await showPopupError('Could not open layout', String(error), 'overlay');
             }
         } else completeEmptyOverlayInitialization();
     } catch {} // wait until it is there
-}, 100);
+});
+const initInterval = setInterval(() => { void initPoll.periodic(); }, 100);

@@ -16,6 +16,7 @@ import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
 import { sendMessageToMain, windowDiagnosticId } from "./messages";
 import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice, keepWindowOnScreen } from "./position";
+import { initialReflowViewport, type ViewportSize } from './windowSizePreference';
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
@@ -25,7 +26,7 @@ import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOr
 import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
 import { deferLayoutSizing, nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
 import { LayoutOpeningTiming, openingContentStatus, recordLayoutTiming } from './layoutTiming';
-import { ConversationOpenHandshake, editorOpenResultKey, requestEditorOpen } from './editorOpen';
+import { ConversationOpenHandshake, definitionOpenReady, definitionRenderData, editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow, createOverlayTitleUpdater } from './clientPlatform';
 import { readOverlayGeometry, OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
@@ -112,6 +113,9 @@ const conversationController = new ConversationController({
 });
 
 let pendingOverlayOpen: { request: string; state: Record<string, string>; conversationTarget?: string } | undefined;
+let revealPreparedWindow = false;
+let initialReflowSize: { layoutId: string; size: ViewportSize } | undefined;
+let definitionPreview: { layoutId: string; overlayId: string; state: Record<string, string>; data: Record<string, unknown>; requestedAt?: number } | undefined;
 let actionLayout = '';
 let genericVoice: { target: string; layout: string; stop: ReturnType<typeof setupLiveVoice>; observer: MutationObserver } | undefined;
 function stopGenericVoice(): void {
@@ -158,8 +162,8 @@ const layoutActions = createLayoutManagementActions({
     download: async (name, json) => { const url = URL.createObjectURL(new Blob([json], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); },
     copy: value => Neutralino.clipboard.writeText(value),
     close: () => closeOverlay(true),
-    getState: key => overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId)?.[key],
-    setState: (key, value) => sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key, value }, 'chrome-extension'),
+    getState: key => overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId)?.[key] ?? (definitionPreview?.overlayId === _overlayId && definitionPreview.layoutId === _layoutId ? definitionPreview.data[key] : undefined),
+    setState: (key, value) => { if (key === 'layoutSnapshotIds') definitionPreview = undefined; return sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key, value }, 'chrome-extension'); },
     isActive: () => _layoutId === actionLayout,
     setBusy: busy => { if (busy) actionLayout = _layoutId; if (_layoutId === actionLayout) changeState('layoutActionBusy', busy ? '1' : ''); },
     selectLayout: id => selectLayout(id, true),
@@ -559,10 +563,11 @@ function _setupButtons() {
         const state = overviewControlState(displayedLayoutId, _layoutIdList, _standaloneMenu, _availability.waiting, readonly);
         if (!state.enabled || overviewOpening) return;
         const id = displayedLayoutId;
+        const requestedAt = Date.now();
         overviewOpening = true;
         updateOverviewControl();
         void openCurrentOverview(id, layoutId => requestEditorOpen(layoutId, crypto.randomUUID(), {
-            send: (layout, requestId) => sendMessageToMain(overviewOpenMessage(readonly), { id: layout, requestId, originPid: Number(NL_PID) }, 'entropia-flow-client'),
+            send: (layout, requestId) => sendMessageToMain(overviewOpenMessage(readonly), { id: layout, requestId, originPid: Number(NL_PID), requestedAt }, 'entropia-flow-client'),
             read: key => Neutralino.storage.getData(key),
             remove: key => Neutralino.storage.setData(key, null!),
             sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
@@ -620,6 +625,7 @@ function nextLayout() {
 }
 
 function changeState(keyOrUpdates: string | Record<string, any>, value?: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming, localOnly = false) {
+    if (keyOrUpdates === 'layoutSnapshotIds' || (typeof keyOrUpdates === 'object' && Object.prototype.hasOwnProperty.call(keyOrUpdates, 'layoutSnapshotIds'))) definitionPreview = undefined;
     _lastActionLayoutId = undefined;
     void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value, ...(timing ? { timing } : {}), ...(localOnly ? { localOnly: true } : {}) }, 'chrome-extension')
         .catch(error => { void showPopupError('Layout action failed', String(error), 'overlay'); });
@@ -776,7 +782,11 @@ async function renderNow(s: RenderRequest) {
     traceRender('title-update-start');
     try { await updateOverlayTitle(layout?.name); } catch (error) { console.warn('Could not update overlay window title', error); }
     traceRender('title-update-complete');
-    const instanceData = overlayDataForLayout(d.layoutData, _overlayId, s.layoutId);
+    const liveInstanceData = overlayDataForLayout(d.layoutData, _overlayId, s.layoutId);
+    const initial = definitionPreview?.layoutId === s.layoutId && definitionPreview.overlayId === _overlayId ? definitionPreview : undefined;
+    const selectedData = initial ? definitionRenderData(initial.state, initial.data, liveInstanceData) : { data: liveInstanceData, preview: false };
+    const instanceData = selectedData.data;
+    if (initial && !selectedData.preview && liveInstanceData) definitionPreview = undefined;
     const deferSizing = deferLayoutSizing(s.layoutId, !!s.minimized, instanceData);
     if (layout && typeof instanceData?.__backgroundType === 'number') layout = { ...layout, backgroundType: instanceData.__backgroundType };
     if (layout && _clientTheme) {
@@ -818,7 +828,12 @@ async function renderNow(s: RenderRequest) {
         _lastSelectedLayoutId = s.layoutId;
         _restoredLayoutZoom = undefined;
     }
-    const savedUserSize = s.minimized ? undefined : getUserContentSize();
+    let savedUserSize = s.minimized ? undefined : getUserContentSize();
+    if (!deferSizing && !s.minimized && initialReflowSize?.layoutId === s.layoutId) {
+        const initialSize = initialReflowViewport(layout.resizeMode, savedUserSize, initialReflowSize.size);
+        if (initialSize) { restoreUserContentSize(initialSize); savedUserSize = initialSize; }
+        initialReflowSize = undefined;
+    }
     const userSize = savedUserSize ?? (NL_OS === 'Darwin' && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale' && _lastSelectedLayoutId === s.layoutId ? _previousLayoutSize : undefined);
     const timingSnapshot = d.__logTiming;
     const timingElement = document.getElementById('stream');
@@ -843,10 +858,8 @@ async function renderNow(s: RenderRequest) {
         if (root) { conversationController.mount(root, typeof instanceData?.conversationTarget === 'string' ? instanceData.conversationTarget : ''); initializingConversation = false; }
         else if ((!initializingConversation && !conversationOpenHandshake) || _layoutId !== initialConversationLayoutId) conversationController.dispose();
     }
-    if (size && pendingOverlayOpen && !pendingOverlayOpen.conversationTarget && s.layoutId === _layoutId && layoutData && Object.entries(pendingOverlayOpen.state).every(([key, value]) => layoutData[key] === value)) {
-        const request = pendingOverlayOpen.request; pendingOverlayOpen = undefined;
-        void Neutralino.storage.setData(editorOpenResultKey(request), JSON.stringify({ ok: true }));
-    }
+    const matchingOpen = size && pendingOverlayOpen && !pendingOverlayOpen.conversationTarget && s.layoutId === _layoutId;
+    const liveOpenReady = matchingOpen && liveInstanceData && definitionOpenReady(pendingOverlayOpen!.state, liveInstanceData);
     if (NL_OS === 'Darwin' && !deferSizing && !s.minimized && (layout.resizeMode ?? 'scale') === 'scale') {
         const root = document.querySelector<HTMLElement>('#stream .layout-root');
         if (root) setMacOriginalSize(window, 'natural', { width: root.offsetWidth, height: root.offsetHeight });
@@ -916,6 +929,17 @@ async function renderNow(s: RenderRequest) {
                 style.removeProperty('transform');
             }
         }
+    }
+
+    if (matchingOpen && !deferSizing && revealPreparedWindow && (selectedData.preview || liveOpenReady || liveInstanceData?.__layoutError)) {
+        revealPreparedWindow = false;
+        await Neutralino.window.show(); await Neutralino.window.focus();
+        const requestedAt = initial?.requestedAt;
+        if (requestedAt) requestAnimationFrame(() => { void Neutralino.debug.log(`Definition first content: ${JSON.stringify({ elapsedMs: Date.now() - requestedAt, source: selectedData.preview ? 'published-preview' : 'live' })}`).catch(() => {}); });
+    }
+    if (!deferSizing && liveOpenReady && pendingOverlayOpen) {
+        const request = pendingOverlayOpen.request; pendingOverlayOpen = undefined;
+        void Neutralino.storage.setData(editorOpenResultKey(request), JSON.stringify({ ok: true }));
     }
 
     const hoverArea = document.getElementById('entropia-flow-client-hover-area');
@@ -1158,6 +1182,8 @@ function completeEmptyOverlayInitialization(): void {
 async function setInitData(initData: WindowData) {
     openingTiming.begin(initData.layoutId, 'window-geometry');
     try {
+    revealPreparedWindow = initData.revealPrepared === true;
+    initialReflowSize = { layoutId: initData.layoutId, size: { width: initData.width, height: initData.height } };
     _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
     _overlayRole = initData.role || 'all';
     layoutTargetTracker.reset();
@@ -1168,10 +1194,14 @@ async function setInitData(initData: WindowData) {
         ? { layoutId: initData.layoutId, zoom: initData.layoutZoom!, size: restoredSize } : undefined;
     _layoutId = initData.layoutId;
     _minimized = initData.minimized;
+    definitionPreview = initData.definitionPreview && initData.initialState && initData.overlayId && definitionOpenReady(initData.initialState, initData.definitionPreview)
+        ? { layoutId: initData.layoutId, overlayId: initData.overlayId, state: initData.initialState, data: initData.definitionPreview, requestedAt: initData.requestedAt } : undefined;
     await restoreOverlayGeometry(initData, Neutralino.window);
     openingTiming.mark('geometry-restored');
     if (!initData.overlayId && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) await prepareLayoutOpening(_layoutId);
-    await initializeOverlayContext(initData);
+    const contextReady = initializeOverlayContext(initData);
+    if (definitionPreview && !_availability.waiting) await render({ layoutId: _layoutId, minimized: _minimized });
+    await contextReady;
     openingTiming.mark('context-ready');
     if (_storeReady) { await storeWindowData(); openingTiming.mark('initial-save-complete'); }
     openingTiming.stage('data');

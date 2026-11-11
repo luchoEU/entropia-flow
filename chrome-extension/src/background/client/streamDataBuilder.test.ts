@@ -194,6 +194,53 @@ test('correlates publication only when the requested editor is in the calculated
     expect(sent).toEqual([undefined, timing])
 })
 
+test('registers a new Definition overlay with its initial target in one save', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { definition: { name: 'Definition' } }, modules: [] } as any)
+    const saves: any[] = []
+    ;(api as any).loadOverlay = async () => undefined
+    ;(api as any).saveOverlay = async (_id: string, value: any) => { saves.push(JSON.parse(JSON.stringify(value))) }
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    const initial = { layoutSnapshotIds: 'hunt', definitionFixedTarget: '1' }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.registerOverlay('new', 'definition', initial)
+    await builder.changeOverlayState('new', initial, undefined, undefined, true, false, true)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(saves).toHaveLength(1)
+    expect(saves[0].state).toEqual(initial)
+})
+
+test('does not overwrite a restored overlay with registration defaults', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { definition: { name: 'Definition' } }, modules: [] } as any)
+    const existing = { definitionId: 'definition', state: { layoutSnapshotIds: 'saved' }, backgroundType: 0 }
+    ;(api as any).loadOverlay = async () => existing
+    const save = jest.fn()
+    ;(api as any).saveOverlay = save
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.registerOverlay('restored', 'definition', { layoutSnapshotIds: 'default' })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(builder.overviewOverlayState('restored', 'definition')).toEqual({ layoutSnapshotIds: 'saved' })
+    expect(save).not.toHaveBeenCalled()
+})
+
 test('confirms overlay selection only after persistence and rejects a changed overlay', async () => {
     // ============================================================================
     // ARRANGE
@@ -314,7 +361,7 @@ describe('stream data builder temporal refresh', () => {
         const api = new MockApiStorage()
         api.loadStreamMock.mockResolvedValue({ layouts: {
             inspector: { name: 'Inspector', state: { layoutSnapshotIds: 'other' }, formulaJavaScript: 'return { catalog: layoutCatalog, snapshots: layoutSnapshots };' },
-            other: { name: 'Other', formulaJavaScript: 'return { answer: 42 };' },
+            other: { name: 'Other', clonedFrom: 'inspector', formulaJavaScript: 'return { answer: 42 };' },
         }, modules: [] } as any)
         const builder = new StreamDataBuilder(api)
         await builder.updateState('stream')
@@ -325,7 +372,7 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect((result.renderData.layoutData.inspector.catalog as any[]).map(item => item.id)).toContain('other')
+        expect((result.renderData.layoutData.inspector.catalog as any[]).find(item => item.id === 'other').clonedFrom).toBe('inspector')
         expect((result.renderData.layoutData.inspector.snapshots as any).other.data.answer).toBe(42)
     })
     test('exposes navigation data to ordinary layout formulas', async () => {
@@ -578,6 +625,44 @@ describe('stream data builder temporal refresh', () => {
             // ============================================================================
             expect(stages).toContain('module.direct.cache.hit')
             expect((second.renderData.commonData.traderInventory as any).owned).toHaveLength(1)
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    test('reuses tracked module results with the audited Definition formula but not an edited copy', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        const definition = definitionSystemLayout()
+        ;(api as any).cacheSafeLayoutSources = [definition.formulaJavaScript]
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { definition }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }] }]
+        const builder = new StreamDataBuilder(api)
+        const stages: string[] = []
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true
+        builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision')
+        builder.timing = stage => stages.push(stage)
+        await builder.updateState('stream')
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.getVariablesAndData(undefined, undefined, new Set(['definition']))
+            stages.length = 0
+            await builder.getVariablesAndData(undefined, undefined, new Set(['definition']))
+            const auditedHit = stages.includes('module.direct.cache.hit')
+            stages.length = 0
+            await builder.getVariablesAndData({ definition: { ...definition, formulaJavaScript: definition.formulaJavaScript + '\ninventoryHistory.pop();' } }, undefined, new Set(['definition']))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(auditedHit).toBe(true)
+            expect(stages).not.toContain('module.direct.cache.hit')
         } finally { if (!originalClone) delete (globalThis as any).structuredClone }
     })
     test('does not cache direct module results when an active custom layout can mutate inputs', async () => {
