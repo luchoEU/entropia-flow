@@ -1,10 +1,42 @@
 import { describe, expect, it } from 'bun:test';
-import { removeClosedOverlayRecords } from './overlayLifecycle';
+import { removeClosedOverlayRecords, rememberCurrentOverlay } from './overlayLifecycle';
 import { scheduleIdentificationFallback } from './overlayLifecycle';
 import { launchRestoredOverlaysWithSettings } from './overlayLifecycle';
 import { DirectOverlaySaveReceiver, ActiveOverlayRole, readAcknowledgedOverlayRecords, readOverlayGeometry, snapshotRoleOverlays, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, planRoleWindowReuse, respondToRoleReuse, requestRoleReuse, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 describe('overlay restoration', () => {
+    it('skips remembering an unrecognized closing overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const remembered: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await rememberCurrentOverlay('overlay-a', undefined, async () => { remembered.push('replacement'); });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toBe(false);
+        expect(remembered).toEqual([]);
+    });
+    it('remembers recognized overlays and propagates persistence failures', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let saves = 0;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await rememberCurrentOverlay('overlay-a', 'overlay-a', async () => { saves++; });
+        const failure = rememberCurrentOverlay('overlay-a', 'overlay-a', async () => { throw new Error('storage failed'); });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toBe(true);
+        expect(saves).toBe(1);
+        await expect(failure).rejects.toThrow('storage failed');
+    });
     it('pairs eligible saved overlays with outgoing processes without reusing editor windows', () => {
         // ============================================================================
         // ARRANGE

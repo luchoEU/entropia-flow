@@ -26,6 +26,13 @@ export interface RememberedOverlayGeometry {
     snapshotId: string;
 }
 
+/** A stale window can close without replacing another overlay's remembered state. */
+export async function rememberCurrentOverlay(overlayId: string, currentOverlayId: string | undefined, remember: () => Promise<void>): Promise<boolean> {
+    if (currentOverlayId !== overlayId) return false;
+    await remember();
+    return true;
+}
+
 /** Stage backend state before publishing the geometry and its matching snapshot ID. */
 export async function publishRememberedOverlayGeometry(
     geometry: OverlayGeometry,

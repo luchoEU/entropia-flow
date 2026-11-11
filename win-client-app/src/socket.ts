@@ -1,3 +1,4 @@
+import { rememberCurrentOverlay } from './overlayLifecycle';
 import { showPopupError } from './popupDiagnostics';
 import { LAYOUT_DIFF_ID } from './layoutDiffLayout';
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
@@ -675,8 +676,8 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                                 if (!chooserPosition || !Number.isFinite(chooserPosition.x) || !Number.isFinite(chooserPosition.y)) throw new Error('Invalid chooser position.');
                                 result = await prepareOverlayOpening(layoutId, pid, chooserPosition);
                             } else if (action === 'remember') {
-                                if (!geometry || typeof overlayId !== 'string' || !overlayId || overlayForOrigin(pid, layoutId) !== overlayId) throw new Error('The overlay is unavailable.');
-                                await rememberOverlayGeometry(layoutId, geometry, snapshotId => requestOverlayBackend('remember-overlay', { overlayId, layoutId, snapshotId }));
+                                if (!geometry || typeof overlayId !== 'string' || !overlayId) throw new Error('Invalid overlay request.');
+                                await rememberCurrentOverlay(overlayId, overlayForOrigin(pid, layoutId), () => rememberOverlayGeometry(layoutId, geometry, snapshotId => requestOverlayBackend('remember-overlay', { overlayId, layoutId, snapshotId })));
                             } else throw new Error('Invalid overlay request.');
                             await Neutralino.storage.setData(key, JSON.stringify({ ok: true, result }));
                         } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); } })().catch(error => console.error('Could not report overlay geometry', error));
