@@ -8,7 +8,7 @@ describe('OpenAI model discovery', () => {
         // ============================================================================
         const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
             expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer private-key');
-            return new Response(JSON.stringify({ data: [{ id: 'gpt-4.1' }, { id: 'gpt-4o' }, { id: 'gpt-live-1' }, { id: 'gpt-realtime-translate' }, { id: 'gpt-image-1' }] }));
+            return new Response(JSON.stringify({ data: [{ id: 'gpt-4.1', created: 1700000000 }, { id: 'gpt-4o' }, { id: 'gpt-live-1' }, { id: 'gpt-realtime-translate' }, { id: 'gpt-image-1' }] }));
         }) as typeof fetch;
         // ============================================================================
         // ACT
@@ -20,5 +20,6 @@ describe('OpenAI model discovery', () => {
         // ============================================================================
         expect(chat.map(model => model.id)).toEqual(['gpt-4.1', 'gpt-4o']);
         expect(voice.map(model => model.id)).toEqual(['gpt-live-1']);
+        expect(chat[0].releasedAt).toBe(1700000000000);
     });
 });

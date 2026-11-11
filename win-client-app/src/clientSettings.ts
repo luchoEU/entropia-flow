@@ -35,8 +35,6 @@ const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
     devToolsEnabled: false,
     operatingMode: 'extension',
     chatProvider: 'gemini',
-    geminiModel: 'gemini-3.8-flash',
-    geminiVoiceModel: 'gemini-3.8-live',
 };
 
 function normalizeClientSettings(settings?: Partial<ClientSettings> | null): ClientSettings {
@@ -53,8 +51,8 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
         openaiVoiceModel: typeof settings?.openaiVoiceModel === 'string' ? settings.openaiVoiceModel.trim() : '',
         openaiModel: typeof settings?.openaiModel === 'string' ? settings.openaiModel.trim() : '',
         geminiApiKey: typeof settings?.geminiApiKey === 'string' ? settings.geminiApiKey.trim() : '',
-        geminiVoiceModel: typeof settings?.geminiVoiceModel === 'string' && settings.geminiVoiceModel.trim() ? settings.geminiVoiceModel.trim() : DEFAULT_CLIENT_SETTINGS.geminiVoiceModel,
-        geminiModel: typeof settings?.geminiModel === 'string' && settings.geminiModel.trim() ? settings.geminiModel : DEFAULT_CLIENT_SETTINGS.geminiModel,
+        geminiVoiceModel: typeof settings?.geminiVoiceModel === 'string' && settings.geminiVoiceModel.trim() ? settings.geminiVoiceModel.trim() : undefined,
+        geminiModel: typeof settings?.geminiModel === 'string' && settings.geminiModel.trim() ? settings.geminiModel : undefined,
     };
 }
 

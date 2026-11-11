@@ -1,9 +1,9 @@
 import { LIVE_VOICE_MODELS } from './liveVoiceProtocol';
 
-export interface GeminiModel { id: string; displayName: string }
+export interface GeminiModel { id: string; displayName: string; releasedAt?: number }
 
 type ModelResponse = {
-    models?: { name?: string; displayName?: string; supportedGenerationMethods?: string[] }[];
+    models?: { name?: string; displayName?: string; createTime?: string; supportedGenerationMethods?: string[] }[];
     nextPageToken?: string;
 };
 
@@ -28,13 +28,23 @@ export async function listGeminiModels(apiKey: string, fetcher: typeof fetch = f
         for (const model of page.models ?? []) {
             if (!model || typeof model.name !== 'string' || !model.name.startsWith('models/') || !Array.isArray(model.supportedGenerationMethods) || !model.supportedGenerationMethods.includes(kind === 'chat' ? 'generateContent' : 'bidiGenerateContent')) continue;
             const id = model.name.slice('models/'.length);
-            if ((kind === 'chat' ? isTextAgentModel(id) : LIVE_VOICE_MODELS.has(id)) && !models.has(id)) models.set(id, { id, displayName: typeof model.displayName === 'string' && model.displayName.trim() ? model.displayName : id });
+            if ((kind === 'chat' ? isTextAgentModel(id) : LIVE_VOICE_MODELS.has(id)) && !models.has(id)) models.set(id, { id, displayName: typeof model.displayName === 'string' && model.displayName.trim() ? model.displayName : id, ...(typeof model.createTime === 'string' && Number.isFinite(Date.parse(model.createTime)) ? { releasedAt: Date.parse(model.createTime) } : {}) });
         }
         token = typeof page.nextPageToken === 'string' ? page.nextPageToken : '';
         if (token && seenTokens.has(token)) throw new Error('Invalid Gemini model pagination');
         if (token) seenTokens.add(token);
     } while (token);
     return [...models.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Pick the newest documented release; otherwise compare version numbers naturally. */
+export function latestModel(models: GeminiModel[]): GeminiModel {
+    return [...models].sort((a, b) => {
+        if (a.releasedAt !== undefined && b.releasedAt !== undefined && a.releasedAt !== b.releasedAt) return b.releasedAt - a.releasedAt;
+        if (a.releasedAt !== undefined && b.releasedAt === undefined) return -1;
+        if (a.releasedAt === undefined && b.releasedAt !== undefined) return 1;
+        return b.id.localeCompare(a.id, 'en', { numeric: true, sensitivity: 'base' }) || b.id.localeCompare(a.id);
+    })[0];
 }
 
 export class GeminiModelSelector {
@@ -44,7 +54,8 @@ export class GeminiModelSelector {
 
     constructor(private readonly select: HTMLSelectElement, private readonly status: HTMLElement,
         private readonly retry: HTMLButtonElement, private readonly load: (key: string) => Promise<GeminiModel[]> = listGeminiModels,
-        private readonly defaultModel = 'gemini-3.8-flash', private readonly modelType = 'text', private readonly provider = 'Gemini') {
+        private readonly defaultModel = 'gemini-3.8-flash', private readonly modelType = 'text', private readonly provider = 'Gemini',
+        private readonly saveSelection: (model: string, current: () => boolean) => Promise<void> = async () => {}) {
         retry.addEventListener('click', () => { void this.refresh(this.key, this.saved); });
     }
 
@@ -72,18 +83,25 @@ export class GeminiModelSelector {
             if (generation !== this.generation) return;
             if (!models.length) { this.status.textContent = `No supported ${this.modelType} models were returned. Try refreshing or check the key.`; this.retry.disabled = false; return; }
             const exists = models.some(model => model.id === saved);
-            if (!exists) {
-                const placeholder = this.select.ownerDocument.createElement('option');
-                placeholder.value = ''; placeholder.textContent = 'Select a model'; placeholder.disabled = true; this.select.append(placeholder);
-            }
+            const selection = exists ? saved : latestModel(models).id;
             for (const model of models) {
                 const option = this.select.ownerDocument.createElement('option');
                 option.value = model.id; option.textContent = `${model.displayName} (${model.id})`; this.select.append(option);
             }
-            this.select.value = exists ? saved : '';
+            if (!exists) {
+                try { await this.saveSelection(selection, () => generation === this.generation); }
+                catch {
+                    if (generation !== this.generation) return;
+                    this.select.value = ''; this.select.disabled = true; this.retry.disabled = false;
+                    this.status.textContent = 'Could not save the selected model. Retry.'; return;
+                }
+                if (generation !== this.generation) return;
+                this.saved = selection;
+            }
+            this.select.value = selection;
             this.select.disabled = false;
             this.retry.disabled = false;
-            this.status.textContent = exists ? '' : 'The saved model is no longer available. Select a model.';
+            this.status.textContent = '';
         } catch {
             if (generation !== this.generation) return;
             this.status.textContent = `Could not load ${this.provider} models. Check the key and connection, then retry.`;

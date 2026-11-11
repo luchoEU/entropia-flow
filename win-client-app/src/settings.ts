@@ -250,14 +250,16 @@ let providerGeneration = 0;
 let keyTimer: ReturnType<typeof setTimeout> | undefined;
 let pendingKey: { provider: Provider; key: string } | undefined;
 const currentProvider = () => selectedProvider;
-function updateModelSettings(change: Record<string, string>): Promise<void> {
-    const write = settingsWrites.then(async () => { const settings = await readClientSettings(); await saveClientSettings({ ...settings, ...change }); });
+function updateModelSettings(change: Record<string, string>, current: () => boolean = () => true): Promise<void> {
+    const write = settingsWrites.then(async () => { if (!current()) return; const settings = await readClientSettings(); if (current()) await saveClientSettings({ ...settings, ...change }); });
     settingsWrites = write.catch(() => {}); return write;
 }
 const chatSelector = new GeminiModelSelector(chatModel, chatStatus, document.getElementById('refreshChatModels') as HTMLButtonElement,
-    key => currentProvider() === 'openai' ? listOpenAIModels(key) : listGeminiModels(key), '', 'chat', 'provider');
+    key => currentProvider() === 'openai' ? listOpenAIModels(key) : listGeminiModels(key), '', 'chat', 'provider',
+    (model, current) => { const provider = selectedProvider; return updateModelSettings({ [provider === 'openai' ? 'openaiModel' : 'geminiModel']: model }, () => current() && selectedProvider === provider); });
 const voiceSelector = new GeminiModelSelector(voiceModel, voiceStatus, document.getElementById('refreshVoiceModels') as HTMLButtonElement,
-    key => currentProvider() === 'openai' ? listOpenAIModels(key, fetch, 'voice') : listGeminiModels(key, fetch, 'voice'), '', 'voice', 'provider');
+    key => currentProvider() === 'openai' ? listOpenAIModels(key, fetch, 'voice') : listGeminiModels(key, fetch, 'voice'), '', 'voice', 'provider',
+    (model, current) => { const provider = selectedProvider; return updateModelSettings({ [provider === 'openai' ? 'openaiVoiceModel' : 'geminiVoiceModel']: model }, () => current() && selectedProvider === provider); });
 function flushKey() {
     if (keyTimer) clearTimeout(keyTimer); keyTimer = undefined;
     const pending = pendingKey; pendingKey = undefined;
@@ -280,8 +282,8 @@ async function displayProvider(provider: Provider) {
     modelApiKey.value = (openai ? settings.openaiApiKey : settings.geminiApiKey) ?? '';
     (document.getElementById('modelApiKeyLabel') as HTMLElement).textContent = openai ? 'OpenAI API key' : 'Google API key';
     modelApiKeyStatus.textContent = '';
-    void chatSelector.refresh(modelApiKey.value, (openai ? settings.openaiModel : settings.geminiModel) ?? (openai ? '' : 'gemini-3.8-flash'));
-    void voiceSelector.refresh(modelApiKey.value, (openai ? settings.openaiVoiceModel : settings.geminiVoiceModel) ?? (openai ? '' : 'gemini-3.8-live'));
+    void chatSelector.refresh(modelApiKey.value, (openai ? settings.openaiModel : settings.geminiModel) ?? '');
+    void voiceSelector.refresh(modelApiKey.value, (openai ? settings.openaiVoiceModel : settings.geminiVoiceModel) ?? '');
 }
 chatProvider.addEventListener('change', () => {
     providerSettingsEdited = true;

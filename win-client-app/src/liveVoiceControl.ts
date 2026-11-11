@@ -54,7 +54,7 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
             const settings = await readClientSettings();
             const provider = settings.chatProvider ?? 'gemini';
             const secret = (provider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey) ?? '';
-            const voiceModel = provider === 'openai' ? settings.openaiVoiceModel ?? '' : settings.geminiVoiceModel ?? 'gemini-3.8-live';
+            const voiceModel = provider === 'openai' ? settings.openaiVoiceModel ?? '' : settings.geminiVoiceModel ?? '';
             diagnosticSecret = secret; diagnosticModel = voiceModel;
             if (!secret) throw new Error(`Set ${provider === 'openai' ? 'an OpenAI' : 'a Gemini'} API key in Settings before starting voice.`);
             if (!voiceModel) throw new Error('Select a live voice model in Settings.');

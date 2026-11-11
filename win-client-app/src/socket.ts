@@ -264,9 +264,9 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             const settings = await readClientSettings();
             const provider = settings.chatProvider ?? 'gemini';
             const apiKey = provider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey;
-            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel ?? 'gemini-3.8-flash';
+            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel;
             if (!apiKey) throw new Error(`Set an ${provider === 'openai' ? 'OpenAI' : 'Gemini'} API key in client settings.`);
-            if (!model) throw new Error('Set an OpenAI model ID in client settings.');
+            if (!model) throw new Error('Select a chat and editing model in client settings.');
             const types = '';
             const designs = await designSystems.load();
             return createLayoutGenerator(apiKey, model, types, designs.systems[designs.selectedId], { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) }, provider)(layout, conversation, input, signal, layoutId, requestId);
@@ -276,9 +276,9 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             const settings = await readClientSettings();
             const provider = settings.chatProvider ?? 'gemini';
             const apiKey = provider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey;
-            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel ?? 'gemini-3.8-flash';
+            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel;
             if (!apiKey) throw new Error(`Set an ${provider === 'openai' ? 'OpenAI' : 'Gemini'} API key in client settings.`);
-            if (!model) throw new Error('Set an OpenAI model ID in client settings.');
+            if (!model) throw new Error('Select a chat and editing model in client settings.');
             return createDesignGenerator(apiKey, model, provider)(system, messages, input, signal);
         },
         viewSettings,
@@ -297,9 +297,9 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             const settings = await readClientSettings();
             const provider = settings.chatProvider ?? 'gemini';
             const apiKey = provider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey;
-            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel ?? 'gemini-3.8-flash';
+            const model = provider === 'openai' ? settings.openaiModel : settings.geminiModel;
             if (!apiKey) throw new Error(`Set an ${provider === 'openai' ? 'OpenAI' : 'Gemini'} API key in client settings.`);
-            if (!model) throw new Error('Set an OpenAI model ID in client settings.');
+            if (!model) throw new Error('Select a chat and editing model in client settings.');
             const types = '';
             const designs = await designSystems.load();
             return answerLayoutQuestion(apiKey, model, layout, types, designs.systems[designs.selectedId], question, signal, { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) }, layoutId, provider);

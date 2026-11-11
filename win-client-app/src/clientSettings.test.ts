@@ -340,14 +340,14 @@ describe('client settings', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(migrated.geminiVoiceModel).toBe('gemini-3.8-live');
+        expect(migrated.geminiVoiceModel).toBeUndefined();
         expect(changed.geminiVoiceModel).toBe('gemini-3.8-live-extended-thinking');
         expect(changed.geminiModel).toBe(legacy.geminiModel);
         expect(changed.geminiApiKey).toBe(legacy.geminiApiKey);
         expect(changed.autoUpdateEnabled).toBe(false);
     });
 
-    it('defaults the Gemini model and persists a selected model', async () => {
+    it('starts without a Gemini model and persists a selected model', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -365,7 +365,7 @@ describe('client settings', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(initial.geminiModel).toBe('gemini-3.8-flash');
+        expect(initial.geminiModel).toBeUndefined();
         expect(saved.geminiModel).toBe('gemini-2.5-flash');
         expect(saved.geminiApiKey).toBe('test-key');
     });

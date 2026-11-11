@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.5.0 | **Last modified:** 2026-11-11
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.6.0 | **Last modified:** 2026-11-11
 
 ## Purpose and scope
 
@@ -157,11 +157,11 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 - Show one **Model Provider** selector with **Google** and **OpenAI**. Use the same API key input, **Get key** button, chat and editing model selector, live voice model selector, and refresh controls for both providers. Keep their size and alignment consistent when switching; load and save the selected provider's values through its handler. Retain each provider's key and model selections when switching; preserve existing settings and default existing installations to Google.
 - Save provider and model selections immediately and debounce API key edits and clears. Do not show a save button, saved-locally explanation, or successful “models loaded” message. Show actionable loading, empty-list, save, and discovery errors and allow retry.
 - Discover models from the selected provider's API using its saved key. Show separate chat and live model selectors and refresh controls. Include only models compatible with the application's chat and voice implementations; do not assume a listed model supports required capabilities. Discard stale responses after provider, key, or request changes.
-- Preserve saved models when discovery fails or omits them. Show a selection prompt for a missing model; never silently substitute a provider or model at request time. Report missing credentials, unavailable or rejected models, and service failures without exposing API keys.
+- After successful discovery, keep a saved compatible model if present. Otherwise select and save the latest compatible model independently for chat and voice. Rank by provider release or creation metadata where available, with deterministic version-aware ordering and stable tie-breaking when dates are unavailable. Do not replace saved selections when discovery fails or returns no compatible models. Show save and discovery failures and allow retry; never switch providers or substitute a model during a request.
 - Use the selected provider for standalone layout and design-system chat, editing, questions, and live voice. Apply the selected provider's key and separate model selections. Preserve conversation, lookup tools, validation, history, cancellation, diagnostic redaction, and voice delegation behavior.
-- Google model discovery retrieves every page of its model list. Chat models support `generateContent` and exclude dedicated media variants. Voice models advertise `bidiGenerateContent` and have a tested native-audio, transcription, and editing-tool profile. Preserve existing Gemini model defaults and selections.
-- OpenAI model discovery uses its model list and tested compatibility profiles for chat and GPT-Live voice. Show supported GPT-Live models returned by the account. A saved Realtime model is retained but requires selecting an available GPT-Live model before starting OpenAI voice; never silently replace it.
-- Test shared control sizing and alignment, provider switching, migration, automatic persistence and failure, key clearing, discovery and stale responses, model filtering and refresh, requests, voice sessions, delegated actions, cancellation, and credential redaction.
+- Google model discovery retrieves every page of its model list. Chat models support `generateContent` and exclude dedicated media variants. Voice models advertise `bidiGenerateContent` and have a tested native-audio, transcription, and editing-tool profile. Preserve available saved Gemini model selections.
+- OpenAI model discovery uses its model list and tested compatibility profiles for chat and GPT-Live voice. Show supported GPT-Live models returned by the account. When a saved Realtime model is unavailable in the GPT-Live list, use the automatic selection rule.
+- Test shared control sizing and alignment, provider switching, migration, latest-model ordering and automatic selection, preservation of valid choices, automatic persistence and failure, key clearing, discovery and stale responses, empty lists, model filtering and refresh, requests, voice sessions, delegated actions, cancellation, and credential redaction.
 
 ### Live voice conversation
 

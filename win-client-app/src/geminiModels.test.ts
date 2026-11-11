@@ -54,7 +54,7 @@ describe('Gemini model discovery', () => {
         expect(models.map(model => model.id)).toEqual(['gemini-3.8-live', 'gemini-3.8-live-extended-thinking']);
     });
 
-    it('keeps a saved model selected and asks for a selection if it disappears', async () => {
+    it('keeps a saved model selected and chooses the latest if it disappears', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -64,7 +64,8 @@ describe('Gemini model discovery', () => {
         const status = dom.window.document.querySelector('span') as HTMLElement;
         const retry = dom.window.document.querySelector('button') as HTMLButtonElement;
         const load = async () => [{ id: 'gemini-a', displayName: 'A' }, { id: 'gemini-b', displayName: 'B' }];
-        const selector = new GeminiModelSelector(select, status, retry, load);
+        const saved: string[] = [];
+        const selector = new GeminiModelSelector(select, status, retry, load, '', 'text', 'Gemini', async value => { saved.push(value); });
         // ============================================================================
         // ACT
         // ============================================================================
@@ -75,9 +76,84 @@ describe('Gemini model discovery', () => {
         // ASSERT
         // ============================================================================
         expect(preserved).toBe('gemini-b');
-        expect(select.value).toBe('');
-        expect(status.textContent).toContain('no longer available');
+        expect(select.value).toBe('gemini-b');
+        expect(saved).toEqual(['gemini-b']);
+        expect(status.textContent).toBe('');
         expect(select.disabled).toBe(false);
+        dom.window.close();
+    });
+
+    it('chooses by release date or numeric version and reports save failure without replacing the saved model', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<select></select><span></span><button></button>');
+        const select = dom.window.document.querySelector('select') as HTMLSelectElement;
+        const status = dom.window.document.querySelector('span') as HTMLElement;
+        const retry = dom.window.document.querySelector('button') as HTMLButtonElement;
+        const { latestModel } = await import('./geminiModels');
+        let fail = true; const writes: string[] = [];
+        const selector = new GeminiModelSelector(select, status, retry, async () => [
+            { id: 'model-2', displayName: '2', releasedAt: 100 }, { id: 'model-10', displayName: '10', releasedAt: 200 },
+        ], '', 'text', 'provider', async value => { if (fail) throw new Error('storage'); writes.push(value); });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await selector.refresh('key', 'missing');
+        const failure = status.textContent; const noSelection = select.value;
+        fail = false; await selector.refresh('key', 'missing');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(failure).toContain('Could not save'); expect(noSelection).toBe('');
+        expect(select.value).toBe('model-10'); expect(writes).toEqual(['model-10']);
+        expect(latestModel([{ id: 'model-2', displayName: '2' }, { id: 'model-10', displayName: '10' }]).id).toBe('model-10');
+        expect(latestModel([{ id: 'model-2', displayName: '2', releasedAt: 300 }, { id: 'model-10', displayName: '10', releasedAt: 200 }]).id).toBe('model-2');
+        dom.window.close();
+    });
+
+    it('retains the saved model when discovery returns no compatible models', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<select></select><span></span><button></button>');
+        const select = dom.window.document.querySelector('select') as HTMLSelectElement;
+        const status = dom.window.document.querySelector('span') as HTMLElement;
+        const retry = dom.window.document.querySelector('button') as HTMLButtonElement;
+        let empty = true; const writes: string[] = [];
+        const selector = new GeminiModelSelector(select, status, retry, async () => empty ? [] : [{ id: 'saved-model', displayName: 'Saved' }], '', 'text', 'provider', async value => { writes.push(value); });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await selector.refresh('key', 'saved-model'); empty = false; await selector.refreshForKey('key');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(select.value).toBe('saved-model'); expect(writes).toEqual([]);
+        dom.window.close();
+    });
+
+    it('discards an outdated discovery before it can save a model', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<select></select><span></span><button></button>');
+        const select = dom.window.document.querySelector('select') as HTMLSelectElement;
+        const status = dom.window.document.querySelector('span') as HTMLElement;
+        const retry = dom.window.document.querySelector('button') as HTMLButtonElement;
+        let resolveOld!: (value: { id: string; displayName: string }[]) => void; const writes: string[] = [];
+        const selector = new GeminiModelSelector(select, status, retry, key => key === 'old' ? new Promise(resolve => { resolveOld = resolve; }) : Promise.resolve([{ id: 'new-model', displayName: 'New' }]), '', 'text', 'provider', async value => { writes.push(value); });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const old = selector.refresh('old', ''); await selector.refresh('new', ''); resolveOld([{ id: 'old-model', displayName: 'Old' }]); await old;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(writes).toEqual(['new-model']); expect(select.value).toBe('new-model');
         dom.window.close();
     });
 
