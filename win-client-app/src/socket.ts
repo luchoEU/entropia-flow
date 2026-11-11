@@ -391,6 +391,7 @@ async function connectWebSocket() {
         sendDataToWindow('settings', _settingsVer, _settingsData);
 
         sendMessageToRelay("version", clientVersion); // this will request all data for layouts
+        if (operatingMode === 'extension') sendMessageToRelay('client-layout-platform', NL_OS);
         void sendDesktopPaths();
         requestScreens();
         sendMessageToRelay("start", { mode: operatingMode }, "logwatcher");
@@ -443,6 +444,7 @@ async function connectWebSocket() {
             }
             case "version":
                 sendMessageToRelay("version", clientVersion); // reply with client version
+                if (operatingMode === 'extension') sendMessageToRelay('client-layout-platform', NL_OS);
                 void sendDesktopPaths();
                 sendUsedLayouts();
                 break;

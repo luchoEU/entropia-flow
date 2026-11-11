@@ -37,6 +37,7 @@ interface StreamRenderLayout {
     backgroundType: number // BackgroundType
     htmlTemplate?: string
     cssTemplate?: string
+    scannerWorkflow?: string
     description?: string
     roles?: string[]
     readonly?: boolean
@@ -77,6 +78,7 @@ interface StreamExportLayout {
     formulaJavaScript?: string
     htmlTemplate?: string
     cssTemplate?: string
+    scannerWorkflow?: string
     description?: string
     resizeMode?: LayoutResizeMode
     purpose?: LayoutPurpose

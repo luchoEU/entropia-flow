@@ -71,3 +71,28 @@ it('delivers only correlated relay progress for an active request', async () => 
     // ============================================================================
     expect(stages).toEqual(['Reading text']);
 });
+
+it('allows the relay detection deadline and cleanup time', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const socket: any = { readyState: 1, send: () => {}, close: () => { socket.readyState = 3; } };
+    let id = 0;
+    const channel = new SkillScannerChannel(async () => ({ port: 1234, token: 'secret' }), () => socket, () => `id-${++id}`);
+    const opened = channel.open(new AbortController().signal); await Promise.resolve(); socket.onopen(); socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'overlay-id-1' }) }); await opened;
+    const original = globalThis.setTimeout;
+    let timeout = 0;
+    (globalThis as any).setTimeout = (fn: (...args: any[]) => void, ms: number) => { timeout = ms; return original(fn, 300000); };
+    try {
+        // ========================================================================
+        // ACT
+        // ========================================================================
+        const request = channel.request('auto-calibrate');
+        socket.onmessage({ data: JSON.stringify({ from: 'relay', type: 'skill_scan_response', data: { requestId: 'id-2', result: true } }) });
+        await request;
+        // ========================================================================
+        // ASSERT
+        // ========================================================================
+        expect(timeout).toBe(210000);
+    } finally { globalThis.setTimeout = original; channel.close(); }
+});

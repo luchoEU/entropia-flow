@@ -1,5 +1,7 @@
+import { DEFAULT_SKILL_SCANNER_WORKFLOW } from './skillScan';
+import { executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
 import { expect, it } from 'bun:test';
-import { WindowsSkillScannerBackend, saveScannerPreflightFailure, waitForScannerOverlayId } from './skillScannerBackend';
+import { WindowsSkillScannerBackend, withScannerPrimitives, runWindowsSkillWorkflow, saveScannerPreflightFailure, waitForScannerOverlayId } from './skillScannerBackend';
 import type { SkillScannerChannel } from './skillScannerChannel';
 import type { SkillScanRow } from './skillScan';
 
@@ -101,7 +103,7 @@ it('accepts a complete authenticated detection response and retains its calibrat
     // ============================================================================
     const actions: string[] = [];
     const calibration = { input: { window: { id: 12 } } };
-    const preview = { image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: regionLabels.map(label => ({ label, left: 1, top: 1, right: 5, bottom: 5 })) };
+    const preview = { image: 'data:image/png;base64,AA==', width: 100, height: 100, regions: [...regionLabels, 'Panel close'].map(label => ({ label, left: 1, top: 1, right: 5, bottom: 5 })) };
     const channel = { open: async () => {}, request: async (action: string, payload: any) => { actions.push(`${action}:${payload.delayMs}:${payload.overlayId}`); return { calibration, preview }; }, close: () => {} } as unknown as SkillScannerChannel;
     const backend = new WindowsSkillScannerBackend(() => channel, undefined, () => "overlay-test", { saveCalibration: async () => {} });
     // ============================================================================
@@ -324,4 +326,302 @@ it('continues a paused relay scan without starting a new scan or duplicating row
     expect(actions.filter(action => action === 'start:scan-1')).toHaveLength(1);
     expect(actions).toContain('continue:scan-1');
     await expect(backend.resume()).rejects.toThrow('No scan is paused');
+});
+
+
+it('keeps a primitive session open for the workflow and restores overlays on failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    const channel = {
+        async open() { actions.push('open'); },
+        async request(action: string) { actions.push(action); return action === 'primitive-hide-overlays' ? { window: { id: 1 } } : { image: 'capture' }; },
+        close() { actions.push('close'); },
+    } as unknown as SkillScannerChannel;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = withScannerPrimitives(channel, 'overlay-1', new AbortController().signal, async (_window, primitives) => {
+        await primitives.hideOverlays(null, new AbortController().signal);
+        await primitives.capture({ left: 1, top: 1, right: 3, bottom: 3 }, new AbortController().signal);
+        throw new Error('workflow failed');
+    });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('workflow failed');
+    expect(actions).toEqual(['open', 'primitive-hide-overlays', 'primitive-capture', 'primitive-restore-overlays', 'close']);
+});
+
+
+it('runs a layout workflow through the authenticated primitive session', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    const channel = {
+        async open() {},
+        async request(action: string) { actions.push(action); return action === 'primitive-hide-overlays' ? { window: { id: 1 } } : { value: 7 }; },
+        close() {},
+    } as unknown as SkillScannerChannel;
+    const script = `if (!workflowState.step) return { action: 'hideOverlays', state: { step: 1 } }; if (workflowState.step === 1) return { action: 'capture', state: { step: 2 } }; return { done: true, result: workflowResult.value };`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runWindowsSkillWorkflow(channel, 'overlay-1', script, new AbortController().signal, executeLayoutJavaScript);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe(7);
+    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-capture', 'primitive-restore-overlays']);
+});
+
+it('closes a panel before ending a failed workflow', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    const channel = {
+        async open() {},
+        async request(action: string) { actions.push(action); return action === 'primitive-hide-overlays' ? { window: { id: 1 } } : action === 'primitive-open-panel' ? { available: true } : {}; },
+        close() { actions.push('close'); },
+    } as unknown as SkillScannerChannel;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = withScannerPrimitives(channel, 'overlay-1', new AbortController().signal, async (_window, primitives) => {
+        await primitives.hideOverlays(null, new AbortController().signal);
+        await primitives.openPanel(null, new AbortController().signal);
+        throw new Error('workflow failed');
+    });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('workflow failed');
+    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-open-panel', 'primitive-close-panel', 'primitive-restore-overlays', 'close']);
+});
+
+it('rechecks the game after the user continues a pointer interruption', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    let attempts = 0;
+    const channel = {
+        async open() {},
+        async request(action: string) {
+            actions.push(action);
+            if (action === 'primitive-hide-overlays') return { window: { id: 1 } };
+            if (action === 'primitive-scroll' && attempts++ === 0) throw new Error('pointer moved during scan');
+            return {};
+        },
+        close() {},
+    } as unknown as SkillScannerChannel;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await withScannerPrimitives(channel, 'overlay-1', new AbortController().signal, async (_window, primitives) => {
+        await primitives.hideOverlays(null, new AbortController().signal);
+        await primitives.legacyScroll(null, new AbortController().signal);
+    }, () => {}, async () => { actions.push('continue'); }, () => actions.push('resumed'));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-scroll', 'continue', 'primitive-rearm', 'resumed', 'primitive-scroll', 'primitive-restore-overlays']);
+});
+
+
+it('runs the seven-page layout workflow through primitive messages', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let page = 1, value = 1, increments = 0;
+    const rows: SkillScanRow[] = [], actions: string[] = [];
+    const channel = {
+        async open() {},
+        async request(action: string) {
+            actions.push(action);
+            switch (action) {
+                case 'primitive-hide-overlays': return { window: { id: 1 } };
+                case 'primitive-read-rows': return { page, atTop: true, atBottom: true, rows: [{ name: `Skill${page}`, points: '10', page }] };
+                case 'primitive-verify-selected': return { matches: true };
+                case 'primitive-open-panel': value = 1; return { available: true };
+                case 'primitive-find-panel': return { found: true };
+                case 'primitive-read-value': return { value: String(value) };
+                case 'primitive-increment': increments++; value = 2; return {};
+                case 'primitive-next-page': page++; return {};
+                default: return {};
+            }
+        }, close() {},
+    } as unknown as SkillScannerChannel;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const output = await runWindowsSkillWorkflow(channel, 'overlay-1', DEFAULT_SKILL_SCANNER_WORKFLOW, new AbortController().signal, executeLayoutJavaScript, row => rows.push(row), undefined, undefined, undefined, undefined, undefined, false);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(rows).toHaveLength(7);
+    expect(rows.map(row => row.page)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(increments).toBe(14);
+    expect(actions.filter(action => action === 'primitive-next-page')).toHaveLength(6);
+    expect(output).toEqual(rows);
+});
+
+it('passes layout-selected pixel and component parameters to the relay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const calls: Array<{ action: string; data: unknown }> = [];
+    const channel = {
+        async open() {},
+        async request(action: string, data: unknown) { calls.push({ action, data }); return action === 'primitive-hide-overlays' ? { window: { id: 1 } } : {}; },
+        close() {},
+    } as unknown as SkillScannerChannel;
+    const region = { left: 1, top: 2, right: 21, bottom: 22 };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await withScannerPrimitives(channel, 'overlay-1', new AbortController().signal, async (_window, primitives) => {
+        await primitives.hideOverlays(null, new AbortController().signal);
+        await primitives.sample({ region, stride: 2 }, new AbortController().signal);
+        await primitives.components({ region, colorFilter: { minRed: 35, minBlue: 24 } }, new AbortController().signal);
+        await primitives.ocr({ region, engine: 'tesseract' }, new AbortController().signal);
+        await primitives.edges({ region, axis: 'vertical', threshold: 15, coverage: 90, offset: 2 }, new AbortController().signal);
+    });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(calls[1]).toEqual({ action: 'primitive-sample', data: { region, stride: 2 } });
+    expect(calls[2]).toEqual({ action: 'primitive-components', data: { region, colorFilter: { minRed: 35, minBlue: 24 } } });
+    expect(calls[3]).toEqual({ action: 'primitive-ocr', data: { region, numeric: false, engine: 'tesseract' } });
+    expect(calls[4]).toEqual({ action: 'primitive-edges', data: { region, axis: 'vertical', threshold: 15, coverage: 90, offset: 2 } });
+});
+
+it('exposes generic input and explicit overlay visibility to the layout', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    let clickData: unknown;
+    const channel = {
+        async open() {},
+        async request(action: string, data: unknown) { actions.push(action); if (action === 'primitive-click') clickData = data; return action === 'primitive-hide-overlays' ? { window: { id: 1 } } : { ok: true }; },
+        close() {},
+    } as unknown as SkillScannerChannel;
+    const signal = new AbortController().signal;
+    const target = { point: { x: 12, y: 12 }, proofRegion: { left: 10, top: 10, right: 15, bottom: 15 }, proof: 'AAAA', forbidden: { left: 80, top: 60, right: 99, bottom: 79 }, safetyRegion: { left: 0, top: 0, right: 100, bottom: 80 } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await withScannerPrimitives(channel, 'overlay-1', signal, async (_window, primitives) => {
+        await primitives.hideOverlays(null, signal);
+        await primitives.click(target, signal);
+        await primitives.scroll({ ...target, delta: -120 }, signal);
+        await primitives.saveDiagnostic({ outcome: 'test', page: 1 }, signal);
+        await primitives.restoreOverlays(null, signal);
+    });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-click', 'primitive-scroll-at', 'primitive-save-diagnostic', 'primitive-restore-overlays']);
+    expect((clickData as { safetyRegion: unknown }).safetyRegion).toEqual(target.safetyRegion);
+});
+
+it('lets the layout decide how to recheck after a pointer interruption', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    let clicks = 0;
+    const channel = {
+        async open() {},
+        async request(action: string) {
+            actions.push(action);
+            if (action === 'primitive-hide-overlays') return { window: { id: 1 } };
+            if (action === 'primitive-click' && clicks++ === 0) throw new Error('pointer moved during scan');
+            return { ok: true };
+        }, close() {},
+    } as unknown as SkillScannerChannel;
+    const signal = new AbortController().signal;
+    const target = { point: { x: 12, y: 12 }, proofRegion: { left: 10, top: 10, right: 15, bottom: 15 }, proof: 'AAAA', forbidden: { left: 80, top: 60, right: 99, bottom: 79 }, screenState: 'grid' };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await withScannerPrimitives(channel, 'overlay-1', signal, async (_window, primitives) => {
+        await primitives.hideOverlays(null, signal);
+        const first = await primitives.click(target, signal) as { ok: boolean; reason: string };
+        expect(first).toEqual({ ok: false, reason: 'pointer-moved' });
+        await expect(primitives.click({ ...target, resumePointer: true }, signal)).rejects.toThrow('Continue is required');
+        await primitives.waitForContinue(null, signal);
+        await primitives.ocr({ left: 0, top: 0, right: 100, bottom: 80 }, signal);
+        await primitives.click({ ...target, resumePointer: true }, signal);
+        await expect(primitives.click({ ...target, resumePointer: true }, signal)).rejects.toThrow('Continue is required');
+        await primitives.restoreOverlays(null, signal);
+    }, () => {}, async () => { actions.push('continue'); }, () => { actions.push('resumed'); });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-click', 'continue', 'primitive-ocr', 'primitive-click', 'resumed', 'primitive-restore-overlays']);
+});
+
+it('exposes only generic relay operations to an editable workflow', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    const channel = {
+        async open() {},
+        async request(action: string) { actions.push(action); return action === 'primitive-hide-overlays' ? { window: { id: 1 } } : {}; },
+        close() {},
+    } as unknown as SkillScannerChannel;
+    const source = `if (!workflowState.step) return { action: 'hideOverlays', state: { step: 1 } }; return { action: 'findGrid', state: { step: 2 } };`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runWindowsSkillWorkflow(channel, 'overlay-1', source, new AbortController().signal, executeLayoutJavaScript, undefined, undefined, undefined, undefined, undefined, undefined, true);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('Unknown scanner workflow action');
+    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-restore-overlays']);
+});
+
+it('shows a layout-provided scan step without sending it to the relay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const steps: string[] = [], actions: string[] = [];
+    const channel = { async open() {}, async request(action: string) { actions.push(action); return {}; }, close() {} } as unknown as SkillScannerChannel;
+    const source = `if (!workflowState.step) return { action: 'step', args: 'Reading row 2', state: { step: 1 } }; return { done: true };`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await runWindowsSkillWorkflow(channel, 'overlay-1', source, new AbortController().signal, executeLayoutJavaScript, undefined, undefined, step => steps.push(step), undefined, undefined, undefined, true);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(steps).toEqual(['Reading row 2']);
+    expect(actions).toEqual([]);
+});
+
+it('lets a layout wait without blocking cancellation', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const controller = new AbortController();
+    const channel = { async open() {}, async request() { return {}; }, close() {} } as unknown as SkillScannerChannel;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = withScannerPrimitives(channel, 'overlay-1', controller.signal, async (_window, primitives) => {
+        const pending = primitives.wait(5000, controller.signal);
+        controller.abort(new Error('cancelled'));
+        await pending;
+    });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('cancelled');
 });

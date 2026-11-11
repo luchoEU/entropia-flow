@@ -13,6 +13,7 @@ export interface SkillScannerBackend {
     calibrate(signal: AbortSignal, prompt: (instruction: string) => Promise<void>): Promise<string>;
     autoCalibrate?(signal: AbortSignal, progress?: (stage: string) => void): Promise<SkillCalibrationPreview>;
     restoreLastDetection?(): Promise<boolean>;
+    usesLayoutWorkflow?(): boolean;
     scan(signal: AbortSignal, onRow: (row: SkillScanRow) => void, onPage: (page: number) => void, onDiagnostic?: (message: string) => void, onState?: (state: 'running' | 'paused' | 'resuming') => void, onStep?: (step: string) => void): Promise<void>;
     resume?(): Promise<void>;
     dispose?(): void;
@@ -52,9 +53,10 @@ export class SkillScannerUi {
     private resuming = false;
     private elapsedSeconds?: number;
     private scanStep = '';
+    private autoStarted = false;
     private readonly rememberScroll = () => { if (this.container) this.scrollTop = this.container.scrollTop; };
 
-    constructor(private readonly download: Download = downloadCsv) {}
+    constructor(private readonly download: Download = downloadCsv, private readonly unattended = false) {}
 
     setBackend(backend?: SkillScannerBackend): void {
         if (this.backend === backend) return;
@@ -82,6 +84,10 @@ export class SkillScannerUi {
             container.addEventListener('scroll', this.rememberScroll);
             this.paint();
             container.scrollTop = this.scrollTop;
+            if (this.unattended && this.backend?.autoCalibrate && !this.autoStarted) {
+                this.autoStarted = true;
+                void this.autoCalibrate();
+            }
         } else this.paint();
     }
 
@@ -96,6 +102,7 @@ export class SkillScannerUi {
 
     dispose(): void {
         this.stop();
+        this.autoStarted = false;
         this.backend?.dispose?.();
         this.backend = undefined;
         this.restoreGeneration++;
@@ -106,6 +113,11 @@ export class SkillScannerUi {
     private async autoCalibrate(): Promise<void> {
         const backend = this.backend;
         if (!backend?.autoCalibrate || this.busy) return;
+        if (backend.usesLayoutWorkflow?.()) {
+            this.calibration = 'Layout workflow';
+            await this.start();
+            return;
+        }
         this.restoreGeneration++;
         const controller = new AbortController();
         this.abort = controller;
@@ -116,11 +128,13 @@ export class SkillScannerUi {
         let stage = 'Connecting to relay';
         const update = () => { if (!controller.signal.aborted && this.abort === controller) { this.status = `${stage}... ${Math.floor((Date.now() - started) / 1000)}s`; this.paint(); } };
         const timer = setInterval(update, 1000);
+        let detected = false;
         try {
             const preview = await backend.autoCalibrate(controller.signal, value => { stage = value; update(); });
             if (backend !== this.backend) return;
             controller.signal.throwIfAborted();
             this.calibration = 'Automatic calibration';
+            detected = true;
             this.status = `Detection complete. Ready to start scanning.${preview.diagnostic ? ` ${preview.diagnostic}` : ''}`;
         } catch (error) {
             if (backend === this.backend) {
@@ -138,6 +152,7 @@ export class SkillScannerUi {
             if (this.abort === controller) this.abort = undefined;
             this.busy = false; this.paint();
         }
+        if (detected && this.unattended && backend === this.backend && !controller.signal.aborted) await this.start();
     }
 
     private async start(): Promise<void> {
@@ -223,8 +238,11 @@ export class SkillScannerUi {
             const element = doc.createElement('button'); element.type = 'button'; element.textContent = label; element.disabled = disabled;
             element.addEventListener('click', action); details.append(element);
         };
-        button('Detect automatically', !this.backend?.autoCalibrate || this.busy, () => { void this.autoCalibrate(); });
-        button('Start scan', !this.backend || !this.calibration || this.busy, () => { void this.start(); });
+        if (this.backend?.usesLayoutWorkflow?.()) button('Detect and scan', this.busy, () => { void this.autoCalibrate(); });
+        else {
+            button('Detect automatically', !this.backend?.autoCalibrate || this.busy, () => { void this.autoCalibrate(); });
+            button('Start scan', !this.backend || !this.calibration || this.busy, () => { void this.start(); });
+        }
         if (this.paused && this.backend?.resume) button('Continue', this.resuming, () => { void this.resume(); });
         if (this.abort) button('Stop', false, () => this.stop());
         if (this.saveFailed) button('Retry save', this.busy || this.saving, () => { void this.exportResults(); });

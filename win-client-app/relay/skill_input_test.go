@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"image"
+	"image/color"
+	"image/draw"
 	"testing"
 )
 
@@ -13,6 +16,100 @@ type fakeSkillMouse struct {
 	pos             skillPoint
 	otherForeground bool
 	covered         bool
+}
+
+func TestOverlappingGridStillProtectsConfirmationTarget(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillWindow{ID: 1, Bounds: skillRect{0, 0, 1000, 800}}
+	mouse := &fakeSkillMouse{window: window}
+	cal := skillInputCalibration{Window: window, Grid: skillRect{0, 0, 800, 700}, Forbidden: skillRect{600, 550, 900, 750}, Extract: skillPoint{500, 750}, Increment: skillPoint{700, 500}, NextPage: skillPoint{700, 100}, PanelClose: skillPoint{850, 350}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	input, err := newSkillInput(mouse, cal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	safe := input.click(context.Background(), "row", skillPoint{100, 200})
+	unsafe := input.click(context.Background(), "row", skillPoint{700, 600})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if safe != nil || unsafe == nil || mouse.clicks != 1 {
+		t.Fatalf("safe=%v unsafe=%v clicks=%d", safe, unsafe, mouse.clicks)
+	}
+}
+
+func TestPanelMustBeVerifiedClosedBeforeGridInput(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillWindow{ID: 1, Bounds: skillRect{0, 0, 1000, 800}}
+	mouse := &fakeSkillMouse{window: window}
+	cal := skillInputCalibration{Window: window, Grid: skillRect{0, 0, 800, 700}, Forbidden: skillRect{600, 550, 900, 750}, Extract: skillPoint{500, 750}, Increment: skillPoint{700, 500}, NextPage: skillPoint{700, 100}, PanelClose: skillPoint{850, 350}}
+	input, err := newSkillInput(mouse, cal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	opened := input.click(context.Background(), "extract", skillPoint{})
+	blocked := input.click(context.Background(), "row", skillPoint{100, 200})
+	closed := input.click(context.Background(), "close-panel", skillPoint{})
+	stillBlocked := input.click(context.Background(), "row", skillPoint{100, 200})
+	input.confirmPanelClosed()
+	resumed := input.click(context.Background(), "row", skillPoint{100, 200})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if opened != nil || blocked == nil || closed != nil || stillBlocked == nil || resumed != nil || mouse.clicks != 3 {
+		t.Fatalf("opened=%v blocked=%v closed=%v stillBlocked=%v resumed=%v clicks=%d", opened, blocked, closed, stillBlocked, resumed, mouse.clicks)
+	}
+}
+
+func TestCloseSkillPanelRequiresMatchingTitleAndVerifiedClosedImage(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	clicks, marked := 0, 0
+	click := func() error { clicks++; return nil }
+	verify := func(context.Context) (bool, error) { return true, nil }
+	mark := func() { marked++ }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	wrong := closeSkillPanelSafely(context.Background(), "Aim", func(context.Context) (string, error) { return "Select the amount of Agility skill", nil }, click, verify, mark)
+	closed := closeSkillPanelSafely(context.Background(), "Aim", func(context.Context) (string, error) { return "Select the amount of Aim skill", nil }, click, verify, mark)
+	failedRead := closeSkillPanelSafely(context.Background(), "Aim", func(context.Context) (string, error) { return "Select the amount of Aim skill", nil }, click, func(context.Context) (bool, error) { return false, errors.New("capture failed") }, mark)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if wrong == nil || closed != nil || failedRead == nil || clicks != 2 || marked != 1 {
+		t.Fatalf("wrong=%v closed=%v failedRead=%v clicks=%d marked=%d", wrong, closed, failedRead, clicks, marked)
+	}
+}
+
+func TestClosedPanelReferenceMustDifferFromOpenPanel(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	closed := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	open := image.NewRGBA(closed.Bounds())
+	draw.Draw(open, image.Rect(45, 45, 56, 56), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	patch, err := buildClosedPanelReference(closed, open, skillPoint{}, skillPoint{50, 50})
+	_, ambiguous := buildClosedPanelReference(closed, closed, skillPoint{}, skillPoint{50, 50})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !patch.Region.contains(skillPoint{50, 50}) || len(patch.Pixels) == 0 || ambiguous == nil {
+		t.Fatalf("patch=%+v err=%v ambiguous=%v", patch.Region, err, ambiguous)
+	}
 }
 
 func TestScanInputHidesOverlaysForClickAndScroll(t *testing.T) {
@@ -69,8 +166,25 @@ func (m *fakeSkillMouse) move(p skillPoint) error {
 	}
 	return nil
 }
-func (m *fakeSkillMouse) position() (skillPoint, error)   { return m.pos, nil }
-func (m *fakeSkillMouse) click() error                    { m.clicks++; return nil }
+func (m *fakeSkillMouse) position() (skillPoint, error) { return m.pos, nil }
+func (m *fakeSkillMouse) click() error                  { m.clicks++; return nil }
+
+func TestSkillClickHoldsBetweenPressAndRelease(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	var steps []string
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := skillPressRelease(func() error { steps = append(steps, "down"); return nil }, func() { steps = append(steps, "hold") }, func() error { steps = append(steps, "up"); return nil })
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(steps) != 3 || steps[0] != "down" || steps[1] != "hold" || steps[2] != "up" {
+		t.Fatalf("unexpected click sequence: %v, %v", steps, err)
+	}
+}
 func (m *fakeSkillMouse) scroll(int) error                { m.scrolls++; return nil }
 func (m *fakeSkillMouse) targetWindow(skillPoint) uintptr { return 123 }
 

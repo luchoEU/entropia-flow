@@ -197,7 +197,7 @@ func completeSkillPage(ctx context.Context, lines []skillOCRLine, read func(cont
 	}
 	var candidates []skillOCRLine
 	for _, line := range fallback {
-		if !skillAutoPagePattern.MatchString(strings.TrimSpace(line.text)) || line.bounds.Bottom >= headers[0].bounds.Top || line.bounds.Left <= headers[0].bounds.Right {
+		if !skillPagePattern.MatchString(strings.TrimSpace(line.text)) || line.bounds.Bottom >= headers[0].bounds.Top || line.bounds.Left <= headers[0].bounds.Right {
 			continue
 		}
 		if line.bounds.Left < points[0].bounds.Left-200 || line.bounds.Right > points[0].bounds.Right+100 {

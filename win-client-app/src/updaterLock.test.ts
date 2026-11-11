@@ -45,6 +45,25 @@ describe('update dialog lock', () => {
         expect(storage.has(STORE_UPDATE_DIALOG_LOCK)).toBe(true);
     });
 
+    it('acquires a lock when storage reports that the key is missing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        (globalThis as any).Neutralino.storage.getData = async (key: string) => {
+            if (!storage.has(key)) throw { code: 'NE_ST_NOSTKEX' };
+            return storage.get(key);
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const owner = await tryAcquireUpdateDialogLock();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(owner).toBeTruthy();
+        expect(storage.has(STORE_UPDATE_DIALOG_LOCK)).toBe(true);
+    });
+
     it('should release the lock only for the owning window', async () => {
         // ============================================================================
         // ARRANGE

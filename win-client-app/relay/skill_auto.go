@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"sort"
 	"strings"
 	"time"
 
@@ -30,32 +31,183 @@ type skillCalibrationPreview struct {
 // findSkillOCRRegions locates the visible skill window and extraction panel
 // using their borders and the aligned extraction buttons, before reading text.
 func findSkillOCRRegions(img image.Image, origin skillPoint) (skillRect, skillRect, error) {
-	b := img.Bounds()
-	w := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
-	components, err := skillPanelComponents(img, origin, w, skillPanelPurple)
+	grid, button, err := findSkillClosedGridRegion(img, origin)
 	if err != nil {
 		return skillRect{}, skillRect{}, err
 	}
-	var buttons []skillRect
-	for _, c := range components {
-		cw, ch := c.box.Right-c.box.Left, c.box.Bottom-c.box.Top
-		if cw >= 8 && ch >= 8 && cw <= 120 && ch <= 120 && cw*2 >= ch && ch*2 >= cw && c.pixels >= cw*ch/4 {
-			buttons = append(buttons, c.box)
-		}
+	b := img.Bounds()
+	w := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
+	gridRight := grid.Right
+	buttonWidth, buttonHeight := button.Right-button.Left, button.Bottom-button.Top
+	gray := func(x, y int) int {
+		r, g, b, _ := img.At(img.Bounds().Min.X+x-origin.X, img.Bounds().Min.Y+y-origin.Y).RGBA()
+		return int((r + g + b) / (3 * 257))
 	}
-	var pairs [][2]skillRect
-	for _, a := range buttons {
-		for _, b := range buttons {
-			aw, ah, bw, bh := a.Right-a.Left, a.Bottom-a.Top, b.Right-b.Left, b.Bottom-b.Top
-			if b.Left > a.Right && b.Left-a.Right <= 3*aw && absPanel(aw-bw) <= aw/2 && absPanel(ah-bh) <= ah/2 && absPanel(skillPanelCenter(a).Y-skillPanelCenter(b).Y) <= ah/2 {
-				pairs = append(pairs, [2]skillRect{a, b})
+	vedge := func(x, y int) bool { return x-2 >= w.Left && x+2 < w.Right && absPanel(gray(x+2, y)-gray(x-2, y)) > 15 }
+	hedge := func(x, y int) bool { return y-2 >= w.Top && y+2 < w.Bottom && absPanel(gray(x, y+2)-gray(x, y-2)) > 15 }
+
+	panelLeft, panelTop, panelEnd := -1, 0, 0
+	for x := gridRight + 4; x < min(w.Right-2, gridRight+5*buttonWidth); x++ {
+		// The panel can be above or below the grid footer. Find its edge over
+		// the full screen instead of looking beside the selected button.
+		start, end := -1, -1
+		for y := w.Top; y <= w.Bottom; y++ {
+			if y < w.Bottom && vedge(x, y) {
+				if start < 0 {
+					start = y
+				}
+				end = y + 1
+			} else if start >= 0 && (y == w.Bottom || y-end > max(8, buttonHeight)) {
+				if end-start > panelEnd-panelTop && end-start >= 6*buttonHeight {
+					panelLeft, panelTop, panelEnd = x, start, end
+				}
+				start, end = -1, -1
 			}
 		}
 	}
-	if len(pairs) != 1 {
-		return skillRect{}, skillRect{}, fmt.Errorf("could not uniquely identify extraction buttons before OCR")
+	if panelLeft < 0 {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel border")
 	}
-	button := pairs[0][1]
+	panelRight := -1
+	for x := panelLeft + 4*buttonWidth; x < w.Right-2; x++ {
+		matches := 0
+		for y := panelTop; y < panelEnd; y++ {
+			if vedge(x, y) {
+				matches++
+			}
+		}
+		if matches*10 >= (panelEnd-panelTop)*9 {
+			if panelRight >= 0 && x-panelRight > max(8, buttonWidth/2) {
+				return skillRect{}, skillRect{}, fmt.Errorf("ambiguous extraction panel borders")
+			}
+			if panelRight < 0 {
+				panelRight = x
+			}
+		}
+	}
+	clipped := panelRight < 0
+	if clipped {
+		panelRight = w.Right
+	}
+	panelEdge := func(expected int) int {
+		best, distance := -1, 2*buttonHeight+1
+		for y := max(w.Top+2, expected-2*buttonHeight); y < min(w.Bottom-2, expected+2*buttonHeight+1); y++ {
+			matches := 0
+			for x := panelLeft; x < panelRight; x++ {
+				if hedge(x, y) {
+					matches++
+				}
+			}
+			if matches*10 >= (panelRight-panelLeft)*9 && absPanel(y-expected) < distance {
+				best, distance = y, absPanel(y-expected)
+			}
+		}
+		return best
+	}
+	panelTopEdge, panelBottomEdge := panelEdge(panelTop), panelEdge(panelEnd)
+	if clipped {
+		// A panel clipped at the screen edge has no right border. Its horizontal
+		// edges must reach that edge and its left edge must join them.
+		panelBottomEdge = panelEdge(panelEnd)
+		panelTopEdge = -1
+		if panelBottomEdge >= 0 {
+			for y := w.Top + 2; y < panelBottomEdge-6*buttonHeight; y++ {
+				matches := 0
+				for x := panelLeft; x < panelRight; x++ {
+					if hedge(x, y) {
+						matches++
+					}
+				}
+				if matches*10 < (panelRight-panelLeft)*9 {
+					continue
+				}
+				matches = 0
+				for py := y; py < panelBottomEdge; py++ {
+					if vedge(panelLeft, py) {
+						matches++
+					}
+				}
+				if matches*10 >= (panelBottomEdge-y)*9 {
+					panelTopEdge = y
+					break
+				}
+			}
+		}
+	}
+	if panelTopEdge < 0 || panelBottomEdge <= panelTopEdge {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel top and bottom")
+	}
+	if clipped {
+		// A crop reaching the screen boundary must have visible horizontal
+		// borders there; a dark overlay covering the right side is not a crop.
+		width := max(4, buttonWidth/2)
+		for _, y := range []int{panelTopEdge, panelBottomEdge} {
+			matches := 0
+			for x := max(panelLeft, panelRight-width); x < panelRight; x++ {
+				if hedge(x, y) {
+					matches++
+				}
+			}
+			if matches*4 < width*3 {
+				return skillRect{}, skillRect{}, fmt.Errorf("extraction panel border is obscured at the screen edge")
+			}
+		}
+	}
+	panel := skillRect{panelLeft, panelTopEdge, panelRight, panelBottomEdge + 1}
+	if !w.containsRect(panel) || panel.Right-panel.Left < 4*buttonWidth {
+		return skillRect{}, skillRect{}, fmt.Errorf("invalid detected window regions")
+	}
+	return grid, panel, nil
+}
+
+// findSkillClosedGridRegion locates the grid and extraction button before the panel opens.
+func findSkillClosedGridRegion(img image.Image, origin skillPoint) (skillRect, skillRect, error) {
+	b := img.Bounds()
+	w := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
+	var pairs [][2]skillRect
+	for _, predicate := range []func(uint32, uint32, uint32) bool{skillPanelPurple, func(r, g, b uint32) bool {
+		return r >= 9000 && b >= 6300 && uint64(r)*100 >= uint64(g)*105 && b >= g
+	}} {
+		components, err := skillPanelComponents(img, origin, w, predicate)
+		if err != nil {
+			return skillRect{}, skillRect{}, err
+		}
+		var buttons []skillRect
+		for _, c := range components {
+			cw, ch := c.box.Right-c.box.Left, c.box.Bottom-c.box.Top
+			if cw >= 8 && ch >= 8 && cw <= 120 && ch <= 120 && cw*4 >= ch*3 && ch*4 >= cw*3 && c.pixels >= cw*ch/4 {
+				buttons = append(buttons, c.box)
+			}
+		}
+		pairs = nil
+		for _, a := range buttons {
+			for _, b := range buttons {
+				aw, ah, bw, bh := a.Right-a.Left, a.Bottom-a.Top, b.Right-b.Left, b.Bottom-b.Top
+				if b.Left > a.Right && b.Left-a.Right <= 3*aw && absPanel(aw-bw) <= aw/2 && absPanel(ah-bh) <= ah/2 && absPanel(skillPanelCenter(a).Y-skillPanelCenter(b).Y) <= ah/2 {
+					pairs = append(pairs, [2]skillRect{a, b})
+				}
+			}
+		}
+		if len(pairs) > 0 {
+			break
+		}
+	}
+	var grids, controls []skillRect
+	for _, pair := range pairs {
+		grid, button, err := findSkillGridForButton(img, origin, pair[1])
+		if err == nil {
+			grids, controls = append(grids, grid), append(controls, button)
+		}
+	}
+	if len(grids) != 1 {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not uniquely identify extraction buttons and window (%d pairs, %d verified)", len(pairs), len(grids))
+	}
+	return grids[0], controls[0], nil
+}
+
+func findSkillGridForButton(img image.Image, origin skillPoint, button skillRect) (skillRect, skillRect, error) {
+	b := img.Bounds()
+	w := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
 	buttonWidth, buttonHeight := button.Right-button.Left, button.Bottom-button.Top
 	centerY := skillPanelCenter(button).Y
 	gray := func(x, y int) int {
@@ -109,97 +261,36 @@ func findSkillOCRRegions(img image.Image, origin skillPoint) (skillRect, skillRe
 			gridRight, gridTop, gridEnd = x, top, end
 		}
 	}
-	if gridRight < 0 || gridEnd-gridTop < 8*buttonHeight {
-		return skillRect{}, skillRect{}, fmt.Errorf("could not identify skill window border")
-	}
-	panelLeft, panelTop, panelEnd := -1, 0, 0
-	for x := gridRight + 4; x < min(w.Right-2, gridRight+5*buttonWidth); x++ {
-		top, end := run(x)
-		if end-top > panelEnd-panelTop && end-top >= 6*buttonHeight {
-			panelLeft, panelTop, panelEnd = x, top, end
+	clippedGrid := func() (skillRect, skillRect, error) {
+		if gridRight < 0 || gridEnd-gridTop < 2*buttonHeight || w.Bottom-gridEnd > max(3, buttonHeight/2) {
+			return skillRect{}, skillRect{}, fmt.Errorf("could not identify clipped skill window border")
 		}
-	}
-	if panelLeft < 0 {
-		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel border")
-	}
-	panelRight := -1
-	for x := panelLeft + 4*buttonWidth; x < w.Right-2; x++ {
-		matches := 0
-		for y := panelTop; y < panelEnd; y++ {
-			if vedge(x, y) {
-				matches++
-			}
-		}
-		if matches*10 >= (panelEnd-panelTop)*9 {
-			if panelRight >= 0 && x-panelRight > max(8, buttonWidth/2) {
-				return skillRect{}, skillRect{}, fmt.Errorf("ambiguous extraction panel borders")
-			}
-			if panelRight < 0 {
-				panelRight = x
-			}
-		}
-	}
-	clipped := panelRight < 0
-	if clipped {
-		panelRight = w.Right
-	}
-	panelEdge := func(expected int) int {
-		best, distance := -1, 2*buttonHeight+1
-		for y := max(w.Top+2, expected-2*buttonHeight); y < min(w.Bottom-2, expected+2*buttonHeight+1); y++ {
+		for y := w.Top + 2; y < button.Top-2*buttonHeight; y++ {
 			matches := 0
-			for x := panelLeft; x < panelRight; x++ {
+			for x := w.Left; x < gridRight; x++ {
 				if hedge(x, y) {
 					matches++
 				}
 			}
-			if matches*10 >= (panelRight-panelLeft)*9 && absPanel(y-expected) < distance {
-				best, distance = y, absPanel(y-expected)
-			}
-		}
-		return best
-	}
-	panelTopEdge, panelBottomEdge := panelEdge(panelTop), panelEdge(panelEnd)
-	if clipped {
-		// A panel clipped at the screen edge has no right border. Its horizontal
-		// edges must reach that edge and its left edge must join them.
-		panelBottomEdge = panelEdge(centerY)
-		panelTopEdge = -1
-		if panelBottomEdge >= 0 {
-			for y := w.Top + 2; y < panelBottomEdge-6*buttonHeight; y++ {
-				matches := 0
-				for x := panelLeft; x < panelRight; x++ {
-					if hedge(x, y) {
-						matches++
-					}
-				}
-				if matches*10 < (panelRight-panelLeft)*9 {
-					continue
-				}
-				matches = 0
-				for py := y; py < panelBottomEdge; py++ {
-					if vedge(panelLeft, py) {
-						matches++
-					}
-				}
-				if matches*10 >= (panelBottomEdge-y)*9 {
-					panelTopEdge = y
-					break
+			if matches*10 >= (gridRight-w.Left)*8 {
+				grid := skillRect{w.Left, y, gridRight, w.Bottom}
+				if grid.containsRect(button) {
+					return grid, button, nil
 				}
 			}
 		}
+		return skillRect{}, skillRect{}, fmt.Errorf("could not verify clipped skill window border")
 	}
-	if panelTopEdge < 0 || panelBottomEdge <= panelTopEdge || centerY <= panelTopEdge || (!clipped && centerY >= panelBottomEdge) {
-		return skillRect{}, skillRect{}, fmt.Errorf("could not identify extraction panel top and bottom")
+
+	if gridRight < 0 || gridEnd-gridTop < 8*buttonHeight {
+		return clippedGrid()
 	}
-	// The grid's lower edge spans its footer; the vertical edge may continue
-	// into game controls below, so use the widest horizontal edge instead.
 	bestLeft, bottom, bestWidth := 0, -1, 0
 	for y := button.Bottom; y < min(w.Bottom-2, gridEnd); y++ {
 		last, gap := gridRight, 0
 		for x := gridRight - 1; x >= w.Left; x-- {
 			if hedge(x, y) {
-				last = x
-				gap = 0
+				last, gap = x, 0
 			} else {
 				gap++
 				if gap > 8 {
@@ -211,8 +302,35 @@ func findSkillOCRRegions(img image.Image, origin skillPoint) (skillRect, skillRe
 			bestLeft, bottom, bestWidth = last, y, gridRight-last
 		}
 	}
-	if bottom < 0 || bestWidth < 8*buttonWidth {
-		return skillRect{}, skillRect{}, fmt.Errorf("could not identify skill window bottom")
+	if bottom < 0 || bestWidth < 8*buttonWidth || bestLeft > w.Left+4*buttonWidth {
+		// A faint edge may contain gaps that defeat the contiguous-run search.
+		// Require a strong horizontal boundary across the window and a matching
+		// top boundary before accepting it.
+		bestMatches := 0
+		for y := button.Bottom + 1; y < min(w.Bottom-2, gridEnd); y++ {
+			matches := 0
+			for x := w.Left; x < gridRight; x++ {
+				if hedge(x, y) {
+					matches++
+				}
+			}
+			if matches > bestMatches {
+				bestMatches, bottom = matches, y
+			}
+		}
+		if bestMatches*10 < (gridRight-w.Left)*8 {
+			return clippedGrid()
+		}
+		bestLeft, bestWidth = w.Left, gridRight-w.Left
+	}
+	// A long but partial horizontal edge can start inside the window. Verify
+	// the left edge against the same vertical span as the right border.
+	for x := w.Left + 2; x < bestLeft; x++ {
+		leftTop, leftEnd := run(x)
+		if absPanel(leftTop-gridTop) <= max(8, buttonHeight) && absPanel(leftEnd-gridEnd) <= max(8, buttonHeight) && leftEnd-leftTop >= 8*buttonHeight {
+			bestLeft, bestWidth = x, gridRight-x
+			break
+		}
 	}
 	top := -1
 	for y := max(w.Top+2, gridTop-3*buttonHeight); y < min(bottom, gridTop+3*buttonHeight); y++ {
@@ -230,12 +348,216 @@ func findSkillOCRRegions(img image.Image, origin skillPoint) (skillRect, skillRe
 	if top < 0 {
 		return skillRect{}, skillRect{}, fmt.Errorf("could not identify skill window top")
 	}
+
 	grid := skillRect{bestLeft, top, gridRight, bottom + 1}
-	panel := skillRect{panelLeft, panelTopEdge, panelRight, panelBottomEdge + 1}
-	if !grid.containsRect(button) || !w.containsRect(panel) || panel.Right-panel.Left < 4*buttonWidth {
-		return skillRect{}, skillRect{}, fmt.Errorf("invalid detected window regions")
+	if !grid.containsRect(button) {
+		return skillRect{}, skillRect{}, fmt.Errorf("invalid skill window region")
 	}
-	return grid, panel, nil
+	return grid, button, nil
+}
+
+// Find panel borders independently of the grid image: the open panel may
+// cover the grid and its extraction buttons.
+func findSkillOpenPanelRegion(img image.Image, origin skillPoint, grid, button skillRect) (skillRect, error) {
+	if img == nil {
+		return skillRect{}, fmt.Errorf("missing extraction panel screenshot")
+	}
+	b := img.Bounds()
+	w := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
+	if !w.containsRect(grid) || !w.containsRect(button) {
+		return skillRect{}, fmt.Errorf("invalid grid or extraction button")
+	}
+	bw, bh := button.Right-button.Left, button.Bottom-button.Top
+	if bw < 8 || bh < 8 {
+		return skillRect{}, fmt.Errorf("invalid extraction button size")
+	}
+	gray := func(x, y int) int {
+		r, g, blue, _ := img.At(b.Min.X+x-origin.X, b.Min.Y+y-origin.Y).RGBA()
+		return int((r + g + blue) / (3 * 257))
+	}
+	vertical := func(x, y int) bool { return absPanel(gray(x+2, y)-gray(x-2, y)) > 15 }
+	horizontal := func(x, y int) bool { return absPanel(gray(x, y+2)-gray(x, y-2)) > 15 }
+	type edge struct{ x, top, bottom int }
+	var edges []edge
+	for x := max(w.Left+2, grid.Left+(grid.Right-grid.Left)/2); x < w.Right-2; x++ {
+		start, last := -1, -1
+		for y := w.Top + 2; y <= w.Bottom-2; y++ {
+			if y < w.Bottom-2 && vertical(x, y) {
+				if start < 0 {
+					start = y
+				}
+				last = y + 1
+			} else if start >= 0 && (y == w.Bottom-2 || y-last > max(8, bh)) {
+				if last-start >= 6*bh {
+					edges = append(edges, edge{x, start, last})
+				}
+				start, last = -1, -1
+			}
+		}
+	}
+	if len(edges) > 2000 {
+		return skillRect{}, fmt.Errorf("too many possible extraction panel edges")
+	}
+	// A panel can end at the game-window edge. A candidate edge there is
+	// accepted only if both horizontal borders reach that edge below.
+	for _, left := range append([]edge(nil), edges...) {
+		edges = append(edges, edge{w.Right - 1, left.top, left.bottom})
+	}
+	var candidates []skillRect
+	for _, left := range edges {
+		for _, right := range edges {
+			width := right.x - left.x
+			if width < 8*bw || width > 60*bw || absPanel(left.top-right.top) > 2*bh || absPanel(left.bottom-right.bottom) > 2*bh {
+				continue
+			}
+			top, bottom := max(left.top, right.top), min(left.bottom, right.bottom)
+			if bottom-top < 8*bh || bottom-top > 60*bh {
+				continue
+			}
+			findHorizontal := func(expected int) int {
+				best, count := -1, 0
+				for y := max(w.Top+2, expected-2*bh); y < min(w.Bottom-2, expected+2*bh+1); y++ {
+					matches := 0
+					tail := 0
+					for x := left.x; x <= right.x; x++ {
+						if horizontal(x, y) {
+							matches++
+							if x > right.x-max(4, bw/2) {
+								tail++
+							}
+						}
+					}
+					if right.x == w.Right-1 && tail*4 < max(4, bw/2)*3 {
+						continue
+					}
+					if matches > count {
+						best, count = y, matches
+					}
+				}
+				if count*10 < width*8 {
+					return -1
+				}
+				return best
+			}
+			t, b := findHorizontal(top), findHorizontal(bottom)
+			if t < 0 || b <= t || b-t < 6*bh {
+				continue
+			}
+			if right.x == w.Right-1 {
+				valid := true
+				for _, y := range []int{t, b} {
+					matches := 0
+					for x := right.x - max(4, bw/2) + 1; x <= right.x; x++ {
+						if horizontal(x, y) {
+							matches++
+						}
+					}
+					if matches*4 < max(4, bw/2)*3 {
+						valid = false
+					}
+				}
+				if !valid {
+					continue
+				}
+			}
+			candidate := skillRect{left.x, t, right.x + 1, b + 1}
+			if width*10 < (b-t)*9 || width*10 > (b-t)*17 {
+				continue
+			}
+			duplicate := false
+			for _, old := range candidates {
+				if absPanel(old.Left-candidate.Left) <= 8 && absPanel(old.Right-candidate.Right) <= 8 && absPanel(old.Top-candidate.Top) <= 8 && absPanel(old.Bottom-candidate.Bottom) <= 8 {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				candidates = append(candidates, candidate)
+				if len(candidates) > 10 {
+					return skillRect{}, fmt.Errorf("too many possible extraction panels")
+				}
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		type hline struct{ y, left int }
+		var lines []hline
+		for y := w.Top + 2; y < w.Bottom-2; y++ {
+			last, gap := w.Right-1, 0
+			for x := w.Right - 1; x >= max(w.Left+2, grid.Left+(grid.Right-grid.Left)/2); x-- {
+				if horizontal(x, y) {
+					last, gap = x, 0
+				} else {
+					gap++
+					if gap > max(4, bh/2) {
+						break
+					}
+				}
+			}
+			if w.Right-last >= 8*bw {
+				lines = append(lines, hline{y, last})
+			}
+		}
+		for i, top := range lines {
+			for _, bottom := range lines[i+1:] {
+				height, width := bottom.y-top.y, w.Right-max(top.left, bottom.left)
+				if height < 8*bh || height > 60*bh || absPanel(top.left-bottom.left) > max(4, bw/2) || width*10 < height*9 || width*10 > height*17 {
+					continue
+				}
+				left := min(top.left, bottom.left)
+				found := false
+				for x := max(w.Left+2, left-4); x <= min(w.Right-3, left+4); x++ {
+					hits := 0
+					for y := top.y; y <= bottom.y; y++ {
+						if absPanel(gray(x+2, y)-gray(x-2, y)) > 6 {
+							hits++
+						}
+					}
+					if hits*10 >= (height+1)*8 {
+						left = x
+						found = true
+						break
+					}
+				}
+				if !found {
+					continue
+				}
+				c := skillRect{left, top.y, w.Right, bottom.y + 1}
+				duplicate := false
+				for _, old := range candidates {
+					if absPanel(old.Left-c.Left) <= 8 && absPanel(old.Top-c.Top) <= 8 && absPanel(old.Bottom-c.Bottom) <= 8 {
+						duplicate = true
+						break
+					}
+				}
+				if !duplicate {
+					candidates = append(candidates, c)
+					if len(candidates) > 10 {
+						return skillRect{}, fmt.Errorf("too many possible extraction panels")
+					}
+				}
+			}
+		}
+	}
+
+	// An opened panel may cover the extraction button. Prefer the only border
+	// enclosing that button over unrelated game HUD rectangles; its contents
+	// are still independently verified by the calibration OCR.
+	if len(candidates) > 1 {
+		var covering []skillRect
+		for _, candidate := range candidates {
+			if candidate.contains(skillPanelCenter(button)) {
+				covering = append(covering, candidate)
+			}
+		}
+		if len(covering) == 1 {
+			candidates = covering
+		}
+	}
+	if len(candidates) != 1 {
+		return skillRect{}, fmt.Errorf("could not uniquely identify extraction panel borders (%d candidates: %v)", len(candidates), candidates)
+	}
+	return candidates[0], nil
 }
 
 func rapidSkillPageRetryRegion(window, header, points skillRect) skillRect {
@@ -284,6 +606,60 @@ func restoreSkillOCRCoordinates(lines []skillOCRLine, grid, panel, gridArea, pan
 
 // OCR the captured game image in a private temporary directory. Cancellation
 // also terminates the OCR process when the requesting overlay disconnects.
+// genericSkillOCR reads the supplied crop without interpreting its contents.
+func genericSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+	return genericSkillOCRForEngine(ctx, img, origin, "auto")
+}
+
+func genericSkillOCRForEngine(ctx context.Context, img image.Image, origin skillPoint, engine string) ([]skillOCRLine, error) {
+	rapid := func(ctx context.Context, scaled image.Image) ([]skillOCRLine, error) {
+		lines, _, err := runRapidSkillOCR(ctx, scaled)
+		return lines, err
+	}
+	fallback := func(ctx context.Context, scaled image.Image) ([]skillOCRLine, error) {
+		output, err := runSkillTesseract(ctx, scaled, "11", false, true)
+		if err != nil {
+			return nil, err
+		}
+		return parseSkillOCRLines(output, skillPoint{})
+	}
+	if engine == "tesseract" {
+		return genericSkillOCRWithEngines(ctx, img, origin, fallback, nil)
+	}
+	return genericSkillOCRWithEngines(ctx, img, origin, rapid, fallback)
+}
+
+func genericSkillOCRWithEngines(ctx context.Context, img image.Image, origin skillPoint, rapid, fallback func(context.Context, image.Image) ([]skillOCRLine, error)) ([]skillOCRLine, error) {
+	b := img.Bounds()
+	if b.Empty() || int64(b.Dx())*int64(b.Dy()) > 5_000_000 {
+		return nil, fmt.Errorf("OCR image is too large or empty")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	scaled := image.NewRGBA(image.Rect(0, 0, b.Dx()*2, b.Dy()*2))
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, b, draw.Over, nil)
+	lines, rapidErr := rapid(ctx, scaled)
+	if rapidErr != nil {
+		if fallback == nil {
+			return nil, rapidErr
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var err error
+		lines, err = fallback(ctx, scaled)
+		if err != nil {
+			return nil, fmt.Errorf("RapidOCR failed: %v; Tesseract failed: %w", rapidErr, err)
+		}
+	}
+	for i := range lines {
+		r := &lines[i].bounds
+		*r = skillRect{origin.X + r.Left/2, origin.Y + r.Top/2, origin.X + (r.Right+1)/2, origin.Y + (r.Bottom+1)/2}
+	}
+	return lines, nil
+}
+
 func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
 	if report := skillDiagnosticFromContext(ctx); report != nil {
 		report.OCRTiming = &skillOCRTiming{}
@@ -408,6 +784,71 @@ func autoSkillOCR(ctx context.Context, img image.Image, origin skillPoint) ([]sk
 	return run(scaled, 2)
 }
 
+func autoSkillPanelOCR(ctx context.Context, img image.Image, origin skillPoint, region skillRect) ([]skillOCRLine, error) {
+	crop, err := skillVerificationCrop(img, origin, region)
+	if err != nil {
+		return nil, err
+	}
+	b := crop.Bounds()
+	scaled := image.NewRGBA(image.Rect(0, 0, b.Dx()*2, b.Dy()*2))
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), crop, b, draw.Over, nil)
+	convert := func(lines []skillOCRLine) []skillOCRLine {
+		for i := range lines {
+			r := lines[i].bounds
+			lines[i].bounds = skillRect{region.Left + r.Left/2, region.Top + r.Top/2, region.Left + (r.Right+1)/2, region.Top + (r.Bottom+1)/2}
+		}
+		return lines
+	}
+	complete := func(lines []skillOCRLine) bool {
+		title, confirm, err := findSkillPanelLabels(lines)
+		if err != nil {
+			return false
+		}
+		protected, err := skillPanelProtection(img, origin, title.bounds, confirm.bounds)
+		if err != nil {
+			return false
+		}
+		_, err = findSkillPanelClose(lines, title.bounds, protected)
+		return err == nil
+	}
+	skillProgress(ctx, "Reading extraction panel")
+	lines, _, rapidErr := runRapidSkillOCR(ctx, scaled)
+	if rapidErr == nil {
+		lines = convert(lines)
+		if complete(lines) {
+			return lines, nil
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	output, err := runSkillTesseract(ctx, scaled, "11", false, true)
+	if err != nil {
+		return nil, fmt.Errorf("could not read extraction panel: %w", err)
+	}
+	fallback, err := parseSkillOCRLines(output, skillPoint{})
+	if err != nil {
+		return nil, err
+	}
+	for _, candidate := range convert(fallback) {
+		overlaps := false
+		for _, existing := range lines {
+			a, b := candidate.bounds, existing.bounds
+			if a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom {
+				overlaps = true
+				break
+			}
+		}
+		if !overlaps {
+			lines = append(lines, candidate)
+		}
+	}
+	if !complete(lines) {
+		return nil, fmt.Errorf("could not identify extraction panel labels and close button")
+	}
+	return lines, nil
+}
+
 // Preview coordinates are relative to the scaled image; no game input is sent.
 func makeSkillCalibrationPreview(img image.Image, origin skillPoint, regions []skillPreviewRegion) (skillCalibrationPreview, error) {
 	b := img.Bounds()
@@ -491,6 +932,356 @@ func detectAutomaticSkillCalibration(ctx context.Context, img image.Image, windo
 	return detectSkillCalibrationWithPanelFallback(ctx, img, window, mouse, lines, tesseractSkillPanelLines)
 }
 
+func guardedSkillDetectionClick(ctx context.Context, env skillCaptureEnvironment, window skillWindow, mouse skillMouse, p skillPoint) error {
+	return guardedSkillOperation(ctx, env, window, skillRect{p.X, p.Y, p.X + 1, p.Y + 1}, func() error {
+		current, err := mouse.inspect(window)
+		if err != nil || current != window || !mouse.unobstructed(window, p) {
+			return fmt.Errorf("game window or click target is unavailable")
+		}
+		if err := mouse.move(p); err != nil {
+			return err
+		}
+		// Give the game time to observe the new pointer position before input.
+		if err := skillWait(ctx, 200*time.Millisecond); err != nil {
+			return err
+		}
+		actual, err := mouse.position()
+		current, inspectErr := mouse.inspect(window)
+		if err != nil || actual != p || inspectErr != nil || current != window || !mouse.unobstructed(window, p) {
+			return fmt.Errorf("pointer or click target changed")
+		}
+		return mouse.click()
+	})
+}
+
+func recordedSkillPanelClick(ctx context.Context, env skillCaptureEnvironment, window skillWindow, mouse skillMouse, p skillPoint) error {
+	entry := skillDetectionClickDiagnostic{Target: p}
+	if receiver, ok := mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
+		entry.ReceivingWindow = receiver.targetWindow(p)
+	}
+	if foreground, err := mouse.foreground(); err == nil {
+		entry.ForegroundBefore = &foreground
+	}
+	err := guardedSkillDetectionClick(ctx, env, window, mouse, p)
+	if foreground, e := mouse.foreground(); e == nil {
+		entry.ForegroundAfter = &foreground
+	}
+	if err != nil {
+		entry.Error = err.Error()
+	}
+	if report := skillDiagnosticFromContext(ctx); report != nil {
+		report.PanelAttempts = append(report.PanelAttempts, entry)
+	}
+	return err
+}
+
+type detectionCandidate struct {
+	name  string
+	point skillPoint
+}
+
+func skillRectsNear(a, b skillRect, tolerance int) bool {
+	return absPanel(a.Left-b.Left) <= tolerance && absPanel(a.Top-b.Top) <= tolerance && absPanel(a.Right-b.Right) <= tolerance && absPanel(a.Bottom-b.Bottom) <= tolerance
+}
+
+func detectionCandidateRows(grid skillGridDetection, lines []skillOCRLine) []detectionCandidate {
+	var rows []detectionCandidate
+	for _, line := range lines {
+		if line.bounds.Left < grid.Name.Left || line.bounds.Right > grid.Name.Right || !grid.Grid.containsRect(line.bounds) {
+			continue
+		}
+		name, err := resolveSkillName(line.text)
+		if err != nil {
+			continue
+		}
+		matched := 0
+		for _, value := range lines {
+			if value.bounds.Left >= grid.Points.Left && value.bounds.Right <= grid.Points.Right && grid.Grid.containsRect(value.bounds) && skillPointsPattern.MatchString(strings.TrimSpace(value.text)) && absGridCenter(line.bounds, value.bounds) <= max(6, value.bounds.Bottom-value.bounds.Top) {
+				matched++
+			}
+		}
+		if matched == 1 {
+			rows = append(rows, detectionCandidate{name, skillPoint{(line.bounds.Left + line.bounds.Right) / 2, (line.bounds.Top + line.bounds.Bottom) / 2}})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].point.Y < rows[j].point.Y })
+	return rows
+}
+
+// Detection uses a closed-grid capture, then an open-panel capture. Input is
+// limited to the visually identified extract and close controls.
+func detectAutomaticSkillCalibrationTwoStage(ctx context.Context, closed image.Image, window skillWindow, mouse skillMouse, env skillCaptureEnvironment, capture func(skillRect) (image.Image, error)) (cal skillVisionCalibration, preview skillCalibrationPreview, resultErr error) {
+	origin := skillPoint{window.Bounds.Left, window.Bounds.Top}
+	gridRegion, button, err := findSkillClosedGridRegion(closed, origin)
+	if err != nil {
+		return cal, preview, err
+	}
+	gridImage, err := skillVerificationCrop(closed, origin, gridRegion)
+	if err != nil {
+		return cal, preview, err
+	}
+	gridLines, err := autoSkillOCR(ctx, gridImage, skillPoint{gridRegion.Left, gridRegion.Top})
+	if err != nil {
+		return cal, preview, err
+	}
+	anchors, err := findSkillGridAnchors(gridLines)
+	if err != nil {
+		return cal, preview, err
+	}
+	grid, err := detectSkillGrid(closed, origin, gridLines, anchors)
+	if err != nil {
+		return cal, preview, err
+	}
+	selected, _, selectedErr := findSelectedSkillDetail(gridLines, grid, button)
+	buttonImage, err := skillVerificationCrop(closed, origin, button)
+	if err != nil {
+		return cal, preview, err
+	}
+	enabled, stateErr := classifySkillButton(buttonImage, skillButtonPixels(buttonImage))
+	if selectedErr != nil || stateErr != nil || !enabled {
+		if _, _, panelErr := findSkillPanelLabels(gridLines); panelErr == nil {
+			return cal, preview, fmt.Errorf("close the extraction panel before detection")
+		}
+		candidates := detectionCandidateRows(grid, gridLines)
+		selected = ""
+		for _, candidate := range candidates {
+			var name string
+			for attempt := 0; attempt < 2; attempt++ {
+				skillProgress(ctx, "Selecting an extractable skill")
+				if report := skillDiagnosticFromContext(ctx); report != nil {
+					point := candidate.point
+					report.SelectionClick, report.SelectionExpected = &point, candidate.name
+				}
+				if err := guardedSkillDetectionClick(ctx, env, window, mouse, candidate.point); err != nil {
+					return cal, preview, err
+				}
+				if err := skillWait(ctx, 400*time.Millisecond); err != nil {
+					return cal, preview, err
+				}
+				err = guardedSkillOperation(ctx, env, window, gridRegion, func() error { var e error; closed, e = capture(window.Bounds); return e })
+				if err != nil {
+					return cal, preview, err
+				}
+				if report := skillDiagnosticFromContext(ctx); report != nil {
+					report.SelectionCapture = closed
+				}
+				currentRegion, currentButton, e := findSkillClosedGridRegion(closed, origin)
+				if e != nil || !skillRectsNear(currentRegion, gridRegion, 4) || absPanel(skillPanelCenter(currentButton).X-skillPanelCenter(button).X) > 3 || absPanel(skillPanelCenter(currentButton).Y-skillPanelCenter(button).Y) > 3 {
+					return cal, preview, fmt.Errorf("skill window changed while selecting a row")
+				}
+				button = currentButton
+				gridImage, e = skillVerificationCrop(closed, origin, gridRegion)
+				if e != nil {
+					return cal, preview, e
+				}
+				gridLines, e = autoSkillOCR(ctx, gridImage, skillPoint{gridRegion.Left, gridRegion.Top})
+				if e != nil {
+					return cal, preview, e
+				}
+				name, _, e = findSelectedSkillDetail(gridLines, grid, button)
+				if report := skillDiagnosticFromContext(ctx); report != nil {
+					report.SelectionObserved = name
+					report.SelectionOCR = nil
+					for _, line := range gridLines {
+						report.SelectionOCR = append(report.SelectionOCR, line.text)
+					}
+				}
+				if e == nil && name == candidate.name {
+					break
+				}
+				if attempt == 0 && name == "" {
+					continue
+				}
+				return cal, preview, fmt.Errorf("could not verify the selected skill")
+			}
+			buttonImage, err = skillVerificationCrop(closed, origin, button)
+			if err != nil {
+				return cal, preview, err
+			}
+			enabled, e := classifySkillButton(buttonImage, skillButtonPixels(buttonImage))
+			if e == nil && enabled {
+				selected = name
+				break
+			}
+		}
+		if selected == "" {
+			return cal, preview, fmt.Errorf("could not find an extractable skill")
+		}
+	}
+	skillProgress(ctx, "Opening extraction panel")
+	if report := skillDiagnosticFromContext(ctx); report != nil {
+		point := skillPanelCenter(button)
+		report.PanelClick = &point
+	}
+	_, detail, err := findSelectedSkillDetail(gridLines, grid, button)
+	if err != nil {
+		return cal, preview, fmt.Errorf("could not verify the selected skill before opening extraction")
+	}
+	detailPixels, err := sampleSkillVerificationPatch(closed, origin, detail)
+	if err != nil {
+		return cal, preview, err
+	}
+	detailReference := skillVerificationPatch{Region: detail, Pixels: detailPixels}
+	if err := recordedSkillPanelClick(ctx, env, window, mouse, skillPanelCenter(button)); err != nil {
+		return cal, preview, err
+	}
+	// Move away from the button so its tooltip cannot obscure the next capture.
+	neutral := skillPoint{gridRegion.Left + 2, gridRegion.Top + 2}
+	if err := guardedSkillOperation(ctx, env, window, skillRect{neutral.X, neutral.Y, neutral.X + 1, neutral.Y + 1}, func() error {
+		if !mouse.unobstructed(window, neutral) {
+			return fmt.Errorf("neutral pointer position is obstructed")
+		}
+		return mouse.move(neutral)
+	}); err != nil {
+		return cal, preview, err
+	}
+	var opened image.Image
+	var panelRegion skillRect
+	retried := false
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if err := skillWait(ctx, 300*time.Millisecond); err != nil {
+			return cal, preview, err
+		}
+		err = guardedSkillOperation(ctx, env, window, window.Bounds, func() error {
+			var captureErr error
+			opened, captureErr = capture(window.Bounds)
+			return captureErr
+		})
+		if err != nil {
+			return cal, preview, err
+		}
+		if report := skillDiagnosticFromContext(ctx); report != nil {
+			report.PanelCapture = opened
+		}
+		panelRegion, err = findSkillOpenPanelRegion(opened, origin, gridRegion, button)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			if retried {
+				return cal, preview, fmt.Errorf("could not locate the opened extraction panel: %w", err)
+			}
+			currentGrid, currentButton, checkErr := findSkillClosedGridRegion(opened, origin)
+			if checkErr != nil || !skillRectsNear(currentGrid, gridRegion, 4) || absPanel(skillPanelCenter(currentButton).X-skillPanelCenter(button).X) > 3 || absPanel(skillPanelCenter(currentButton).Y-skillPanelCenter(button).Y) > 3 {
+				return cal, preview, fmt.Errorf("could not safely retry opening extraction: skill window changed")
+			}
+			matches, checkErr := skillVerificationPatchMatches(opened, origin, detailReference)
+			if checkErr != nil || !matches {
+				return cal, preview, fmt.Errorf("could not safely retry opening extraction: selected skill changed")
+			}
+			currentButtonImage, checkErr := skillVerificationCrop(opened, origin, currentButton)
+			if checkErr != nil {
+				return cal, preview, checkErr
+			}
+			enabled, checkErr := classifySkillButton(currentButtonImage, skillButtonPixels(buttonImage))
+			if checkErr != nil || !enabled {
+				return cal, preview, fmt.Errorf("could not safely retry opening extraction: button unavailable")
+			}
+			if checkErr = recordedSkillPanelClick(ctx, env, window, mouse, skillPanelCenter(currentButton)); checkErr != nil {
+				return cal, preview, checkErr
+			}
+			if checkErr = guardedSkillOperation(ctx, env, window, skillRect{neutral.X, neutral.Y, neutral.X + 1, neutral.Y + 1}, func() error {
+				if !mouse.unobstructed(window, neutral) {
+					return fmt.Errorf("neutral pointer position is obstructed")
+				}
+				return mouse.move(neutral)
+			}); checkErr != nil {
+				return cal, preview, checkErr
+			}
+			retried = true
+			deadline = time.Now().Add(5 * time.Second)
+		}
+	}
+	panelLines, err := autoSkillPanelOCR(ctx, opened, origin, panelRegion)
+	if err != nil {
+		return cal, preview, fmt.Errorf("%w; close the extraction panel before retrying", err)
+	}
+	if report := skillDiagnosticFromContext(ctx); report != nil {
+		report.Lines = append(append([]skillOCRLine{}, gridLines...), panelLines...)
+	}
+	title, confirm, err := findSkillPanelLabels(panelLines)
+	if err != nil || !skillTitleMatches(title.text, selected) {
+		return cal, preview, fmt.Errorf("extraction panel does not match the selected skill; close it before retrying")
+	}
+	protected, err := skillPanelProtection(opened, origin, title.bounds, confirm.bounds)
+	if err != nil {
+		return cal, preview, err
+	}
+	closePoint, err := findSkillPanelClose(panelLines, title.bounds, protected)
+	if err != nil {
+		return cal, preview, err
+	}
+	closedPatch, err := buildClosedPanelReference(closed, opened, origin, closePoint)
+	if err != nil {
+		return cal, preview, err
+	}
+	defer func() {
+		if ctx.Err() != nil {
+			return
+		}
+		skillProgress(ctx, "Closing extraction panel")
+		closeErr := closeSkillPanelSafely(ctx, selected, func(ctx context.Context) (string, error) {
+			var current image.Image
+			err := guardedSkillOperation(ctx, env, window, panelRegion, func() error {
+				var captureErr error
+				current, captureErr = capture(window.Bounds)
+				return captureErr
+			})
+			if err != nil {
+				return "", err
+			}
+			lines, err := autoSkillPanelOCR(ctx, current, origin, panelRegion)
+			if err != nil {
+				return "", err
+			}
+			line, _, err := findSkillPanelLabels(lines)
+			return line.text, err
+		}, func() error {
+			return guardedSkillDetectionClick(ctx, env, window, mouse, closePoint)
+		}, func(ctx context.Context) (bool, error) {
+			var current image.Image
+			err := guardedSkillOperation(ctx, env, window, closedPatch.Region, func() error {
+				var captureErr error
+				current, captureErr = capture(window.Bounds)
+				return captureErr
+			})
+			if err != nil {
+				return false, err
+			}
+			return skillVerificationPatchMatches(current, origin, closedPatch)
+		}, func() {})
+		if closeErr != nil {
+			if resultErr != nil {
+				resultErr = fmt.Errorf("%v; could not close extraction panel: %w", resultErr, closeErr)
+			} else {
+				resultErr = closeErr
+			}
+		}
+	}()
+	cal, preview, err = detectSkillCalibrationFromCaptures(ctx, closed, opened, window, mouse, gridLines, panelLines, true)
+	if err != nil && err.Error() == "could not uniquely identify the extraction value" {
+		combined := append(append([]skillOCRLine{}, gridLines...), panelLines...)
+		anchors, anchorErr := findSkillCalibrationAnchors(combined)
+		if anchorErr != nil {
+			return cal, preview, err
+		}
+		fallback, fallbackErr := tesseractSkillPanelLines(ctx, opened, origin, anchors)
+		if report := skillDiagnosticFromContext(ctx); report != nil {
+			report.Fallback = "Tesseract extraction-value fallback"
+			if fallbackErr != nil {
+				report.Fallback += ": " + fallbackErr.Error()
+			}
+		}
+		if fallbackErr != nil {
+			return cal, preview, fallbackErr
+		}
+		panelLines = append(panelLines, fallback...)
+		cal, preview, err = detectSkillCalibrationFromCaptures(ctx, closed, opened, window, mouse, gridLines, panelLines, true)
+	}
+	return cal, preview, err
+}
+
 func detectSkillCalibrationWithPanelFallback(ctx context.Context, img image.Image, window skillWindow, mouse skillMouse, lines []skillOCRLine, read func(context.Context, image.Image, skillPoint, skillCalibrationAnchors) ([]skillOCRLine, error)) (skillVisionCalibration, skillCalibrationPreview, error) {
 	origin := skillPoint{window.Bounds.Left, window.Bounds.Top}
 	cal, preview, err := detectSkillCalibrationFromLines(ctx, img, window, mouse, lines)
@@ -522,6 +1313,29 @@ func detectSkillCalibrationWithPanelFallback(ctx context.Context, img image.Imag
 }
 
 // Run the complete control detection and safety validation on coordinate OCR.
+func findSelectedSkillDetail(lines []skillOCRLine, grid skillGridDetection, button skillRect) (string, skillRect, error) {
+	var matches []skillOCRLine
+	var names []string
+	buttonY := skillPanelCenter(button).Y
+	for _, line := range lines {
+		r := line.bounds
+		if r.Top < grid.Grid.Bottom || r.Bottom > buttonY || r.Left < grid.Name.Left-20 || r.Left > grid.Name.Right {
+			continue
+		}
+		name, err := resolveSkillName(line.text)
+		if err == nil {
+			matches = append(matches, line)
+			names = append(names, name)
+		}
+	}
+	if len(matches) != 1 {
+		return "", skillRect{}, fmt.Errorf("could not uniquely identify selected skill detail")
+	}
+	r := matches[0].bounds
+	region := skillRect{max(grid.Grid.Left, r.Left-4), max(grid.Grid.Bottom, r.Top-4), min(grid.Grid.Right, r.Left+max(400, 2*(grid.Name.Right-grid.Name.Left))), min(buttonY, r.Bottom+4)}
+	return names[0], region, nil
+}
+
 func detectSelectedSkillName(lines []skillOCRLine, anchors skillCalibrationAnchors, grid skillGridDetection, panel skillPanelDetection) (skillRect, error) {
 	var expected string
 	for _, line := range lines {
@@ -551,21 +1365,38 @@ func detectSelectedSkillName(lines []skillOCRLine, anchors skillCalibrationAncho
 }
 
 func detectSkillCalibrationFromLines(ctx context.Context, img image.Image, window skillWindow, mouse skillMouse, lines []skillOCRLine) (skillVisionCalibration, skillCalibrationPreview, error) {
+	return detectSkillCalibrationFromCaptures(ctx, img, img, window, mouse, lines, lines, false)
+}
+
+func detectSkillCalibrationFromCaptures(ctx context.Context, img, panelImage image.Image, window skillWindow, mouse skillMouse, gridLines, panelLines []skillOCRLine, separate bool) (skillVisionCalibration, skillCalibrationPreview, error) {
 	origin := skillPoint{window.Bounds.Left, window.Bounds.Top}
 	skillProgress(ctx, "Locating controls")
+	lines := gridLines
+	if separate {
+		lines = append(append([]skillOCRLine{}, gridLines...), panelLines...)
+	}
 	anchors, err := findSkillCalibrationAnchors(lines)
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
 	}
-	grid, err := detectSkillGrid(img, origin, lines, anchors)
+	grid, err := detectSkillGrid(img, origin, gridLines, anchors)
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
 	}
-	panel, err := detectSkillPanel(img, origin, lines, anchors)
+	var panel skillPanelDetection
+	if separate {
+		panel, err = detectSkillPanelWithGridCapture(panelImage, img, origin, panelLines, anchors)
+	} else {
+		panel, err = detectSkillPanel(img, origin, lines, anchors)
+	}
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
 	}
-	selected, err := detectSelectedSkillName(lines, anchors, grid, panel)
+	selectedLines := lines
+	if separate {
+		selectedLines = append(append([]skillOCRLine{}, gridLines...), panelLines...)
+	}
+	selected, err := detectSelectedSkillName(selectedLines, anchors, grid, panel)
 	if err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, err
 	}
@@ -584,10 +1415,21 @@ func detectSkillCalibrationFromLines(ctx context.Context, img image.Image, windo
 		Name:  grid.Name, Points: grid.Points, PageIndicator: grid.PageIndicator, PanelTitle: panel.PanelTitle, SelectedName: selected, ExtractButton: panel.ExtractBounds, EnabledButton: reference, Maximum: panel.Maximum, Scrollbar: grid.Scrollbar,
 		RowHeight: grid.RowHeight, RowCount: grid.RowCount, ScrollPoint: grid.ScrollPoint, ThumbColor: grid.ThumbColor,
 	}
+	if separate {
+		close, closeErr := findSkillPanelClose(panelLines, panel.PanelTitle, panel.Forbidden)
+		if closeErr != nil {
+			return skillVisionCalibration{}, skillCalibrationPreview{}, closeErr
+		}
+		cal.Input.PanelClose = close
+		cal.PanelClosed, closeErr = buildClosedPanelReference(img, panelImage, origin, close)
+		if closeErr != nil {
+			return skillVisionCalibration{}, skillCalibrationPreview{}, closeErr
+		}
+	}
 	if _, err = newSkillVision(mouse, cal); err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, fmt.Errorf("detected controls failed safety checks: %w", err)
 	}
-	if err = verifySkillCalibration(img, origin, lines, anchors, cal); err != nil {
+	if err = verifySkillCalibrationCaptures(img, panelImage, origin, lines, anchors, cal); err != nil {
 		return skillVisionCalibration{}, skillCalibrationPreview{}, fmt.Errorf("automatic verification failed: %w", err)
 	}
 	cal.Verification, err = buildSkillVerification(img, anchors, cal)
@@ -603,6 +1445,9 @@ func detectSkillCalibrationFromLines(ctx context.Context, img image.Image, windo
 		skillPreviewPoint("Next page", cal.Input.NextPage, window.Bounds), skillPreviewPoint("Extract button", cal.Input.Extract, window.Bounds),
 		skillPreviewBox("Panel title", cal.PanelTitle), skillPreviewPoint("Increment arrow", cal.Input.Increment, window.Bounds),
 		skillPreviewBox("Maximum value", cal.Maximum), skillPreviewBox("Confirm protected area", cal.Input.Forbidden),
+	}
+	if separate {
+		regions = append(regions, skillPreviewPoint("Panel close", cal.Input.PanelClose, window.Bounds))
 	}
 	skillProgress(ctx, "Preparing detection")
 	preview, err := makeSkillCalibrationPreview(img, origin, regions)

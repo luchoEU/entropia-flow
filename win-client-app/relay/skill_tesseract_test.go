@@ -33,10 +33,13 @@ func TestSkillPageFallbackDoesNotGuess(t *testing.T) {
 	full[2].text = "2/14"
 	before := calls
 	same, sameErr := completeSkillPage(context.Background(), full, fallback)
+	later, laterErr := completeSkillPage(context.Background(), partial, func(context.Context) ([]skillOCRLine, error) {
+		return []skillOCRLine{{"2/14", skillRect{390, 60, 430, 70}}}, nil
+	})
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
-	if err != nil || len(lines) != 4 || lines[3].text != "1/14" || conflictErr == nil || sameErr != nil || len(same) != 3 || calls != before {
+	if err != nil || len(lines) != 4 || lines[3].text != "1/14" || conflictErr == nil || sameErr != nil || len(same) != 3 || calls != before || laterErr != nil || len(later) != 4 || later[3].text != "2/14" {
 		t.Fatalf("lines=%+v err=%v conflict=%v calls=%d/%d", lines, err, conflictErr, before, calls)
 	}
 }

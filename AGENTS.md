@@ -1,5 +1,7 @@
 # Entropia Flow - Agent Guidelines
 
+For computer use in the Windows VM, read [PARALLELS-COMPUTER-USE.md](PARALLELS-COMPUTER-USE.md).
+
 ## Documentation Maintenance
 
 All project documentation is indexed in [DOCS.md](DOCS.md). When adding, removing, or renaming any file, update DOCS.md in the same action. When changing code, update any affected documentation files to keep them accurate.

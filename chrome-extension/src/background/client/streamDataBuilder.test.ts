@@ -20,6 +20,32 @@ import * as nativeLayoutEvaluator from './nativeLayoutEvaluator'
 import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 const { definitionSystemLayout } = require('../../../../win-client-app/src/definitionLayout')
 
+test('exposes connected client scanners to chooser navigation only for the announced platform', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    await builder.updateState(undefined)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    builder.setClientLayoutPlatform('Windows')
+    const windows = await builder.getVariablesAndData()
+    builder.setClientLayoutPlatform('Darwin')
+    const mac = await builder.getVariablesAndData()
+    builder.setClientLayoutPlatform('')
+    const disconnected = await builder.getVariablesAndData()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    const ids = (result: any) => result.renderData.commonData.layoutNavigation.layouts.map((layout: any) => layout.id)
+    expect(ids(windows)).toContain('entropiaflow.client.ocr')
+    expect(ids(windows)).toContain('entropiaflow.client.skill-scanner')
+    expect(ids(mac)).toContain('entropiaflow.client.ocr')
+    expect(ids(mac)).not.toContain('entropiaflow.client.skill-scanner')
+    expect(ids(disconnected)).not.toContain('entropiaflow.client.ocr')
+})
+
 test('does not recalculate when the set of open layout definitions is unchanged', () => {
     // ============================================================================
     // ARRANGE
@@ -518,32 +544,6 @@ describe('stream data builder temporal refresh', () => {
         expect(JSON.parse(row.copyValue)[0].copyValue.length).toBe(5000)
         expect(row.copyValueTruncated).toBeUndefined()
     })
-    test('does not cache direct module results when an active custom layout can mutate inputs', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const api = new MockApiStorage()
-        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
-        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
-        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
-        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
-        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "inventoryHistory[0].itemlist.push({ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }); return {};" } }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
-        const history = [{ itemlist: [] as any[] }]
-        const builder = new StreamDataBuilder(api)
-        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
-        builder.trustedPlainContext = true
-        builder.directEvaluation = true
-        builder.trackInventorySources(() => 'same-revision')
-        await builder.updateState('stream')
-
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
-        const second = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
-
-        // ============================================================================
-        // ASSERT
     test('reuses tracked trader results with the built-in chooser and history active', async () => {
         // ============================================================================
         // ARRANGE
@@ -580,6 +580,32 @@ describe('stream data builder temporal refresh', () => {
             expect((second.renderData.commonData.traderInventory as any).owned).toHaveLength(1)
         } finally { if (!originalClone) delete (globalThis as any).structuredClone }
     })
+    test('does not cache direct module results when an active custom layout can mutate inputs', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "inventoryHistory[0].itemlist.push({ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }); return {};" } }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = [{ itemlist: [] as any[] }]
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true
+        builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision')
+        await builder.updateState('stream')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+        const second = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+
+        // ============================================================================
+        // ASSERT
         // ============================================================================
         expect((second.renderData.commonData.traderInventory as any).owned).toHaveLength(1)
         if (!originalClone) delete (globalThis as any).structuredClone
@@ -1175,32 +1201,6 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         expect(result.renderData.commonData.traderAuction).toMatchObject({ auction: [{ n: 'Ore', c: 'AUCTION' }], owned: expect.arrayContaining([expect.objectContaining({ n: 'Oil' })]), favorites: ['Ore'] })
     })
-    test('exposes state promptly while a durable acknowledgement waits for its save', async () => {
-        // ============================================================================
-        // ARRANGE
-        // ============================================================================
-        const api = new MockApiStorage()
-        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0 } }, modules: [] } as any)
-        let release!: () => void, entered!: () => void
-        const gate = new Promise<void>(resolve => { release = resolve })
-        const saving = new Promise<void>(resolve => { entered = resolve })
-        ;(api as any).saveOverlay = async (_id: string, overlay: any) => { if (overlay.state.count === 1) { entered(); await gate } }
-        const builder = new StreamDataBuilder(api)
-        await builder.updateState('stream'); await builder.registerOverlay('first', 'demo')
-        // ============================================================================
-        // ACT
-        // ============================================================================
-        let acknowledged = false
-        const change = builder.changeOverlayState('first', 'count', 1, undefined, true, false, true).then(() => { acknowledged = true })
-        await saving
-        const visible = builder.overviewOverlayState('first', 'demo')
-        const beforeSave = acknowledged
-        release(); await change
-        // ============================================================================
-        // ASSERT
-        // ============================================================================
-        expect(visible).toEqual({ count: 1 })
-        expect(beforeSave).toBe(false)
     test('does not rewrite a restored overlay when its role is already persisted', async () => {
         // ============================================================================
         // ARRANGE
@@ -1249,6 +1249,32 @@ describe('stream data builder temporal refresh', () => {
             expect(save).toHaveBeenLastCalledWith('first', expect.objectContaining({ state: { activeOverlayRole: 'hunter' } }))
         } finally { oldError.mockRestore() }
     })
+    test('exposes state promptly while a durable acknowledgement waits for its save', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 0 } }, modules: [] } as any)
+        let release!: () => void, entered!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const saving = new Promise<void>(resolve => { entered = resolve })
+        ;(api as any).saveOverlay = async (_id: string, overlay: any) => { if (overlay.state.count === 1) { entered(); await gate } }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream'); await builder.registerOverlay('first', 'demo')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        let acknowledged = false
+        const change = builder.changeOverlayState('first', 'count', 1, undefined, true, false, true).then(() => { acknowledged = true })
+        await saving
+        const visible = builder.overviewOverlayState('first', 'demo')
+        const beforeSave = acknowledged
+        release(); await change
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(visible).toEqual({ count: 1 })
+        expect(beforeSave).toBe(false)
         expect(acknowledged).toBe(true)
     })
     test('calculates new overlay state before a delayed save and preserves write order', async () => {

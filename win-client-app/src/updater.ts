@@ -219,7 +219,6 @@ async function installResourcesUpdate(manifest: UpdateManifest): Promise<void> {
 
 let _dialogOpen = false;
 let _updateInProgress = false;
-
 async function checkAndNotify(): Promise<void> {
     if (_dialogOpen || _updateInProgress) return;
     const status = await checkForUpdates();

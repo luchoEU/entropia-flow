@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -14,6 +15,78 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 )
+
+type twoStageTestMouse struct {
+	*fakeSkillMouse
+	button     skillRect
+	opened     bool
+	closePoint skillPoint
+}
+
+func TestGenericOCRDoesNotInferPageAndRestoresCoordinates(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 100, 50))
+	calls := 0
+	rapid := func(_ context.Context, scaled image.Image) ([]skillOCRLine, error) {
+		calls++
+		if scaled.Bounds().Dx() != 200 || scaled.Bounds().Dy() != 100 {
+			t.Fatal("OCR image was not doubled")
+		}
+		return []skillOCRLine{{text: "Skill Name", bounds: skillRect{4, 6, 32, 18}}, {text: "Points", bounds: skillRect{120, 6, 150, 18}}}, nil
+	}
+	fallback := func(context.Context, image.Image) ([]skillOCRLine, error) {
+		t.Fatal("unexpected fallback")
+		return nil, nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lines, err := genericSkillOCRWithEngines(context.Background(), img, skillPoint{100, 200}, rapid, fallback)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || calls != 1 || len(lines) != 2 || lines[0].bounds != (skillRect{102, 203, 116, 209}) {
+		t.Fatalf("unexpected OCR result: %+v, calls %d, error %v", lines, calls, err)
+	}
+}
+
+func TestGenericOCRUsesFallbackOnlyWhenRapidFails(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	rapid := func(context.Context, image.Image) ([]skillOCRLine, error) {
+		return nil, fmt.Errorf("rapid unavailable")
+	}
+	fallback := func(context.Context, image.Image) ([]skillOCRLine, error) {
+		return []skillOCRLine{{text: "Aim", bounds: skillRect{2, 2, 8, 8}}}, nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lines, err := genericSkillOCRWithEngines(context.Background(), img, skillPoint{}, rapid, fallback)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(lines) != 1 || lines[0].text != "Aim" || lines[0].bounds != (skillRect{1, 1, 4, 4}) {
+		t.Fatalf("unexpected fallback: %+v, %v", lines, err)
+	}
+}
+
+func (m *twoStageTestMouse) click() error {
+	m.clicks++
+	if !m.opened && m.button.contains(m.pos) {
+		m.opened = true
+		return nil
+	}
+	if m.opened && absPanel(m.pos.X-m.closePoint.X) <= 5 && absPanel(m.pos.Y-m.closePoint.Y) <= 5 {
+		m.opened = false
+		return nil
+	}
+	return fmt.Errorf("unexpected click at %+v", m.pos)
+}
 
 func TestSkillCalibrationOverlappingReadingsCapture(t *testing.T) {
 	// ============================================================================
@@ -86,11 +159,15 @@ func TestSkillOCRRegionsCapture(t *testing.T) {
 	// ACT
 	// ============================================================================
 	grid, panel, err := findSkillOCRRegions(img, skillPoint{})
+	closedGrid, extract, gridErr := findSkillClosedGridRegion(img, skillPoint{})
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
 	if err != nil {
 		t.Fatal(err)
+	}
+	if gridErr != nil || closedGrid != grid || !grid.containsRect(extract) {
+		t.Fatalf("closed grid=%+v extract=%+v error=%v", closedGrid, extract, gridErr)
 	}
 	for _, p := range []skillPoint{{20, 220}, {1045, 177}, {1073, 698}, {80, 685}} {
 		if !grid.contains(p) {
@@ -122,6 +199,298 @@ func TestSkillOCRRegionsCapture(t *testing.T) {
 	}
 }
 
+func TestSkillPanelRegionFromSavedCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_OVERLAP_IMAGE")
+	if path == "" {
+		t.Skip("saved diagnostic not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, button, err := findSkillClosedGridRegion(img, skillPoint{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	panel, err := findSkillOpenPanelRegion(img, skillPoint{}, grid, button)
+	covered := image.NewRGBA(img.Bounds())
+	draw.Draw(covered, covered.Bounds(), img, img.Bounds().Min, draw.Src)
+	draw.Draw(covered, image.Rect(1120, 477, 1512, 787), image.Black, image.Point{}, draw.Src)
+	draw.Draw(covered, image.Rect(900, 477, 1292, 787), img, image.Pt(1120, 477), draw.Src)
+	draw.Draw(covered, image.Rect(1290, 477, 1292, 787), &image.Uniform{C: color.RGBA{90, 90, 90, 255}}, image.Point{}, draw.Src)
+	overlap, overlapErr := findSkillOpenPanelRegion(covered, skillPoint{}, grid, button)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !panel.contains(skillPoint{1130, 550}) || !panel.contains(skillPoint{1440, 755}) || panel.contains(skillPoint{100, 200}) {
+		t.Fatalf("panel=%+v err=%v", panel, err)
+	}
+	if overlapErr != nil || !overlap.contains(skillPoint{910, 550}) || !overlap.contains(skillPoint{1250, 755}) {
+		t.Fatalf("overlapping panel=%+v err=%v", overlap, overlapErr)
+	}
+}
+
+func TestSkillPanelOCRFromSavedCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_OVERLAP_IMAGE")
+	if path == "" {
+		t.Skip("saved diagnostic not supplied")
+	}
+	requireRapidOCR(t)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, button, err := findSkillClosedGridRegion(img, skillPoint{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel, err := findSkillOpenPanelRegion(img, skillPoint{}, grid, button)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lines, err := autoSkillPanelOCR(context.Background(), img, skillPoint{}, panel)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatalf("panel OCR: %v; lines=%+v", err, lines)
+	}
+	if _, _, err := findSkillPanelLabels(lines); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSeparateCaptureCalibrationWithOverlappingPanel(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_OVERLAP_IMAGE")
+	if path == "" {
+		t.Skip("saved diagnostic not supplied")
+	}
+	requireRapidOCR(t)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	source, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := image.NewRGBA(source.Bounds())
+	draw.Draw(closed, closed.Bounds(), source, source.Bounds().Min, draw.Src)
+	draw.Draw(closed, image.Rect(1120, 477, 1512, 787), image.Black, image.Point{}, draw.Src)
+	opened := image.NewRGBA(source.Bounds())
+	draw.Draw(opened, opened.Bounds(), closed, image.Point{}, draw.Src)
+	draw.Draw(opened, image.Rect(900, 477, 1292, 787), source, image.Pt(1120, 477), draw.Src)
+	draw.Draw(opened, image.Rect(1290, 477, 1292, 787), &image.Uniform{C: color.RGBA{90, 90, 90, 255}}, image.Point{}, draw.Src)
+	grid, button, err := findSkillClosedGridRegion(closed, skillPoint{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gridImage, err := skillVerificationCrop(closed, skillPoint{}, grid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gridLines, err := autoSkillOCR(context.Background(), gridImage, skillPoint{grid.Left, grid.Top})
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel, err := findSkillOpenPanelRegion(opened, skillPoint{}, grid, button)
+	if err != nil {
+		t.Fatal(err)
+	}
+	panelLines, err := autoSkillPanelOCR(context.Background(), opened, skillPoint{}, panel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, source.Bounds().Dx(), source.Bounds().Dy()}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cal, _, err := detectSkillCalibrationFromCaptures(context.Background(), closed, opened, window, &fakeSkillMouse{window: window}, gridLines, panelLines, true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || cal.Input.PanelClose == (skillPoint{}) || !cal.PanelClosed.Region.contains(cal.Input.PanelClose) {
+		t.Fatalf("calibration=%+v err=%v", cal.Input, err)
+	}
+	readPage := func(context.Context, image.Image) (int, error) { return 1, nil }
+	if err := quickVerifySkillCalibration(context.Background(), closed, window, cal, readPage); err != nil {
+		t.Fatalf("closed panel verification: %v", err)
+	}
+	if err := quickVerifySkillCalibration(context.Background(), opened, window, cal, readPage); err == nil {
+		t.Fatal("open panel passed closed-panel verification")
+	}
+	mouse := &twoStageTestMouse{fakeSkillMouse: &fakeSkillMouse{window: window}, button: button, closePoint: cal.Input.PanelClose}
+	env := &fakeCaptureEnv{game: window, current: window}
+	capture := func(skillRect) (image.Image, error) {
+		if mouse.opened {
+			return opened, nil
+		}
+		return closed, nil
+	}
+	staged, _, err := detectAutomaticSkillCalibrationTwoStage(context.Background(), closed, window, mouse, env, capture)
+	if err != nil || mouse.opened || mouse.clicks != 2 || staged.Input.PanelClose != cal.Input.PanelClose {
+		t.Fatalf("staged=%+v open=%v clicks=%d err=%v grid=%+v button=%+v lines=%+v", staged.Input, mouse.opened, mouse.clicks, err, cal.Input.Grid, button, gridLines)
+	}
+}
+
+func TestSeparateCaptureCalibrationAtDifferentScales(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_OVERLAP_IMAGE")
+	if path == "" {
+		t.Skip("saved diagnostic not supplied")
+	}
+	requireRapidOCR(t)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	source, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scale := range []int{75, 150} {
+		t.Run(fmt.Sprint(scale), func(t *testing.T) {
+			opened := image.NewRGBA(image.Rect(0, 0, source.Bounds().Dx()*scale/100, source.Bounds().Dy()*scale/100))
+			xdraw.NearestNeighbor.Scale(opened, opened.Bounds(), source, source.Bounds(), xdraw.Src, nil)
+			closed := image.NewRGBA(opened.Bounds())
+			draw.Draw(closed, closed.Bounds(), opened, image.Point{}, draw.Src)
+			draw.Draw(closed, image.Rect(1120*scale/100, 477*scale/100, 1512*scale/100, 787*scale/100), image.Black, image.Point{}, draw.Src)
+			// ============================================================================
+			// ACT
+			// ============================================================================
+			grid, button, err := findSkillClosedGridRegion(closed, skillPoint{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			gridImage, err := skillVerificationCrop(closed, skillPoint{}, grid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gridLines, err := autoSkillOCR(context.Background(), gridImage, skillPoint{grid.Left, grid.Top})
+			if err != nil {
+				t.Fatal(err)
+			}
+			panel, err := findSkillOpenPanelRegion(opened, skillPoint{}, grid, button)
+			if err != nil {
+				t.Fatal(err)
+			}
+			panelLines, err := autoSkillPanelOCR(context.Background(), opened, skillPoint{}, panel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, opened.Bounds().Dx(), opened.Bounds().Dy()}}
+			cal, _, err := detectSkillCalibrationFromCaptures(context.Background(), closed, opened, window, &fakeSkillMouse{window: window}, gridLines, panelLines, true)
+			if err != nil && err.Error() == "could not uniquely identify the extraction value" {
+				all := append(append([]skillOCRLine{}, gridLines...), panelLines...)
+				anchors, anchorErr := findSkillCalibrationAnchors(all)
+				if anchorErr != nil {
+					t.Fatal(anchorErr)
+				}
+				fallback, fallbackErr := tesseractSkillPanelLines(context.Background(), opened, skillPoint{}, anchors)
+				if fallbackErr != nil {
+					t.Fatal(fallbackErr)
+				}
+				panelLines = append(panelLines, fallback...)
+				cal, _, err = detectSkillCalibrationFromCaptures(context.Background(), closed, opened, window, &fakeSkillMouse{window: window}, gridLines, panelLines, true)
+			}
+			// ============================================================================
+			// ASSERT
+			// ============================================================================
+			if err != nil || cal.Input.Forbidden.contains(cal.Input.Increment) || cal.Input.PanelClose == (skillPoint{}) {
+				t.Fatalf("calibration=%+v err=%v", cal.Input, err)
+			}
+			if err := quickVerifySkillCalibration(context.Background(), closed, window, cal, func(context.Context, image.Image) (int, error) { return 1, nil }); err != nil {
+				t.Fatalf("closed calibration verification: %v", err)
+			}
+			height := cal.Maximum.Bottom - cal.Maximum.Top
+			search := skillRect{max(cal.PanelTitle.Left, cal.Maximum.Left-6*height), max(cal.PanelTitle.Bottom, cal.Input.Increment.Y-2*height), min(window.Bounds.Right, cal.Maximum.Right+6*height), cal.Maximum.Bottom}
+			increment, _, err := findCurrentSkillIncrement(opened, skillPoint{}, search, skillRect{search.Left, cal.Maximum.Top, search.Right, search.Bottom})
+			if err != nil || increment != cal.Input.Increment {
+				t.Fatalf("current increment=%+v calibrated=%+v err=%v", increment, cal.Input.Increment, err)
+			}
+			mouse := &twoStageTestMouse{fakeSkillMouse: &fakeSkillMouse{window: window}, button: button, closePoint: cal.Input.PanelClose}
+			env := &fakeCaptureEnv{game: window, current: window}
+			capture := func(skillRect) (image.Image, error) {
+				if mouse.opened {
+					return opened, nil
+				}
+				return closed, nil
+			}
+			staged, _, err := detectAutomaticSkillCalibrationTwoStage(context.Background(), closed, window, mouse, env, capture)
+			if err != nil || mouse.opened || mouse.clicks != 2 || staged.Input.PanelClose != cal.Input.PanelClose {
+				t.Fatalf("staged=%+v open=%v clicks=%d err=%v", staged.Input, mouse.opened, mouse.clicks, err)
+			}
+		})
+	}
+}
+
+func TestScaledPanelDetectionRejectsObscuredBorder(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_OVERLAP_IMAGE")
+	if path == "" {
+		t.Skip("saved diagnostic not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	source, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scale := range []int{75, 100, 150} {
+		img := image.NewRGBA(image.Rect(0, 0, source.Bounds().Dx()*scale/100, source.Bounds().Dy()*scale/100))
+		xdraw.NearestNeighbor.Scale(img, img.Bounds(), source, source.Bounds(), xdraw.Src, nil)
+		grid, button, err := findSkillClosedGridRegion(img, skillPoint{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		draw.Draw(img, image.Rect(1485*scale/100, 475*scale/100, 1512*scale/100, 800*scale/100), image.Black, image.Point{}, draw.Src)
+		// ============================================================================
+		// ACT
+		// ============================================================================
+		_, err = findSkillOpenPanelRegion(img, skillPoint{}, grid, button)
+		// ============================================================================
+		// ASSERT
+		// ============================================================================
+		if err == nil {
+			t.Fatalf("scale %d accepted an obscured panel", scale)
+		}
+	}
+}
+
 func TestSkillClippedPanelCapture(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -149,7 +518,7 @@ func TestSkillClippedPanelCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !grid.contains(skillPoint{1085, 786}) || !panel.contains(skillPoint{1450, 755}) || panel.Right != img.Bounds().Dx() || panel.contains(skillPoint{1085, 786}) {
+	if !grid.contains(skillPoint{1085, 786}) || !panel.contains(skillPoint{1450, 755}) || panel.Right < 1480 || panel.contains(skillPoint{1085, 786}) {
 		t.Fatalf("incorrect regions: grid=%+v panel=%+v", grid, panel)
 	}
 }
@@ -340,6 +709,26 @@ func TestDetectSelectedSkillNameRejectsAmbiguousDetail(t *testing.T) {
 	// ============================================================================
 	if err != nil || !area.contains(skillPoint{60, 525}) || ambiguous == nil {
 		t.Fatalf("area=%+v err=%v ambiguous=%v", area, err, ambiguous)
+	}
+}
+
+func TestFindSelectedSkillDetailFromClosedGrid(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	grid := skillGridDetection{Grid: skillRect{10, 100, 900, 600}, Name: skillRect{20, 120, 200, 140}}
+	button := skillRect{850, 700, 870, 720}
+	lines := []skillOCRLine{{"Aim", skillRect{40, 620, 80, 640}}, {"Agility", skillRect{40, 130, 100, 145}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	name, region, err := findSelectedSkillDetail(lines, grid, button)
+	_, _, ambiguous := findSelectedSkillDetail(append(lines, skillOCRLine{"Agility", skillRect{40, 650, 100, 670}}), grid, button)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || name != "Aim" || !region.contains(skillPoint{50, 630}) || ambiguous == nil {
+		t.Fatalf("name=%q region=%+v err=%v ambiguous=%v", name, region, err, ambiguous)
 	}
 }
 
@@ -1070,5 +1459,344 @@ func TestPageIndicatorSavedCrop(t *testing.T) {
 	// ASSERT
 	if err != nil || page != 1 {
 		t.Fatalf("page=%d error=%v", page, err)
+	}
+}
+
+func TestClosedGridFaintBorderCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_FAINT_BORDER_IMAGE")
+	if path == "" {
+		t.Skip("diagnostic capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, button, err := findSkillClosedGridRegion(img, skillPoint{})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !grid.containsRect(button) || !grid.contains(skillPoint{20, 30}) || !grid.contains(skillPoint{900, 550}) || grid.Right > 960 || grid.Bottom > 590 {
+		t.Fatalf("unexpected grid %+v or button %+v", grid, button)
+	}
+	obscured := image.NewRGBA(img.Bounds())
+	draw.Draw(obscured, img.Bounds(), img, img.Bounds().Min, draw.Src)
+	draw.Draw(obscured, image.Rect(0, 550, 960, 590), image.NewUniform(color.Black), image.Point{}, draw.Src)
+	if _, _, err := findSkillClosedGridRegion(obscured, skillPoint{}); err == nil {
+		t.Fatal("accepted an obscured bottom boundary")
+	}
+}
+
+func TestClosedGridIncludesNamesInLatestCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_LATEST_GRID_IMAGE")
+	if path == "" {
+		t.Skip("diagnostic capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, _, err := findSkillClosedGridRegion(img, skillPoint{})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !grid.contains(skillPoint{30, 165}) || !grid.contains(skillPoint{1000, 210}) {
+		t.Fatalf("grid excludes visible names or points: %+v, %v", grid, err)
+	}
+}
+
+func TestOpenPanelInLatestCapture(t *testing.T) {
+	// ARRANGE
+	gridPath, panelPath := os.Getenv("ENTROPIA_SKILL_OPEN_GRID"), os.Getenv("ENTROPIA_SKILL_OPEN_PANEL")
+	if gridPath == "" || panelPath == "" {
+		t.Skip("diagnostic captures not supplied")
+	}
+	read := func(path string) image.Image {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		img, err := png.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	closed, opened := read(gridPath), read(panelPath)
+	grid, button, err := findSkillClosedGridRegion(closed, skillPoint{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ACT
+	panel, err := findSkillOpenPanelRegion(opened, skillPoint{}, grid, button)
+	// ASSERT
+	if err != nil || !panel.contains(skillPoint{1103, 382}) || !panel.contains(skillPoint{1060, 631}) {
+		t.Fatalf("panel=%+v err=%v", panel, err)
+	}
+}
+
+func TestRecoverySkillPanelCloseRequiresMatchingEvidence(t *testing.T) {
+	// ARRANGE
+	window := skillWindow{ID: 1, Bounds: skillRect{0, 0, 1512, 846}, Title: "Entropia"}
+	cal := skillVisionCalibration{Input: skillInputCalibration{Window: window, Forbidden: skillRect{739, 597, 1124, 661}, PanelClose: skillPoint{1103, 383}}, PanelTitle: skillRect{747, 415, 1112, 436}, PanelClosed: skillVerificationPatch{Region: skillRect{1059, 413, 1070, 424}}}
+	lines := []skillOCRLine{{text: "EXTRACT SKILL", bounds: skillRect{800, 376, 920, 390}}, {text: "X", bounds: skillRect{1097, 376, 1110, 390}}, {text: "Select the amount of Marksmanship skill", bounds: skillRect{750, 418, 1108, 433}}, {text: "CONFIRM", bounds: skillRect{1035, 625, 1100, 639}}}
+	// ACT
+	point, err := recoverySkillPanelClose(cal, window, lines)
+	cal.Input.PanelClose.X -= 30
+	_, unsafeErr := recoverySkillPanelClose(cal, window, lines)
+	// ASSERT
+	if err != nil || point != (skillPoint{1103, 383}) || unsafeErr == nil {
+		t.Fatalf("point=%+v error=%v unsafe=%v", point, err, unsafeErr)
+	}
+}
+
+func TestClosedGridRetryCaptureGeometry(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	before, after := os.Getenv("ENTROPIA_SKILL_RETRY_BEFORE"), os.Getenv("ENTROPIA_SKILL_RETRY_AFTER")
+	if before == "" || after == "" {
+		t.Skip("retry captures not supplied")
+	}
+	read := func(path string) image.Image {
+		f, e := os.Open(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer f.Close()
+		img, e := png.Decode(f)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return img
+	}
+	a, b := read(before), read(after)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	first, firstButton, firstErr := findSkillClosedGridRegion(a, skillPoint{})
+	second, secondButton, secondErr := findSkillClosedGridRegion(b, skillPoint{})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if firstErr != nil || secondErr != nil || !skillRectsNear(first, second, 4) || firstButton != secondButton || skillRectsNear(first, skillRect{first.Left + 5, first.Top, first.Right, first.Bottom}, 4) {
+		t.Fatalf("before=%+v %+v %v after=%+v %+v %v", first, firstButton, firstErr, second, secondButton, secondErr)
+	}
+}
+
+func TestPanelReadsSeparatedDigitsInLatestCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	panelPath, gridPath, jsonPath := os.Getenv("ENTROPIA_SKILL_PANEL_IMAGE"), os.Getenv("ENTROPIA_SKILL_GRID_IMAGE"), os.Getenv("ENTROPIA_SKILL_PANEL_DIAGNOSTIC")
+	if panelPath == "" || gridPath == "" || jsonPath == "" {
+		t.Skip("diagnostic captures not supplied")
+	}
+	read := func(path string) image.Image {
+		f, e := os.Open(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer f.Close()
+		img, e := png.Decode(f)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return img
+	}
+	panel, grid := read(panelPath), read(gridPath)
+	data, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Lines []struct {
+			Text   string    `json:"text"`
+			Bounds skillRect `json:"bounds"`
+		} `json:"ocrLines"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	var lines []skillOCRLine
+	for _, line := range report.Lines {
+		lines = append(lines, skillOCRLine{text: line.Text, bounds: line.Bounds})
+	}
+	anchors, err := findSkillCalibrationAnchors(lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := detectSkillPanelCaptures(panel, grid, skillPoint{}, lines, anchors, true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || got.Increment.X < 910 || got.Increment.X > 925 {
+		t.Fatalf("panel=%+v err=%v", got, err)
+	}
+	visual, err := skillPanelVisualValues(panel, skillPoint{}, anchors, skillRect{0, 0, panel.Bounds().Dx(), panel.Bounds().Dy()})
+	if err != nil || len(visual) != 1 {
+		t.Fatalf("visual control: %+v %v", visual, err)
+	}
+	duplicate := image.NewRGBA(panel.Bounds())
+	draw.Draw(duplicate, duplicate.Bounds(), panel, panel.Bounds().Min, draw.Src)
+	draw.Draw(duplicate, image.Rect(1010, 530, 1066, 593), panel, image.Pt(900, 530), draw.Src)
+	if _, err := skillPanelVisualValues(duplicate, skillPoint{}, anchors, skillRect{0, 0, panel.Bounds().Dx(), panel.Bounds().Dy()}); err == nil {
+		t.Fatal("accepted multiple possible value controls")
+	}
+	window := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, grid.Bounds().Dx(), grid.Bounds().Dy()}}
+	split := -1
+	for i, line := range lines {
+		if line.text == "X" && line.bounds.Left > 1050 && line.bounds.Top > 300 {
+			split = i
+			break
+		}
+	}
+	if split < 0 {
+		t.Fatal("panel OCR is missing")
+	}
+	cal, _, err := detectSkillCalibrationFromCaptures(context.Background(), grid, panel, window, &fakeSkillMouse{window: window}, lines[:split], lines[split:], true)
+	if err != nil {
+		t.Fatalf("full calibration: %v", err)
+	}
+	changed := image.NewRGBA(grid.Bounds())
+	draw.Draw(changed, changed.Bounds(), grid, grid.Bounds().Min, draw.Src)
+	draw.Draw(changed, image.Rect(1070, 350, 1200, 420), image.White, image.Point{}, draw.Src)
+	closed, closedErr := skillVerificationPatchMatches(changed, skillPoint{}, cal.PanelClosed)
+	opened, openErr := skillVerificationPatchMatches(panel, skillPoint{}, cal.PanelClosed)
+	if closedErr != nil || openErr != nil || !closed || opened {
+		t.Fatalf("panel state validation: closed=%v open=%v, %v %v, patch=%+v", closed, opened, closedErr, openErr, cal.PanelClosed.Region)
+	}
+}
+
+func TestClosedGridDisabledExtractionCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_DISABLED_IMAGE")
+	if path == "" {
+		t.Skip("disabled extraction capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, button, err := findSkillClosedGridRegion(img, skillPoint{})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !grid.containsRect(button) || !button.contains(skillPoint{938, 537}) {
+		t.Fatalf("grid=%+v button=%+v", grid, button)
+	}
+}
+
+func TestDetectionSelectsOnlyRecognizedRowsWithPoints(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	grid := skillGridDetection{Grid: skillRect{10, 100, 600, 400}, Name: skillRect{30, 110, 200, 135}, Points: skillRect{500, 110, 590, 135}, RowHeight: 50, RowCount: 5}
+	lines := []skillOCRLine{{"Agility", skillRect{35, 160, 90, 175}}, {"95.19", skillRect{525, 160, 570, 175}}, {"Aim", skillRect{35, 210, 65, 225}}, {"5,957.51", skillRect{510, 210, 580, 225}}, {"fake", skillRect{35, 260, 70, 275}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	rows := detectionCandidateRows(grid, lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if len(rows) != 2 || rows[0].name != "Agility" || rows[1].name != "Aim" || !grid.Grid.contains(rows[1].point) {
+		t.Fatalf("unexpected rows: %+v", rows)
+	}
+}
+
+func TestDisabledCaptureFindsCandidateRows(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_DISABLED_IMAGE")
+	if path == "" || os.Getenv("ENTROPIA_RAPIDOCR_EXECUTABLE") == "" {
+		t.Skip("diagnostic capture or OCR unavailable")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	region, _, err := findSkillClosedGridRegion(img, skillPoint{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	crop, err := skillVerificationCrop(img, skillPoint{}, region)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lines, err := autoSkillOCR(context.Background(), crop, skillPoint{region.Left, region.Top})
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchors, err := findSkillGridAnchors(lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, err := detectSkillGrid(img, skillPoint{}, lines, anchors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := detectionCandidateRows(grid, lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	found := false
+	for _, row := range rows {
+		if row.name == "Aim" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Aim missing from candidates: %+v", rows)
 	}
 }

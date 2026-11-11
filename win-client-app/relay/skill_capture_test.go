@@ -20,6 +20,49 @@ type progressCaptureEnv struct {
 	ctx context.Context
 }
 
+func TestDetectionClickRejectsObstructedOrChangedGame(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &fakeCaptureEnv{game: game, current: game}
+	mouse := &fakeSkillMouse{window: game, covered: true}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	covered := guardedSkillDetectionClick(context.Background(), env, game, mouse, skillPoint{50, 50})
+	mouse.covered = false
+	env.current.ID = 2
+	changed := guardedSkillDetectionClick(context.Background(), env, game, mouse, skillPoint{50, 50})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if covered == nil || changed == nil || mouse.clicks != 0 {
+		t.Fatalf("covered=%v changed=%v clicks=%d", covered, changed, mouse.clicks)
+	}
+}
+
+func TestDetectionClickStopsWhenCancelledAfterPointerMoves(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mouse := &fakeSkillMouse{window: game, afterMove: cancel}
+	env := &fakeCaptureEnv{game: game, current: game}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := guardedSkillDetectionClick(ctx, env, game, mouse, skillPoint{50, 50})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !errors.Is(err, context.Canceled) || mouse.clicks != 0 {
+		t.Fatalf("cancelled input: err=%v clicks=%d", err, mouse.clicks)
+	}
+}
+
 func (e *progressCaptureEnv) prepare() (skillWindow, func() error, error) {
 	skillProgress(e.ctx, "Hiding overlays")
 	window, restore, err := e.fakeCaptureEnv.prepare()

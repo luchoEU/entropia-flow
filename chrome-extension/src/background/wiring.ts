@@ -173,6 +173,9 @@ async function wiring(
             case "desktop-paths":
                 backgroundBuilder.setDesktopPaths(msg.data)
                 break;
+            case "client-layout-platform":
+                streamDataBuilder.setClientLayoutPlatform(msg.data)
+                break;
             case "version":
                 viewStateManager.setClientVersion(msg.data)
                 await advertiseOverlayStateCapability()
@@ -321,7 +324,10 @@ async function wiring(
     webSocketClient.onMessage = msg => overlayCommandQueue.run(msg.type, () => handleClientMessage(msg))
     webSocketClient.onStateChanged = async (state) => {
         relayGeneration++
-        if (state.code !== WebSocketStateCode.connected) backgroundBuilder.setDesktopPaths(null)
+        if (state.code !== WebSocketStateCode.connected) {
+            backgroundBuilder.setDesktopPaths(null)
+            streamDataBuilder.setClientLayoutPlatform(undefined)
+        }
         await viewStateManager.setClientState(state)
         await refreshManager.onWebSocketStateChanged(state.code === WebSocketStateCode.connected)
         await streamDataBuilder.clearClientData(state.code)

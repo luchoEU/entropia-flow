@@ -56,6 +56,7 @@ function yieldToEvents(): Promise<void> {
 
 interface IApiStorage {
     readonly traderSourceMode?: 'standalone' | 'extension'
+    readonly clientLayoutNavigation?: Array<{ id: string; name: string; author: string; description: string; roles: string[]; readonly: boolean }>
     loadLast(): Promise<LastRequiredState>
     saveHunterSessionLast?(last: LastRequiredState): Promise<void>
     loadItems(): Promise<ItemsState>
@@ -77,6 +78,13 @@ interface IApiStorage {
 }
 
 class StreamDataBuilder {
+    private _connectedClientLayouts: NonNullable<IApiStorage['clientLayoutNavigation']> = []
+    public setClientLayoutPlatform(platform: unknown): void {
+        const scanner = { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
+        const skillScanner = { id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
+        this._connectedClientLayouts = platform === 'Windows' ? [scanner, skillScanner] : platform === 'Darwin' ? [scanner] : []
+        this._isDirty = true
+    }
     public invalidateConversationData(): void { this._isDirty = true }
     private _designSystemData: Record<string, unknown> = { systems: [], trash: [], selectedId: '' }
     public setDesignSystemData(data: Record<string, unknown>): void { this._designSystemData = data; this._isDirty = true }
@@ -583,7 +591,10 @@ class StreamDataBuilder {
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
         commonData.designSystemData = this._designSystemData as any;
         commonData.layoutNavigation = {
-            layouts: Object.entries(layouts).map(([id, layout]) => ({ id, name: layout.name, author: layout.author ?? '', description: layout.description ?? '', roles: layout.roles ?? [], readonly: !!layout.readonly })),
+            layouts: [
+                ...Object.entries(layouts).map(([id, layout]) => ({ id, name: layout.name, author: layout.author ?? '', description: layout.description ?? '', roles: layout.roles ?? [], readonly: !!layout.readonly })),
+                ...(this.apiStorage.clientLayoutNavigation ?? this._connectedClientLayouts).filter(layout => !Object.prototype.hasOwnProperty.call(layouts, layout.id)),
+            ],
             trash: Object.entries(this._builderState.trashLayouts ?? {}).map(([id, layout]) => ({ id, name: layout.name, author: layout.author ?? '' })),
             roles: [...new Set([...this._roles, 'pilot', 'design', 'tools'])],
             favorites: Object.fromEntries(Object.entries(this._favorites).map(([role, favorites]) => [role, [...favorites]])),

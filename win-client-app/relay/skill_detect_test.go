@@ -88,6 +88,28 @@ func TestSkillCalibrationAnchorsRejectAmbiguity(t *testing.T) {
 	}
 }
 
+func TestSkillGridAnchorsDoNotRequireAnOpenPanel(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{
+		{"Skill Name", skillRect{20, 100, 90, 110}},
+		{"Points", skillRect{400, 100, 450, 110}},
+		{"1 / 14", skillRect{400, 60, 450, 70}},
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	anchors, err := findSkillGridAnchors(lines)
+	_, duplicate := findSkillGridAnchors(append(lines, lines[0]))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || anchors.NameHeader != lines[0].bounds || anchors.PointsHeader != lines[1].bounds || duplicate == nil {
+		t.Fatalf("anchors=%+v err=%v duplicate=%v", anchors, err, duplicate)
+	}
+}
+
 func TestSkillCalibrationRecognizesObservedHeaderMisread(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -255,5 +277,23 @@ func TestSkillHeaderWithObservedSortArrowT(t *testing.T) {
 	// ============================================================================
 	if err != nil || anchors.NameHeader != lines[0].bounds || ambiguous == nil {
 		t.Fatalf("unexpected header result: %+v %v %v", anchors, err, ambiguous)
+	}
+}
+
+func TestSkillGridAnchorsSupportLaterScanPages(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{"Skill Name", skillRect{20, 100, 90, 110}}, {"Points", skillRect{400, 100, 450, 110}}, {"2 / 14", skillRect{400, 60, 450, 70}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	anchors, err := findSkillGridAnchorsMatchingPage(lines, skillPagePattern.MatchString)
+	_, detectionErr := findSkillGridAnchors(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || anchors.PageIndicator != lines[2].bounds || detectionErr == nil {
+		t.Fatalf("anchors=%+v error=%v detection=%v", anchors, err, detectionErr)
 	}
 }

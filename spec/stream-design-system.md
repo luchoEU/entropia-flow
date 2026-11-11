@@ -1,5 +1,5 @@
 # Overlay Design System Specification
-**Status:** Contract for generated design-system overviews and their use by layouts. | **Version:** 3.1.0 | **Last modified:** 2026-11-05
+**Status:** Contract for generated design-system overviews and their use by layouts. | **Version:** 4.0.0 | **Last modified:** 2026-11-10
 
 ## Purpose and scope
 
@@ -7,7 +7,7 @@ Overlay design systems are independent, shareable entities, separate from layout
 
 Each overlay owns its background. The selected design system automatically selects the appropriate palette for each overlay from its background information; users do not select palettes manually. Definition windows associated with an overlay use its automatically selected palette; other editor and management surfaces use the system default. Changing a system or background refreshes the applicable visible surfaces without altering their content, histories, state, or other overlays’ backgrounds. A palette contains colors only, defines a common set of required CSS color variables, and may add custom color variables. The design system's CSS consumes these variables.
 
-The **Design systems** manager is a standard, editable layout. It appears and opens through ordinary layout selection, search, role, favorite, navigation, and restoration behavior. Its definition owns presentation and interaction, consumes ordinary stream variables, and invokes generic actions for design-system management. It can be edited, cloned, exported, moved to trash, restored, and permanently deleted like other editable layouts. The client does not identify it by special HTML or inject manager-specific rendering or handlers. Opening or switching this layout preserves other overlays and existing design-system data. Verify selection, search, favorites, editing, cloning, deletion, switching, restoration, independent overlays, and all manager actions.
+The bundled **Design systems** manager is a standard read-only layout. Users can clone and edit a copy. Its normal controls manage design systems independently of the layout's editability. Use ordinary layout selection, navigation, stream variables, and generic actions. Opening or switching it preserves other overlays and design-system data. Verify selection, cloning, copies, and manager actions.
 
 ## Background selection
 

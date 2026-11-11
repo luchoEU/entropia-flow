@@ -10,6 +10,32 @@ describe('resource update installation', () => {
         (globalThis as any).NL_PATH = originalPath;
     });
 
+    it('checks for updates every 30 seconds in the packaged client', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { Updater } = await import('./updater');
+        const originalSetInterval = globalThis.setInterval;
+        const originalClearInterval = globalThis.clearInterval;
+        let interval = 0;
+        (globalThis as any).setInterval = (_callback: unknown, ms: number) => { interval = ms; return 123; };
+        (globalThis as any).clearInterval = () => {};
+        try {
+            // ========================================================================
+            // ACT
+            // ========================================================================
+            Updater.startPeriodicChecks();
+            // ========================================================================
+            // ASSERT
+            // ========================================================================
+            expect(interval).toBe(30_000);
+        } finally {
+            Updater.stopPeriodicChecks();
+            globalThis.setInterval = originalSetInterval;
+            globalThis.clearInterval = originalClearInterval;
+        }
+    });
+
     it('requires a full update when the login host binary version differs', async () => {
         // ============================================================================
         // ARRANGE

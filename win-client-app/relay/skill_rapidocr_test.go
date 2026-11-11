@@ -111,6 +111,54 @@ func TestNumericOCRUsesRapidWithoutTesseractFallback(t *testing.T) {
 	}
 }
 
+func TestOverlappingNumericOCRFallsBack(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture requires Unix")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"ch_PP-OCRv4_det_infer.onnx", "ch_ppocr_mobile_v2.0_cls_infer.onnx", "ch_PP-OCRv4_rec_infer.onnx", "ppocr_keys_v1.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rapid := filepath.Join(dir, "rapid")
+	script := "#!/bin/sh\nprintf 'TextBox[0] [x: 94, y: 19], [x: 163, y: 19], [x: 163, y: 75], [x: 94, y: 75]\\ntextLine[0](95)\\nTextBox[1] [x: 145, y: 19], [x: 236, y: 19], [x: 236, y: 75], [x: 145, y: 75]\\ntextLine[1](5.19)\\n=====End detect=====\\n'\n"
+	if err := os.WriteFile(rapid, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tesseract"), []byte("#!/bin/sh\nprintf '95.19\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ENTROPIA_RAPIDOCR_EXECUTABLE", rapid)
+	t.Setenv("ENTROPIA_RAPIDOCR_MODELS", dir)
+	t.Setenv("PATH", dir)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, err := recognizeSkillImage(context.Background(), image.NewRGBA(image.Rect(0, 0, 60, 20)), true)
+	img := image.NewRGBA(image.Rect(0, 0, 60, 20))
+	report := &skillScanDiagnostic{}
+	readings, _ := readSkillPointsAttempts(context.Background(), report, func() (string, error) {
+		return recognizeSkillImageRapid(context.Background(), img, true)
+	})
+	scanValue, scanErr := resolveSkillPoints(readings, func() (string, error) {
+		return tesseractSkillText(context.Background(), img, true)
+	})
+	if writeErr := os.WriteFile(filepath.Join(dir, "tesseract"), []byte("#!/bin/sh\nexit 1\n"), 0700); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	_, fallbackErr := recognizeSkillImage(context.Background(), image.NewRGBA(image.Rect(0, 0, 60, 20)), true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || value != "95.19" || scanErr != nil || scanValue != "95.19" || fallbackErr == nil || !strings.Contains(report.OCR, "overlapping") {
+		t.Fatalf("value=%q err=%v scan=%q scan error=%v fallback error=%v diagnostics=%q", value, err, scanValue, scanErr, fallbackErr, report.OCR)
+	}
+}
+
 func TestRapidNumericConfidence(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

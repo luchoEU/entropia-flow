@@ -42,7 +42,9 @@ describe('layout scrolling', () => {
             const box = await handle.boundingBox();
             await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
             await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2); await page.mouse.up();
-            await page.click('[aria-label="Expand value of sample"]');
+            const expand = await page.$('[aria-label="Expand value of sample"]');
+            const expandBox = await expand.boundingBox();
+            await page.mouse.click(expandBox.x + expandBox.width / 2, expandBox.y + expandBox.height / 2);
             const actions = await page.evaluate(() => (window as any).actions);
             const resize = actions.map((action: string) => action.startsWith('set-input:') ? JSON.parse(action.slice(10)) : undefined).find((action: any) => action?.key === 'variablesWidthValue');
             await page.evaluate(async ({ layout, data }: any) => {

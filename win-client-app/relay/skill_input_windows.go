@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/lxn/win"
@@ -84,11 +85,11 @@ func sendSkillMouse(flags uint32, data uint32) error {
 }
 
 func (windowsSkillMouse) click() error {
-	if err := sendSkillMouse(win.MOUSEEVENTF_LEFTDOWN, 0); err != nil {
-		return err
-	}
-	// Always release after a successful down event, even if focus changes.
-	return sendSkillMouse(win.MOUSEEVENTF_LEFTUP, 0)
+	return skillPressRelease(
+		func() error { return sendSkillMouse(win.MOUSEEVENTF_LEFTDOWN, 0) },
+		func() { time.Sleep(100 * time.Millisecond) },
+		func() error { return sendSkillMouse(win.MOUSEEVENTF_LEFTUP, 0) },
+	)
 }
 
 func (windowsSkillMouse) scroll(delta int) error {

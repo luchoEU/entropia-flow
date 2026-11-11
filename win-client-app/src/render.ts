@@ -8,7 +8,7 @@ import { saveRefinedMarkup } from './refinedMarkupBridge';
 import { LatestRenderQueue, requestedLayoutReady, StreamAvailability, waitingPresentation } from './streamAvailability';
 import { buildClientTheme, paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
-import { render as clientRender, applyDelta, loadBackground } from "clientStream";
+import { render as clientRender, applyDelta, loadBackground, executeLayoutJavaScript } from "clientStream";
 import { liveStatusData } from './accountRefreshCountdown';
 import type { StandaloneAccountStatus } from '../../chrome-extension/src/stream/accountRefreshCountdown';
 import { StreamRenderSingle } from "../resources/stream/stream/data";
@@ -262,6 +262,7 @@ interface StreamWindowLayout {
     description?: string;
     htmlTemplate?: string;
     cssTemplate?: string;
+    scannerWorkflow?: string;
     action?: () => void;
     backgroundType?: number;
     roles?: string[];
@@ -439,6 +440,7 @@ let _scannerCalibrated = false;
 let _lastOcrText = '';
 const _skillScannerUi = new SkillScannerUi();
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
+let _skillScannerLayoutId = '';
 
 function _stopScanner() {
     if (_scannerTimeoutId !== null) {
@@ -751,7 +753,7 @@ function render(s: RenderRequest): Promise<void> {
 }
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
-    if (s.layoutId !== SKILL_SCANNER_LAYOUT_ID) _skillScannerUi.dispose();
+    if (_skillScannerLayoutId && s.layoutId !== _skillScannerLayoutId) { _skillScannerUi.dispose(); _skillScannerLayoutId = ''; }
     if ((s.minimized || conversationView !== s.layoutId) && !((initializingConversation || conversationOpenHandshake) && _layoutId === initialConversationLayoutId)) conversationController.dispose();
     conversationView = s.layoutId;
     if (layoutTargetTracker.shouldAnnounce(s.layoutId)) {
@@ -939,10 +941,13 @@ async function renderNow(s: RenderRequest) {
     } else {
         _restoreOcrText();
     }
-    if (s.layoutId === SKILL_SCANNER_LAYOUT_ID && !s.minimized) {
-        if (typeof NL_OS !== 'undefined' && NL_OS === 'Windows') _skillScannerUi.setBackend(_windowsSkillScannerBackend);
+    if (layout?.scannerWorkflow && !s.minimized) {
+        if (typeof NL_OS !== 'undefined' && NL_OS === 'Windows') {
+            _windowsSkillScannerBackend.configureWorkflow(layout?.scannerWorkflow, executeLayoutJavaScript);
+            _skillScannerUi.setBackend(_windowsSkillScannerBackend);
+        }
         const skillScanner = document.querySelector<HTMLElement>('[data-skill-scanner]');
-        if (skillScanner) _skillScannerUi.mount(skillScanner);
+        if (skillScanner) { _skillScannerLayoutId = s.layoutId; _skillScannerUi.mount(skillScanner); }
     }
 
     if (layout?.action && s.layoutId !== _lastActionLayoutId) {

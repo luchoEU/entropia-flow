@@ -261,6 +261,80 @@ describe('standalone stream storage', () => {
         expect((result.renderData.commonData.traderInventory as any).owned[0].hidden).toEqual({ name: false, container: false, value: false, any: false });
         expect((await storage.loadStream()).modules!.find(module => module.id === 'traderInventory')!.source).toBe(LEGACY_TRADER_FORMULA_SOURCE);
     });
+    it('exposes client scanners to the standard and cloned chooser on Windows', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area, false, 'Windows');
+        const stream = await storage.loadStream();
+        const chooser = stream.layouts['entropiaflow.chooser'];
+        chooser.state = { ...chooser.state, activeOverlayRole: 'tools' };
+        stream.layouts.copy = { ...structuredClone(chooser), name: 'My chooser' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        const builder = new StreamDataBuilder(storage);
+        await builder.updateState('stream');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await builder.getVariablesAndData();
+        const navigation = result.renderData.commonData.layoutNavigation as any;
+        const standard = (result.renderData.layoutData['entropiaflow.chooser'] as any).chooserData;
+        const copy = (result.renderData.layoutData.copy as any).chooserData;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const id of ['entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner']) {
+            expect(navigation.layouts.filter((layout: any) => layout.id === id)).toHaveLength(1);
+            expect(standard.rows.some((row: any) => row.id === id)).toBe(true);
+            expect(copy.rows.some((row: any) => row.id === id)).toBe(true);
+            const saved = (await storage.loadStream()).layouts[id];
+            if (id === 'entropiaflow.client.skill-scanner') {
+                expect(saved.readonly).toBe(true);
+                expect(saved.scannerWorkflow).toContain("function gridMachine");
+                expect(saved.scannerWorkflow).not.toContain("action: 'findGrid'");
+            } else expect(saved).toBeUndefined();
+        }
+    });
+    it('clones the scanner workflow as an editable layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage(), false, 'Windows');
+        const original = (await storage.loadStream()).layouts['entropiaflow.client.skill-scanner'];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.cloneLayout('entropiaflow.client.skill-scanner', 'custom-scanner', 'My scanner', 'Player', 1);
+        const copy = (await storage.loadStream()).layouts['custom-scanner'];
+        await storage.applyLayoutResult('custom-scanner', { scannerWorkflow: 'return { done: true, result: [] };' });
+        const changed = (await storage.loadStream()).layouts['custom-scanner'];
+        const exported = await storage.exportLayout('entropiaflow.client.skill-scanner');
+        await storage.importLayout('imported-scanner', exported);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(copy.readonly).toBe(false);
+        expect(copy.scannerWorkflow).toBe(original.scannerWorkflow);
+        expect(changed.scannerWorkflow).toBe('return { done: true, result: [] };');
+        expect((await storage.loadStream()).layouts['entropiaflow.client.skill-scanner'].scannerWorkflow).toBe(original.scannerWorkflow);
+        expect((await storage.loadStream()).layouts['imported-scanner'].scannerWorkflow).toBe(original.scannerWorkflow);
+        expect(copy.author).toBe('Player');
+    });
+    it('exposes only the general scanner on macOS', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const storage = new StandaloneStreamStorage(makeStorage(), false, 'Darwin');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const ids = storage.clientLayoutNavigation.map(layout => layout.id);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ids).toEqual(['entropiaflow.client.ocr']);
+    });
     it('updates the saved read-only Variables layout to its bundled reflow mode', async () => {
         // ============================================================================
         // ARRANGE

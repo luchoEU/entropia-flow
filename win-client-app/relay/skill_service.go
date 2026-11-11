@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +33,108 @@ type skillRPC struct {
 	OverlayID      string                 `json:"overlayId"`
 	ExpectedWindow *skillWindow           `json:"expectedWindow"`
 	Calibration    skillVisionCalibration `json:"calibration"`
+	Region         skillRect              `json:"region"`
+	Button         skillRect              `json:"button"`
+	Name           string                 `json:"name"`
+	Outcome        string                 `json:"outcome"`
+	FailedStage    string                 `json:"failedStage"`
+	Stride         int                    `json:"stride"`
+	Point          skillPoint             `json:"point"`
+	ProofRegion    skillRect              `json:"proofRegion"`
+	Proof          []byte                 `json:"proof"`
+	Forbidden      skillRect              `json:"forbidden"`
+	SafetyRegion   *skillRect             `json:"safetyRegion"`
+	Delta          int                    `json:"delta"`
+	Numeric        bool                   `json:"numeric"`
+	Engine         string                 `json:"engine"`
+	Axis           string                 `json:"axis"`
+	Threshold      int                    `json:"threshold"`
+	Coverage       int                    `json:"coverage"`
+	Offset         int                    `json:"offset"`
+	Park           *skillPoint            `json:"park"`
+	ResumePointer  bool                   `json:"resumePointer"`
+	Page           int                    `json:"page"`
+	Row            int                    `json:"row"`
+	ColorFilter    struct {
+		MinRed           int  `json:"minRed"`
+		MinGreen         int  `json:"minGreen"`
+		MinBlue          int  `json:"minBlue"`
+		RedGreenPercent  int  `json:"redGreenPercent"`
+		GreenRedPercent  int  `json:"greenRedPercent"`
+		GreenBluePercent int  `json:"greenBluePercent"`
+		BlueAtLeastGreen bool `json:"blueAtLeastGreen"`
+		MaxChannel       int  `json:"maxChannel"`
+		MaxSpread        int  `json:"maxSpread"`
+	} `json:"colorFilter"`
+}
+
+type genericEdge struct {
+	Position int `json:"position"`
+	Coverage int `json:"coverage"`
+}
+
+// genericImageEdges reports contrast lines; callers decide what they represent.
+func genericImageEdges(img image.Image, origin skillPoint, axis string, threshold, coverage, offset int) ([]genericEdge, error) {
+	b := img.Bounds()
+	if (axis != "vertical" && axis != "horizontal") || threshold < 1 || threshold > 255 || coverage < 1 || coverage > 100 || offset < 1 || offset > 16 || b.Dx() <= 2*offset || b.Dy() <= 2*offset {
+		return nil, fmt.Errorf("invalid edge analysis")
+	}
+	gray := func(x, y int) int {
+		r, g, blue, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+		return int((r + g + blue) / (3 * 257))
+	}
+	width, height := b.Dx(), b.Dy()
+	primary, secondary, originPosition := width, height, origin.X
+	if axis == "horizontal" {
+		primary, secondary, originPosition = height, width, origin.Y
+	}
+	result := make([]genericEdge, 0)
+	for p := offset; p < primary-offset; p++ {
+		matches := 0
+		for q := 0; q < secondary; q++ {
+			var a, z int
+			if axis == "vertical" {
+				a, z = gray(p-offset, q), gray(p+offset, q)
+			} else {
+				a, z = gray(q, p-offset), gray(q, p+offset)
+			}
+			if a-z > threshold || z-a > threshold {
+				matches++
+			}
+		}
+		if matches*100 >= secondary*coverage {
+			result = append(result, genericEdge{Position: originPosition + p, Coverage: matches * 100 / secondary})
+		}
+	}
+	return result, nil
+}
+
+type skillPrimitiveSession struct {
+	ctx            context.Context
+	cancel         context.CancelFunc
+	ready          chan struct{}
+	done           chan struct{}
+	mu             sync.Mutex
+	window         skillWindow
+	env            skillCaptureEnvironment
+	err            error
+	report         skillScanDiagnostic
+	savedReport    *skillScanDiagnostic
+	diagnostic     string
+	detection      skillDiagnostic
+	detectionImage image.Image
+	grid           skillRect
+	button         skillRect
+	enabledButton  []byte
+	gridReference  skillVerificationPatch
+	detected       skillGridDetection
+	pointer        skillPoint
+	hasPointer     bool
+	panelOpen      bool
+	openAttempts   int
+	increments     int
+	closedImage    image.Image
+	selected       string
 }
 
 type skillRun struct {
@@ -52,9 +158,15 @@ type skillService struct {
 	captureOverlays    map[*directPeer]string
 	runs               map[string]*skillRun
 	active             *skillRun
+	primitives         map[*directPeer]*skillPrimitiveSession
 	newMouse           func() (skillMouse, error)
 	readPixel          func(skillPoint) (skillColor, error)
 	autoCapture        func(skillRect) (image.Image, error)
+	primitiveOCR       func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
+	genericOCR         func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
+	genericFallbackOCR func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
+	primitivePanelOCR  func(context.Context, image.Image, skillPoint, skillRect) ([]skillOCRLine, error)
+	primitiveNumeric   func(context.Context, image.Image, bool) (string, error)
 	autoEnvironment    func(context.Context, string) skillCaptureEnvironment
 	autoDetect         func(context.Context, image.Image, skillWindow, skillMouse) (skillVisionCalibration, skillCalibrationPreview, error)
 	saveDiagnostic     func(image.Image, skillDiagnostic) string
@@ -62,7 +174,9 @@ type skillService struct {
 }
 
 func newSkillService() *skillService {
-	return &skillService{captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, newMouse: newPlatformSkillMouse, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, autoDetect: detectAutomaticSkillCalibration, saveDiagnostic: persistSkillDiagnostic, saveScanDiagnostic: persistSkillScanDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
+	return &skillService{captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, primitives: map[*directPeer]*skillPrimitiveSession{}, newMouse: newPlatformSkillMouse, primitiveOCR: autoSkillOCR, genericOCR: genericSkillOCR, genericFallbackOCR: func(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+		return genericSkillOCRForEngine(ctx, img, origin, "tesseract")
+	}, primitivePanelOCR: autoSkillPanelOCR, primitiveNumeric: recognizeSkillImage, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, saveDiagnostic: persistSkillDiagnostic, saveScanDiagnostic: persistSkillScanDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
 		return screenshot.CaptureRect(image.Rect(r.Left, r.Top, r.Right, r.Bottom))
 	}, readPixel: func(p skillPoint) (skillColor, error) {
 		img, err := screenshot.CaptureRect(image.Rect(p.X, p.Y, p.X+1, p.Y+1))
@@ -79,6 +193,9 @@ func (s *skillService) closeOwner(owner *directPeer) {
 	defer s.mu.Unlock()
 	delete(s.captures, owner)
 	delete(s.captureOverlays, owner)
+	if session := s.primitives[owner]; session != nil {
+		session.cancel()
+	}
 	for id, run := range s.runs {
 		if run.owner == owner {
 			run.cancel()
@@ -105,11 +222,1141 @@ func isSkillGameWindow(window skillWindow) bool {
 	return window.ID != 0 && window.Bounds.valid() && strings.Contains(title, "entropia") && !strings.Contains(title, "entropia flow")
 }
 
+// The session mutex is held by the caller while issuing input.
+func (s *skillService) primitiveClick(session *skillPrimitiveSession, point skillPoint) (skillMouse, error) {
+	mouse, err := s.newMouse()
+	if err != nil {
+		return nil, err
+	}
+	if session.hasPointer {
+		current, err := mouse.position()
+		if err != nil {
+			return nil, err
+		}
+		if current != session.pointer {
+			return nil, errSkillPointerMoved
+		}
+	}
+	session.report.ClickPosition = &skillPoint{X: point.X, Y: point.Y}
+	if receiver, ok := mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
+		session.report.ReceivingWindow = receiver.targetWindow(point)
+	}
+	if err := guardedSkillDetectionClick(session.ctx, session.env, session.window, mouse, point); err != nil {
+		return nil, err
+	}
+	session.pointer, session.hasPointer = point, true
+	return mouse, nil
+}
+
+func verifyPrimitiveTarget(img image.Image, window skillWindow, point skillPoint, proofRegion skillRect, proof []byte, forbidden skillRect, lines []skillOCRLine, click bool) error {
+	if !window.Bounds.containsRect(proofRegion) || !proofRegion.contains(point) || !window.Bounds.containsRect(forbidden) || forbidden.contains(point) {
+		return fmt.Errorf("input target is outside its verified area or protected")
+	}
+	area := (proofRegion.Right - proofRegion.Left) * (proofRegion.Bottom - proofRegion.Top)
+	if area < 25 || area > 4096 || len(proof) != area*3 {
+		return fmt.Errorf("invalid target pixel proof")
+	}
+	matches, err := skillVerificationPatchMatches(img, skillPoint{window.Bounds.Left, window.Bounds.Top}, skillVerificationPatch{Region: proofRegion, Pixels: proof})
+	if err != nil || !matches {
+		return fmt.Errorf("input target changed")
+	}
+	if !click {
+		return nil
+	}
+	if len(lines) == 0 {
+		return fmt.Errorf("screen text could not be checked")
+	}
+	panelEvidence := false
+	for _, line := range lines {
+		name := normalizeSkillName(line.text)
+		if name == "confirm" || strings.HasPrefix(name, "selecttheamountof") {
+			panelEvidence = true
+		}
+	}
+	if panelEvidence {
+		title, confirm, err := findSkillPanelLabels(lines)
+		if err != nil {
+			return fmt.Errorf("confirmation area could not be verified")
+		}
+		protected, err := skillPanelProtection(img, skillPoint{window.Bounds.Left, window.Bounds.Top}, title.bounds, confirm.bounds)
+		if err != nil || !forbidden.containsRect(protected) || protected.contains(point) {
+			return fmt.Errorf("input target is in or near the confirmation area")
+		}
+	}
+	return nil
+}
+
+func primitiveSafetyRegion(window skillRect, point skillPoint, forbidden skillRect, requested *skillRect) (skillRect, error) {
+	if requested == nil {
+		return window, nil
+	}
+	if !window.containsRect(*requested) || !requested.contains(point) || !requested.containsRect(forbidden) {
+		return skillRect{}, fmt.Errorf("invalid input safety region")
+	}
+	return *requested, nil
+}
+
+func primitiveVerifyGrid(session *skillPrimitiveSession, img image.Image, origin skillPoint) error {
+	matches, err := skillVerificationPatchMatches(img, origin, session.gridReference)
+	if err != nil || !matches || !session.grid.valid() || !session.button.valid() {
+		return fmt.Errorf("skill grid changed")
+	}
+	if len(session.enabledButton) == 0 {
+		return nil
+	}
+	buttonImg, err := skillVerificationCrop(img, origin, session.button)
+	if err != nil {
+		return fmt.Errorf("skill grid changed")
+	}
+	_, err = classifySkillButton(buttonImg, session.enabledButton)
+	if err != nil {
+		return fmt.Errorf("skill grid changed")
+	}
+	return nil
+}
+
+// A saved close target is usable only if the current OCR independently
+// identifies the same extraction panel and close control.
+func recoverySkillPanelClose(cal skillVisionCalibration, window skillWindow, lines []skillOCRLine) (skillPoint, error) {
+	if cal.Input.Window != window || !cal.PanelTitle.valid() || !cal.Input.Forbidden.valid() || !cal.PanelClosed.Region.valid() || !window.Bounds.containsRect(cal.PanelClosed.Region) {
+		return skillPoint{}, fmt.Errorf("saved panel geometry is unavailable")
+	}
+	title, confirm, err := findSkillPanelLabels(lines)
+	if err != nil || !skillRectsNear(title.bounds, cal.PanelTitle, 12) || !cal.Input.Forbidden.containsRect(confirm.bounds) {
+		return skillPoint{}, fmt.Errorf("open panel could not be verified")
+	}
+	point, err := findSkillPanelClose(lines, title.bounds, cal.Input.Forbidden)
+	if err != nil || absPanel(point.X-cal.Input.PanelClose.X) > 5 || absPanel(point.Y-cal.Input.PanelClose.Y) > 5 || !window.Bounds.contains(point) {
+		return skillPoint{}, fmt.Errorf("open panel close target could not be verified")
+	}
+	return point, nil
+}
+
+func primitiveSkillPanelValue(img image.Image, window skillWindow, panel skillRect, lines []skillOCRLine, selected string) (skillPoint, skillRect, error) {
+	origin := skillPoint{window.Bounds.Left, window.Bounds.Top}
+	title, confirm, err := findSkillPanelLabels(lines)
+	if err != nil || selected != "" && !skillTitleMatches(title.text, selected) {
+		return skillPoint{}, skillRect{}, fmt.Errorf("extraction panel title changed")
+	}
+	protected, err := skillPanelProtection(img, origin, title.bounds, confirm.bounds)
+	if err != nil {
+		return skillPoint{}, skillRect{}, err
+	}
+	values, err := skillPanelVisualValues(img, origin, skillCalibrationAnchors{PanelTitle: title.bounds, Confirm: confirm.bounds}, window.Bounds)
+	if err != nil || len(values) != 1 {
+		return skillPoint{}, skillRect{}, fmt.Errorf("extraction value controls are unclear")
+	}
+	value := values[0].bounds
+	height := value.Bottom - value.Top
+	digitTop, digitBottom := max(title.bounds.Bottom, value.Top-3), min(protected.Top, value.Bottom+3)
+	search := skillRect{max(panel.Left, value.Left-6*height), max(title.bounds.Bottom, value.Top-3*height), min(panel.Right, value.Right+6*height), digitBottom}
+	digits := skillRect{search.Left, digitTop, search.Right, digitBottom}
+	point, valueArea, err := findCurrentSkillIncrement(img, origin, search, digits)
+	if err != nil {
+		return skillPoint{}, skillRect{}, fmt.Errorf("increment control is unclear: %w (search %v digits %v)", err, search, digits)
+	}
+	if protected.contains(point) || !panel.contains(point) {
+		return skillPoint{}, skillRect{}, fmt.Errorf("increment control is unclear or protected")
+	}
+	return point, valueArea, nil
+}
+
+func primitiveSkillViewport(img image.Image, origin skillPoint, grid skillGridDetection, lines []skillOCRLine) (skillViewport, error) {
+	pageLine, err := uniqueSkillOCRLine(lines, skillPagePattern.MatchString, "page indicator")
+	if err != nil {
+		return skillViewport{}, err
+	}
+	parts := skillPagePattern.FindStringSubmatch(pageLine.text)
+	page, err := strconv.Atoi(parts[1])
+	if err != nil || page < 1 {
+		return skillViewport{}, fmt.Errorf("page indicator is unclear")
+	}
+	track, err := skillVerificationCrop(img, origin, grid.Scrollbar)
+	if err != nil {
+		return skillViewport{}, err
+	}
+	top, bottom, err := skillThumbBounds(track, color.RGBA{R: grid.ThumbColor.R, G: grid.ThumbColor.G, B: grid.ThumbColor.B, A: 255})
+	if err != nil {
+		return skillViewport{}, err
+	}
+	view := skillViewport{Page: page, AtTop: top, AtBottom: bottom}
+	candidates := detectionCandidateRows(grid, lines)
+	for i := 0; i < grid.RowCount; i++ {
+		nameRegion := shiftSkillRect(grid.Name, i*grid.RowHeight)
+		nameImg, err := skillVerificationCrop(img, origin, nameRegion)
+		if err != nil {
+			return skillViewport{}, err
+		}
+		if skillNameAreaIsBlank(nameImg) {
+			continue
+		}
+		var rows []detectionCandidate
+		for _, candidate := range candidates {
+			if nameRegion.contains(candidate.point) {
+				rows = append(rows, candidate)
+			}
+		}
+		if len(rows) != 1 {
+			return skillViewport{}, fmt.Errorf("skill name on row %d is unclear", i+1)
+		}
+		var values []string
+		for _, line := range lines {
+			if line.bounds.Left >= grid.Points.Left && line.bounds.Right <= grid.Points.Right && grid.Grid.containsRect(line.bounds) && skillPointsPattern.MatchString(strings.TrimSpace(line.text)) && absPanel(skillPanelCenter(line.bounds).Y-rows[0].point.Y) <= max(6, line.bounds.Bottom-line.bounds.Top) {
+				values = append(values, strings.TrimSpace(line.text))
+			}
+		}
+		if len(values) != 1 {
+			return skillViewport{}, fmt.Errorf("skill points on row %d are unclear", i+1)
+		}
+		view.Rows = append(view.Rows, skillVisibleRow{Name: rows[0].name, Points: values[0], Position: rows[0].point, Page: page})
+	}
+	if len(view.Rows) == 0 {
+		return skillViewport{}, fmt.Errorf("no readable skill rows")
+	}
+	return view, nil
+}
+
 func (s *skillService) handle(owner *directPeer, request skillRPC) {
 	if !directTimingID.MatchString(request.RequestID) {
 		return
 	}
 	switch request.Action {
+	case "primitive-begin", "primitive-hide-overlays":
+		if !directIdentity.MatchString(request.OverlayID) {
+			skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid scanner overlay"))
+			return
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		session := &skillPrimitiveSession{ctx: ctx, cancel: cancel, ready: make(chan struct{}), done: make(chan struct{}), report: skillScanDiagnostic{Stage: "starting"}}
+		s.mu.Lock()
+		if s.primitives[owner] != nil {
+			s.mu.Unlock()
+			cancel()
+			skillRespond(owner, request.RequestID, nil, fmt.Errorf("scanner session already active"))
+			return
+		}
+		s.primitives[owner] = session
+		s.mu.Unlock()
+		go func() {
+			defer cancel()
+			go func() {
+				select {
+				case <-owner.done:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			env := s.autoEnvironment(ctx, request.OverlayID)
+			window, finish, err := beginSkillVisibility(ctx, env, nil)
+			session.mu.Lock()
+			session.env, session.window, session.err = env, window, err
+			session.detection.Window = window
+			session.mu.Unlock()
+			close(session.ready)
+			if err != nil {
+				session.mu.Lock()
+				session.report.Stage, session.report.Outcome = "starting", err.Error()
+				session.diagnostic = s.saveScanDiagnostic(session.report)
+				diagnostic := session.diagnostic
+				session.mu.Unlock()
+				skillRespond(owner, request.RequestID, nil, fmt.Errorf("%w. %s", err, diagnostic))
+			} else {
+				skillRespond(owner, request.RequestID, map[string]interface{}{"window": window}, nil)
+				<-ctx.Done()
+				session.mu.Lock()
+				session.err = finish()
+				if session.report.Outcome == "" {
+					session.report.Outcome = "Scanner session disconnected or canceled"
+				}
+				if session.err != nil {
+					session.report.Outcome += "; overlay restoration failed: " + session.err.Error()
+				}
+				if session.detection.Outcome == "" {
+					session.detection.Outcome = session.report.Outcome
+				}
+				s.saveDiagnostic(session.detectionImage, session.detection)
+				session.diagnostic = s.saveScanDiagnostic(session.report)
+				session.mu.Unlock()
+			}
+			s.mu.Lock()
+			if s.primitives[owner] == session {
+				delete(s.primitives, owner)
+			}
+			s.mu.Unlock()
+			close(session.done)
+		}()
+	case "primitive-capture", "primitive-ocr", "primitive-sample", "primitive-components", "primitive-edges", "primitive-click", "primitive-scroll-at", "primitive-save-diagnostic", "primitive-bind-regions", "primitive-reference-button", "primitive-find-grid", "primitive-find-panel", "primitive-open-panel", "primitive-close-panel", "primitive-read-value", "primitive-increment", "primitive-read-rows", "primitive-select-skill", "primitive-verify-selected", "primitive-scroll", "primitive-next-page", "primitive-rearm":
+		s.mu.Lock()
+		session := s.primitives[owner]
+		s.mu.Unlock()
+		if session == nil {
+			skillRespond(owner, request.RequestID, nil, fmt.Errorf("scanner session unavailable"))
+			return
+		}
+		go func() {
+			select {
+			case <-session.ready:
+			case <-session.ctx.Done():
+				skillRespond(owner, request.RequestID, nil, session.ctx.Err())
+				return
+			}
+			session.mu.Lock()
+			defer session.mu.Unlock()
+			session.report.Stage = strings.TrimPrefix(request.Action, "primitive-")
+			if session.err != nil {
+				skillRespond(owner, request.RequestID, nil, session.err)
+				return
+			}
+			region := request.Region
+			if request.Action == "primitive-click" || request.Action == "primitive-scroll-at" || request.Action == "primitive-save-diagnostic" || request.Action == "primitive-bind-regions" || request.Action == "primitive-reference-button" || request.Action == "primitive-find-grid" || request.Action == "primitive-find-panel" || request.Action == "primitive-open-panel" || request.Action == "primitive-close-panel" || request.Action == "primitive-read-value" || request.Action == "primitive-increment" || request.Action == "primitive-read-rows" || request.Action == "primitive-select-skill" || request.Action == "primitive-verify-selected" || request.Action == "primitive-scroll" || request.Action == "primitive-next-page" || request.Action == "primitive-rearm" {
+				region = session.window.Bounds
+			}
+			if !session.window.Bounds.containsRect(region) || int64(region.Right-region.Left)*int64(region.Bottom-region.Top) > 20_000_000 {
+				skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid capture region"))
+				return
+			}
+			var img image.Image
+			err := guardedSkillOperation(session.ctx, session.env, session.window, region, func() error { var e error; img, e = s.autoCapture(region); return e })
+			if err != nil {
+				skillRespond(owner, request.RequestID, nil, err)
+				return
+			}
+			session.report.Region, session.report.image = region, img
+			if request.Action == "primitive-save-diagnostic" {
+				report := session.report
+				report.Outcome, report.Stage, report.Page, report.Row = strings.TrimSpace(request.Outcome), strings.TrimSpace(request.FailedStage), request.Page, request.Row
+				if len(report.Outcome) > 500 {
+					report.Outcome = report.Outcome[:500]
+				}
+				if len(report.Stage) > 100 {
+					report.Stage = report.Stage[:100]
+				}
+				if report.Page < 0 || report.Page > 1000 || report.Row < 0 || report.Row > 1000 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid diagnostic position"))
+					return
+				}
+				path := s.saveScanDiagnostic(report)
+				session.savedReport = &report
+				skillRespond(owner, request.RequestID, map[string]interface{}{"diagnostic": path}, nil)
+				return
+			}
+			if request.Action == "primitive-click" || request.Action == "primitive-scroll-at" {
+				click := request.Action == "primitive-click"
+				if request.Park != nil && (!session.window.Bounds.contains(*request.Park) || request.Forbidden.contains(*request.Park)) {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("unsafe pointer parking position"))
+					return
+				}
+				var lines []skillOCRLine
+				if click {
+					safetyRegion, safetyErr := primitiveSafetyRegion(session.window.Bounds, request.Point, request.Forbidden, request.SafetyRegion)
+					if safetyErr != nil {
+						skillRespond(owner, request.RequestID, nil, safetyErr)
+						return
+					}
+					ocrImage := img
+					if request.SafetyRegion != nil {
+						ocrImage, safetyErr = skillVerificationCrop(img, skillPoint{region.Left, region.Top}, safetyRegion)
+						if safetyErr != nil {
+							skillRespond(owner, request.RequestID, nil, safetyErr)
+							return
+						}
+					}
+					lines, err = s.genericOCR(session.ctx, ocrImage, skillPoint{safetyRegion.Left, safetyRegion.Top})
+					if err != nil {
+						skillRespond(owner, request.RequestID, nil, err)
+						return
+					}
+					if request.SafetyRegion != nil {
+						if _, _, err = findSkillPanelLabels(lines); err != nil {
+							skillRespond(owner, request.RequestID, nil, fmt.Errorf("confirmation area could not be verified"))
+							return
+						}
+					}
+				}
+				if err := verifyPrimitiveTarget(img, session.window, request.Point, request.ProofRegion, request.Proof, request.Forbidden, lines, click); err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				if request.ResumePointer {
+					mouse, err := s.newMouse()
+					if err != nil {
+						skillRespond(owner, request.RequestID, nil, err)
+						return
+					}
+					current, err := mouse.position()
+					if err != nil || !session.window.Bounds.contains(current) {
+						skillRespond(owner, request.RequestID, nil, fmt.Errorf("pointer is outside the game window"))
+						return
+					}
+					session.pointer, session.hasPointer = current, true
+				}
+				if click {
+					mouse, err := s.primitiveClick(session, request.Point)
+					if err == nil && request.Park != nil {
+						err = skillWait(session.ctx, 200*time.Millisecond)
+					}
+					if err == nil && request.Park != nil {
+						park := *request.Park
+						if !session.window.Bounds.contains(park) || request.Forbidden.contains(park) {
+							err = fmt.Errorf("unsafe pointer parking position")
+						} else {
+							err = guardedSkillOperation(session.ctx, session.env, session.window, skillRect{park.X, park.Y, park.X + 1, park.Y + 1}, func() error {
+								if !mouse.unobstructed(session.window, park) {
+									return fmt.Errorf("pointer parking position is obstructed")
+								}
+								return mouse.move(park)
+							})
+							if err == nil {
+								session.pointer = park
+							}
+						}
+					}
+					skillRespond(owner, request.RequestID, map[string]interface{}{"ok": true}, err)
+					return
+				}
+				if request.Delta == 0 || request.Delta < -120 || request.Delta > 120 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid scroll amount"))
+					return
+				}
+				mouse, err := s.newMouse()
+				if err == nil && session.hasPointer {
+					var p skillPoint
+					p, err = mouse.position()
+					if err == nil && p != session.pointer {
+						err = errSkillPointerMoved
+					}
+				}
+				if err == nil {
+					err = guardedSkillOperation(session.ctx, session.env, session.window, skillRect{request.Point.X, request.Point.Y, request.Point.X + 1, request.Point.Y + 1}, func() error {
+						if !mouse.unobstructed(session.window, request.Point) {
+							return fmt.Errorf("scroll target is obstructed")
+						}
+						if err := mouse.move(request.Point); err != nil {
+							return err
+						}
+						p, err := mouse.position()
+						if err != nil || p != request.Point {
+							return errSkillPointerMoved
+						}
+						return mouse.scroll(request.Delta)
+					})
+				}
+				if err == nil {
+					session.pointer, session.hasPointer = request.Point, true
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"ok": true}, err)
+				return
+			}
+			if request.Action == "primitive-bind-regions" {
+				origin := skillPoint{region.Left, region.Top}
+				proposed, button := request.Region, request.Button
+				width, height := button.Right-button.Left, button.Bottom-button.Top
+				if !session.window.Bounds.containsRect(proposed) || !proposed.containsRect(button) || width < 8 || height < 8 || width > 64 || height > 64 {
+					skillRespond(owner, request.RequestID, map[string]interface{}{"accepted": false}, nil)
+					return
+				}
+				lines, err := s.primitiveOCR(session.ctx, img, origin)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				anchors, err := findSkillGridAnchorsMatchingPage(lines, skillPagePattern.MatchString)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				if !proposed.containsRect(anchors.NameHeader) || !proposed.containsRect(anchors.PointsHeader) || button.Left < anchors.PointsHeader.Left-4*(anchors.PointsHeader.Bottom-anchors.PointsHeader.Top) || button.Top <= anchors.PointsHeader.Bottom+4*(anchors.PointsHeader.Bottom-anchors.PointsHeader.Top) {
+					skillRespond(owner, request.RequestID, map[string]interface{}{"accepted": false}, nil)
+					return
+				}
+				search := skillRect{max(proposed.Left, button.Left-5*width), max(proposed.Top, button.Top-height), min(proposed.Right, button.Right+width), min(proposed.Bottom, button.Bottom+height)}
+				components, err := skillPanelComponents(img, origin, search, func(r, g, b uint32) bool { return r >= 9000 && b >= 6300 && uint64(r)*100 >= uint64(g)*105 && b >= g })
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				matched, companion := false, false
+				for _, c := range components {
+					cw, ch := c.box.Right-c.box.Left, c.box.Bottom-c.box.Top
+					if absPanel(cw-width) > width/2 || absPanel(ch-height) > height/2 || absPanel(skillPanelCenter(c.box).Y-skillPanelCenter(button).Y) > height/2 {
+						continue
+					}
+					if skillRectsNear(c.box, button, 4) {
+						matched = true
+					}
+					if c.box.Right < button.Left && button.Left-c.box.Right <= 3*width {
+						companion = true
+					}
+				}
+				if !matched || !companion {
+					skillRespond(owner, request.RequestID, map[string]interface{}{"accepted": false}, nil)
+					return
+				}
+				pixels, err := sampleSkillVerificationPatch(img, origin, anchors.NameHeader)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				session.grid, session.button = proposed, button
+				session.gridReference = skillVerificationPatch{Region: anchors.NameHeader, Pixels: pixels}
+				session.detectionImage, session.detection.Lines = img, append([]skillOCRLine(nil), lines...)
+				buttonImg, err := skillVerificationCrop(img, origin, button)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				baseline := skillButtonPixels(buttonImg)
+				if enabled, e := classifySkillButton(buttonImg, baseline); e == nil && enabled {
+					session.enabledButton = baseline
+				} else {
+					session.enabledButton = nil
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"accepted": true, "enabledReference": len(session.enabledButton) > 0}, nil)
+				return
+			}
+			if request.Action == "primitive-reference-button" {
+				origin := skillPoint{region.Left, region.Top}
+				if err := primitiveVerifyGrid(session, img, origin); err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				if session.selected == "" || !session.detected.Grid.valid() {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("selected skill is unavailable"))
+					return
+				}
+				gridImg, err := skillVerificationCrop(img, origin, session.grid)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				lines, err := s.primitiveOCR(session.ctx, gridImg, skillPoint{session.grid.Left, session.grid.Top})
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				name, _, err := findSelectedSkillDetail(lines, session.detected, session.button)
+				if err != nil || name != session.selected {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("selected skill could not be verified"))
+					return
+				}
+				buttonImg, err := skillVerificationCrop(img, origin, session.button)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				pixels := skillButtonPixels(buttonImg)
+				enabled, err := classifySkillButton(buttonImg, pixels)
+				if err != nil || !enabled {
+					skillRespond(owner, request.RequestID, map[string]interface{}{"available": false}, nil)
+					return
+				}
+				session.enabledButton = pixels
+				skillRespond(owner, request.RequestID, map[string]interface{}{"available": true}, nil)
+				return
+			}
+			if request.Action == "primitive-rearm" {
+				origin := skillPoint{region.Left, region.Top}
+				if !session.detected.Grid.valid() || session.report.Page < 1 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("scan position cannot be verified"))
+					return
+				}
+				if session.panelOpen {
+					panel, err := findSkillOpenPanelRegion(img, origin, session.grid, session.button)
+					if err != nil {
+						skillRespond(owner, request.RequestID, nil, err)
+						return
+					}
+					lines, err := s.primitivePanelOCR(session.ctx, img, origin, panel)
+					if err != nil {
+						skillRespond(owner, request.RequestID, nil, err)
+						return
+					}
+					title, _, err := findSkillPanelLabels(lines)
+					if err != nil || session.selected == "" || !skillTitleMatches(title.text, session.selected) {
+						skillRespond(owner, request.RequestID, nil, fmt.Errorf("extraction panel changed"))
+						return
+					}
+				} else {
+					if err := primitiveVerifyGrid(session, img, origin); err != nil {
+						skillRespond(owner, request.RequestID, nil, fmt.Errorf("skill grid changed"))
+						return
+					}
+				}
+				pageImg, err := skillVerificationCrop(img, origin, session.detected.PageIndicator)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				page, err := readSkillPageWithFallback(session.ctx, pageImg, func(ctx context.Context, input image.Image) (string, error) {
+					return recognizeSkillImageRapid(ctx, input, true)
+				}, tesseractSkillText)
+				if err != nil || page != session.report.Page {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("scan page changed"))
+					return
+				}
+				mouse, err := s.newMouse()
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				point, err := mouse.position()
+				if err != nil || !session.window.Bounds.contains(point) {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("pointer is outside the game window"))
+					return
+				}
+				session.pointer, session.hasPointer = point, true
+				skillRespond(owner, request.RequestID, map[string]interface{}{}, nil)
+				return
+			}
+			if request.Action == "primitive-find-grid" {
+				session.detectionImage = img
+				grid, button, err := findSkillClosedGridRegion(img, skillPoint{region.Left, region.Top})
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				session.grid, session.button = grid, button
+				referenceRegion := skillRect{grid.Left + 4, grid.Top + 4, min(grid.Right, grid.Left+60), min(grid.Bottom, grid.Top+20)}
+				pixels, referenceErr := sampleSkillVerificationPatch(img, skillPoint{region.Left, region.Top}, referenceRegion)
+				if referenceErr != nil {
+					skillRespond(owner, request.RequestID, nil, referenceErr)
+					return
+				}
+				session.gridReference = skillVerificationPatch{Region: referenceRegion, Pixels: pixels}
+				buttonImg, referenceErr := skillVerificationCrop(img, skillPoint{region.Left, region.Top}, button)
+				if referenceErr != nil {
+					skillRespond(owner, request.RequestID, nil, referenceErr)
+					return
+				}
+				baseline := skillButtonPixels(buttonImg)
+				if enabled, e := classifySkillButton(buttonImg, baseline); e == nil && enabled {
+					session.enabledButton = baseline
+				} else {
+					session.enabledButton = nil
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"grid": grid, "button": button}, nil)
+				return
+			}
+			if request.Action == "primitive-find-panel" {
+				var panel skillRect
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					panel, err = findSkillOpenPanelRegion(img, skillPoint{region.Left, region.Top}, session.grid, session.button)
+					if err == nil || time.Now().After(deadline) {
+						break
+					}
+					if err = skillWait(session.ctx, 300*time.Millisecond); err != nil {
+						break
+					}
+					err = guardedSkillOperation(session.ctx, session.env, session.window, region, func() error { var e error; img, e = s.autoCapture(region); return e })
+					if err != nil {
+						break
+					}
+				}
+				if err != nil {
+					if strings.Contains(err.Error(), "(0 candidates:") {
+						skillRespond(owner, request.RequestID, map[string]interface{}{"found": false}, nil)
+						return
+					}
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				session.detection.PanelCapture = img
+				skillRespond(owner, request.RequestID, map[string]interface{}{"found": true, "panel": panel}, nil)
+				return
+			}
+			if request.Action == "primitive-verify-selected" {
+				if session.panelOpen || session.selected == "" || !session.detected.Grid.valid() {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("selected skill is unavailable"))
+					return
+				}
+				origin := skillPoint{region.Left, region.Top}
+				if err := primitiveVerifyGrid(session, img, origin); err != nil {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("skill grid changed"))
+					return
+				}
+				current := session.grid
+				crop, err := skillVerificationCrop(img, origin, current)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				lines, err := s.primitiveOCR(session.ctx, crop, skillPoint{current.Left, current.Top})
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				name, _, err := findSelectedSkillDetail(lines, session.detected, session.button)
+				skillRespond(owner, request.RequestID, map[string]interface{}{"matches": err == nil && name == session.selected}, nil)
+				return
+			}
+			if request.Action == "primitive-read-value" || request.Action == "primitive-increment" {
+				if !session.panelOpen {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("no verified panel is open"))
+					return
+				}
+				if request.Action == "primitive-increment" && session.increments >= 10 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("extraction increment limit reached"))
+					return
+				}
+				origin := skillPoint{region.Left, region.Top}
+				panel, err := findSkillOpenPanelRegion(img, origin, session.grid, session.button)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				lines, err := s.primitivePanelOCR(session.ctx, img, origin, panel)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				point, valueArea, err := primitiveSkillPanelValue(img, session.window, panel, lines, session.selected)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				if session.detection.Preview == nil && session.detectionImage != nil && session.detected.Grid.valid() {
+					title, confirm, labelsErr := findSkillPanelLabels(lines)
+					if labelsErr == nil {
+						protected, protectErr := skillPanelProtection(img, origin, title.bounds, confirm.bounds)
+						if protectErr == nil {
+							regions := []skillPreviewRegion{skillPreviewBox("Grid", session.detected.Grid), skillPreviewBox("Skill name", session.detected.Name), skillPreviewBox("Points", session.detected.Points), skillPreviewBox("Page indicator", session.detected.PageIndicator), skillPreviewBox("Scrollbar", session.detected.Scrollbar), skillPreviewBox("Extract button", session.button), skillPreviewBox("Panel title", title.bounds), skillPreviewBox("Maximum value", valueArea), skillPreviewBox("Confirm protected area", protected), skillPreviewPoint("Increment arrow", point, session.window.Bounds)}
+							if preview, previewErr := makeSkillCalibrationPreview(session.detectionImage, origin, regions); previewErr == nil {
+								session.detection.Preview = &preview
+								session.detection.Outcome = "Detection succeeded"
+							}
+						}
+					}
+				}
+				if request.Action == "primitive-increment" {
+					_, err = s.primitiveClick(session, point)
+					if err == nil {
+						session.increments++
+					}
+					if err == nil {
+						err = skillWait(session.ctx, 500*time.Millisecond)
+					}
+					skillRespond(owner, request.RequestID, map[string]interface{}{}, err)
+					return
+				}
+				crop, err := skillVerificationCrop(img, origin, valueArea)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				value, err := s.primitiveNumeric(session.ctx, crop, true)
+				if err == nil {
+					value = strings.TrimSpace(value)
+					if !skillMaximumPattern.MatchString(value) {
+						err = fmt.Errorf("extraction value is unreadable")
+					}
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"value": value}, err)
+				return
+			}
+			if request.Action == "primitive-close-panel" {
+				if !session.panelOpen || session.closedImage == nil {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("no verified panel is open"))
+					return
+				}
+				origin := skillPoint{region.Left, region.Top}
+				panel, err := findSkillOpenPanelRegion(img, origin, session.grid, session.button)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				lines, err := s.primitivePanelOCR(session.ctx, img, origin, panel)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				title, confirm, err := findSkillPanelLabels(lines)
+				if err != nil || session.selected != "" && !skillTitleMatches(title.text, session.selected) {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("extraction panel title changed"))
+					return
+				}
+				protected, err := skillPanelProtection(img, origin, title.bounds, confirm.bounds)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				point, err := findSkillPanelClose(lines, title.bounds, protected)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				patch, err := buildClosedPanelReference(session.closedImage, img, origin, point)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				_, err = s.primitiveClick(session, point)
+				if err == nil {
+					err = skillWait(session.ctx, 300*time.Millisecond)
+				}
+				var closed image.Image
+				if err == nil {
+					err = guardedSkillOperation(session.ctx, session.env, session.window, region, func() error { var e error; closed, e = s.autoCapture(region); return e })
+				}
+				if err == nil {
+					var matches bool
+					matches, err = skillVerificationPatchMatches(closed, origin, patch)
+					if err == nil && !matches {
+						err = fmt.Errorf("could not verify that the extraction panel closed")
+					}
+				}
+				if err == nil {
+					session.panelOpen = false
+					session.closedImage = nil
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{}, err)
+				return
+			}
+			if request.Action == "primitive-scroll" || request.Action == "primitive-next-page" {
+				if session.panelOpen {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("close the extraction panel before navigating"))
+					return
+				}
+				origin := skillPoint{region.Left, region.Top}
+				if err := primitiveVerifyGrid(session, img, origin); err != nil || !session.detected.Grid.valid() {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("skill grid is unavailable or changed"))
+					return
+				}
+				if request.Action == "primitive-next-page" {
+					point := session.detected.NextPage
+					if !session.grid.contains(point) {
+						skillRespond(owner, request.RequestID, nil, fmt.Errorf("page control is outside the skill window"))
+						return
+					}
+					_, err := s.primitiveClick(session, point)
+					if err == nil {
+						err = skillWait(session.ctx, 500*time.Millisecond)
+					}
+					if err == nil {
+						session.selected = ""
+					}
+					skillRespond(owner, request.RequestID, map[string]interface{}{}, err)
+					return
+				}
+				point := session.detected.ScrollPoint
+				if !session.detected.Grid.contains(point) {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("scroll point is outside the skill grid"))
+					return
+				}
+				mouse, err := s.newMouse()
+				if err == nil && session.hasPointer {
+					var p skillPoint
+					p, err = mouse.position()
+					if err == nil && p != session.pointer {
+						err = errSkillPointerMoved
+					}
+				}
+				if err == nil {
+					err = guardedSkillOperation(session.ctx, session.env, session.window, skillRect{point.X, point.Y, point.X + 1, point.Y + 1}, func() error {
+						if !mouse.unobstructed(session.window, point) {
+							return fmt.Errorf("scroll target is obstructed")
+						}
+						if err := mouse.move(point); err != nil {
+							return err
+						}
+						p, err := mouse.position()
+						if err != nil || p != point {
+							return errSkillPointerMoved
+						}
+						return mouse.scroll(-120)
+					})
+				}
+				if err == nil {
+					session.pointer, session.hasPointer = point, true
+					err = skillWait(session.ctx, 400*time.Millisecond)
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{}, err)
+				return
+			}
+			if request.Action == "primitive-read-rows" || request.Action == "primitive-select-skill" {
+				if session.panelOpen {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("close the extraction panel before reading or selecting rows"))
+					return
+				}
+				origin := skillPoint{region.Left, region.Top}
+				if err := primitiveVerifyGrid(session, img, origin); err != nil {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("skill grid changed"))
+					return
+				}
+				current := session.grid
+				crop, err := skillVerificationCrop(img, origin, current)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				lines, err := s.primitiveOCR(session.ctx, crop, skillPoint{current.Left, current.Top})
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				if session.detection.Lines == nil {
+					session.detection.Lines = append([]skillOCRLine(nil), lines...)
+					var tsv strings.Builder
+					tsv.WriteString("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n")
+					for i, line := range lines {
+						r := line.bounds
+						fmt.Fprintf(&tsv, "5\t1\t%d\t1\t1\t1\t%d\t%d\t%d\t%d\t0\t%s\n", i+1, r.Left-origin.X, r.Top-origin.Y, r.Right-r.Left, r.Bottom-r.Top, strings.ReplaceAll(line.text, "\t", " "))
+					}
+					session.detection.OCR, session.detection.OCRScale = tsv.String(), 1
+				}
+				grid := session.detected
+				if !grid.Grid.valid() {
+					anchors, err := findSkillGridAnchorsMatchingPage(lines, skillPagePattern.MatchString)
+					if err != nil {
+						skillRespond(owner, request.RequestID, nil, err)
+						return
+					}
+					grid, err = detectSkillGrid(img, origin, lines, anchors)
+					if err != nil {
+						skillRespond(owner, request.RequestID, nil, err)
+						return
+					}
+					session.detected = grid
+				}
+				rows := detectionCandidateRows(grid, lines)
+				if request.Action == "primitive-read-rows" {
+					view, err := primitiveSkillViewport(img, origin, grid, lines)
+					if err != nil {
+						skillRespond(owner, request.RequestID, nil, err)
+						return
+					}
+					session.report.Page, session.report.Row = view.Page, 0
+					result := make([]map[string]interface{}, 0, len(view.Rows))
+					for _, row := range view.Rows {
+						result = append(result, map[string]interface{}{"name": row.Name, "points": row.Points, "position": row.Position, "page": row.Page})
+					}
+					skillRespond(owner, request.RequestID, map[string]interface{}{"page": view.Page, "atTop": view.AtTop, "atBottom": view.AtBottom, "rows": result}, nil)
+					return
+				}
+				name, err := resolveSkillName(request.Name)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("unrecognized skill name"))
+					return
+				}
+				var matches []skillPoint
+				for i, row := range rows {
+					if row.name == name {
+						matches = append(matches, row.point)
+						session.report.Row = i + 1
+					}
+				}
+				if len(matches) != 1 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("skill row is not uniquely visible"))
+					return
+				}
+				_, err = s.primitiveClick(session, matches[0])
+				if err == nil {
+					session.selected = name
+					err = skillWait(session.ctx, 400*time.Millisecond)
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{}, err)
+				return
+			}
+			if request.Action == "primitive-open-panel" {
+				if session.panelOpen {
+					if session.openAttempts >= 2 {
+						skillRespond(owner, request.RequestID, nil, fmt.Errorf("extraction panel did not open after retry"))
+						return
+					}
+					if _, panelErr := findSkillOpenPanelRegion(img, skillPoint{region.Left, region.Top}, session.grid, session.button); panelErr == nil {
+						skillRespond(owner, request.RequestID, map[string]interface{}{"available": true}, nil)
+						return
+					} else if !strings.Contains(panelErr.Error(), "(0 candidates:") {
+						skillRespond(owner, request.RequestID, nil, panelErr)
+						return
+					}
+				}
+				origin := skillPoint{region.Left, region.Top}
+				matches, err := skillVerificationPatchMatches(img, origin, session.gridReference)
+				if err != nil || !matches || len(session.enabledButton) == 0 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("extraction button reference is unavailable or changed"))
+					return
+				}
+				buttonImg, err := skillVerificationCrop(img, origin, session.button)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				enabled, err := classifySkillButton(buttonImg, session.enabledButton)
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				if session.selected != "" {
+					crop, verifyErr := skillVerificationCrop(img, origin, session.grid)
+					if verifyErr != nil {
+						skillRespond(owner, request.RequestID, nil, verifyErr)
+						return
+					}
+					lines, verifyErr := s.primitiveOCR(session.ctx, crop, skillPoint{session.grid.Left, session.grid.Top})
+					if verifyErr != nil {
+						skillRespond(owner, request.RequestID, nil, verifyErr)
+						return
+					}
+					name, _, verifyErr := findSelectedSkillDetail(lines, session.detected, session.button)
+					if verifyErr != nil || name != session.selected {
+						skillRespond(owner, request.RequestID, nil, fmt.Errorf("selected skill could not be verified"))
+						return
+					}
+				}
+				if !enabled {
+					skillRespond(owner, request.RequestID, map[string]interface{}{"available": false}, nil)
+					return
+				}
+				if err := primitiveVerifyGrid(session, img, origin); err != nil {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("extraction button or grid changed"))
+					return
+				}
+				grid, button := session.grid, session.button
+				mouse, err := s.primitiveClick(session, skillPanelCenter(button))
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				point := skillPanelCenter(button)
+				session.detection.PanelClick = &point
+				if !session.panelOpen {
+					session.closedImage, session.increments, session.openAttempts = img, 0, 0
+				}
+				session.panelOpen = true
+				session.openAttempts++
+				neutral := skillPoint{grid.Left + 2, grid.Top + 2}
+				err = guardedSkillOperation(session.ctx, session.env, session.window, skillRect{neutral.X, neutral.Y, neutral.X + 1, neutral.Y + 1}, func() error {
+					if !mouse.unobstructed(session.window, neutral) {
+						return fmt.Errorf("neutral pointer position is obstructed")
+					}
+					return mouse.move(neutral)
+				})
+				if err == nil {
+					session.pointer = neutral
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"available": true}, err)
+				return
+			}
+			if request.Action == "primitive-ocr" {
+				if request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" || request.Numeric && request.Engine == "tesseract" {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid OCR engine"))
+					return
+				}
+				if request.Numeric {
+					text, err := s.primitiveNumeric(session.ctx, img, true)
+					skillRespond(owner, request.RequestID, map[string]interface{}{"text": text}, err)
+					return
+				}
+				ocr := s.genericOCR
+				if request.Engine == "tesseract" {
+					ocr = s.genericFallbackOCR
+				}
+				lines, err := ocr(session.ctx, img, skillPoint{request.Region.Left, request.Region.Top})
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				result := make([]map[string]interface{}, 0, len(lines))
+				for _, line := range lines {
+					result = append(result, map[string]interface{}{"text": line.text, "bounds": line.bounds})
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"lines": result}, nil)
+				return
+			}
+			if request.Action == "primitive-sample" {
+				stride := request.Stride
+				if stride < 1 || stride > 16 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid sample stride"))
+					return
+				}
+				width := (region.Right - region.Left + stride - 1) / stride
+				height := (region.Bottom - region.Top + stride - 1) / stride
+				if int64(width)*int64(height) > 2_000_000 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("sample is too large"))
+					return
+				}
+				pixels := make([]byte, 0, width*height*3)
+				bounds := img.Bounds()
+				for y := 0; y < bounds.Dy(); y += stride {
+					for x := 0; x < bounds.Dx(); x += stride {
+						r, g, b, _ := img.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
+						pixels = append(pixels, byte(r>>8), byte(g>>8), byte(b>>8))
+					}
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"width": width, "height": height, "stride": stride, "region": region, "rgb": base64.StdEncoding.EncodeToString(pixels)}, nil)
+				return
+			}
+			if request.Action == "primitive-edges" {
+				lines, err := genericImageEdges(img, skillPoint{region.Left, region.Top}, request.Axis, request.Threshold, request.Coverage, request.Offset)
+				skillRespond(owner, request.RequestID, map[string]interface{}{"edges": lines}, err)
+				return
+			}
+			if request.Action == "primitive-components" {
+				filter := request.ColorFilter
+				if filter.MinRed < 0 || filter.MinRed > 255 || filter.MinGreen < 0 || filter.MinGreen > 255 || filter.MinBlue < 0 || filter.MinBlue > 255 || filter.RedGreenPercent < 0 || filter.RedGreenPercent > 1000 || filter.GreenRedPercent < 0 || filter.GreenRedPercent > 1000 || filter.GreenBluePercent < 0 || filter.GreenBluePercent > 1000 || filter.MaxChannel < 0 || filter.MaxChannel > 255 || filter.MaxSpread < 0 || filter.MaxSpread > 255 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid color filter"))
+					return
+				}
+				components, err := skillPanelComponents(img, skillPoint{region.Left, region.Top}, region, func(r, g, b uint32) bool {
+					maximum, minimum := max(r, max(g, b)), min(r, min(g, b))
+					return r >= uint32(filter.MinRed)*257 && g >= uint32(filter.MinGreen)*257 && b >= uint32(filter.MinBlue)*257 && uint64(r)*100 >= uint64(g)*uint64(filter.RedGreenPercent) && uint64(g)*100 >= uint64(r)*uint64(filter.GreenRedPercent) && uint64(g)*100 >= uint64(b)*uint64(filter.GreenBluePercent) && (!filter.BlueAtLeastGreen || b >= g) && (filter.MaxChannel == 0 || maximum <= uint32(filter.MaxChannel)*257) && (filter.MaxSpread == 0 || maximum-minimum <= uint32(filter.MaxSpread)*257)
+				})
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				if len(components) > 10000 {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("too many image components"))
+					return
+				}
+				result := make([]map[string]interface{}, 0, len(components))
+				for _, component := range components {
+					center := skillPanelCenter(component.box)
+					r, g, b, _ := img.At(img.Bounds().Min.X+center.X-region.Left, img.Bounds().Min.Y+center.Y-region.Top).RGBA()
+					result = append(result, map[string]interface{}{"bounds": component.box, "pixels": component.pixels, "color": skillColor{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8)}})
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"components": result}, nil)
+				return
+			}
+			var encoded bytes.Buffer
+			if err := png.Encode(&encoded, img); err != nil {
+				skillRespond(owner, request.RequestID, nil, err)
+				return
+			}
+			skillRespond(owner, request.RequestID, map[string]interface{}{"image": base64.StdEncoding.EncodeToString(encoded.Bytes()), "region": request.Region}, nil)
+		}()
+	case "primitive-end", "primitive-restore-overlays":
+		s.mu.Lock()
+		session := s.primitives[owner]
+		s.mu.Unlock()
+		if session == nil {
+			skillRespond(owner, request.RequestID, nil, fmt.Errorf("scanner session unavailable"))
+			return
+		}
+		session.mu.Lock()
+		if session.savedReport != nil && (request.Outcome == "" || request.Outcome == "Scan completed") {
+			session.report = *session.savedReport
+		} else {
+			session.report.Outcome = strings.TrimSpace(request.Outcome)
+		}
+		if request.FailedStage != "" {
+			session.report.Stage = strings.TrimPrefix(request.FailedStage, "primitive-")
+		} else if session.savedReport == nil && session.report.Outcome == "Scan completed" {
+			session.report.Stage = "completed"
+		}
+		if len(session.report.Outcome) > 500 {
+			session.report.Outcome = session.report.Outcome[:500]
+		}
+		session.mu.Unlock()
+		session.cancel()
+		go func() {
+			<-session.done
+			session.mu.Lock()
+			err, diagnostic := session.err, session.diagnostic
+			session.mu.Unlock()
+			skillRespond(owner, request.RequestID, map[string]interface{}{"diagnostic": diagnostic}, err)
+		}()
 	case "auto-calibrate":
 		if request.DelayMs < 1000 || request.DelayMs > 10000 || !directIdentity.MatchString(request.OverlayID) {
 			skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid capture delay"))
@@ -120,7 +1367,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		delete(s.captureOverlays, owner)
 		s.mu.Unlock()
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 			defer cancel()
 			report := &skillDiagnostic{}
 			ctx = context.WithValue(ctx, skillDiagnosticKey{}, report)
@@ -174,7 +1421,37 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 				if err != nil {
 					return err
 				}
-				cal, preview, err = s.autoDetect(ctx, diagnosticImage, window, mouse)
+				if _, _, gridErr := findSkillClosedGridRegion(diagnosticImage, skillPoint{window.Bounds.Left, window.Bounds.Top}); gridErr != nil && request.Calibration.Input.Window == window && request.Calibration.PanelTitle.valid() && request.Calibration.Input.Forbidden.valid() {
+					old := request.Calibration
+					region := skillRect{old.Input.Forbidden.Left, max(window.Bounds.Top, old.Input.PanelClose.Y-50), old.Input.Forbidden.Right, old.Input.Forbidden.Bottom}
+					if window.Bounds.containsRect(region) {
+						skillProgress(ctx, "Checking open extraction panel")
+						lines, readErr := autoSkillPanelOCR(ctx, diagnosticImage, skillPoint{window.Bounds.Left, window.Bounds.Top}, region)
+						if readErr == nil {
+							point, verifyErr := recoverySkillPanelClose(old, window, lines)
+							if verifyErr == nil {
+								if err := guardedSkillDetectionClick(ctx, env, window, mouse, point); err != nil {
+									return err
+								}
+								if err := skillWait(ctx, 300*time.Millisecond); err != nil {
+									return err
+								}
+								if err := guardedSkillOperation(ctx, env, window, window.Bounds, func() error { var e error; diagnosticImage, e = s.autoCapture(window.Bounds); return e }); err != nil {
+									return err
+								}
+								matches, err := skillVerificationPatchMatches(diagnosticImage, skillPoint{window.Bounds.Left, window.Bounds.Top}, old.PanelClosed)
+								if err != nil || !matches {
+									return fmt.Errorf("could not verify that the extraction panel closed")
+								}
+							}
+						}
+					}
+				}
+				if s.autoDetect != nil {
+					cal, preview, err = s.autoDetect(ctx, diagnosticImage, window, mouse)
+				} else {
+					cal, preview, err = detectAutomaticSkillCalibrationTwoStage(ctx, diagnosticImage, window, mouse, env, s.autoCapture)
+				}
 				if err != nil {
 					return err
 				}

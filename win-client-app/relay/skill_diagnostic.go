@@ -34,14 +34,30 @@ type skillOCRTiming struct {
 	Processes        []skillOCRProcessTiming `json:"processes,omitempty"`
 }
 type skillDiagnostic struct {
-	Window    skillWindow
-	OCR       string
-	OCRScale  int
-	Lines     []skillOCRLine
-	Outcome   string
-	Fallback  string
-	Preview   *skillCalibrationPreview
-	OCRTiming *skillOCRTiming
+	Window            skillWindow
+	OCR               string
+	OCRScale          int
+	Lines             []skillOCRLine
+	Outcome           string
+	Fallback          string
+	Preview           *skillCalibrationPreview
+	OCRTiming         *skillOCRTiming
+	PanelCapture      image.Image
+	PanelClick        *skillPoint
+	SelectionCapture  image.Image
+	SelectionClick    *skillPoint
+	SelectionExpected string
+	SelectionObserved string
+	SelectionOCR      []string
+	PanelAttempts     []skillDetectionClickDiagnostic
+}
+
+type skillDetectionClickDiagnostic struct {
+	Target           skillPoint   `json:"target"`
+	ReceivingWindow  uintptr      `json:"receivingWindow"`
+	ForegroundBefore *skillWindow `json:"foregroundBefore,omitempty"`
+	ForegroundAfter  *skillWindow `json:"foregroundAfter,omitempty"`
+	Error            string       `json:"error,omitempty"`
 }
 
 func skillDiagnosticFromContext(ctx context.Context) *skillDiagnostic {
@@ -113,9 +129,25 @@ func saveSkillDiagnostic(documents string, img image.Image, report skillDiagnost
 	reportPath := filepath.Join(dir, "detection.json")
 	ocrPath := filepath.Join(dir, "ocr.tsv")
 	annotatedPath := filepath.Join(dir, "annotated-detection.png")
-	for _, path := range []string{imagePath, reportPath, ocrPath, annotatedPath} {
+	panelPath := filepath.Join(dir, "after-panel-click.png")
+	selectionPath := filepath.Join(dir, "after-selection-click.png")
+	for _, path := range []string{imagePath, reportPath, ocrPath, annotatedPath, panelPath, selectionPath} {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return "", err
+		}
+	}
+	if report.SelectionCapture != nil {
+		f, err := os.OpenFile(selectionPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return "", err
+		}
+		err = png.Encode(f, report.SelectionCapture)
+		closeErr := f.Close()
+		if err != nil {
+			return "", err
+		}
+		if closeErr != nil {
+			return "", closeErr
 		}
 	}
 	if img != nil {
@@ -124,6 +156,20 @@ func saveSkillDiagnostic(documents string, img image.Image, report skillDiagnost
 			return "", err
 		}
 		err = png.Encode(f, img)
+		closeErr := f.Close()
+		if err != nil {
+			return "", err
+		}
+		if closeErr != nil {
+			return "", closeErr
+		}
+	}
+	if report.PanelCapture != nil {
+		f, err := os.OpenFile(panelPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return "", err
+		}
+		err = png.Encode(f, report.PanelCapture)
 		closeErr := f.Close()
 		if err != nil {
 			return "", err
@@ -173,14 +219,20 @@ func saveSkillDiagnostic(documents string, img image.Image, report skillDiagnost
 		}
 	}
 	data, err := json.MarshalIndent(struct {
-		Window           skillWindow     `json:"window"`
-		Outcome          string          `json:"outcome"`
-		OCRScale         int             `json:"ocrScale"`
-		OCRLines         []line          `json:"ocrLines"`
-		HeaderCandidates []candidate     `json:"headerCandidates"`
-		Fallback         string          `json:"fallback,omitempty"`
-		OCRTiming        *skillOCRTiming `json:"ocrTiming,omitempty"`
-	}{report.Window, report.Outcome, report.OCRScale, lines, candidates, report.Fallback, report.OCRTiming}, "", "  ")
+		Window            skillWindow                     `json:"window"`
+		Outcome           string                          `json:"outcome"`
+		OCRScale          int                             `json:"ocrScale"`
+		OCRLines          []line                          `json:"ocrLines"`
+		HeaderCandidates  []candidate                     `json:"headerCandidates"`
+		Fallback          string                          `json:"fallback,omitempty"`
+		OCRTiming         *skillOCRTiming                 `json:"ocrTiming,omitempty"`
+		PanelClick        *skillPoint                     `json:"panelClick,omitempty"`
+		SelectionClick    *skillPoint                     `json:"selectionClick,omitempty"`
+		SelectionExpected string                          `json:"selectionExpected,omitempty"`
+		SelectionObserved string                          `json:"selectionObserved,omitempty"`
+		SelectionOCR      []string                        `json:"selectionOCR,omitempty"`
+		PanelAttempts     []skillDetectionClickDiagnostic `json:"panelAttempts,omitempty"`
+	}{report.Window, report.Outcome, report.OCRScale, lines, candidates, report.Fallback, report.OCRTiming, report.PanelClick, report.SelectionClick, report.SelectionExpected, report.SelectionObserved, report.SelectionOCR, report.PanelAttempts}, "", "  ")
 	if err != nil {
 		return "", err
 	}

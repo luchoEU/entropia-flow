@@ -11,6 +11,7 @@ Quick-reference index of all documentation files in the project.
 | [README.md](README.md) | Project overview, description, and getting started |
 | [CLAUDE.md](CLAUDE.md) | Agent guidelines: testing workflow, commit rules, planning mode |
 | [AGENTS.md](AGENTS.md) | Agent guidelines and operational constraints |
+| [PARALLELS-COMPUTER-USE.md](PARALLELS-COMPUTER-USE.md) | Windowed Parallels computer-use findings and pointer workaround |
 | [spec/AGENTS.md](spec/AGENTS.md) | Required specification structure and example |
 | [spec/CLAUDE.md](spec/CLAUDE.md) | Symlink to specification writing instructions |
 | [NOTES.md](NOTES.md) | Project notes and references to agent memory |
@@ -95,7 +96,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |
 | [spec/client-skill-scanner.md](spec/client-skill-scanner.md) | Windows skill scanner automation, results, and CSV export |
-| [win-client-app/src/skillScan.ts](win-client-app/src/skillScan.ts) | Skill scan sequencing and CSV serialization |
+| [win-client-app/src/skillScan.ts](win-client-app/src/skillScan.ts) | Layout-owned scanner workflows, sequencing, and CSV serialization |
 | [win-client-app/src/skillScan.test.ts](win-client-app/src/skillScan.test.ts) | Skill scan sequencing and CSV coverage |
 | [win-client-app/src/skillScannerUi.ts](win-client-app/src/skillScannerUi.ts) | Skill scanner controls, result table, and CSV download |
 | [win-client-app/src/skillScannerUi.test.ts](win-client-app/src/skillScannerUi.test.ts) | Skill scanner interface and partial-result coverage |
@@ -111,7 +112,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_input_windows.go](win-client-app/relay/skill_input_windows.go) | Windows skill scanner mouse input adapter |
 | [win-client-app/relay/skill_input_test.go](win-client-app/relay/skill_input_test.go) | Skill scanner input guard tests |
 | [win-client-app/relay/skill_input_nonwindows.go](win-client-app/relay/skill_input_nonwindows.go) | Unsupported-platform skill input adapter |
-| [win-client-app/relay/skill_service.go](win-client-app/relay/skill_service.go) | Authenticated skill scan service |
+| [win-client-app/relay/skill_service.go](win-client-app/relay/skill_service.go) | Authenticated capture, image analysis, OCR, and guarded input services |
 | [win-client-app/relay/skill_service_test.go](win-client-app/relay/skill_service_test.go) | Skill scan service ownership and cancellation tests |
 | [win-client-app/relay/skill_vision.go](win-client-app/relay/skill_vision.go) | Skill scanner screenshot and OCR recognition |
 | [win-client-app/relay/skill_panel_wait_test.go](win-client-app/relay/skill_panel_wait_test.go) | Extraction panel readiness and cancellation coverage |

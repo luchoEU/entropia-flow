@@ -31,6 +31,7 @@ type skillVisionCalibration struct {
 	ScrollPoint   skillPoint               `json:"scrollPoint"`
 	ThumbColor    skillColor               `json:"thumbColor"`
 	Verification  []skillVerificationPatch `json:"verification,omitempty"`
+	PanelClosed   skillVerificationPatch   `json:"panelClosed,omitempty"`
 }
 
 type skillColor struct {
@@ -73,6 +74,13 @@ func newSkillVision(mouse skillMouse, cal skillVisionCalibration) (*skillVision,
 	}
 	if cal.Scrollbar.Bottom-cal.Scrollbar.Top < 5 {
 		return nil, fmt.Errorf("scrollbar track is too small")
+	}
+	if cal.Input.PanelClose != (skillPoint{}) {
+		region := cal.PanelClosed.Region
+		area := (region.Right - region.Left) * (region.Bottom - region.Top)
+		if !cal.Input.Window.Bounds.containsRect(region) || area < 25 || area > 100000 || len(cal.PanelClosed.Pixels) != area*3 {
+			return nil, fmt.Errorf("invalid closed panel reference")
+		}
 	}
 	return &skillVision{input: input, cal: cal}, nil
 }
@@ -310,6 +318,18 @@ func recognizeSkillImageRapid(ctx context.Context, img image.Image, numeric bool
 		return "", err
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].bounds.Left < lines[j].bounds.Left })
+	if numeric {
+		for i, left := range lines {
+			for _, right := range lines[i+1:] {
+				if right.bounds.Left >= left.bounds.Right {
+					break
+				}
+				if left.bounds.Top < right.bounds.Bottom && right.bounds.Top < left.bounds.Bottom {
+					return "", fmt.Errorf("overlapping RapidOCR numeric readings are uncertain")
+				}
+			}
+		}
+	}
 	var result []string
 	for _, line := range lines {
 		result = append(result, line.text)
@@ -847,7 +867,34 @@ func scanSkillMaximum(ctx context.Context, read func() (string, error), click fu
 	return "", fmt.Errorf("extraction maximum was not confirmed after ten clicks")
 }
 
-func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string, error) {
+func closeSkillPanelSafely(ctx context.Context, name string, readTitle func(context.Context) (string, error), click func() error, isClosed func(context.Context) (bool, error), markClosed func()) error {
+	title, err := readTitle(ctx)
+	if err != nil || !skillTitleMatches(title, name) {
+		return fmt.Errorf("cannot verify extraction panel before closing")
+	}
+	if err := click(); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		closed, err := isClosed(ctx)
+		if err != nil {
+			return err
+		}
+		if closed {
+			markClosed()
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("could not verify extraction panel closed")
+		}
+		if err := skillWait(ctx, 200*time.Millisecond); err != nil {
+			return err
+		}
+	}
+}
+
+func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (result string, resultErr error) {
 	// Verify that the row still occupies its calibrated position before clicking.
 	i := (row.Position.Y - s.cal.Name.Top) / s.cal.RowHeight
 	if i < 0 || i >= s.cal.RowCount {
@@ -1099,6 +1146,31 @@ func (s *skillVision) maximum(ctx context.Context, row skillVisibleRow) (string,
 	err = openSkillPanelWithRetry(ctx, clickPanel, waitPanel, recheckPanel)
 	if err != nil {
 		return "", err
+	}
+	if s.cal.Input.PanelClose != (skillPoint{}) {
+		defer func() {
+			skillProgress(ctx, "Closing extraction panel")
+			closeErr := closeSkillPanelSafely(ctx, row.Name, readPanel, func() error {
+				return s.input.click(ctx, "close-panel", skillPoint{})
+			}, func(ctx context.Context) (bool, error) {
+				patch := s.cal.PanelClosed
+				if !patch.Region.valid() || !patch.Region.contains(s.cal.Input.PanelClose) {
+					return false, fmt.Errorf("closed panel reference is unavailable")
+				}
+				img, err := s.capture(ctx, patch.Region)
+				if err != nil {
+					return false, err
+				}
+				return skillVerificationPatchMatches(img, skillPoint{patch.Region.Left, patch.Region.Top}, patch)
+			}, s.input.confirmPanelClosed)
+			if closeErr != nil {
+				if resultErr == nil {
+					resultErr = closeErr
+				} else {
+					resultErr = fmt.Errorf("%v; could not close extraction panel: %w", resultErr, closeErr)
+				}
+			}
+		}()
 	}
 	height := s.cal.Maximum.Bottom - s.cal.Maximum.Top
 	window := s.cal.Input.Window.Bounds

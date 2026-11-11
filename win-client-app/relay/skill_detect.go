@@ -41,7 +41,11 @@ func skillPointsHeaderText(text string) bool {
 
 // findSkillCalibrationAnchors detects only textual anchors. It does not infer
 // button locations or authorize input; missing and ambiguous anchors fail closed.
-func findSkillCalibrationAnchors(lines []skillOCRLine) (skillCalibrationAnchors, error) {
+func findSkillGridAnchors(lines []skillOCRLine) (skillCalibrationAnchors, error) {
+	return findSkillGridAnchorsMatchingPage(lines, skillAutoPagePattern.MatchString)
+}
+
+func findSkillGridAnchorsMatchingPage(lines []skillOCRLine, pageMatches func(string) bool) (skillCalibrationAnchors, error) {
 	var names, pointsMatches []skillOCRLine
 	for _, name := range lines {
 		if !skillNameHeaderText(name.text) {
@@ -63,22 +67,14 @@ func findSkillCalibrationAnchors(lines []skillOCRLine) (skillCalibrationAnchors,
 		return skillCalibrationAnchors{}, fmt.Errorf("could not uniquely identify skill name header and adjacent points header")
 	}
 	name, points := names[0], pointsMatches[0]
-	page, err := uniqueSkillOCRLine(lines, skillAutoPagePattern.MatchString, "page indicator on page 1")
+	page, err := uniqueSkillOCRLine(lines, pageMatches, "page indicator")
 	if err != nil {
 		return skillCalibrationAnchors{}, err
 	}
-	panel, err := uniqueSkillOCRLine(lines, func(s string) bool { return strings.HasPrefix(normalizeSkillName(s), "selecttheamountof") }, "extraction panel title")
-	if err != nil {
-		return skillCalibrationAnchors{}, err
-	}
-	confirm, err := uniqueSkillOCRLine(lines, func(s string) bool { return s == "confirm" }, "Confirm button")
-	if err != nil {
-		return skillCalibrationAnchors{}, err
-	}
-	if page.bounds.Bottom >= name.bounds.Top || panel.bounds.Top <= name.bounds.Bottom || confirm.bounds.Top <= panel.bounds.Bottom {
+	if page.bounds.Bottom >= name.bounds.Top {
 		return skillCalibrationAnchors{}, fmt.Errorf("detected labels have an unexpected arrangement")
 	}
-	anchors := skillCalibrationAnchors{NameHeader: name.bounds, PointsHeader: points.bounds, PageIndicator: page.bounds, PanelTitle: panel.bounds, Confirm: confirm.bounds}
+	anchors := skillCalibrationAnchors{NameHeader: name.bounds, PointsHeader: points.bounds, PageIndicator: page.bounds}
 	// An unambiguous close glyph above and just right of Points bounds the
 	// useful interior of the skill window; background pixels beyond it must
 	// not become scrollbar candidates.
@@ -94,6 +90,34 @@ func findSkillCalibrationAnchors(lines []skillOCRLine) (skillCalibrationAnchors,
 		anchors.ScrollbarSearchRight = closeCandidates[0].Right + max(headerHeight, closeCandidates[0].Bottom-closeCandidates[0].Top)
 	}
 	return anchors, nil
+}
+
+func findSkillCalibrationAnchors(lines []skillOCRLine) (skillCalibrationAnchors, error) {
+	anchors, err := findSkillGridAnchors(lines)
+	if err != nil {
+		return skillCalibrationAnchors{}, err
+	}
+	panel, confirm, err := findSkillPanelLabels(lines)
+	if err != nil {
+		return skillCalibrationAnchors{}, err
+	}
+	if panel.bounds.Top <= anchors.NameHeader.Bottom || confirm.bounds.Top <= panel.bounds.Bottom {
+		return skillCalibrationAnchors{}, fmt.Errorf("detected labels have an unexpected arrangement")
+	}
+	anchors.PanelTitle, anchors.Confirm = panel.bounds, confirm.bounds
+	return anchors, nil
+}
+
+func findSkillPanelLabels(lines []skillOCRLine) (skillOCRLine, skillOCRLine, error) {
+	panel, err := uniqueSkillOCRLine(lines, func(s string) bool { return strings.HasPrefix(normalizeSkillName(s), "selecttheamountof") }, "extraction panel title")
+	if err != nil {
+		return skillOCRLine{}, skillOCRLine{}, err
+	}
+	confirm, err := uniqueSkillOCRLine(lines, func(s string) bool { return s == "confirm" }, "Confirm button")
+	if err != nil {
+		return skillOCRLine{}, skillOCRLine{}, err
+	}
+	return panel, confirm, nil
 }
 
 func parseSkillOCRLines(data string, origin skillPoint) ([]skillOCRLine, error) {

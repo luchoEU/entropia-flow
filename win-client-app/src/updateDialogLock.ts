@@ -20,7 +20,13 @@ function parseUpdateDialogLock(data: string | null | undefined): UpdateDialogLoc
 
 async function tryAcquireUpdateDialogLock(): Promise<string | null> {
     const now = Date.now();
-    const current = parseUpdateDialogLock(await Neutralino.storage.getData(STORE_UPDATE_DIALOG_LOCK));
+    let current: UpdateDialogLock | null;
+    try {
+        current = parseUpdateDialogLock(await Neutralino.storage.getData(STORE_UPDATE_DIALOG_LOCK));
+    } catch (error) {
+        if ((error as { code?: string })?.code !== 'NE_ST_NOSTKEX') throw error;
+        current = null;
+    }
     if (current && current.expiresAt > now && current.acquiredAt >= UPDATE_DIALOG_SESSION_STARTED_AT) {
         return null;
     }

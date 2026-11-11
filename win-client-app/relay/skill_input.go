@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // SkillInput is deliberately independent of relay routing. Callers must first
@@ -43,13 +44,22 @@ type skillMouse interface {
 	scroll(int) error
 }
 
+func skillPressRelease(down func() error, hold func(), up func() error) error {
+	if err := down(); err != nil {
+		return err
+	}
+	hold()
+	return up()
+}
+
 type skillInputCalibration struct {
-	Window    skillWindow `json:"window"`
-	Grid      skillRect   `json:"grid"`
-	Forbidden skillRect   `json:"forbidden"`
-	Extract   skillPoint  `json:"extract"`
-	Increment skillPoint  `json:"increment"`
-	NextPage  skillPoint  `json:"nextPage"`
+	Window     skillWindow `json:"window"`
+	Grid       skillRect   `json:"grid"`
+	Forbidden  skillRect   `json:"forbidden"`
+	Extract    skillPoint  `json:"extract"`
+	Increment  skillPoint  `json:"increment"`
+	NextPage   skillPoint  `json:"nextPage"`
+	PanelClose skillPoint  `json:"panelClose,omitempty"`
 }
 
 type skillInput struct {
@@ -58,6 +68,7 @@ type skillInput struct {
 	cal             skillInputCalibration
 	lastPosition    skillPoint
 	hasLastPosition bool
+	panelOpen       bool
 	diagnostic      *skillScanDiagnostic
 	withHidden      func(context.Context, skillRect, func() error) error
 }
@@ -94,10 +105,20 @@ func newSkillInput(mouse skillMouse, cal skillInputCalibration) (*skillInput, er
 			return nil, errors.New("unsafe calibrated control")
 		}
 	}
-	if cal.Grid.Left < cal.Forbidden.Right && cal.Grid.Right > cal.Forbidden.Left && cal.Grid.Top < cal.Forbidden.Bottom && cal.Grid.Bottom > cal.Forbidden.Top {
+	if cal.PanelClose != (skillPoint{}) && (!cal.Window.Bounds.contains(cal.PanelClose) || cal.Forbidden.contains(cal.PanelClose)) {
+		return nil, errors.New("unsafe panel close target")
+	}
+	if cal.Grid.Left < cal.Forbidden.Right && cal.Grid.Right > cal.Forbidden.Left && cal.Grid.Top < cal.Forbidden.Bottom && cal.Grid.Bottom > cal.Forbidden.Top && (!cal.Window.Bounds.contains(cal.PanelClose) || cal.Forbidden.contains(cal.PanelClose) || cal.PanelClose == (skillPoint{})) {
 		return nil, errors.New("grid overlaps confirmation area")
 	}
 	return &skillInput{mouse: mouse, cal: cal}, nil
+}
+
+// Called only after the caller has verified the panel is no longer visible.
+func (s *skillInput) confirmPanelClosed() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.panelOpen = false
 }
 
 func (s *skillInput) check(ctx context.Context) error {
@@ -194,6 +215,11 @@ func (s *skillInput) click(ctx context.Context, target string, row skillPoint) e
 		p = s.cal.Increment
 	case "next-page":
 		p = s.cal.NextPage
+	case "close-panel":
+		p = s.cal.PanelClose
+		if p == (skillPoint{}) || !s.cal.Window.Bounds.contains(p) {
+			return errors.New("panel close target is not calibrated")
+		}
 	default:
 		return fmt.Errorf("unknown scan target %q", target)
 	}
@@ -207,6 +233,9 @@ func (s *skillInput) clickHidden(ctx context.Context, target string, row skillPo
 	switch target {
 	case "row":
 		p = row
+		if s.panelOpen && s.cal.PanelClose != (skillPoint{}) {
+			return errors.New("close the extraction panel before selecting another row")
+		}
 		if !s.cal.Grid.contains(p) {
 			return errors.New("row is outside calibrated grid")
 		}
@@ -216,6 +245,14 @@ func (s *skillInput) clickHidden(ctx context.Context, target string, row skillPo
 		p = s.cal.Increment
 	case "next-page":
 		p = s.cal.NextPage
+		if s.panelOpen && s.cal.PanelClose != (skillPoint{}) {
+			return errors.New("close the extraction panel before changing page")
+		}
+	case "close-panel":
+		p = s.cal.PanelClose
+		if p == (skillPoint{}) || !s.cal.Window.Bounds.contains(p) || !s.panelOpen {
+			return errors.New("panel close target is unavailable")
+		}
 	default:
 		return fmt.Errorf("unknown scan target %q", target)
 	}
@@ -232,12 +269,27 @@ func (s *skillInput) clickHidden(ctx context.Context, target string, row skillPo
 	if err := s.move(ctx, p); err != nil {
 		return err
 	}
+	// Allow the game to process pointer movement before pressing a control.
+	if target == "extract" {
+		if err := skillWait(ctx, 200*time.Millisecond); err != nil {
+			return err
+		}
+		if actual, err := s.mouse.position(); err != nil || actual != p || !s.mouse.unobstructed(s.cal.Window, p) {
+			return errors.New("pointer or extraction target changed before click")
+		}
+	}
 	if s.diagnostic != nil {
 		if receiver, ok := s.mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
 			s.diagnostic.ReceivingWindow = receiver.targetWindow(p)
 		}
 	}
-	return s.mouse.click()
+	if err := s.mouse.click(); err != nil {
+		return err
+	}
+	if target == "extract" && s.cal.PanelClose != (skillPoint{}) {
+		s.panelOpen = true
+	}
+	return nil
 }
 
 func (s *skillInput) clickExtractAndPark(ctx context.Context, neutral skillPoint) error {
@@ -281,6 +333,9 @@ func (s *skillInput) scroll(ctx context.Context, p skillPoint, delta int) error 
 func (s *skillInput) scrollHidden(ctx context.Context, p skillPoint, delta int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.panelOpen && s.cal.PanelClose != (skillPoint{}) {
+		return errors.New("close the extraction panel before scrolling")
+	}
 	if !s.cal.Grid.contains(p) || s.cal.Forbidden.contains(p) || delta == 0 || delta > 120 || delta < -120 {
 		return errors.New("unsafe scroll")
 	}

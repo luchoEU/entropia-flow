@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 8.1.0 | **Last modified:** 2026-11-09
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.1.1 | **Last modified:** 2026-11-11
 
 ## Purpose
 
@@ -20,6 +20,7 @@ A definition has an internal identifier that is not presented to users. Its save
 | `dependencies` | string array, optional | IDs of shared formula modules used by the layout. |
 | `builtinDataSources` | string array, optional | Legacy data dependencies retained by cloned and exported layouts; `commonVariables` provides raw variables, metadata, and legacy rows. Layout definitions and requested snapshots are ordinary stream variables. |
 | `formulaJavaScript` | string, optional | JavaScript used to calculate layout variables. |
+| `scannerWorkflow` | string, optional | Skill Scanner workflow code. |
 | `htmlTemplate` | string, optional | Mustache template for the overlay HTML. |
 | `cssTemplate` | string, optional | Mustache template for the overlay CSS. |
 | `images` | array, optional | Named user images, each with an ID, value, and optional description. |
@@ -46,7 +47,7 @@ Initialization from a fresh chooser follows these rules in preference to the lay
 - Text inputs and textareas with `data-state-input` set the named overlay-state key to their current value as the user types. Treat the value as data, including action delimiters, and retain independent state for each overlay. Show these keys as local variables in the Definition, with the associated overlay's value or unavailable when absent.
 - Inputs can use `data-enter-control` and `data-escape-control` to activate a control with the matching `data-control-id`. Controls with the same `data-focus-group` preserve focus when a redraw replaces the focused control.
 - Table-header controls with `data-column-resize` resize their column by dragging or using the arrow keys and store the width in the named overlay-state key.
-- A `data-overflow-control` container shows its `data-overflow-button` when its `data-overflow-text` overflows or `data-overflow-truncated` is true, including after resizing.
+- A `data-overflow-control` container shows its clickable `data-overflow-button` when its `data-overflow-text` overflows or `data-overflow-truncated` is true, including after resizing.
 - Elements with `data-state-key` and `data-state-value` set a literal state value; `data-state-clear` clears named keys in the same update. Inputs with `data-stream-change-action` invoke the named action on change using the current input value.
 - Elements with `data-stream-action` invoke a stream action; `data-action-name`, `data-action-value` and `data-action-unit` supply its arguments as data. `data-action-value-state` reads the current input value, and `data-action-unit-state` reads the latest local unit choice, including a choice awaiting refresh. Report failures in overlay state `streamActionError` and clear it after success. `data-action-clear-state` clears the named state keys only after success. When `data-action-guard-state` is present, preserve all cleanup keys if that state, the unit choice, or the input draft changed after the action started.
 - Layout JavaScript calculates variables from available stream data, overlay state, and shared formula module outputs. A layout may use a top-level `return` to return an object, for example `return { total, status };`. Only the returned object’s own enumerable properties become the layout’s calculated variables available to HTML and CSS templates; other variables and helper functions stay private to the calculation. Common stream data, images, and the originating overlay’s state remain available. Explicitly returned layout properties take precedence over common values as existing layout calculations do.
@@ -109,9 +110,11 @@ Layout row presentation:
 - **Manage:** layout name followed by the author.
 - **Both views:** show the author in smaller, greyer text than the layout name; omit it when unavailable.
 
-The standard editable chooser provides this presentation through ordinary layout templates and actions. Existing installations receive the updated unmodified standard chooser without overwriting user-edited chooser content, clones, state, favorites, or other layouts. Verify responsive wrapping, hover and keyboard focus, selection, favorites, filtering, and the updated presentation on existing and new installations.
+The standard chooser provides this presentation through ordinary layout templates and actions. Verify responsive wrapping, focus, selection, favorites, and filtering.
 
-For a layout created or cloned in the standalone client, record the signed-in avatar’s full name as its author at creation time. When no avatar is available, leave the author unspecified. The saved author remains associated with the layout after sign-out or an avatar change; imported layouts retain their supplied authors and built-in layouts retain Entropia Flow as their author. Show the saved author consistently in the Definition and chooser, and preserve it through export and import. Verify signed-in and signed-out creation and cloning, avatar changes, built-in and imported layouts, and export and import.
+All bundled layouts are read-only and have **Entropia Flow** as author. They can be viewed, cloned, and exported. Copies are editable and follow the normal author rules. Apply bundled metadata to existing installations without overwriting layout content, copies, state, or favorites. Show authors consistently in the Definition and chooser. Verify protections and authors for all bundled layouts, existing installations, and copies.
+
+For a layout created or cloned in the standalone client, record the signed-in avatar’s full name as its author at creation time. Leave the author unspecified when no avatar is available. Keep the saved author after sign-out or an avatar change; imported layouts retain their supplied authors. Preserve authors through export and import.
 
 In the client Definition, every editable layout offers an action to assign the signed-in avatar’s full name as its author, including when an author is already saved or the layout was imported. Present the action as a person icon beside the author, with a transparent background, the tooltip and accessible name “Set author to my avatar”, keyboard activation, and visible focus. The action replaces the saved author only when the user requests it. If no verified avatar is available, explain that sign-in is needed and do not change the author. After a successful assignment, refresh the Definition and chooser; report failures without claiming success or changing the displayed saved author. Read-only layouts cannot be changed. Verify assignment with and without an existing author, imported layouts, signed-out guidance, failed saves, read-only protection, and avatar changes.
 
@@ -253,7 +256,7 @@ On macOS, voice in layout and design-system windows must obtain microphone audio
 - Existing extension layout management, editing, rendering, and agent behavior remain available.
 - The standalone menu manages layouts and the agent-led windows, immediate updates, failure recovery, and persistent histories behave as specified above.
 - Layouts have no agent-authored specification field; their generated Definition reflects current layout data.
-- Built-in definitions and newly created or supported imported layouts remain usable and editable; the one-time reset and legacy authored specification removal behave as described above.
+- Bundled definitions remain usable and read-only; newly created and supported imported layouts remain editable. The one-time reset and legacy authored specification removal behave as described above.
 - Verify the agent control's placement, accessible label, tooltip, focus and keyboard behavior, current-layout targeting in multiple overlay windows, the chat-to-Definition action, and voice controls in chat. On Mac and Windows, verify direct Definition opening for read-only layouts and chat opening for editable layouts. Cover layout changes, chooser and loading states, unsupported modes, and opening failures.
 
 ## Related specs

@@ -15,6 +15,7 @@ Attachments Technology
 Avoidance
 Baitfishing
 Beauty Sense
+Beneficiating
 Biology
 Bioregenesis
 BLP Weaponry Technology
@@ -67,6 +68,8 @@ Fishing Attachment Technology
 Fishing Rod Technology
 Fly Fishing
 Force Merge
+Fracturing
+Fragmentating
 Gastronomy
 Gauss Weaponry Technology
 Genetics
@@ -82,6 +85,7 @@ Heavy Weapons
 Industrialist
 Inflict Melee Damage
 Inflict Ranged Damage
+Integrity Analysis
 Intelligence
 Intuition
 Jamming
@@ -118,6 +122,8 @@ Mindforce Harmony
 Miner
 Mineral Sense
 Mining
+Mining Laser Operator
+Mining Laser Technology
 Nutrition
 Particle Beamer Technology
 Perception
@@ -142,6 +148,7 @@ Resource Gathering
 Rifle
 Robotology
 Salvaging
+Sampling
 Scan Animal
 Scan Human
 Scan Mutant
@@ -168,6 +175,7 @@ Tailoring
 Telepathy
 Texture Engineering
 Texture Pattern Matching
+Thermal Drilling
 Tier Upgrading
 Tools Technology
 Translocation

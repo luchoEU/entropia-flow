@@ -60,6 +60,31 @@ func TestFindCurrentLeftmostIncrementWithFourDigits(t *testing.T) {
 	}
 }
 
+func TestCurrentIncrementRetriesDimDigitsAndRejectsMissingDigit(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, _, _ := panelFixture(1, skillPoint{})
+	dim := &image.Uniform{C: color.RGBA{110, 110, 110, 255}}
+	for _, x := range []int{615, 648} {
+		draw.Draw(img, image.Rect(x, 510, x+7, 524), dim, image.Point{}, draw.Src)
+	}
+	search := skillRect{530, 480, 700, 530}
+	digits := skillRect{530, 506, 700, 530}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	point, _, err := findCurrentSkillIncrement(img, skillPoint{}, search, digits)
+	draw.Draw(img, image.Rect(648, 510, 655, 524), image.Black, image.Point{}, draw.Src)
+	_, _, missing := findCurrentSkillIncrement(img, skillPoint{}, search, digits)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || point.X != 618 || missing == nil {
+		t.Fatalf("point=%+v err=%v missing=%v", point, err, missing)
+	}
+}
+
 func TestDetectSkillPanelAtDifferentScales(t *testing.T) {
 	for _, scale := range []int{1, 2} {
 		t.Run(string(rune('0'+scale)), func(t *testing.T) {
@@ -88,6 +113,54 @@ func TestDetectSkillPanelAtDifferentScales(t *testing.T) {
 				t.Fatal("value is outside OCR region")
 			}
 		})
+	}
+}
+
+func TestDetectSkillPanelUsesSeparateGridCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	grid, lines, anchors := panelFixture(1, skillPoint{})
+	panel := image.NewRGBA(grid.Bounds())
+	draw.Draw(panel, panel.Bounds(), grid, image.Point{}, draw.Src)
+	for _, x := range []int{440, 490} {
+		draw.Draw(grid, image.Rect(x+110, 390, x+130, 410), grid, image.Pt(x, 390), draw.Src)
+		draw.Draw(grid, image.Rect(x, 390, x+20, 410), image.Black, image.Point{}, draw.Src)
+	}
+	draw.Draw(panel, image.Rect(435, 385, 515, 415), image.Black, image.Point{}, draw.Src)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result, err := detectSkillPanelWithGridCapture(panel, grid, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || result.Extract != (skillPoint{X: 610, Y: 400}) {
+		t.Fatalf("extract=%+v err=%v", result.Extract, err)
+	}
+}
+
+func TestFindSkillPanelCloseRequiresAnUnambiguousTitleBar(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	title := skillRect{520, 330, 850, 350}
+	protected := skillRect{515, 560, 878, 650}
+	lines := []skillOCRLine{
+		{"EXTRACT SKILL", skillRect{550, 300, 700, 315}},
+		{"X", skillRect{850, 300, 860, 315}},
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	close, err := findSkillPanelClose(lines, title, protected)
+	_, missing := findSkillPanelClose(lines[:1], title, protected)
+	_, ambiguous := findSkillPanelClose(append(lines, skillOCRLine{"x", skillRect{830, 300, 840, 315}}), title, protected)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || close != (skillPoint{855, 307}) || missing == nil || ambiguous == nil || protected.contains(close) {
+		t.Fatalf("close=%+v err=%v missing=%v ambiguous=%v", close, err, missing, ambiguous)
 	}
 }
 
@@ -177,6 +250,28 @@ func TestDetectSkillPanelMergesSplitDigitStrokes(t *testing.T) {
 	}
 }
 
+func TestIncrementArrowAllowsTrailingEdgePixel(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, _, _ := panelFixture(1, skillPoint{})
+	draw.Draw(img, image.Rect(623, 496, 624, 497), image.White, image.Point{}, draw.Src)
+	components, err := skillPanelComponents(img, skillPoint{}, skillRect{610, 485, 630, 500}, skillPanelWhite)
+	if err != nil || len(components) != 1 {
+		t.Fatalf("arrow components: %v, %v", components, err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	up := skillPanelIsUpArrow(img, skillPoint{}, components[0])
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !up {
+		t.Fatal("up arrow with a trailing edge pixel was rejected")
+	}
+}
+
 func TestDetectSkillPanelRejectsMissingAndAmbiguousControls(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -199,6 +294,26 @@ func TestDetectSkillPanelRejectsMissingAndAmbiguousControls(t *testing.T) {
 	}
 	if missing == nil || !strings.Contains(missing.Error(), "increment arrows") {
 		t.Fatalf("expected missing arrow error, got %v", missing)
+	}
+}
+
+func TestDetectSkillPanelRejectsDistinctGarbledValue(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, lines, anchors := panelFixture(1, skillPoint{})
+	draw.Draw(img, image.Rect(700, 550, 707, 564), img, image.Pt(615, 510), draw.Src)
+	draw.Draw(img, image.Rect(698, 530, 709, 536), img, image.Pt(613, 490), draw.Src)
+	lines = append(lines, skillOCRLine{"ggg", skillRect{700, 550, 707, 564}})
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := detectSkillPanel(img, skillPoint{}, lines, anchors)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatal("accepted two distinct plausible extraction values")
 	}
 }
 

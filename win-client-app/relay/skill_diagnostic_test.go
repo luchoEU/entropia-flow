@@ -56,6 +56,60 @@ func TestSkillDiagnosticRecordsAndReplacesOnlyItsOwnFiles(t *testing.T) {
 	}
 }
 
+func TestSkillDiagnosticSavesAndReplacesPanelCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := t.TempDir()
+	point := skillPoint{42, 52}
+	report := skillDiagnostic{PanelClick: &point, PanelCapture: image.NewRGBA(image.Rect(0, 0, 12, 13)), SelectionClick: &point, SelectionExpected: "Aim", SelectionOCR: []string{"Aim"}, SelectionCapture: image.NewRGBA(image.Rect(0, 0, 9, 10)), PanelAttempts: []skillDetectionClickDiagnostic{{Target: point, ReceivingWindow: 123}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	dir, err := saveSkillDiagnostic(documents, nil, report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "detection.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		PanelClick        *skillPoint                     `json:"panelClick"`
+		SelectionClick    *skillPoint                     `json:"selectionClick"`
+		SelectionExpected string                          `json:"selectionExpected"`
+		SelectionOCR      []string                        `json:"selectionOCR"`
+		PanelAttempts     []skillDetectionClickDiagnostic `json:"panelAttempts"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(filepath.Join(dir, "after-panel-click.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "after-selection-click.png")); err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = saveSkillDiagnostic(documents, nil, skillDiagnostic{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, staleErr := os.Stat(filepath.Join(dir, "after-panel-click.png"))
+	_, staleSelectionErr := os.Stat(filepath.Join(dir, "after-selection-click.png"))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if decoded.PanelClick == nil || *decoded.PanelClick != point || decoded.SelectionClick == nil || *decoded.SelectionClick != point || decoded.SelectionExpected != "Aim" || len(decoded.SelectionOCR) != 1 || len(decoded.PanelAttempts) != 1 || decoded.PanelAttempts[0].ReceivingWindow != 123 || img.Bounds().Dx() != 12 || !os.IsNotExist(staleErr) || !os.IsNotExist(staleSelectionErr) {
+		t.Fatalf("panel diagnostic mismatch: %+v, %v", decoded.PanelClick, staleErr)
+	}
+}
+
 func TestSkillDiagnosticRecordsOCRTimings(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
