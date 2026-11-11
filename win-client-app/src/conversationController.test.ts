@@ -113,7 +113,7 @@ describe('layout conversation overlay', () => {
             // ASSERT
             // ============================================================================
             expect(settings.geminiModel).toBe('gemini-3.7-flash');
-            expect(send).toHaveBeenCalledWith('layout-agent-message', { id: 'a', input: 'Make it blue', retry: true });
+            expect(send).toHaveBeenCalledWith('layout-agent-message', { id: 'a', input: 'Make it blue', retry: true, timing: expect.objectContaining({ requestId: expect.any(String), submittedAt: expect.any(Number) }) });
         } finally {
             controller.dispose(); dom.window.close(); globalThis.fetch = previousFetch; (globalThis as any).Neutralino = previousNeutralino;
         }
@@ -210,7 +210,7 @@ describe('layout conversation overlay', () => {
         expect(composingEnter.defaultPrevented).toBe(false);
         expect(callsBeforeEnter).toBe(0);
         expect(enter.defaultPrevented).toBe(true);
-        expect(send).toHaveBeenCalledWith('layout-agent-message', { id: 'a', input: 'First line\nSecond line' });
+        expect(send).toHaveBeenCalledWith('layout-agent-message', { id: 'a', input: 'First line\nSecond line', timing: expect.objectContaining({ requestId: expect.any(String), submittedAt: expect.any(Number) }) });
         expect(input.value).toBe('');
         controller.dispose(); dom.window.close();
     });
@@ -437,7 +437,7 @@ describe('layout conversation overlay', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(send).toHaveBeenCalledWith('layout-agent-message', { id: 'a', input: 'Make it blue' });
+        expect(send).toHaveBeenCalledWith('layout-agent-message', { id: 'a', input: 'Make it blue', timing: expect.objectContaining({ requestId: expect.any(String), submittedAt: expect.any(Number) }) });
         expect(select).toHaveBeenCalledWith('c');
         expect(stop).toHaveBeenCalled();
         expect(root.querySelector<HTMLElement>('[data-conversation-form]')!.hidden).toBe(true);

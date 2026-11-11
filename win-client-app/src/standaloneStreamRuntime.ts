@@ -105,6 +105,7 @@ class StandaloneStreamRuntime {
     private accountState: StandaloneAccountStatus = { status: 'signed-out', monitoring: true };
     private statusReady = false;
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
+    private readonly conversationEpoch = new Map<string, number>();
     private readonly voiceEdits = new Map<string, { sessionId: string }>();
     private readonly designAgents = new Map<string, StandaloneDesignAgent>();
     private readonly voiceQuestions = new Map<string, AbortController>();
@@ -247,12 +248,19 @@ class StandaloneStreamRuntime {
                     } finally { if (this.voiceEdits.get(key) === token) this.voiceEdits.delete(key); }
                 } else {
                     this.voiceEdits.delete(`layout:${payload.id}`);
+                    const epoch = this.conversationEpoch.get(payload.id) ?? 0;
+                    const timing = { requestId: typeof payload.timing?.requestId === 'string' ? payload.timing.requestId : crypto.randomUUID(), submittedAt: typeof payload.timing?.submittedAt === 'number' ? payload.timing.submittedAt : receivedAt, receivedAt, retry: payload.retry === true, stages: {} as Record<string, number>, outcome: undefined as string | undefined, action: undefined as string | undefined };
                     const activityId = crypto.randomUUID(); const activity = { source: 'typed', time: Date.now(), request: payload.input, status: 'pending' };
                     void (async () => {
-                        const request = agent!.send(payload.input, payload.retry === true);
+                        const request = agent!.send(payload.input, payload.retry === true, timing).then(result => ({ result, finishedAt: Date.now() }));
+                        void request.then(({ finishedAt }) => {
+                            if ((this.conversationEpoch.get(payload.id) ?? 0) !== epoch) return;
+                            return writeDebug(payload.id, 'activity', `timing-${timing.requestId}`, { source: 'request timing', ...timing, finishedAt, deliveryMs: Math.max(0, timing.receivedAt - timing.submittedAt), processingTotalMs: finishedAt - timing.receivedAt }).catch(() => {});
+                        });
                         const secret = (await readClientSettings()).geminiApiKey ?? '';
                         await writeDebug(payload.id, 'activity', activityId, activity, secret).catch(() => {});
-                        const result = await request;
+                        const { result } = await request;
+                        if ((this.conversationEpoch.get(payload.id) ?? 0) !== epoch) return;
                         await writeDebug(payload.id, 'activity', activityId, { ...activity, status: result ? 'completed' : 'failed or interrupted', result: result?.explanation }, secret).catch(() => {});
                     })();
                 }
@@ -278,6 +286,7 @@ class StandaloneStreamRuntime {
             case 'voice-layout-cancel': { for (const [request, controller] of this.voiceQuestions) if (request.startsWith(`${payload.sessionId}:`)) { controller.abort(); this.voiceQuestions.delete(request); } const key = `layout:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.layoutAgents.get(payload.id)?.cancel(); } return true; }
             case 'voice-design-cancel': { const key = `design:${payload.id}`; if (this.voiceEdits.get(key)?.sessionId === payload.sessionId) { this.voiceEdits.delete(key); this.designAgents.get(payload.id)?.cancel(); } return true; }
             case 'clear-layout-conversation':
+                this.conversationEpoch.set(payload.id, (this.conversationEpoch.get(payload.id) ?? 0) + 1);
                 this.layoutAgents.get(payload.id)?.cancel();
                 await this.api.saveLayoutConversation(payload.id, []);
                 if ((await this.api.loadLayoutAgentStatus(payload.id)).state === 'error') await this.api.setLayoutAgentStatus(payload.id, { state: 'ready' });

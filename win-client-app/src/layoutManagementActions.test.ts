@@ -116,7 +116,7 @@ describe('generic layout management actions', () => {
         expect(calls).toContainEqual(['restore', 'removed']);
         expect(calls).toContainEqual(['design', { type: 'design-select', id: 'dark' }]);
         expect(calls).toContainEqual(['conversation-target', 'original']);
-        expect(calls).toContainEqual(['layout-agent-message', { id: 'original', input: 'hello' }]);
+        expect(calls).toContainEqual(['layout-agent-message', { id: 'original', input: 'hello', timing: { requestId: expect.any(String), submittedAt: expect.any(Number) } }]);
         expect(calls).toContainEqual(['clear-layout-conversation', { id: 'original' }]);
         expect(calls).toContainEqual(['voice', { type: 'start', id: 'original' }]);
         expect(calls).toContainEqual(['voice', { type: 'stop', id: 'original' }]);

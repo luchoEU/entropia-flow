@@ -59,7 +59,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
             api.setBusy(true);
             if (action.type === 'copy') { await api.copy(action.value ?? ''); if (action.closeOnSuccess && api.isActive()) await api.close(); return; }
             if (action.type === 'conversation-select') { await api.selectConversation(action.value ?? action.name); return; }
-            if (action.type === 'conversation-send') { const input = (action.value ?? '').trim(); if (input) await api.conversationAction('layout-agent-message', { id: action.name, input }); return; }
+            if (action.type === 'conversation-send') { const input = (action.value ?? '').trim(); if (input) await api.conversationAction('layout-agent-message', { id: action.name, input, timing: { requestId: crypto.randomUUID(), submittedAt: Date.now() } }); return; }
             if (action.type === 'conversation-clear') { await api.conversationAction('clear-layout-conversation', { id: action.name }); return; }
             if (action.type === 'conversation-voice-start' || action.type === 'conversation-voice-stop') { api.conversationVoice(action.type === 'conversation-voice-start' ? 'start' : 'stop', action.name); return; }
             if (action.type.startsWith('design-')) { await api.designAction(action.type, action.name); return; }

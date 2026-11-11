@@ -260,12 +260,12 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             finally { recordLayoutTiming('stream.publish', performance.now() - started); }
         },
         manager,
-        async (layout, conversation, input, signal, layoutId) => {
+        async (layout, conversation, input, signal, layoutId, requestId) => {
             const settings = await readClientSettings();
             if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
             const types = '';
             const designs = await designSystems.load();
-            return createLayoutGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', types, designs.systems[designs.selectedId], { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) })(layout, conversation, input, signal, layoutId);
+            return createLayoutGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', types, designs.systems[designs.selectedId], { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) })(layout, conversation, input, signal, layoutId, requestId);
         },
         designSystems,
         async (system, messages, input, signal) => {

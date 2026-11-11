@@ -3,6 +3,28 @@ import { StandaloneLayoutAgent } from './standaloneLayoutAgent';
 import { buildStandaloneLayoutPrompt } from './standaloneLayoutPrompt';
 
 describe('standalone layout agent', () => {
+    it('records correlated processing stages and action for an edit', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let messages: any[] = [];
+        let modelRequestId = '';
+        const timing = { requestId: 'request-1', submittedAt: 1, receivedAt: 2, retry: false, stages: {} as Record<string, number>, action: undefined as string | undefined, outcome: undefined as string | undefined };
+        const storage = { loadLayoutConversation: async () => messages, saveLayoutConversation: async (_id: string, value: any[]) => { messages = value; }, loadStream: async () => ({ layouts: { one: { name: 'One' } } }), applyLayoutResult: async () => {} };
+        const agent = new StandaloneLayoutAgent('one', storage as any, async (_layout, _history, _input, _signal, _id, requestId) => { modelRequestId = requestId ?? ''; return { explanation: 'Done', changes: { description: 'Updated' } }; }, () => {});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await agent.send('Change it', false, timing);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(modelRequestId).toBe('request-1');
+        expect(timing.action).toBe('change');
+        expect(timing.outcome).toBe('completed');
+        expect(Object.keys(timing.stages)).toEqual(['queue', 'conversation persistence', 'layout loading', 'request', 'layout validation', 'action queue', 'layout persistence', 'response persistence', 'layout refresh']);
+        expect(Object.values(timing.stages).every(value => value >= 0)).toBe(true);
+    });
     it('retries the saved user message without duplicating it or applying twice', async () => {
         // ============================================================================
         // ARRANGE

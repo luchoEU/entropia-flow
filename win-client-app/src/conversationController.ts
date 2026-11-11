@@ -1,6 +1,7 @@
 import { setupLiveVoice } from './liveVoiceControl';
 import { readClientSettings, saveClientSettings } from './clientSettings';
 import { checkAlternatives, type ProbeResult } from './geminiRecovery';
+import { writeDebug } from './layoutDebug';
 import type { StandaloneStreamStorage } from './standaloneStreamStorage';
 import type { layoutVersionDiff } from '../../chrome-extension/src/stream/layoutVersionDiff';
 
@@ -41,7 +42,7 @@ export class ConversationController {
     private messagesKey = '';
     private messagesElement?: HTMLElement;
     private lastMessages: ConversationMessage[] = [];
-    private progress?: { started: number; seenUpdating: boolean; assistantCount: number; stage: string };
+    private progress?: { started: number; seenUpdating: boolean; assistantCount: number; stage: string; requestId?: string };
     private recovery?: { id: string; model: string; input: string; results: ProbeResult[]; checking: boolean; message?: string; abort: AbortController; switching?: boolean };
     private ignoredFailure = '';
     constructor(private readonly api: Api) {}
@@ -125,9 +126,10 @@ export class ConversationController {
             const targetId = this.target;
             this.ignoredFailure = this.recovery?.id ?? ''; this.clearRecovery();
             input.value = ''; this.draft = '';
-            this.progress = { started: Date.now(), seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length, stage: 'loading' };
+            const timing = { submittedAt: Date.now(), requestId: crypto.randomUUID() };
+            this.progress = { started: timing.submittedAt, requestId: timing.requestId, seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length, stage: 'loading' };
             this.renderMessages(root, this.lastMessages, '', true);
-            void this.run(async () => { try { await this.api.send('layout-agent-message', { id: targetId, input: text }); } catch (error) { if (this.target === targetId) this.progress = undefined; throw error; } });
+            void this.run(async () => { await this.api.send('layout-agent-message', { id: targetId, input: text, timing }); });
         };
         const messagesElement = root.querySelector<HTMLElement>('[data-conversation-messages]')!;
         if (messagesElement !== this.messagesElement) { this.messagesElement = messagesElement; this.messagesKey = ''; }
@@ -235,8 +237,9 @@ export class ConversationController {
             await saveClientSettings({ ...settings, geminiModel: model });
             if (this.recovery !== recovery) return;
             this.ignoredFailure = recovery.id; recovery.abort.abort(); this.error = '';
-            this.progress = { started: Date.now(), seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length, stage: 'loading' };
-            await this.api.send('layout-agent-message', { id: target, input: recovery.input, retry: true });
+            const timing = { submittedAt: Date.now(), requestId: crypto.randomUUID() };
+            this.progress = { started: timing.submittedAt, requestId: timing.requestId, seenUpdating: false, assistantCount: this.lastMessages.filter(message => message.role === 'assistant').length, stage: 'loading' };
+            await this.api.send('layout-agent-message', { id: target, input: recovery.input, retry: true, timing });
             if (this.recovery === recovery) this.clearRecovery();
         } catch (error) {
             if (this.recovery === recovery) { recovery.switching = false; this.ignoredFailure = ''; this.progress = undefined; recovery.message = `Could not switch or retry: ${error instanceof Error ? error.message : String(error)}. Try again.`; }
@@ -297,9 +300,15 @@ export class ConversationController {
                 this.progress ??= { started: Date.now(), seenUpdating: true, assistantCount: messages.filter(message => message.role === 'assistant').length, stage: status.detail ?? '' };
                 this.progress.seenUpdating = true;
                 this.progress.stage = status.detail ?? '';
-            } else if (this.progress && (error || (status?.state === 'ready' && (this.progress.seenUpdating || messages.filter(message => message.role === 'assistant').length > this.progress.assistantCount)))) this.progress = undefined;
+            }
+            const finished = this.progress && (error || (status?.state === 'ready' && (this.progress.seenUpdating || messages.filter(message => message.role === 'assistant').length > this.progress.assistantCount))) ? this.progress : undefined;
+            if (finished) this.progress = undefined;
             this.lastMessages = messages;
             this.renderMessages(root, messages, error, !!id);
+            if (finished?.requestId) {
+                const renderedAt = Date.now();
+                void writeDebug(id, 'activity', `display-${finished.requestId}`, { source: 'response rendering', requestId: finished.requestId, submittedAt: finished.started, renderedAt, totalMs: renderedAt - finished.started, outcome: error ? 'failed' : 'completed' }).catch(() => {});
+            }
             this.syncVoice();
             if (id) this.api.ready?.(id, layout ? undefined : 'This layout is no longer available.');
         } catch (error) {
