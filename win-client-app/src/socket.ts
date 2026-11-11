@@ -232,9 +232,10 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
     await sendDataToWindow('stream', ++_streamVer, _streamData);
     if (exiting || generation !== streamGeneration) return;
     const designSystems = new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems'));
+    const streamStorage = new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream'));
     const stream: StandaloneStreamRuntime = new StandaloneStreamRuntime(
         loadStreamLibrary,
-        new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')),
+        streamStorage,
         new StandaloneStorage(nativeStorage, avatar ?? 'signed-out'),
         async (delta, events, timing) => {
             if (exiting || generation !== streamGeneration) return;
@@ -262,9 +263,9 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         async (layout, conversation, input, signal, layoutId) => {
             const settings = await readClientSettings();
             if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
-            const types: string = await stream.describeVariables(layoutId);
+            const types = '';
             const designs = await designSystems.load();
-            return createLayoutGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', types, designs.systems[designs.selectedId])(layout, conversation, input, signal, layoutId);
+            return createLayoutGenerator(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', types, designs.systems[designs.selectedId], { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) })(layout, conversation, input, signal, layoutId);
         },
         designSystems,
         async (system, messages, input, signal) => {
@@ -287,9 +288,9 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         async (layoutId, layout, question, signal) => {
             const settings = await readClientSettings();
             if (!settings.geminiApiKey) throw new Error('Set a Gemini API key in client settings.');
-            const types = await stream.describeVariables(layoutId);
+            const types = '';
             const designs = await designSystems.load();
-            return answerLayoutQuestion(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', layout, types, designs.systems[designs.selectedId], question, signal);
+            return answerLayoutQuestion(settings.geminiApiKey, settings.geminiModel ?? 'gemini-3.8-flash', layout, types, designs.systems[designs.selectedId], question, signal, { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) }, layoutId);
         },
         diagnostic => {
             if (generation !== streamGeneration) return;

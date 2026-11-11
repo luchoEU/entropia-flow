@@ -84,3 +84,50 @@ export async function callGemini(
     }
     return text
 }
+
+
+/** Run a bounded function-calling conversation. Tool results are untrusted data. */
+export async function callGeminiWithTools(
+    apiKey: string, system: string, history: GeminiMessage[], input: string, model: string,
+    signal: AbortSignal, execute: (name: string, args: any) => Promise<unknown>,
+    onResponse?: (status: number) => void, onExchange?: (exchange: unknown) => Promise<void>
+): Promise<string> {
+    const contents: any[] = [...history, { role: 'user', parts: [{ text: input }] }];
+    const declarations = [{
+        name: 'find_definitions', description: 'Find variables, layouts, formula modules or design systems by name or description.',
+        parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['variable', 'layout', 'module', 'design'] }, query: { type: 'STRING' } }, required: ['kind', 'query'] }
+    }, {
+        name: 'get_definition', description: 'Get a definition by ID. Version is latest or a numbered available history version. Use current for unsaved state.',
+        parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['layout', 'module', 'design'] }, id: { type: 'STRING' }, version: { type: 'STRING' } }, required: ['kind', 'id'] }
+    }];
+    for (let round = 0; round < 12; round++) {
+        const body = { system_instruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: declarations }], generationConfig: { temperature: 0.4 } };
+        const response = await fetch(`${GEMINI_API_BASE}/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        onResponse?.(response.status);
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({})) as { error?: GeminiError };
+            throw new GeminiApiError(error.error?.code ?? response.status, error.error?.status ?? 'UNKNOWN', error.error?.message ?? `HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        const content = data?.candidates?.[0]?.content;
+        const parts: any[] = content?.parts ?? [];
+        const calls = parts.filter(part => part.functionCall);
+        if (!calls.length) {
+            const result = parts.filter(part => typeof part.text === 'string').map(part => part.text).join('');
+            if (!result) throw new GeminiApiError(0, 'EMPTY_RESPONSE', 'Gemini returned no text in the response');
+            return result;
+        }
+        contents.push({ role: 'model', parts });
+        const replies = [];
+        for (const part of calls) {
+            const call = part.functionCall;
+            let result: unknown;
+            try { result = await execute(call.name, call.args ?? {}); }
+            catch (error) { result = { error: error instanceof Error ? error.message : 'Lookup failed' }; }
+            await onExchange?.({ request: call, result });
+            replies.push({ functionResponse: { name: call.name, response: { result } } });
+        }
+        contents.push({ role: 'user', parts: replies });
+    }
+    throw new Error('Too many definition lookup rounds. Please retry with a more specific request.');
+}

@@ -175,3 +175,59 @@ describe('standalone layout Gemini generator', () => {
     });
 
 });
+
+describe('definition lookup', () => {
+    it('finds definitions and identifies available versions', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { definitionLookup } = await import('./standaloneLayoutGemini');
+        const layout = { name: 'Hunting', formulaJavaScript: 'return 2', dependencies: ['calc'] };
+        const lookup = definitionLookup({ stream: async () => ({ layouts: { hunt: layout }, modules: [{ id: 'calc', name: 'Calculation', source: 'return 1', dependencies: [] }], layoutEditing: { hunt: { undo: [{ name: 'Old Hunting' }], redo: [] } } } as any), designs: async () => ({ systems: {}, histories: {}, selectedId: 'default' } as any), variables: async () => '- inventoryTime (number) - last update\n- loot (Array)' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const found = await lookup('find_definitions', { kind: 'layout', query: 'hunt' });
+        const current = await lookup('get_definition', { kind: 'layout', id: 'hunt' });
+        const previous = await lookup('get_definition', { kind: 'layout', id: 'hunt', version: '1' });
+        const unavailable = await lookup('get_definition', { kind: 'module', id: 'calc', version: '1' });
+        const variables = await lookup('find_definitions', { kind: 'variable', query: 'inventory' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(found).toEqual([{ id: 'hunt', name: 'Hunting', description: undefined }]);
+        expect(current).toMatchObject({ version: 2, total: 2, definition: layout, selectedDesignSystemId: 'default' });
+        expect(previous).toMatchObject({ version: 1, definition: { name: 'Old Hunting' } });
+        expect(unavailable).toMatchObject({ error: expect.stringContaining('unavailable') });
+        expect(variables).toEqual(['- inventoryTime (number) - last update']);
+    });
+    it('sends a tool result to Gemini and records it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+        const records = new Map<string, string>(); const requests: any[] = [];
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
+        globalThis.fetch = (async (_url: any, init: any) => {
+            requests.push(JSON.parse(init.body));
+            const parts = requests.length === 1 ? [{ functionCall: { name: 'get_definition', args: { kind: 'layout', id: 'hunt' } } }] : [{ text: '{"explanation":"Hunting uses the saved formula."}' }];
+            return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts } }] }));
+        }) as typeof fetch;
+        const sources = { stream: async () => ({ layouts: { hunt: { name: 'Hunting', formulaJavaScript: 'return 1' } } } as any), designs: async () => ({ systems: {}, histories: {}, selectedId: 'default' } as any), variables: async () => '' };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await createLayoutGenerator('private-key', 'model', '', undefined, sources)({ name: 'Current', author: '', lastModified: 0 }, [], 'How does Hunting work?', new AbortController().signal, 'current');
+            const record = JSON.parse([...records.values()][0]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.explanation).toContain('saved formula');
+            expect(requests).toHaveLength(2);
+            expect(requests[1].contents[2].parts[0].functionResponse.response.result.definition.formulaJavaScript).toBe('return 1');
+            expect(record.toolExchanges[0].result).toMatchObject({ id: 'hunt', state: 'saved' });
+            expect(JSON.stringify(record)).not.toContain('private-key');
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
+});
