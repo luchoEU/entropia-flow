@@ -4,7 +4,7 @@ import { initMacMenu } from './macMenu';
 import { closeEditorWindow } from './clientPlatform';
 import { accountRefreshCountdown, type CountdownState } from './accountRefreshCountdown';
 import { applyAccountControls, refreshVisible } from "./accountControls";
-import { GeminiKeyAutosave, GeminiModelSelector, listGeminiModels } from "./geminiModels";
+import { GeminiModelSelector, listGeminiModels } from "./geminiModels";
 import { STORE_SETTINGS, STORE_STREAM } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { createDesktopShortcut } from "./shortcut";
@@ -234,74 +234,85 @@ const devManifestUrlDisplay = document.getElementById('devManifestUrlDisplay') a
 const devManifestUrlText = document.getElementById('devManifestUrlText') as HTMLElement;
 const operatingMode = document.getElementById('operatingMode') as HTMLSelectElement;
 const modeStatus = document.getElementById('modeStatus') as HTMLElement;
-const geminiApiKey = document.getElementById('geminiApiKey') as HTMLInputElement;
-const geminiApiKeyStatus = document.getElementById('geminiApiKeyStatus') as HTMLElement;
-const geminiModel = document.getElementById('geminiModel') as HTMLSelectElement;
-const geminiModelStatus = document.getElementById('geminiModelStatus') as HTMLElement;
-const refreshGeminiModels = document.getElementById('refreshGeminiModels') as HTMLButtonElement;
-const modelSelector = new GeminiModelSelector(geminiModel, geminiModelStatus, refreshGeminiModels);
-const geminiVoiceModel = document.getElementById('geminiVoiceModel') as HTMLSelectElement;
-const geminiVoiceModelStatus = document.getElementById('geminiVoiceModelStatus') as HTMLElement;
-const refreshGeminiVoiceModels = document.getElementById('refreshGeminiVoiceModels') as HTMLButtonElement;
-const voiceSelector = new GeminiModelSelector(geminiVoiceModel, geminiVoiceModelStatus, refreshGeminiVoiceModels,
-    key => listGeminiModels(key, fetch, 'voice'), 'gemini-3.8-live', 'voice');
-refreshGeminiModels.addEventListener('click', () => { void voiceSelector.refreshForKey(geminiApiKey.value.trim()); });
-refreshGeminiVoiceModels.addEventListener('click', () => { void modelSelector.refreshForKey(geminiApiKey.value.trim()); });
-let geminiSettingsWrites: Promise<void> = Promise.resolve();
-function updateGeminiSettings(change: { geminiApiKey?: string; geminiModel?: string; geminiVoiceModel?: string; chatProvider?: 'gemini' | 'openai'; openaiApiKey?: string; openaiModel?: string; openaiVoiceModel?: string }): Promise<void> {
-    const write = geminiSettingsWrites.then(async () => {
-        const settings = await readClientSettings();
-        await saveClientSettings({ ...settings, ...change });
-    });
-    geminiSettingsWrites = write.catch(() => {});
-    return write;
-}
-const keyAutosave = new GeminiKeyAutosave(geminiApiKey, geminiApiKeyStatus,
-    key => updateGeminiSettings({ geminiApiKey: key }),
-    key => { if (chatProvider.value !== 'openai') { void modelSelector.refreshForKey(key); void voiceSelector.refreshForKey(key); } },
-    () => { modelSelector.invalidate(); voiceSelector.invalidate(); });
-
 const chatProvider = document.getElementById('chatProvider') as HTMLSelectElement;
-const openaiApiKey = document.getElementById('openaiApiKey') as HTMLInputElement;
-const openaiKeyStatus = document.getElementById('openaiApiKeyStatus') as HTMLElement;
-const openaiModel = document.getElementById('openaiModel') as HTMLSelectElement;
-const openaiVoiceModel = document.getElementById('openaiVoiceModel') as HTMLSelectElement;
 const chatProviderStatus = document.getElementById('chatProviderStatus') as HTMLElement;
-const openaiSelector = new GeminiModelSelector(openaiModel, document.getElementById('openaiModelStatus') as HTMLElement, document.getElementById('refreshOpenaiModels') as HTMLButtonElement, key => listOpenAIModels(key), '', 'chat', 'OpenAI');
-const openaiVoiceSelector = new GeminiModelSelector(openaiVoiceModel, document.getElementById('openaiVoiceModelStatus') as HTMLElement, document.getElementById('refreshOpenaiVoiceModels') as HTMLButtonElement, key => listOpenAIModels(key, fetch, 'voice'), '', 'voice', 'OpenAI');
-const openaiKeyAutosave = new GeminiKeyAutosave(openaiApiKey, openaiKeyStatus,
-    key => updateGeminiSettings({ openaiApiKey: key }),
-    key => { if (chatProvider.value === 'openai') { void openaiSelector.refreshForKey(key); void openaiVoiceSelector.refreshForKey(key); } },
-    () => { openaiSelector.invalidate(); openaiVoiceSelector.invalidate(); });
+const modelApiKey = document.getElementById('modelApiKey') as HTMLInputElement;
+const modelApiKeyStatus = document.getElementById('modelApiKeyStatus') as HTMLElement;
+const chatModel = document.getElementById('chatModel') as HTMLSelectElement;
+const voiceModel = document.getElementById('voiceModel') as HTMLSelectElement;
+const chatStatus = document.getElementById('chatModelStatus') as HTMLElement;
+const voiceStatus = document.getElementById('voiceModelStatus') as HTMLElement;
+type Provider = 'gemini' | 'openai';
+let selectedProvider: Provider = 'gemini';
 let providerSettingsEdited = false;
-function showProvider() {
-    (document.getElementById('googleModelSettings') as HTMLElement).hidden = chatProvider.value === 'openai';
-    (document.getElementById('openaiModelSettings') as HTMLElement).hidden = chatProvider.value !== 'openai';
+let settingsWrites: Promise<void> = Promise.resolve();
+let providerGeneration = 0;
+let keyTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingKey: { provider: Provider; key: string } | undefined;
+const currentProvider = () => selectedProvider;
+function updateModelSettings(change: Record<string, string>): Promise<void> {
+    const write = settingsWrites.then(async () => { const settings = await readClientSettings(); await saveClientSettings({ ...settings, ...change }); });
+    settingsWrites = write.catch(() => {}); return write;
+}
+const chatSelector = new GeminiModelSelector(chatModel, chatStatus, document.getElementById('refreshChatModels') as HTMLButtonElement,
+    key => currentProvider() === 'openai' ? listOpenAIModels(key) : listGeminiModels(key), '', 'chat', 'provider');
+const voiceSelector = new GeminiModelSelector(voiceModel, voiceStatus, document.getElementById('refreshVoiceModels') as HTMLButtonElement,
+    key => currentProvider() === 'openai' ? listOpenAIModels(key, fetch, 'voice') : listGeminiModels(key, fetch, 'voice'), '', 'voice', 'provider');
+function flushKey() {
+    if (keyTimer) clearTimeout(keyTimer); keyTimer = undefined;
+    const pending = pendingKey; pendingKey = undefined;
+    if (!pending) return Promise.resolve();
+    return updateModelSettings({ [pending.provider === 'openai' ? 'openaiApiKey' : 'geminiApiKey']: pending.key }).then(() => {
+        if (selectedProvider !== pending.provider || modelApiKey.value.trim() !== pending.key) return;
+        modelApiKeyStatus.textContent = ''; void chatSelector.refreshForKey(pending.key); void voiceSelector.refreshForKey(pending.key);
+    }, error => { pendingKey = pending; if (selectedProvider === pending.provider) modelApiKeyStatus.textContent = 'Could not save the key. Edit it to retry.'; throw error; });
+}
+modelApiKey.addEventListener('input', () => {
+    providerSettingsEdited = true; chatSelector.invalidate(); voiceSelector.invalidate();
+    pendingKey = { provider: selectedProvider, key: modelApiKey.value.trim() };
+    if (keyTimer) clearTimeout(keyTimer); keyTimer = setTimeout(() => { void flushKey().catch(() => {}); }, 400);
+});
+async function displayProvider(provider: Provider) {
+    const generation = ++providerGeneration; chatSelector.invalidate(); voiceSelector.invalidate();
+    await settingsWrites; const settings = await readClientSettings();
+    if (generation !== providerGeneration || selectedProvider !== provider) return;
+    const openai = provider === 'openai';
+    modelApiKey.value = (openai ? settings.openaiApiKey : settings.geminiApiKey) ?? '';
+    (document.getElementById('modelApiKeyLabel') as HTMLElement).textContent = openai ? 'OpenAI API key' : 'Google API key';
+    modelApiKeyStatus.textContent = '';
+    void chatSelector.refresh(modelApiKey.value, (openai ? settings.openaiModel : settings.geminiModel) ?? (openai ? '' : 'gemini-3.8-flash'));
+    void voiceSelector.refresh(modelApiKey.value, (openai ? settings.openaiVoiceModel : settings.geminiVoiceModel) ?? (openai ? '' : 'gemini-3.8-live'));
 }
 chatProvider.addEventListener('change', () => {
-    providerSettingsEdited = true; showProvider();
-    modelSelector.invalidate(); voiceSelector.invalidate(); openaiSelector.invalidate(); openaiVoiceSelector.invalidate();
-    if (chatProvider.value === 'openai') { void openaiSelector.refreshForKey(openaiApiKey.value.trim()); void openaiVoiceSelector.refreshForKey(openaiApiKey.value.trim()); }
-    else { void modelSelector.refreshForKey(geminiApiKey.value.trim()); void voiceSelector.refreshForKey(geminiApiKey.value.trim()); }
+    providerSettingsEdited = true;
+    const previous = selectedProvider;
+    const provider: Provider = chatProvider.value === 'openai' ? 'openai' : 'gemini';
     chatProvider.disabled = true;
-    void updateGeminiSettings({ chatProvider: chatProvider.value === 'openai' ? 'openai' : 'gemini' }).then(() => { chatProviderStatus.textContent = ''; }, async () => {
-        const settings = await readClientSettings(); chatProvider.value = settings.chatProvider ?? 'gemini'; showProvider();
-        chatProviderStatus.textContent = 'Could not save provider. Select it again to retry.';
-    }).finally(() => { chatProvider.disabled = false; });
+    void (async () => {
+        try {
+            await flushKey();
+            await updateModelSettings({ chatProvider: provider });
+            selectedProvider = provider; chatProviderStatus.textContent = '';
+            await displayProvider(provider);
+        } catch {
+            chatProvider.value = previous;
+            chatProviderStatus.textContent = 'Could not save provider or API key. Please retry.';
+        } finally { chatProvider.disabled = false; }
+    })();
 });
-for (const [element, selector, status, field] of [
-    [openaiModel, openaiSelector, 'openaiModelStatus', 'openaiModel'],
-    [openaiVoiceModel, openaiVoiceSelector, 'openaiVoiceModelStatus', 'openaiVoiceModel'],
-] as const) element.addEventListener('change', () => {
-    const value = element.value; element.disabled = true;
-    void updateGeminiSettings({ [field]: value }).then(() => { selector.setSavedModel(value); (document.getElementById(status) as HTMLElement).textContent = ''; }, async () => {
-        const settings = await readClientSettings(); element.value = settings[field] ?? '';
-        (document.getElementById(status) as HTMLElement).textContent = 'Could not save the model. Select it again to retry.';
-    }).finally(() => { element.disabled = false; });
-});
-document.getElementById('getOpenaiApiKey')?.addEventListener('click', async () => {
-    try { await Neutralino.os.open('https://platform.openai.com/api-keys'); }
-    catch { openaiKeyStatus.textContent = 'Visit https://platform.openai.com/api-keys to create a key.'; }
+for (const [control, selector, status, type] of [[chatModel, chatSelector, chatStatus, 'chat'], [voiceModel, voiceSelector, voiceStatus, 'voice']] as const) {
+    control.addEventListener('change', () => {
+        const provider = selectedProvider; const value = control.value; const generation = providerGeneration;
+        const field = provider === 'openai' ? (type === 'chat' ? 'openaiModel' : 'openaiVoiceModel') : (type === 'chat' ? 'geminiModel' : 'geminiVoiceModel');
+        control.disabled = true;
+        void updateModelSettings({ [field]: value }).then(() => { if (generation === providerGeneration) { selector.setSavedModel(value); status.textContent = ''; } }, async () => {
+            const saved = await readClientSettings(); if (generation === providerGeneration) { control.value = saved[field] ?? ''; status.textContent = 'Could not save the model. Select it again to retry.'; }
+        }).finally(() => { if (generation === providerGeneration) control.disabled = false; });
+    });
+}
+document.getElementById('getModelApiKey')?.addEventListener('click', async () => {
+    const url = selectedProvider === 'openai' ? 'https://platform.openai.com/api-keys' : 'https://aistudio.google.com/app/apikey';
+    try { await Neutralino.os.open(url); } catch { modelApiKeyStatus.textContent = `Could not open the key page. Visit ${url}.`; }
 });
 
 function updateUrlDisplay(url: string) {
@@ -312,18 +323,8 @@ async function loadClientSettings() {
     try {
         const settings = await readClientSettings();
         if (!providerSettingsEdited) {
-            chatProvider.value = settings.chatProvider ?? 'gemini';
-            showProvider();
-        }
-        if (!openaiKeyAutosave.hasEdits) {
-            openaiApiKey.value = settings.openaiApiKey ?? '';
-            openaiSelector.setSavedModel(settings.openaiModel ?? ''); openaiVoiceSelector.setSavedModel(settings.openaiVoiceModel ?? '');
-            if (chatProvider.value === 'openai') { void openaiSelector.refresh(settings.openaiApiKey ?? '', settings.openaiModel ?? ''); void openaiVoiceSelector.refresh(settings.openaiApiKey ?? '', settings.openaiVoiceModel ?? ''); }
-        }
-        if (!keyAutosave.hasEdits) {
-            geminiApiKey.value = settings.geminiApiKey ?? '';
-            modelSelector.setSavedModel(settings.geminiModel ?? 'gemini-3.8-flash'); voiceSelector.setSavedModel(settings.geminiVoiceModel ?? 'gemini-3.8-live');
-            if (chatProvider.value !== 'openai') { void modelSelector.refresh(settings.geminiApiKey ?? '', settings.geminiModel ?? 'gemini-3.8-flash'); void voiceSelector.refresh(settings.geminiApiKey ?? '', settings.geminiVoiceModel ?? 'gemini-3.8-live'); }
+            selectedProvider = settings.chatProvider ?? 'gemini'; chatProvider.value = selectedProvider;
+            void displayProvider(selectedProvider);
         }
         selectedChooser = settings.chooserLayoutId ?? '';
         for (const control of customizationControls) control.setSelected(settings[control.setting] ?? '');
@@ -350,45 +351,6 @@ async function loadClientSettings() {
     }
 }
 loadClientSettings();
-
-document.getElementById('getGeminiApiKey')?.addEventListener('click', async () => {
-    try {
-        await Neutralino.os.open('https://aistudio.google.com/app/apikey');
-    } catch {
-        geminiApiKeyStatus.textContent = 'Could not open Google AI Studio. Visit https://aistudio.google.com/app/apikey.';
-    }
-});
-geminiModel?.addEventListener('change', async () => {
-    const selected = geminiModel.value;
-    geminiModel.disabled = true;
-    try {
-        await updateGeminiSettings({ geminiModel: selected });
-        modelSelector.setSavedModel(selected);
-        geminiModelStatus.textContent = '';
-    } catch {
-        geminiModelStatus.textContent = 'Could not save the model. Please try again.';
-        const settings = await readClientSettings();
-        geminiModel.value = settings.geminiModel ?? 'gemini-3.8-flash';
-    } finally {
-        geminiModel.disabled = false;
-    }
-});
-
-geminiVoiceModel?.addEventListener('change', async () => {
-    const selected = geminiVoiceModel.value;
-    geminiVoiceModel.disabled = true;
-    try {
-        await updateGeminiSettings({ geminiVoiceModel: selected });
-        voiceSelector.setSavedModel(selected);
-        geminiVoiceModelStatus.textContent = '';
-    } catch {
-        geminiVoiceModelStatus.textContent = 'Could not save the model. Please try again.';
-        const settings = await readClientSettings();
-        geminiVoiceModel.value = settings.geminiVoiceModel ?? 'gemini-3.8-live';
-    } finally {
-        geminiVoiceModel.disabled = false;
-    }
-});
 
 accountSignIn?.addEventListener('click', () => { void sendMessageToMain('account-sign-in', {}); });
 accountSignOut?.addEventListener('click', () => { void sendMessageToMain('account-sign-out', {}); });

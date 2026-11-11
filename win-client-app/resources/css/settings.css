@@ -86,7 +86,7 @@ input[type="number"]:focus {
     border-color: #90caf9;
 }
 
-#geminiApiKey {
+#modelApiKey {
     width: min(100%, 300px);
 }
 
@@ -223,3 +223,5 @@ button:hover {
 #devManifestUrlText {
     color: inherit;
 }
+
+#chatModel, #voiceModel { width: 260px; max-width: 100%; }

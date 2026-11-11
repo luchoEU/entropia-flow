@@ -1,45 +1,66 @@
 import { describe, expect, it } from 'bun:test';
 import { OpenAIVoiceSession } from './openaiVoiceSession';
 
-describe('OpenAI realtime voice', () => {
-    it('records conversation and returns the real editing result to the voice model', async () => {
+describe('OpenAI GPT-Live voice', () => {
+    it('delegates spoken edits and returns the confirmed result using the Live protocol', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const messages: string[] = []; const sent: any[] = [];
-        const session = new OpenAIVoiceSession({ kind: 'layout', apiKey: 'key', model: 'gpt-realtime-2', history: [], status: () => {}, cancelEdit: () => {}, record: async item => { messages.push(item.text); }, edit: async instruction => `Applied ${instruction}` });
+        const session = new OpenAIVoiceSession({ kind: 'layout', apiKey: 'key', model: 'gpt-live-1', history: [], status: () => {}, cancelEdit: () => {}, record: async item => { messages.push(item.text); }, edit: async instruction => `Applied ${instruction}` });
         (session as any).channel = { readyState: 'open', send: (event: string) => sent.push(JSON.parse(event)), close: () => {} };
         // ============================================================================
         // ACT
         // ============================================================================
-        await (session as any).handle(JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Change it' }));
-        await (session as any).handle(JSON.stringify({ type: 'response.done', response: { status: 'completed', output: [{ type: 'function_call', name: 'edit_entity', call_id: 'call', arguments: '{"instruction":"blue"}' }] } }));
+        await (session as any).handle(JSON.stringify({ type: 'session.input_transcript.delta', delta: 'Make it blue' }));
+        await (session as any).handle(JSON.stringify({ type: 'session.delegation.created', delegation: { target: 'client', id: 'call' } }));
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(messages).toEqual(['Change it']);
-        expect(JSON.parse(sent[0].item.output)).toEqual({ result: 'Applied blue' });
-        expect(sent[1].type).toBe('response.create');
+        expect(messages).toEqual(['Make it blue']);
+        expect(sent[0].type).toBe('session.thinking.append');
+        expect(sent[1]).toMatchObject({ type: 'session.commentary.append', delegation_id: 'call', content: 'Applied Make it blue' });
         session.stop();
     });
-    it('suppresses tool results after interruption', async () => {
+    it('routes questions to read-only lookup and ignores duplicate delegations', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        let finish!: (value: string) => void; const sent: any[] = [];
-        const session = new OpenAIVoiceSession({ kind: 'layout', apiKey: 'key', model: 'gpt-realtime-2', history: [], status: () => {}, cancelEdit: () => {}, record: async () => {}, edit: () => new Promise(resolve => { finish = resolve; }) });
-        (session as any).channel = { readyState: 'open', send: (event: string) => sent.push(event), close: () => {} };
+        let edits = 0; let questions = 0; const sent: any[] = [];
+        const session = new OpenAIVoiceSession({ kind: 'layout', apiKey: 'key', model: 'gpt-live-1', history: [], status: () => {}, cancelEdit: () => {}, record: async () => {}, edit: async () => { edits++; return 'edited'; }, question: async () => { questions++; return 'answer'; } });
+        (session as any).channel = { readyState: 'open', send: (event: string) => sent.push(JSON.parse(event)), close: () => {} };
         // ============================================================================
         // ACT
         // ============================================================================
-        const pending = (session as any).handle(JSON.stringify({ type: 'response.done', response: { status: 'completed', output: [{ type: 'function_call', name: 'edit_entity', call_id: 'call', arguments: '{"instruction":"blue"}' }] } }));
-        await Promise.resolve();
-        await (session as any).handle(JSON.stringify({ type: 'input_audio_buffer.speech_started' }));
-        finish('Applied'); await pending;
+        await (session as any).handle(JSON.stringify({ type: 'session.input_transcript.delta', delta: 'How does it work?' }));
+        const event = JSON.stringify({ type: 'session.delegation.created', delegation: { target: 'client', id: 'call' } });
+        await (session as any).handle(event); await (session as any).handle(event);
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(sent).toEqual([]);
+        expect(edits).toBe(0); expect(questions).toBe(1); expect(sent[1].content).toBe('answer');
+        session.stop();
+    });
+    it('cancels an in-flight edit when the user resumes speaking', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let finish!: (value: string) => void; let started!: () => void; const ready = new Promise<void>(resolve => { started = resolve; }); let cancellations = 0; const sent: any[] = [];
+        const session = new OpenAIVoiceSession({ kind: 'layout', apiKey: 'key', model: 'gpt-live-1', history: [], status: () => {}, cancelEdit: () => { cancellations++; }, record: async () => {}, edit: () => new Promise(resolve => { finish = resolve; started(); }) });
+        (session as any).channel = { readyState: 'open', send: (event: string) => sent.push(JSON.parse(event)), close: () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await (session as any).handle(JSON.stringify({ type: 'session.input_transcript.delta', delta: 'Make it blue' }));
+        const work = (session as any).handle(JSON.stringify({ type: 'session.delegation.created', delegation: { target: 'client', id: 'call' } }));
+        await ready;
+        await (session as any).handle(JSON.stringify({ type: 'session.input_transcript.delta', delta: 'No, red' }));
+        finish('Applied blue'); await work;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(cancellations).toBe(1);
+        expect(sent.some(event => event.type === 'session.commentary.append')).toBe(false);
         session.stop();
     });
 });

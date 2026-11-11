@@ -87,22 +87,12 @@
             <label for="chatProvider">Model Provider</label>
             <select id="chatProvider"><option value="gemini">Google</option><option value="openai">OpenAI</option></select>
             <p id="chatProviderStatus" class="info" role="status" aria-live="polite"></p>
-            <div id="googleModelSettings">
-                <label for="geminiApiKey">Google API key</label> <input type="password" id="geminiApiKey" autocomplete="off" spellcheck="false" /> <button id="getGeminiApiKey" type="button">Get key ↗</button>
-                <p id="geminiApiKeyStatus" class="info" role="status" aria-live="polite"></p>
-                <p><label for="geminiModel">Chat and editing model</label> <select id="geminiModel" disabled></select> <button id="refreshGeminiModels" type="button" disabled>Refresh models</button></p>
-                <p id="geminiModelStatus" class="info" role="status" aria-live="polite"></p>
-                <p><label for="geminiVoiceModel">Live voice model</label> <select id="geminiVoiceModel" disabled></select> <button id="refreshGeminiVoiceModels" type="button" disabled>Refresh models</button></p>
-                <p id="geminiVoiceModelStatus" class="info" role="status" aria-live="polite"></p>
-            </div>
-            <div id="openaiModelSettings" hidden>
-                <label for="openaiApiKey">OpenAI API key</label> <input type="password" id="openaiApiKey" autocomplete="off" spellcheck="false" /> <button id="getOpenaiApiKey" type="button">Get key ↗</button>
-                <p id="openaiApiKeyStatus" class="info" role="status" aria-live="polite"></p>
-                <p><label for="openaiModel">Chat and editing model</label> <select id="openaiModel" disabled></select> <button id="refreshOpenaiModels" type="button" disabled>Refresh models</button></p>
-                <p id="openaiModelStatus" class="info" role="status" aria-live="polite"></p>
-                <p><label for="openaiVoiceModel">Live voice model</label> <select id="openaiVoiceModel" disabled></select> <button id="refreshOpenaiVoiceModels" type="button" disabled>Refresh models</button></p>
-                <p id="openaiVoiceModelStatus" class="info" role="status" aria-live="polite"></p>
-            </div>
+            <label for="modelApiKey" id="modelApiKeyLabel">API key</label> <input type="password" id="modelApiKey" autocomplete="off" spellcheck="false" /> <button id="getModelApiKey" type="button">Get key ↗</button>
+            <p id="modelApiKeyStatus" class="info" role="status" aria-live="polite"></p>
+            <p><label for="chatModel">Chat and editing model</label> <select id="chatModel" disabled></select> <button id="refreshChatModels" type="button" disabled>Refresh models</button></p>
+            <p id="chatModelStatus" class="info" role="status" aria-live="polite"></p>
+            <p><label for="voiceModel">Live voice model</label> <select id="voiceModel" disabled></select> <button id="refreshVoiceModels" type="button" disabled>Refresh models</button></p>
+            <p id="voiceModelStatus" class="info" role="status" aria-live="polite"></p>
         </div>
         <div class='setting' id="updateSettings">
             <label>Auto-Update</label>

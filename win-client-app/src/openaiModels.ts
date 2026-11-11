@@ -1,7 +1,7 @@
 import type { GeminiModel } from './geminiModels';
 
 // Only models whose realtime protocol is supported by this client are offered.
-export const OPENAI_VOICE_MODELS = new Set(['gpt-realtime', 'gpt-realtime-mini', 'gpt-realtime-1.5', 'gpt-realtime-2', 'gpt-realtime-2.1', 'gpt-realtime-2.1-mini']);
+export const OPENAI_VOICE_MODELS = new Set(['gpt-live-1']);
 
 export async function listOpenAIModels(key: string, fetcher: typeof fetch = fetch, kind: 'chat' | 'voice' = 'chat'): Promise<GeminiModel[]> {
     const response = await fetcher('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${key}` } });

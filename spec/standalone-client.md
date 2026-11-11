@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.4.0 | **Last modified:** 2026-11-11
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.5.0 | **Last modified:** 2026-11-11
 
 ## Purpose and scope
 
@@ -154,19 +154,19 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 
 ### Model provider settings
 
-- Show one **Model Provider** selector with **Google** and **OpenAI**. Show only the selected provider's API key, **Get key**, chat and editing model, and live voice model controls. Retain each provider's key and model selections when switching; preserve existing settings and default existing installations to Google.
+- Show one **Model Provider** selector with **Google** and **OpenAI**. Use the same API key input, **Get key** button, chat and editing model selector, live voice model selector, and refresh controls for both providers. Keep their size and alignment consistent when switching; load and save the selected provider's values through its handler. Retain each provider's key and model selections when switching; preserve existing settings and default existing installations to Google.
 - Save provider and model selections immediately and debounce API key edits and clears. Do not show a save button, saved-locally explanation, or successful “models loaded” message. Show actionable loading, empty-list, save, and discovery errors and allow retry.
 - Discover models from the selected provider's API using its saved key. Show separate chat and live model selectors and refresh controls. Include only models compatible with the application's chat and voice implementations; do not assume a listed model supports required capabilities. Discard stale responses after provider, key, or request changes.
 - Preserve saved models when discovery fails or omits them. Show a selection prompt for a missing model; never silently substitute a provider or model at request time. Report missing credentials, unavailable or rejected models, and service failures without exposing API keys.
 - Use the selected provider for standalone layout and design-system chat, editing, questions, and live voice. Apply the selected provider's key and separate model selections. Preserve conversation, lookup tools, validation, history, cancellation, diagnostic redaction, and voice delegation behavior.
 - Google model discovery retrieves every page of its model list. Chat models support `generateContent` and exclude dedicated media variants. Voice models advertise `bidiGenerateContent` and have a tested native-audio, transcription, and editing-tool profile. Preserve existing Gemini model defaults and selections.
-- OpenAI model discovery uses its model list and tested compatibility profiles for chat and realtime audio. A live model must support speech input and output, transcription, and the required editing tools. Show only models returned by the account and supported by the implementation.
-- Test provider switching, migration, automatic persistence and failure, key clearing, discovery and stale responses, model filtering and refresh, requests, voice sessions, delegated actions, cancellation, and credential redaction.
+- OpenAI model discovery uses its model list and tested compatibility profiles for chat and GPT-Live voice. Show supported GPT-Live models returned by the account. A saved Realtime model is retained but requires selecting an available GPT-Live model before starting OpenAI voice; never silently replace it.
+- Test shared control sizing and alignment, provider switching, migration, automatic persistence and failure, key clearing, discovery and stale responses, model filtering and refresh, requests, voice sessions, delegated actions, cancellation, and credential redaction.
 
 ### Live voice conversation
 
-- Start a voice session with the selected provider and its selected live model. Snapshot both at session start; changes apply to the next session.
-- Delegate edits, questions, and undo/redo to the existing editing agent using the selected chat model. Preserve audio, transcription, interruption, cancellation, and credential privacy.
+- Start a voice session with the selected provider and its selected live model. OpenAI voice uses the GPT-Live API and its client delegation protocol. Snapshot the provider and model at session start; changes apply to the next session.
+- Delegate edits, questions, and undo/redo to the existing editing agent using the selected chat model. Preserve audio, transcription, interruption, cancellation, context updates, session cleanup, and credential privacy. Verify GPT-Live delegation outcomes, interruptions, and failures without reporting unconfirmed changes as successful.
 - Report permission, connection, model, quota, and setup failures without claiming success or changing saved selections. Release microphone and session resources on failure.
 
 ### Presentation and behavior
