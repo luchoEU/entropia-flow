@@ -2,41 +2,61 @@ import type { GeminiMessage } from '../../chrome-extension/src/view/services/gem
 
 type Round = { round: number; request?: unknown; response?: unknown; status?: number };
 
-/** Run a bounded OpenAI conversation; tool output is untrusted data. */
+type ProviderError = { type?: unknown; code?: unknown; param?: unknown; message?: unknown };
+
+/** Use only known service error fields; arbitrary messages can contain user data. */
+function openAIError(status: number, error?: ProviderError): Error {
+    const prefix = `OpenAI request failed (HTTP ${status}).`;
+    if (status === 401) return new Error(`${prefix} Check the OpenAI API key in Settings.`);
+    if (status === 403) return new Error(`${prefix} The account does not have access to this model or operation.`);
+    if (status === 429 && (error?.code === 'insufficient_quota' || error?.type === 'insufficient_quota')) return new Error(`${prefix} The OpenAI account has insufficient quota or billing credit.`);
+    if (status === 429) return new Error(`${prefix} The OpenAI rate limit was reached. Retry later.`);
+    if (status === 400 && error?.param === 'reasoning_effort') return new Error(`${prefix} The model does not support this reasoning and tool configuration.`);
+    if (status === 400 || status === 422) return new Error(`${prefix} The model rejected the request configuration. Check model compatibility.`);
+    if (status === 404) return new Error(`${prefix} The requested model or service was not found.`);
+    if (status >= 500) return new Error(`${prefix} OpenAI is temporarily unavailable. Retry later.`);
+    return new Error(`${prefix} The service rejected the request.`);
+}
+
+/** Run a bounded Responses conversation; tool output is untrusted data. */
 export async function callOpenAI(key: string, system: string, history: GeminiMessage[], input: string, model: string,
     signal?: AbortSignal, execute?: (name: string, args: any) => Promise<unknown>,
     onResponse?: (status: number) => void, onExchange?: (exchange: unknown) => Promise<void>,
     onRound?: (event: Round) => Promise<void>): Promise<string> {
-    const messages: any[] = [{ role: 'system', content: system }, ...history.map(message => ({ role: message.role === 'model' ? 'assistant' : 'user', content: message.parts.map(part => part.text).join('') })), { role: 'user', content: input }];
-    const tools = ['find_definitions', 'get_definition'].map(name => ({ type: 'function', function: {
+    const items: any[] = [...history.map(message => ({ role: message.role === 'model' ? 'assistant' : 'user', content: message.parts.map(part => part.text).join('') })), { role: 'user', content: input }];
+    const tools = ['find_definitions', 'get_definition'].map(name => ({ type: 'function', strict: false,
         name, description: name === 'find_definitions' ? 'Find definitions by name or description.' : 'Get a saved definition by ID and optional version.',
         parameters: { type: 'object', properties: { kind: { type: 'string', enum: name === 'find_definitions' ? ['variable', 'layout', 'module', 'design'] : ['layout', 'module', 'design'] }, ...(name === 'find_definitions' ? { query: { type: 'string' } } : { id: { type: 'string' }, version: { type: 'string' } }) }, required: name === 'find_definitions' ? ['kind', 'query'] : ['kind', 'id'] }
-    } }));
+    }));
     for (let round = 1; round <= 12; round++) {
-        const body = { model, messages, ...(execute ? { tools } : {}) };
+        const body = { model, instructions: system, input: items, store: false, include: ['reasoning.encrypted_content'], ...(execute ? { tools } : {}) };
         await onRound?.({ round, request: JSON.parse(JSON.stringify(body)) });
-        const response = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+        const response = await fetch('https://api.openai.com/v1/responses', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
         onResponse?.(response.status);
         const responseText = await response.text();
         await onRound?.({ round, response: responseText, status: response.status });
-        if (!response.ok) throw new Error(`OpenAI request failed (HTTP ${response.status}). Check the API key, model and billing in Settings.`);
         let data: any;
-        try { data = JSON.parse(responseText); } catch { throw new Error('OpenAI returned an invalid response.'); }
-        const message = data?.choices?.[0]?.message;
-        if (!message) throw new Error('OpenAI returned no response.');
-        const calls: any[] = message.tool_calls ?? [];
+        try { data = JSON.parse(responseText); } catch { data = undefined; }
+        if (!response.ok) throw openAIError(response.status, data?.error);
+        if (!data || !Array.isArray(data.output)) throw new Error('OpenAI returned an invalid response.');
+        if (data.status === 'failed') throw new Error('OpenAI could not complete the request. Please retry.');
+        if (data.status === 'incomplete') throw new Error('OpenAI returned an incomplete response. Please retry.');
+        const calls = data.output.filter((item: any) => item.type === 'function_call');
         if (!calls.length) {
-            if (typeof message.content !== 'string' || !message.content) throw new Error('OpenAI returned no text.');
-            return message.content;
+            const result = data.output.flatMap((item: any) => item.type === 'message' && Array.isArray(item.content) ? item.content : []).filter((part: any) => part.type === 'output_text' && typeof part.text === 'string').map((part: any) => part.text).join('');
+            if (!result) throw new Error('OpenAI returned no text.');
+            return result;
         }
         if (!execute) throw new Error('OpenAI requested an unavailable tool.');
-        messages.push(message);
+        items.push(...data.output);
         for (const call of calls) {
+            if (signal?.aborted) throw new DOMException('The request was interrupted.', 'AbortError');
             let args: any; let result: unknown;
-            try { args = JSON.parse(call.function.arguments); result = await execute(call.function.name, args); }
+            try { args = JSON.parse(call.arguments); result = await execute(call.name, args); }
             catch (error) { result = { error: error instanceof Error ? error.message : 'Lookup failed' }; }
-            await onExchange?.({ request: { name: call.function.name, args }, result });
-            messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
+            if (signal?.aborted) throw new DOMException('The request was interrupted.', 'AbortError');
+            await onExchange?.({ request: { name: call.name, args }, result });
+            items.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) });
         }
     }
     throw new Error('Too many definition lookup rounds. Please retry with a more specific request.');

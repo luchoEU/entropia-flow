@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.6.0 | **Last modified:** 2026-11-11
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.6.1 | **Last modified:** 2026-11-11
 
 ## Purpose and scope
 
@@ -161,6 +161,8 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 - Use the selected provider for standalone layout and design-system chat, editing, questions, and live voice. Apply the selected provider's key and separate model selections. Preserve conversation, lookup tools, validation, history, cancellation, diagnostic redaction, and voice delegation behavior.
 - Google model discovery retrieves every page of its model list. Chat models support `generateContent` and exclude dedicated media variants. Voice models advertise `bidiGenerateContent` and have a tested native-audio, transcription, and editing-tool profile. Preserve available saved Gemini model selections.
 - OpenAI model discovery uses its model list and tested compatibility profiles for chat and GPT-Live voice. Show supported GPT-Live models returned by the account. When a saved Realtime model is unavailable in the GPT-Live list, use the automatic selection rule.
+- OpenAI chat and editing requests use the Responses API, including definition lookup tool calls. Preserve ordered intermediate response items and tool outputs across rounds, including reasoning items required to continue a reasoning-model request. Keep requests, results, cancellation, diagnostics, and conversation behavior consistent for text answers, edits, and delegated questions.
+- Report model request failures using the provider's actual sanitized error category and actionable details when available. Distinguish malformed or incompatible requests, authentication, access, quota, rate limits, and service failures; do not suggest key or billing problems for an unrelated request error. Exclude credentials, authorization headers, and sensitive request content from messages and diagnostics. Verify tool-enabled reasoning models, multi-round calls, provider errors, redaction, and interrupted requests.
 - Test shared control sizing and alignment, provider switching, migration, latest-model ordering and automatic selection, preservation of valid choices, automatic persistence and failure, key clearing, discovery and stale responses, empty lists, model filtering and refresh, requests, voice sessions, delegated actions, cancellation, and credential redaction.
 
 ### Live voice conversation

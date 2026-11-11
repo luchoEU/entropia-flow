@@ -10,8 +10,8 @@ describe('OpenAI chat', () => {
         // ARRANGE
         // ============================================================================
         const fetchMock = mock()
-            .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', tool_calls: [{ id: 'call1', type: 'function', function: { name: 'get_definition', arguments: '{"kind":"layout","id":"one"}' } }] } }] }), { status: 200 }))
-            .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '{"explanation":"Done"}' } }] }), { status: 200 }));
+            .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'completed', output: [{ type: 'function_call', call_id: 'call1', name: 'get_definition', arguments: '{"kind":"layout","id":"one"}' }] }), { status: 200 }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '{"explanation":"Done"}' }] }] }), { status: 200 }));
         globalThis.fetch = fetchMock as unknown as typeof fetch;
         const lookup = mock(async () => ({ name: 'Layout' }));
         const rounds: unknown[] = [];
@@ -26,8 +26,8 @@ describe('OpenAI chat', () => {
         expect(lookup).toHaveBeenCalledWith('get_definition', { kind: 'layout', id: 'one' });
         const request = JSON.parse((fetchMock.mock.calls[1] as any)[1].body);
         expect(request.model).toBe('model-id');
-        expect(request.messages[1]).toEqual({ role: 'assistant', content: 'Earlier' });
-        expect(request.messages[4]).toEqual({ role: 'tool', tool_call_id: 'call1', content: '{"name":"Layout"}' });
+        expect(request.input[0]).toEqual({ role: 'assistant', content: 'Earlier' });
+        expect(request.input[3]).toEqual({ type: 'function_call_output', call_id: 'call1', output: '{"name":"Layout"}' });
         expect(JSON.stringify(rounds)).not.toContain('secret');
     });
 
@@ -44,5 +44,106 @@ describe('OpenAI chat', () => {
         // ASSERT
         // ============================================================================
         await expect(result).rejects.toThrow('OpenAI request failed (HTTP 401)');
+    });
+});
+
+describe('Responses API regression', () => {
+    it('reproduces the provider rejection of the legacy tool-enabled Chat Completions request', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const legacy = { model: 'gpt-6.1-terra', messages: [{ role: 'user', content: 'Explain' }], tools: [{ type: 'function' }] };
+        const provider = async (path: string, body: typeof legacy) => path === '/v1/chat/completions' && body.tools.length ? new Response(JSON.stringify({ error: { type: 'invalid_request_error', param: 'reasoning_effort' } }), { status: 400 }) : new Response('{}');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await provider('/v1/chat/completions', legacy);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.status).toBe(400);
+        expect((await result.json() as any).error.param).toBe('reasoning_effort');
+    });
+
+    it('uses Responses and replays reasoning and function outputs in order', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const calls: { url: string; body: any }[] = [];
+        const provider = mock(async (url: string, init: RequestInit) => {
+            calls.push({ url, body: JSON.parse(String(init.body)) });
+            if (url.endsWith('/chat/completions')) return new Response(JSON.stringify({ error: { type: 'invalid_request_error', param: 'reasoning_effort', message: 'Function tools with reasoning_effort are not supported' } }), { status: 400 });
+            if (calls.length === 1) return Response.json({ status: 'completed', output: [{ type: 'reasoning', id: 'rs1', encrypted_content: 'encrypted' }, { type: 'function_call', id: 'fc1', call_id: 'call1', name: 'get_definition', arguments: '{"kind":"layout","id":"one"}' }] });
+            return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '{"explanation":"Done"}' }] }] });
+        });
+        globalThis.fetch = provider as unknown as typeof fetch;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await callOpenAI('secret', 'instructions', [], 'Explain', 'gpt-6.1-terra', undefined, async () => ({ name: 'Layout' }));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toBe('{"explanation":"Done"}');
+        expect(calls[0].url).toBe('https://api.openai.com/v1/responses');
+        expect(calls[0].body.store).toBe(false);
+        expect(calls[0].body.include).toContain('reasoning.encrypted_content');
+        expect(calls[1].body.input.slice(-3)).toEqual([{ type: 'reasoning', id: 'rs1', encrypted_content: 'encrypted' }, { type: 'function_call', id: 'fc1', call_id: 'call1', name: 'get_definition', arguments: '{"kind":"layout","id":"one"}' }, { type: 'function_call_output', call_id: 'call1', output: '{"name":"Layout"}' }]);
+    });
+
+    it('reports incompatible requests without blaming credentials or leaking secrets', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        globalThis.fetch = mock(async () => Response.json({ error: { type: 'invalid_request_error', param: 'reasoning_effort', message: 'Function tools with reasoning_effort are not supported. secret-token' } }, { status: 400 })) as unknown as typeof fetch;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const error = await callOpenAI('secret-token', 'instructions', [], 'question', 'gpt-6.1-terra').catch(e => e as Error);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(error.message).toContain('reasoning');
+        expect(error.message).not.toContain('billing');
+        expect(error.message).not.toContain('API key');
+        expect(error.message).not.toContain('secret-token');
+    });
+    it('distinguishes quota and rate limits without displaying untrusted service text', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const responses = [
+            Response.json({ error: { code: 'insufficient_quota', message: 'private prompt and secret-token' } }, { status: 429 }),
+            Response.json({ error: { code: 'rate_limit_exceeded', message: 'private prompt and secret-token' } }, { status: 429 }),
+        ];
+        globalThis.fetch = mock(async () => responses.shift()!) as unknown as typeof fetch;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const quota = await callOpenAI('secret-token', 'instructions', [], 'question', 'model').catch(e => e as Error);
+        const rate = await callOpenAI('secret-token', 'instructions', [], 'question', 'model').catch(e => e as Error);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(quota.message).toContain('quota'); expect(rate.message).toContain('rate limit');
+        expect(quota.message).not.toContain('private prompt'); expect(rate.message).not.toContain('secret-token');
+    });
+
+    it('does not continue a tool round after cancellation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const controller = new AbortController();
+        const fetchMock = mock(async () => Response.json({ status: 'completed', output: [{ type: 'function_call', call_id: 'one', name: 'get_definition', arguments: '{}' }] }));
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = callOpenAI('key', 'instructions', [], 'question', 'model', controller.signal, async () => { controller.abort(); return 'done'; });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
