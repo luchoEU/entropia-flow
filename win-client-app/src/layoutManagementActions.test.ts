@@ -29,6 +29,24 @@ function fixture(readonly = false) {
 }
 
 describe('generic layout management actions', () => {
+    it('opens chat for the requested read-only target with its associated overlay and reports failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { api, calls } = fixture(true);
+        const actions = createLayoutManagementActions(api);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await actions.execute({ type: 'layout-chat', name: 'original' }, 123);
+        api.read = async () => JSON.stringify({ ok: false, error: 'Chat unavailable' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(handlesLayoutManagementAction('layout-chat')).toBe(true);
+        expect(calls).toContainEqual(['open-layout-chat', { id: 'original', requestId: 'id-1', originPid: 123 }]);
+        await expect(actions.execute({ type: 'layout-chat', name: 'original' })).rejects.toThrow('Chat unavailable');
+    });
     it('dispatches the role switch before busy state while guarding the action', async () => {
         // ============================================================================
         // ARRANGE

@@ -9,6 +9,29 @@ function calculate(context: Record<string, unknown>) {
 }
 
 describe('Layout Definition', () => {
+    it('offers chat next to overlay only for editable targets', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const render = (readonly: boolean, busy = false) => new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate({ layoutCatalog: [{ id: 'a', name: 'A', readonly }], layoutSnapshotIds: 'a', layoutActionBusy: busy ? '1' : '0' }))).window.document;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const editable = render(false);
+        const readonly = render(true);
+        const busy = render(false, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const chat = editable.querySelector<HTMLButtonElement>('[data-stream-action="layout-chat"]')!;
+        expect(chat.textContent).toBe('Chat');
+        expect(chat.dataset.actionName).toBe('a');
+        expect(chat.previousElementSibling?.getAttribute('data-stream-action')).toBe('layout-open');
+        expect(readonly.querySelector('[data-stream-action="layout-chat"]')).toBeNull();
+        expect(readonly.querySelector('[data-stream-action="layout-delete"]')).toBeNull();
+        expect([...readonly.querySelectorAll<HTMLButtonElement>('.definition-toolbar button')].every(button => !button.disabled)).toBe(true);
+        expect(busy.querySelector<HTMLButtonElement>('[data-stream-action="layout-chat"]')?.disabled).toBe(true);
+    });
     it('keeps shared inputs unchanged when the bundled formula runs directly', () => {
         // ============================================================================
         // ARRANGE
@@ -138,20 +161,25 @@ describe('Layout Definition', () => {
         try {
             const { render } = await import('../../chrome-extension/src/stream/clientRender');
             const layout = definitionSystemLayout();
-            const context = { layoutCatalog: [{ id: 'a', name: 'Original' }, { id: 'b', name: 'Copy', clonedFrom: 'a' }], definitionFixedTarget: '1' };
-            const draw = (target: string) => (render as any)({ viewId: 'definition-live-selection', data: calculate({ ...context, layoutSnapshotIds: target }), layout }, () => {}, 1);
+            const context = { layoutCatalog: [{ id: 'a', name: 'Original', readonly: true }, { id: 'b', name: 'Copy', clonedFrom: 'a' }], definitionFixedTarget: '1' };
+            const draw = (target: string, busy = false) => (render as any)({ viewId: 'definition-live-selection', data: calculate({ ...context, layoutSnapshotIds: target, layoutActionBusy: busy ? '1' : '' }), layout }, () => {}, 1);
             // ============================================================================
             // ACT
             // ============================================================================
-            await draw('a');
+            await draw('a', true);
             const initial = dom.window.document.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!.value;
+            const wasDisabled = dom.window.document.querySelector<HTMLButtonElement>('[data-stream-action="layout-open"]')!.disabled;
             await draw('b');
             const clone = dom.window.document.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')!.value;
+            const buttons = [...dom.window.document.querySelectorAll<HTMLButtonElement>('.definition-toolbar button')];
             // ============================================================================
             // ASSERT
             // ============================================================================
             expect(initial).toBe('a');
             expect(clone).toBe('b');
+            expect(wasDisabled).toBe(true);
+            expect(buttons.every(button => !button.disabled && button.dataset.actionName === 'b')).toBe(true);
+            expect(buttons.some(button => button.dataset.streamAction === 'layout-chat')).toBe(true);
         } finally {
             for (const [name, value] of previous) (globalThis as any)[name] = value;
             globalThis.requestAnimationFrame = oldFrame;

@@ -809,8 +809,8 @@ class StreamDataBuilder {
                 const recursiveNames = new Set(layoutVariables.filter(v => containsRecursiveOverviewRow(v.value, v.name, this._overviewMetadataMarker)).map(v => v.name));
                 const referencedVariables = overviewRows(layout, snapshotData, snapshotVariables, state).map(row => ({
                     ...row, [this._overviewMetadataMarker]: true,
-                    ...(row.source === 'local' && recursiveNames.has(row.name) && row.copyValue && row.copyValue.length > 768
-                        ? { copyValue: `${row.copyValue.slice(0, 768)}…`, copyValueTruncated: true } : {}),
+                    ...(row.source === 'local' && recursiveNames.has(row.name) && row.copyValue && row.copyValue.length > 256
+                        ? { copyValue: `${row.copyValue.slice(0, 256)}…`, copyValueTruncated: true } : {}),
                 }));
                 snapshots[id] = { definitionId, data: snapshotData, variables: snapshotVariables, referencedVariables, state };
             }

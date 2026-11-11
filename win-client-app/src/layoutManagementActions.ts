@@ -3,7 +3,7 @@ import { overlayCloneSwitchKey } from './overviewClone';
 
 /** Actions are available to every layout through data-stream-action. */
 export type LayoutManagementAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean };
-const supported = new Set(['conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-author', 'copy']);
+const supported = new Set(['conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-chat', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-author', 'copy']);
 export function handlesLayoutManagementAction(type: string): boolean { return supported.has(type); }
 
 export interface LayoutManagementApi {
@@ -76,6 +76,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
             const targetStillCurrent = () => api.isActive() && (!stateKey || api.getState(stateKey) === id);
             if (action.type === 'layout-select') await api.selectLayout(id);
             else if (action.type === 'layout-definition') await request(id, 'edit-layout', { originPid: origin }, 'The layout Definition did not open.');
+            else if (action.type === 'layout-chat') await request(id, 'open-layout-chat', { originPid: origin }, 'The layout chat did not open.');
             else if (action.type === 'layout-favorite') await api.toggleFavorite(id, action.value ?? 'all');
             else if (action.type === 'layout-open-new') await request(id, 'open-new-layout-overlay', {}, 'The new overlay did not confirm it opened.');
             else if (action.type === 'layout-open') await request(id, 'focus-or-open-layout-overlay', { originPid: origin }, 'The overlay did not confirm it opened or received focus.');

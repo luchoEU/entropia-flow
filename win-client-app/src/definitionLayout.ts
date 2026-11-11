@@ -76,6 +76,7 @@ const contentTemplate = `
   {{#readonly}}<p>Read-only. Clone this layout to edit it.</p>{{/readonly}}
   <div class="definition-toolbar">
     <button class="flow-button" data-stream-action="layout-open" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}}>Overlay</button>
+    {{^readonly}}<button class="flow-button" data-stream-action="layout-chat" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}}>Chat</button>{{/readonly}}
     <button class="flow-button" data-stream-action="layout-clone" data-action-name="{{targetId}}" data-action-unit="layoutSnapshotIds" {{#busy}}disabled="disabled"{{/busy}}>Clone</button>
     <button class="flow-button" data-stream-action="layout-export" data-action-name="{{targetId}}" {{#busy}}disabled="disabled"{{/busy}}>Export</button>
     {{^readonly}}<button class="flow-button" data-stream-action="layout-delete" data-action-name="{{targetId}}" data-action-unit="layoutSnapshotIds" data-action-close-on-success="true" {{#busy}}disabled="disabled"{{/busy}}>Move to trash</button>{{/readonly}}
@@ -104,6 +105,7 @@ const contentTemplate = `
 const cssTemplate = `
 .definition { box-sizing:border-box; width:100%; height:100%; overflow:auto; padding:10px; }
 .definition-selector { display:flex; align-items:center; gap:.5rem; }
+.definition-selector label { display:flex; align-items:center; gap:.5rem; min-width:0; }
 .definition-selector select { min-width:0; max-width:100%; }
 .definition-toolbar { display:flex; flex-wrap:wrap; gap:6px; }
 .definition-section { margin:10px 0; }

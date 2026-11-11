@@ -11,6 +11,25 @@ import { parseHtmlToReact } from './domParser'
 import { renderHtmlTemplate, getUsedVariablesInTemplate } from './template'
 
 describe('React to Snabbdom conversion', () => {
+    it('clears disabled controls when a later layout render enables them', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const disabled = reactElementToVNode(parseHtmlToReact('<button disabled="disabled">Overlay</button>') as React.ReactElement)
+        const enabled = reactElementToVNode(parseHtmlToReact('<button>Overlay</button>') as React.ReactElement)
+        const button = document.createElement('button')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        button.disabled = disabled?.data?.props?.disabled as boolean
+        const wasDisabled = button.disabled
+        if (enabled?.data?.props?.disabled !== undefined) button.disabled = enabled.data.props.disabled as boolean
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(wasDisabled).toBe(true)
+        expect(button.disabled).toBe(false)
+    })
     it('reproduces the non-string selector supplied by a multi-root layout', () => {
         // ============================================================================
         // ARRANGE

@@ -54,11 +54,15 @@ export function domToReact(node: Node, keyIndex = { value: 0 }, uncontrolledInpu
         }
     }
 
+    // Explicit false clears an earlier disabled property during Snabbdom redraws.
+    if (['button', 'input', 'select', 'textarea', 'option', 'optgroup', 'fieldset'].includes(tagName)) {
+        props.disabled = el.hasAttribute('disabled');
+    }
+
     // Option state must be boolean; an empty HTML attribute is still true.
     // Set false explicitly as well so redraws clear a previous selection.
     if (tagName === 'option') {
         props.selected = el.hasAttribute('selected');
-        if (el.hasAttribute('disabled')) props.disabled = true;
         if (el.hasAttribute('value')) props.value = el.getAttribute('value');
     }
 

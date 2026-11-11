@@ -46,7 +46,7 @@ Next layout advances to the next layout. Its icon has black, centered, separated
 
 Next background advances to the next background. Its image has an explicit 128 × 128 canvas and preserves the recognizable framed landscape artwork with 13 px lines. The client displays the image at 14 × 14 px within the existing 20 × 20 px control.
 
-Loading is animated where the renderer supports GIF animation. Favorite has outline and filled states. Overlay and Clone use text in the layout Definition. View overview uses a CSS-drawn icon. Undo and Redo use symbols in the design-system overview. Start / stop voice text changes with voice state. Back and External link are accompanied by text.
+Loading is animated where the renderer supports GIF animation. Favorite has outline and filled states. Overlay, Chat, and Clone use text in the layout Definition. View overview uses a CSS-drawn icon. Undo and Redo use symbols in the design-system overview. Start / stop voice text changes with voice state. Back and External link are accompanied by text.
 
 The same symbol can have different meanings in context: the curved left arrow is used for both undo and trash restoration, and the diagonal arrow for opening an overlay and an external link. Accessible names and context distinguish these actions.
 
