@@ -309,7 +309,7 @@ class StandaloneStreamStorage {
         if (!source) throw new Error('Layout not found');
         if (!id || stream.layouts[id] || stream.trashLayouts?.[id]) throw new Error('Layout ID is empty or already in use');
         const { clonedFrom: ancestor, ...definition } = definitionOnly(structuredClone(source));
-        stream.layouts[id] = { ...definition, ...(this.development ? { clonedFrom: ancestor || sourceId } : {}), ...(sourceId === 'entropiaflow.variables' ? { builtinDataSources: ['commonVariables'] } : {}), name, author: author ?? stream.defaultAuthor, lastModified, readonly: false, stared: false };
+        stream.layouts[id] = { ...definition, clonedFrom: ancestor || sourceId, ...(sourceId === 'entropiaflow.variables' ? { builtinDataSources: ['commonVariables'] } : {}), name, author: author ?? stream.defaultAuthor, lastModified, readonly: false, stared: false };
         await this.area.set(STORAGE_VIEW_STREAM, stream);
     }
 

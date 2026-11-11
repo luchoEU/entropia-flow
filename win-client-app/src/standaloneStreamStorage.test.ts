@@ -141,7 +141,7 @@ describe('standalone stream storage', () => {
         expect(loaded.layouts['entropiaflow.chooser'].htmlTemplate).toBe(LEGACY_STANDARD_CHOOSER_HTML);
         expect(loaded.layouts['entropiaflow.chooser'].cssTemplate).toBe('personal styling');
     });
-    it('records root ancestry only for development clones and excludes it from exports', async () => {
+    it('records root ancestry in development and release clones and excludes it from exports', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -161,7 +161,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         expect(loaded.layouts.first.clonedFrom).toBe('entropiaflow.hunt');
         expect(loaded.layouts.second.clonedFrom).toBe('entropiaflow.hunt');
-        expect(loaded.layouts['release-copy'].clonedFrom).toBeUndefined();
+        expect(loaded.layouts['release-copy'].clonedFrom).toBe('entropiaflow.hunt');
         expect(exported.clonedFrom).toBeUndefined();
     });
     it('repairs missing built-in purposes without replacing content or overriding explicit choices', async () => {

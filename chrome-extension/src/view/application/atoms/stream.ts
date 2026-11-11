@@ -282,6 +282,7 @@ export const cloneStreamLayoutAtom = atom(
             ...stateIn.layouts,
             [newLayoutId]: {
                 ...layout,
+                clonedFrom: layout.clonedFrom || layoutId,
                 ...(usesCommonVariables(layoutId, layout, stateIn.layouts['entropiaflow.variables'])
                     ? { builtinDataSources: ['commonVariables' as const] } : {}),
                 name: newName,

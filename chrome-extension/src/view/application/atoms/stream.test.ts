@@ -30,6 +30,25 @@ describe('layout information history', () => {
 })
 
 describe('stream startup layout merge', () => {
+  test('records root ancestry across clone generations and excludes it from exports', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const store = createStore()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    store.set(cloneStreamLayoutAtom, 'entropiaflow.inventory', 'first', 'First')
+    store.set(cloneStreamLayoutAtom, 'first', 'second', 'Second')
+    const layouts = store.get(streamInAtom).layouts
+    const exported = savedToExportLayout(layouts.second)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(layouts.first.clonedFrom).toBe('entropiaflow.inventory')
+    expect(layouts.second.clonedFrom).toBe('entropiaflow.inventory')
+    expect(exported).not.toHaveProperty('clonedFrom')
+  })
   test.each(['entropiaflow.inventory', 'entropiaflow.variables'])('clones and exports the editable %s definition', id => {
     // ============================================================================
     // ARRANGE
