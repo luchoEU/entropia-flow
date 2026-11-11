@@ -106,7 +106,7 @@ describe('Gemini model discovery', () => {
         // ============================================================================
         expect(attempts).toBe(2);
         expect(select.value).toBe('gemini-a');
-        expect(status.textContent).toBe('Models loaded.');
+        expect(status.textContent).toBe('');
         dom.window.close();
     });
 
@@ -141,7 +141,7 @@ describe('Gemini model discovery', () => {
         expect(retryAvailable).toBe(true);
         expect(select.disabled).toBe(true);
         expect(retry.disabled).toBe(true);
-        expect(status.textContent).toContain('Save a Gemini API key');
+        expect(status.textContent).toContain('Enter a Gemini API key');
         dom.window.close();
     });
 });

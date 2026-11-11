@@ -44,7 +44,7 @@ export class GeminiModelSelector {
 
     constructor(private readonly select: HTMLSelectElement, private readonly status: HTMLElement,
         private readonly retry: HTMLButtonElement, private readonly load: (key: string) => Promise<GeminiModel[]> = listGeminiModels,
-        private readonly defaultModel = 'gemini-3.8-flash', private readonly modelType = 'text') {
+        private readonly defaultModel = 'gemini-3.8-flash', private readonly modelType = 'text', private readonly provider = 'Gemini') {
         retry.addEventListener('click', () => { void this.refresh(this.key, this.saved); });
     }
 
@@ -65,7 +65,7 @@ export class GeminiModelSelector {
         this.select.replaceChildren();
         this.select.disabled = true;
         this.retry.disabled = true;
-        if (!key) { this.status.textContent = 'Save a Gemini API key to load models.'; return; }
+        if (!key) { this.status.textContent = `Enter a ${this.provider} API key to load models.`; return; }
         this.status.textContent = 'Loading models…';
         try {
             const models = await this.load(key);
@@ -83,10 +83,10 @@ export class GeminiModelSelector {
             this.select.value = exists ? saved : '';
             this.select.disabled = false;
             this.retry.disabled = false;
-            this.status.textContent = exists ? 'Models loaded.' : 'The saved model is no longer available. Select a model.';
+            this.status.textContent = exists ? '' : 'The saved model is no longer available. Select a model.';
         } catch {
             if (generation !== this.generation) return;
-            this.status.textContent = 'Could not load Gemini models. Check the key and connection, then retry.';
+            this.status.textContent = `Could not load ${this.provider} models. Check the key and connection, then retry.`;
             this.retry.disabled = false;
         }
     }

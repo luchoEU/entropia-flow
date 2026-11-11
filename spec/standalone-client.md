@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.3.0 | **Last modified:** 2026-11-11
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.4.0 | **Last modified:** 2026-11-11
 
 ## Purpose and scope
 
@@ -152,34 +152,22 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 
 **Tray runtime:** Use a Neutralino runtime that removes stale tray entries when the menu shrinks. Validate tray transitions on Windows; runtime updates preserve window, tray, update, and macOS behavior and require a binary update. Repeated sign-in visibility transitions must not duplicate actions or leave extra separators.
 
-### Chat and editing provider
+### Model provider settings
 
-- Settings offers Gemini and OpenAI as chat and editing providers. Existing installations retain Gemini as their default and keep their saved settings.
-- For OpenAI, enter an OpenAI API key and a model ID in Settings, then select OpenAI as the provider. Save the key and model locally and retain each provider's settings when switching. Link to the OpenAI API key page and explain that API access and billing are managed by OpenAI.
-- Use the selected provider for standalone layout and design-system chat, editing, and questions, including requests delegated by voice. Preserve conversation, tool lookup, validation, history, diagnostics, cancellation, and credential-redaction behavior. Send model requests only to the selected provider and identify that provider in errors.
-- Report missing credentials, invalid or unsupported model IDs, service and save failures, and allow retry without silently switching providers or models. Never expose API keys in diagnostics, conversation, or error messages.
-- Live voice remains a separately configured Gemini Live session and requires its own Gemini API key. Explain that voice audio and conversation are sent to Google and delegated requests are sent to the selected chat provider.
-- Verify provider selection and persistence, migration, OpenAI configuration and requests, tool calls, delegated requests, failures, cancellation, and credential redaction.
-
-### Gemini settings and discovery
-
-| Setting | Selection and use | Default and migration |
-| --- | --- | --- |
-| Chat and editing model | Gemini models supporting `generateContent`, excluding dedicated media variants by name. Used for chat and delegated layout and design-system editing. | Preserve an existing `geminiModel`; default missing or blank values to `gemini-3.8-flash`. |
-| Live voice model | Models advertising `bidiGenerateContent` that also have an application compatibility profile for native audio input/output, transcription, and the editing tool. Each new voice session snapshots this setting for its WebSocket setup; changes apply to the next session. | A separate setting defaults to the existing `gemini-3.8-live` when missing or blank. |
-
-- Both selectors use the same saved API key; key edits and clears are saved locally after a debounce. Preserve the key and all unrelated settings when reading or saving older settings.
-- On opening Settings, after a successful key save, and on refresh, retrieve all pages of [Google's model list](https://ai.google.dev/api/models). Populate the lists independently, showing identifiers and display names; deduplicate results and discard stale responses after key changes or newer refreshes.
-- Maintain voice profiles against [Google's Live capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities) and [model documentation](https://ai.google.dev/gemini-api/docs/models). Preserve current `gemini-3.8-live` behavior. Offer other documented models only after handling and testing their differing setup and tool behavior; omit unknown models until supported. Method metadata alone does not guarantee required capabilities, tool-call modes, account access, quota, or support for every request.
-- Persist selections independently. Never overwrite a saved model because discovery fails, the list is empty, or the model is absent. When a successful list omits the saved model, show an unselected placeholder and invite a new selection; changing one selector must not change the other.
-- For missing keys, loading, empty compatible lists, and key changes, show clear status and disable controls as appropriate. On discovery or save failure, retain saved values, show an actionable credential-safe error, and offer retry. Never silently substitute a model at request time; report unavailable or rejected models and direct the user to Settings.
+- Show one **Model Provider** selector with **Google** and **OpenAI**. Show only the selected provider's API key, **Get key**, chat and editing model, and live voice model controls. Retain each provider's key and model selections when switching; preserve existing settings and default existing installations to Google.
+- Save provider and model selections immediately and debounce API key edits and clears. Do not show a save button, saved-locally explanation, or successful “models loaded” message. Show actionable loading, empty-list, save, and discovery errors and allow retry.
+- Discover models from the selected provider's API using its saved key. Show separate chat and live model selectors and refresh controls. Include only models compatible with the application's chat and voice implementations; do not assume a listed model supports required capabilities. Discard stale responses after provider, key, or request changes.
+- Preserve saved models when discovery fails or omits them. Show a selection prompt for a missing model; never silently substitute a provider or model at request time. Report missing credentials, unavailable or rejected models, and service failures without exposing API keys.
+- Use the selected provider for standalone layout and design-system chat, editing, questions, and live voice. Apply the selected provider's key and separate model selections. Preserve conversation, lookup tools, validation, history, cancellation, diagnostic redaction, and voice delegation behavior.
+- Google model discovery retrieves every page of its model list. Chat models support `generateContent` and exclude dedicated media variants. Voice models advertise `bidiGenerateContent` and have a tested native-audio, transcription, and editing-tool profile. Preserve existing Gemini model defaults and selections.
+- OpenAI model discovery uses its model list and tested compatibility profiles for chat and realtime audio. A live model must support speech input and output, transcription, and the required editing tools. Show only models returned by the account and supported by the implementation.
+- Test provider switching, migration, automatic persistence and failure, key clearing, discovery and stale responses, model filtering and refresh, requests, voice sessions, delegated actions, cancellation, and credential redaction.
 
 ### Live voice conversation
 
-- Delegate edits and undo/redo to the existing editing agent using the chat model.
-- Configure setup and tool calling for the selected voice profile, including synchronous calls where asynchronous calls are unsupported.
-- Preserve ephemeral-token authentication, audio and transcription handling, cancellation, and credential privacy.
-- Report connection, model, quota, and setup failures without claiming success or changing saved selections. Release microphone and session resources on failure.
+- Start a voice session with the selected provider and its selected live model. Snapshot both at session start; changes apply to the next session.
+- Delegate edits, questions, and undo/redo to the existing editing agent using the selected chat model. Preserve audio, transcription, interruption, cancellation, and credential privacy.
+- Report permission, connection, model, quota, and setup failures without claiming success or changing saved selections. Release microphone and session resources on failure.
 
 ### Presentation and behavior
 

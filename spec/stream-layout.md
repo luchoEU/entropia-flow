@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.1.1 | **Last modified:** 2026-11-11
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.2.0 | **Last modified:** 2026-11-11
 
 ## Purpose
 
@@ -244,7 +244,7 @@ The separate overlay preview supplies live appearance and data. Legacy authored 
 
 ## Live voice conversation
 
-Starting voice opens a Gemini Live audio session for the selected editable layout. The control explains that microphone audio and relevant conversation are sent to Google, shows connection and microphone status, offers Stop, and reports permission, connection, and model errors without changing the saved layout. Voice uses a native-audio model independently of the configured editing model. A voice-facing model converses in real time, and delegates edits and undo/redo to the existing layout editing agent; it must not claim a change completed before the agent confirms the result. Spoken user and assistant turns share the persistent conversation with text chat. Interrupting playback stops queued audio; stopping or closing a window releases the microphone and session. API credentials must not appear in logs, persisted conversation, or user-visible error messages. Read-only layouts cannot start an editing voice session.
+Starting voice opens a live audio session with the selected provider for the selected editable layout. The control identifies the provider receiving microphone audio and relevant conversation, shows connection and microphone status, offers Stop, and reports permission, connection, and model errors without changing the saved layout. Voice uses a native-audio model independently of the configured editing model. A voice-facing model converses in real time, and delegates edits and undo/redo to the existing layout editing agent; it must not claim a change completed before the agent confirms the result. Spoken user and assistant turns share the persistent conversation with text chat. Interrupting playback stops queued audio; stopping or closing a window releases the microphone and session. API credentials must not appear in logs, persisted conversation, or user-visible error messages. Read-only layouts cannot start an editing voice session.
 
 Give the voice model a small layout summary at session start: the current name, description, author, roles, dependencies, and resize mode. Update the summary during an active session when those fields change, without restarting voice. Do not continuously send the full layout code, images, or editing-model prompt. If an update cannot be sent, report the failure rather than claiming the context is current.
 

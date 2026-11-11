@@ -94,6 +94,10 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/overlayCommandQueue.ts](chrome-extension/src/stream/overlayCommandQueue.ts) | Ordered processing for overlay commands |
 | [spec/crafter.md](spec/crafter.md) | Crafter role: owned and catalog blueprint search, favorites, recipe details, and legacy reuse |
 | [win-client-app/src/openaiChat.test.ts](win-client-app/src/openaiChat.test.ts) | OpenAI chat and tool transport coverage |
+| [win-client-app/src/openaiModels.test.ts](win-client-app/src/openaiModels.test.ts) | OpenAI model discovery coverage |
+| [win-client-app/src/openaiVoiceSession.test.ts](win-client-app/src/openaiVoiceSession.test.ts) | OpenAI voice delegation and interruption coverage |
+| [win-client-app/src/openaiModels.ts](win-client-app/src/openaiModels.ts) | OpenAI model discovery and compatibility filtering |
+| [win-client-app/src/openaiVoiceSession.ts](win-client-app/src/openaiVoiceSession.ts) | OpenAI Realtime voice and editing delegation |
 | [win-client-app/src/openaiChat.ts](win-client-app/src/openaiChat.ts) | OpenAI chat and definition lookup transport |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |

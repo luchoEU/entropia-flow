@@ -18,6 +18,7 @@ interface ClientSettings {
     chatProvider?: 'gemini' | 'openai';
     openaiApiKey?: string;
     openaiModel?: string;
+    openaiVoiceModel?: string;
     geminiApiKey?: string;
     geminiModel?: string;
     geminiVoiceModel?: string;
@@ -49,6 +50,7 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
         operatingMode: settings?.operatingMode === 'standalone' ? 'standalone' : 'extension',
         chatProvider: settings?.chatProvider === 'openai' ? 'openai' : 'gemini',
         openaiApiKey: typeof settings?.openaiApiKey === 'string' ? settings.openaiApiKey.trim() : '',
+        openaiVoiceModel: typeof settings?.openaiVoiceModel === 'string' ? settings.openaiVoiceModel.trim() : '',
         openaiModel: typeof settings?.openaiModel === 'string' ? settings.openaiModel.trim() : '',
         geminiApiKey: typeof settings?.geminiApiKey === 'string' ? settings.geminiApiKey.trim() : '',
         geminiVoiceModel: typeof settings?.geminiVoiceModel === 'string' && settings.geminiVoiceModel.trim() ? settings.geminiVoiceModel.trim() : DEFAULT_CLIENT_SETTINGS.geminiVoiceModel,
