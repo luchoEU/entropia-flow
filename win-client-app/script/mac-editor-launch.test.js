@@ -3,7 +3,7 @@ const { createEditorBundle, editorLaunchArguments, reportLaunchTiming, reservePr
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 describe('Mac launch timing', () => {
     it('writes only the fixed launch timestamps without blocking or exposing window data', () => {
@@ -304,4 +304,68 @@ describe('Mac editor launcher', () => {
         // ============================================================================
         expect(args).toEqual(['-W', '-n', '-a', bundle, '--env', `DYLD_INSERT_LIBRARIES=${root}/bin/mac-menu.dylib`, '--args', '--load-dir-res', `--path=${root}`, `--url=${url}`, '--window-title=Layout overview', '--window-width=800', '--window-borderless=true', '--window-enable-inspector=false']);
     });
+});
+
+
+describe.skipIf(process.platform !== 'darwin')('Mac native window supervisor', () => {
+    it('keeps a reservation when the application launch fails', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-supervisor-failure-'));
+        const helper = path.join(root, 'supervisor');
+        const lock = path.join(root, 'reserved.lock');
+        fs.mkdirSync(lock);
+        const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', path.join(__dirname, 'mac-window-supervisor.m'), '-o', helper]);
+        expect(compile.status).toBe(0);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = spawnSync(helper, [path.join(root, 'missing.app'), lock, '/missing.dylib', '--test'], { encoding: 'utf8', timeout: 10000 });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.status).toBe(1);
+            expect(result.stdout).toBe('ERROR\n');
+            expect(fs.existsSync(lock)).toBe(true);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }, 20000);
+    it('holds distinct reservations until each launched application exits', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-supervisor-test-'));
+        const helper = path.join(root, 'supervisor');
+        const source = path.join(root, 'app.m');
+        const library = path.join(root, 'empty.dylib');
+        spawnSync('clang', ['-dynamiclib', '-x', 'c', '/dev/null', '-o', library]);
+        fs.writeFileSync(source, '#import <AppKit/AppKit.h>\nint main(void) { [NSApplication sharedApplication]; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; }); [NSApp run]; return 0; }\n');
+        const compileHelper = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', path.join(__dirname, 'mac-window-supervisor.m'), '-o', helper]);
+        const app = path.join(root, 'Test.app', 'Contents');
+        fs.mkdirSync(path.join(app, 'MacOS'), { recursive: true });
+        const compileApp = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', source, '-o', path.join(app, 'MacOS', 'Test')]);
+        fs.writeFileSync(path.join(app, 'Info.plist'), '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.entropia.flow.supervisor.test</string><key>CFBundleExecutable</key><string>Test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>');
+        const locks = [path.join(root, 'one.lock'), path.join(root, 'two.lock'), path.join(root, 'interrupted.lock')];
+        locks.forEach(lock => fs.mkdirSync(lock));
+        expect(compileHelper.status).toBe(0);
+        expect(compileApp.status).toBe(0);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const children = locks.map(lock => spawn(helper, [path.dirname(app), lock, library, '--test']));
+            const ready = children.map(child => new Promise((resolve, reject) => { child.stdout.once('data', data => data.toString() === 'OK\n' ? resolve() : reject(new Error(data.toString()))); child.once('error', reject); }));
+            const exited = children.map(child => new Promise(resolve => child.once('exit', code => resolve(code))));
+            await Promise.all(ready);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(locks.every(lock => fs.existsSync(lock))).toBe(true);
+            children[2].kill('SIGKILL');
+            expect(await Promise.all(exited)).toEqual([0, 0, null]);
+            expect(locks.slice(0, 2).some(lock => fs.existsSync(lock))).toBe(false);
+            expect(fs.existsSync(locks[2])).toBe(true);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }, 30000);
 });

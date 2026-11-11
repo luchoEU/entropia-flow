@@ -198,6 +198,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/mac-executable.test.js](win-client-app/script/mac-executable.test.js) | Running executable preservation and failure coverage |
 | [win-client-app/script/mac-runtime.js](win-client-app/script/mac-runtime.js) | Mac runtime location and non-destructive data migration |
 | [win-client-app/script/mac-runtime.test.js](win-client-app/script/mac-runtime.test.js) | Mac runtime migration and conflict coverage |
+| [win-client-app/script/mac-window-supervisor.m](win-client-app/script/mac-window-supervisor.m) | Native macOS window launch and lifetime supervision |
 | [win-client-app/script/mac-editor-launch.js](win-client-app/script/mac-editor-launch.js) | Individually addressable macOS editor and overlay window launcher |
 | [win-client-app/script/mac-editor-launch.test.js](win-client-app/script/mac-editor-launch.test.js) | macOS window identity and launch argument coverage |
 | [win-client-app/script/mac-menu.m](win-client-app/script/mac-menu.m) | Native macOS application menu integration |

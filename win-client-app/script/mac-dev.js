@@ -28,6 +28,9 @@ try {
         const menuLibrary = path.join(menuBuild, 'mac-menu.dylib');
         run('clang', ['-fobjc-arc', '-dynamiclib', '-framework', 'AppKit', '-framework', 'WebKit', '-o', menuLibrary, path.join(client, 'script', 'mac-menu.m'), path.join(client, 'script', 'mac-window.m')], client);
         publishExecutable(menuLibrary, path.join(output, 'bin', 'mac-menu.dylib'));
+        const supervisor = path.join(menuBuild, 'mac-window-supervisor');
+        run('clang', ['-fobjc-arc', '-framework', 'AppKit', '-o', supervisor, path.join(client, 'script', 'mac-window-supervisor.m')], client);
+        publishExecutable(supervisor, path.join(output, 'bin', 'mac-window-supervisor'));
     } finally { fs.rmSync(menuBuild, { recursive: true, force: true }); }
     // The shared window-restoration path enumerates storage on first launch.
     fs.mkdirSync(path.join(output, '.storage'), { recursive: true });

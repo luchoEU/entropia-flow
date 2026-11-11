@@ -57,7 +57,7 @@ function reservePreparedBundle(root, kind, limit = 32) {
                 createEditorBundle(root, id, kind);
                 fs.writeFileSync(marker, signature);
             }
-            return { bundle, release };
+            return { bundle, release, cleanupPath: lock };
         } catch (error) { release(); throw error; }
     }
     return undefined;
@@ -74,13 +74,21 @@ function launch(root, url, options, requestedAt) {
     try { prepared = reservePreparedBundle(root, kind); } catch { /* A unique bundle remains available. */ }
     const bundle = prepared?.bundle ?? createEditorBundle(root, crypto.randomUUID(), kind);
     const bundleReady = Date.now();
-    const child = spawn('open', editorLaunchArguments(root, bundle, url, options), { stdio: 'ignore' });
+    const cleanupPath = prepared?.cleanupPath ?? path.dirname(bundle);
+    const args = editorLaunchArguments(root, bundle, url, options).slice(7);
+    const child = spawn(path.join(root, 'bin', 'mac-window-supervisor'), [bundle, cleanupPath, path.join(root, 'bin', 'mac-menu.dylib'), ...args], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
     const request = Number(requestedAt);
     reportLaunchTiming(root, Number.isSafeInteger(request) && request > 0 ? request : null, launcherStarted, bundleReady, Date.now());
-    const cleanup = () => prepared ? prepared.release() : fs.rmSync(path.dirname(bundle), { recursive: true, force: true });
-    child.once('error', error => { cleanup(); console.error(error.message); process.exitCode = 1; });
-    // A failed or interrupted `open -W` does not prove that the app has exited.
-    child.once('exit', code => { if (code === 0 || !prepared) cleanup(); if (code !== 0) process.exitCode = code || 1; });
+    let response = '';
+    let spawned = false;
+    child.once('spawn', () => { spawned = true; child.unref(); });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', data => { response += data; });
+    child.stdout.once('end', () => { if (response !== 'OK\n') { console.error('Mac window launch failed'); process.exitCode = 1; } });
+    child.once('error', error => {
+        if (!spawned) prepared ? prepared.release() : fs.rmSync(path.dirname(bundle), { recursive: true, force: true });
+        console.error(error.message); process.exitCode = 1;
+    });
 }
 
 if (require.main === module) {
