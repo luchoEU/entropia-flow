@@ -90,7 +90,8 @@ export async function callGemini(
 export async function callGeminiWithTools(
     apiKey: string, system: string, history: GeminiMessage[], input: string, model: string,
     signal: AbortSignal, execute: (name: string, args: any) => Promise<unknown>,
-    onResponse?: (status: number) => void, onExchange?: (exchange: unknown) => Promise<void>
+    onResponse?: (status: number) => void, onExchange?: (exchange: unknown) => Promise<void>,
+    onRound?: (event: { round: number; request?: unknown; response?: unknown; status?: number; startedAt?: number; durationMs?: number }) => Promise<void>
 ): Promise<string> {
     const contents: any[] = [...history, { role: 'user', parts: [{ text: input }] }];
     const declarations = [{
@@ -102,13 +103,22 @@ export async function callGeminiWithTools(
     }];
     for (let round = 0; round < 12; round++) {
         const body = { system_instruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: declarations }], generationConfig: { temperature: 0.4 } };
-        const response = await fetch(`${GEMINI_API_BASE}/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        await onRound?.({ round: round + 1, request: JSON.parse(JSON.stringify(body)) });
+        const roundStartedAt = Date.now();
+        const roundStarted = performance.now();
+        let response: Response;
+        try { response = await fetch(`${GEMINI_API_BASE}/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+        catch (error) { await onRound?.({ round: round + 1, startedAt: roundStartedAt, durationMs: performance.now() - roundStarted }); throw error; }
         onResponse?.(response.status);
+        const responseText = await response.text();
+        let data: any;
+        try { data = JSON.parse(responseText); } catch { data = undefined; }
+        await onRound?.({ round: round + 1, response: responseText, status: response.status, startedAt: roundStartedAt, durationMs: performance.now() - roundStarted });
         if (!response.ok) {
-            const error = await response.json().catch(() => ({})) as { error?: GeminiError };
+            const error = (data ?? {}) as { error?: GeminiError };
             throw new GeminiApiError(error.error?.code ?? response.status, error.error?.status ?? 'UNKNOWN', error.error?.message ?? `HTTP ${response.status}`);
         }
-        const data = await response.json();
+        if (data === undefined) throw new Error('Gemini returned an invalid JSON response');
         const content = data?.candidates?.[0]?.content;
         const parts: any[] = content?.parts ?? [];
         const calls = parts.filter(part => part.functionCall);
@@ -119,12 +129,16 @@ export async function callGeminiWithTools(
         }
         contents.push({ role: 'model', parts });
         const replies = [];
-        for (const part of calls) {
+        for (const [index, part] of calls.entries()) {
             const call = part.functionCall;
             let result: unknown;
-            try { result = await execute(call.name, call.args ?? {}); }
-            catch (error) { result = { error: error instanceof Error ? error.message : 'Lookup failed' }; }
-            await onExchange?.({ request: call, result });
+            const startedAt = Date.now(), started = performance.now();
+            let outcome = 'completed';
+            try { result = await execute(call.name, call.args ?? {}); if (result && typeof result === 'object' && 'error' in result) outcome = 'error'; }
+            catch (error) { outcome = signal.aborted ? 'interrupted' : 'failed'; result = { error: error instanceof Error ? error.message : 'Lookup failed' }; }
+            if (signal.aborted) outcome = 'interrupted';
+            const exchange = { round: round + 1, index: index + 1, request: call, result, startedAt, durationMs: performance.now() - started, outcome };
+            try { void onExchange?.(exchange).catch(() => {}); } catch { /* Diagnostic failure must not alter the tool result. */ }
             replies.push({ functionResponse: { name: call.name, response: { result } } });
         }
         contents.push({ role: 'user', parts: replies });

@@ -1,8 +1,58 @@
 import { describe, expect, it } from 'bun:test';
 import { createLayoutGenerator } from './standaloneLayoutGemini';
 import { OverlayDesignSystems, DEFAULT_SYSTEM_ID } from './overlayDesignSystems';
+import { callGeminiWithTools } from '../../chrome-extension/src/view/services/geminiService';
 
 describe('standalone layout Gemini generator', () => {
+    it('times each tool result and preserves results when diagnostics fail', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch;
+        const exchanges: any[] = [];
+        let requests = 0;
+        globalThis.fetch = (async () => {
+            requests++;
+            const parts = requests === 1 ? ['ok', 'returned-error', 'throws'].map(name => ({ functionCall: { name, args: {} } })) : [{ text: 'done' }];
+            return new Response(JSON.stringify({ candidates: [{ content: { parts } }] }));
+        }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await callGeminiWithTools('key', 'system', [], 'question', 'model', new AbortController().signal, async name => {
+                if (name === 'throws') throw new Error('failed');
+                return name === 'returned-error' ? { error: 'unavailable' } : { value: 1 };
+            }, undefined, async exchange => { exchanges.push(exchange); throw new Error('diagnostic unavailable'); });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result).toBe('done');
+            expect(exchanges.map(item => [item.round, item.index, item.outcome])).toEqual([[1, 1, 'completed'], [1, 2, 'error'], [1, 3, 'failed']]);
+            expect(exchanges.every(item => typeof item.startedAt === 'number' && item.durationMs >= 0)).toBe(true);
+        } finally { globalThis.fetch = originalFetch; }
+    });
+    it('marks a tool call interrupted when cancellation occurs during execution', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch;
+        const abort = new AbortController(); const exchanges: any[] = []; let calls = 0;
+        globalThis.fetch = (async () => {
+            calls++;
+            return new Response(JSON.stringify({ candidates: [{ content: { parts: calls === 1 ? [{ functionCall: { name: 'lookup', args: {} } }] : [{ text: 'done' }] } }] }));
+        }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await callGeminiWithTools('key', 'system', [], 'question', 'model', abort.signal, async () => { abort.abort(); throw new Error('cancelled'); }, undefined, async exchange => { exchanges.push(exchange); });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(exchanges[0]).toMatchObject({ outcome: 'interrupted', round: 1, index: 1 });
+        } finally { globalThis.fetch = originalFetch; }
+    });
     it('records available transport context when no response is received', async () => {
         // ============================================================================
         // ARRANGE
@@ -177,6 +227,54 @@ describe('standalone layout Gemini generator', () => {
 });
 
 describe('definition lookup', () => {
+    it('retains the request round when the transport fails before a response', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+        const records = new Map<string, string>();
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
+        globalThis.fetch = (async () => { throw new Error('Network unavailable'); }) as typeof fetch;
+        const sources = { stream: async () => ({ layouts: {} } as any), designs: async () => ({ systems: {}, histories: {}, selectedId: '' } as any), variables: async () => '' };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await expect(createLayoutGenerator('key', 'model', '', undefined, sources)({ name: 'Current', author: '', lastModified: 0 }, [], 'Explain', new AbortController().signal, 'current')).rejects.toThrow('Network unavailable');
+            const record = JSON.parse([...records.values()][0]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(record.status).toBe('failed');
+            expect(record.rounds).toHaveLength(2);
+            expect(record.rounds[0].request.contents[0].parts[0].text).toBe('Explain');
+            expect(record.rounds[1]).toMatchObject({ startedAt: expect.any(Number), durationMs: expect.any(Number) });
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
+    it('records the unsuccessful HTTP round with the credential redacted', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+        const records = new Map<string, string>();
+        (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
+        globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'secret-key exhausted' } }), { status: 429 })) as typeof fetch;
+        const sources = { stream: async () => ({ layouts: {} } as any), designs: async () => ({ systems: {}, histories: {}, selectedId: '' } as any), variables: async () => '' };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await expect(createLayoutGenerator('secret-key', 'model', '', undefined, sources)({ name: 'Current', author: '', lastModified: 0 }, [], 'Explain', new AbortController().signal, 'current')).rejects.toThrow();
+            const record = JSON.parse([...records.values()][0]);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(record.rounds[0].request.tools[0].functionDeclarations).toHaveLength(2);
+            expect(record.rounds[1].status).toBe(429);
+            expect(record.rounds[1].response).toContain('[redacted] exhausted');
+            expect(JSON.stringify(record)).not.toContain('secret-key');
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
     it('finds definitions and identifies available versions', async () => {
         // ============================================================================
         // ARRANGE
@@ -229,6 +327,14 @@ describe('definition lookup', () => {
             expect(requests[0].system_instruction.parts[0].text).toContain('Distinguish inference from retrieved facts.');
             expect(requests[1].contents[2].parts[0].functionResponse.response.result.definition.formulaJavaScript).toBe('return 1');
             expect(record.toolExchanges[0].result).toMatchObject({ id: 'hunt', state: 'saved' });
+            expect(record.toolExchanges[0].durationMs).toBeGreaterThanOrEqual(0);
+            expect(record.toolExchanges[0]).toMatchObject({ round: 1, index: 1, outcome: 'completed', startedAt: expect.any(Number), durationMs: expect.any(Number) });
+            expect(record.rounds[1]).toMatchObject({ startedAt: expect.any(Number), durationMs: expect.any(Number) });
+            expect(record.rounds).toHaveLength(4);
+            expect(record.rounds[0].request).toEqual(requests[0]);
+            expect(record.rounds[2].request).toEqual(requests[1]);
+            expect(JSON.parse(record.rounds[1].response).candidates[0].content.parts[0].functionCall.name).toBe('get_definition');
+            expect(JSON.parse(record.rounds[3].response).candidates[0].content.parts[0].text).toContain('saved formula');
             expect(JSON.stringify(record)).not.toContain('private-key');
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
     });
