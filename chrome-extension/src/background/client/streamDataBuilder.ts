@@ -1079,6 +1079,14 @@ class StreamDataBuilder {
         const computed = this._builderState.computed ?? {}
         const usedLayouts = this._builderState.usedLayouts ?? []
         const usedVariables = new Set(Object.entries(computed).filter(([id]) => usedLayouts.includes(id)).map(([,v]) => v.usedVariables ?? []).flat())
+        // The local pending hide projection needs the inputs behind the calculated
+        // view, even though its template only references ownedView.
+        if (usedLayouts.some(id => {
+            const template = data.layouts[id]?.htmlTemplate ?? ''
+            return template.includes('data-stream-action="trader-hide-name"') && template.includes('{{#ownedView.rows}}') && template.includes('{{#ownedView.groups}}')
+        })) {
+            for (const key of ['traderSource', 'traderInventory', 'traderItemMetadata']) usedVariables.add(key)
+        }
         const keyTree = buildKeyTree(usedVariables);
 
         const renderData: StreamRenderData = {

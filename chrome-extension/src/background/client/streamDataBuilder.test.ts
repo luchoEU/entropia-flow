@@ -10,6 +10,8 @@ import globalsLayout from "../../view/application/helpers/layout/globals.entropi
 import skillsLayout from "../../view/application/helpers/layout/skills.entropiaflow.layout.json"
 import huntLayout from "../../view/application/helpers/layout/hunt.entropiaflow.layout.json"
 import historyLayout from "../../view/application/helpers/layout/history.entropiaflow.layout.json"
+import ownedLayout from "../../view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json"
+import { OwnedPending } from '../../stream/ownedPending'
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 import { DEFAULT_INVENTORY_CHANGES_MODULE, DEFAULT_INVENTORY_SETTINGS_MODULE, initialSharedModules } from '../../stream/defaultFormulaModules'
 import { evaluateSharedModules } from './sharedFormulaModules'
@@ -28,6 +30,35 @@ const huntingDependencies = [
     { id: 'gameLogSummary', name: 'Game-log summary', dependencies: [], source: 'var lootTotals = loot; var skillGains = []; var summarySourceAvailable = true;' },
     { id: 'gameLogStats', name: 'Game-log statistics', dependencies: [], source: 'var statistics = { damageInflicted: damageInflicted, targetDodgedAttack: targetDodgedAttack, targetEvadedAttack: targetEvadedAttack, lootStats: lootStats, killsStats: killsStats }; var statsSourceAvailable = true;' },
 ]
+
+test('publishes the inputs needed for immediate Owned Items hide feedback', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: ['owned'], computed: { owned: { usedVariables: ['ownedView'] } } }
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    const source = { hidden: { name: [], container: [], show: false, value: -1 } }
+    const inventory = { owned: [{ n: 'Ore', c: 'A', q: '1', v: '2.00' }], favorites: [] }
+    const metadata = { Ore: { markup: { value: '110', unit: '%' } } }
+    const view = { rows: [{ n: 'Ore', c: 'A', q: '1', v: '2.00' }], groups: [{ name: 'A' }], count: 1, total: '2.00', mu: false }
+    const data = { layouts: { owned: ownedLayout }, layoutData: { owned: { ownedView: view } }, commonData: { traderSource: source, traderInventory: inventory, traderItemMetadata: metadata, unrelated: 'private' }, roles: [], favorites: {} }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.sendDataToClient(data)
+    const snapshot = builder._dataInClient
+    const pending = new OwnedPending()
+    const single = { layout: ownedLayout, data: { ...snapshot.commonData, ...snapshot.layoutData.owned } } as any
+    pending.project(single)
+    pending.begin('Ore', true)
+    const projected = pending.project(single).single.data as any
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(builder._dataInClient.commonData).toEqual({ traderSource: source, traderInventory: inventory, traderItemMetadata: metadata })
+    expect(projected.ownedView).toMatchObject({ rows: [], count: 0, total: '0.00' })
+})
 
 
 test('exposes connected client scanners to chooser navigation only for the announced platform', async () => {

@@ -125,11 +125,11 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         showCrafterLoading();
 
         for (const timing of projected.confirmed) paintItemActionTiming(timing, 'confirmed-paint');
-        const redrawOwned = (timing?: ReturnType<typeof startItemActionTiming>) => {
+        const redrawOwned = (timing?: ReturnType<typeof startItemActionTiming>, matches?: () => boolean) => {
             const redraw = () => {
                 if (lastOwnedView !== view || !lastOwnedSingle) return;
                 if (isRendering) { requestAnimationFrame(redraw); return; }
-                void render(lastOwnedSingle, dispatchOnClick, scale, minSize, saveMarkup, userSize, previousSize, nextLayout, previousRequest, fitViewport, macSelectionBounds, stableMacZoom, hunterAction, liveMacResize, macContentBounds).then(() => paintItemActionTiming(timing, 'pending-paint'));
+                void render(lastOwnedSingle, dispatchOnClick, scale, minSize, saveMarkup, userSize, previousSize, nextLayout, previousRequest, fitViewport, macSelectionBounds, stableMacZoom, hunterAction, liveMacResize, macContentBounds).then(() => paintItemActionTiming(timing, 'pending-paint', matches));
             };
             requestAnimationFrame(redraw);
         };
@@ -151,7 +151,16 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             const timing = optimistic ? startItemActionTiming() : undefined;
             if (timing) action.timing = timing;
             const intent = optimistic ? ownedPending.begin(action.name, action.value === 'true', timing) : undefined;
-            if (intent !== undefined) redrawOwned(timing);
+            if (intent !== undefined) {
+                const ownedView = (single.data as any).ownedView;
+                const matches = () => {
+                    if (lastOwnedView !== view || !streamElement?.isConnected) return false;
+                    const controls = Array.from(streamElement.querySelectorAll<HTMLElement>('[data-stream-action="trader-hide-name"]')).filter(control => control.dataset.actionName === action.name);
+                    if (action.value === 'true' && !ownedView.showHidden && !ownedView.favorites) return controls.length === 0;
+                    return controls.length > 0 && controls.every(control => control.dataset.actionValue === (action.value === 'true' ? 'false' : 'true'));
+                };
+                redrawOwned(timing, matches);
+            }
             const crafterLoad = action.type === 'crafter-catalog-refresh' || action.type === 'crafter-recipe-load' || action.type === 'crafter-recipe-ensure' || action.type === 'crafter-material-load';
             if (crafterLoad) { crafterPendingLoads.set(String(view), (crafterPendingLoads.get(String(view)) ?? 0) + 1); showCrafterLoading(); }
             const queueKey = `${action.type === 'favorite' || action.type === 'unfavorite' ? 'favorite' : action.type === 'include' || action.type === 'exclude' ? 'inclusion' : action.type}:${action.name}`;

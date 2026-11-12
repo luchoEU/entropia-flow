@@ -1,5 +1,5 @@
 # Client Trader Owned Items Layout Specification
-**Status:** Final contract for the client Trader Owned Items layout. | **Version:** 1.2.0 | **Last modified:** 2026-11-05
+**Status:** Final contract for the client Trader Owned Items layout. | **Version:** 1.3.0 | **Last modified:** 2026-11-12
 
 ## Contract
 
@@ -45,6 +45,7 @@ For that render, report whether Owned Items virtualization is active and the num
 ## Hide responsiveness
 
 - Show the requested hide or show change immediately in the originating overlay as pending, including affected rows, totals and groups. Reconcile with shared saved state; other overlays update from that state.
+- On the development Mac with at least 2,380 owned items, show the updated list within 500 ms of a hide click. Measure through the first painted frame containing the changed list, not merely the pending indicator or publication.
 - Preserve newer actions when earlier responses or snapshots arrive. On a confirmed save failure, restore the affected state and show a readable error; reconcile an unknown outcome with saved state.
 - Follow the shared [item action responsiveness contract](stream-layout.md#item-action-responsiveness), including correlated measurements.
 
@@ -62,6 +63,7 @@ Reuse the inventory-change result when its inputs are unchanged, including after
 - Test scrolling, filtering, sorting, hiding and editing with thousands of items in both views. Compare render and click-to-visible-change timings with the baseline.
 - Exercise the client-styled built-in layout through the rendering path and verify that list and tree views retain styling and render a bounded set of rows.
 - Verify pending hide and show actions, failures, unknown outcomes, repeated actions, stale updates and multiple overlays in both views and client modes.
+- Measure hide click to the painted updated list on the development Mac with at least 2,380 items; report the item count, view, client mode and measured latency.
 - Verify cache reuse and invalidation through the client rendering path, including custom layouts and modules. Measure correlated click-to-feedback, save, publication and final paint before and after the change.
 - Verify that markup editor timing begins at the edit click, ends only after the matching control is painted, and produces a correlated timing table for the Mac client without exposing inventory data.
 - Verify the breakdown across message delivery, persistence, refresh, calculation and publication, including concurrent actions, superseded updates and missing milestones.

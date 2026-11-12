@@ -228,3 +228,23 @@ it('records a paint only after two animation frames and tolerates a failed sink'
     expect(events[1]).toContain('pending-paint')
     expect(safe).not.toThrow()
 })
+
+it('does not record a paint when the requested result is absent', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const events: string[] = [], frames: FrameRequestCallback[] = []
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length })
+    setItemActionTimingSink(value => events.push(value))
+    const timing = startItemActionTiming()!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    paintItemActionTiming(timing, 'pending-paint', () => false)
+    frames.shift()!(0)
+    frames.shift()!(0)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(events).toHaveLength(1)
+})

@@ -60,11 +60,11 @@ export function markRelayUpdateTiming(timing: ItemActionTiming | undefined, deta
     write('Direct relay timing: ' + JSON.stringify({ id: timing.id, process: 'relay', ...Object.fromEntries(fields.map(key => [key, detail[key]])) }))
 }
 /** Two animation frames ensure the preceding DOM update was presented before recording. */
-export function paintItemActionTiming(timing: ItemActionTiming | undefined, stage: 'pending-paint' | 'confirmed-paint'): void {
+export function paintItemActionTiming(timing: ItemActionTiming | undefined, stage: 'pending-paint' | 'confirmed-paint', matches?: () => boolean): void {
     if (!timing) return
     try {
         if (typeof requestAnimationFrame !== 'function') return
-        requestAnimationFrame(() => requestAnimationFrame(() => markItemActionTiming(timing, stage)))
+        requestAnimationFrame(() => requestAnimationFrame(() => { try { if (!matches || matches()) markItemActionTiming(timing, stage) } catch { /* An unavailable result is not a measurement. */ } }))
     } catch { /* Diagnostics are optional. */ }
 }
 

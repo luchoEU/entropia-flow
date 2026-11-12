@@ -10,6 +10,39 @@ let available = false;
 try { available = existsSync(puppeteer.executablePath()) && existsSync(bundle); } catch { /* Browser is optional. */ }
 
 describe('layout scrolling', () => {
+    (available ? it : it.skip)('updates the owned list before a hide save completes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const browser = await puppeteer.launch({ headless: true });
+        try {
+            const page = await browser.newPage();
+            await page.setRequestInterception(true);
+            page.on('request', (request: any) => request.respond(request.url().endsWith('/clientStream.js')
+                ? { status: 200, contentType: 'application/javascript', body: readFileSync(bundle) }
+                : { status: 200, contentType: 'text/html', body: '<div id="stream"></div><script src="/clientStream.js"></script>' }));
+            await page.goto('http://layout.test/');
+            const layout = createInitialStreamState().layouts['entropiaflow.trader-owned-items'];
+            const items = Array.from({ length: 2380 }, (_, i) => ({ n: `Item ${i}`, c: `Group ${i % 91}`, q: '1', v: '1.00', hidden: { name: false, container: false, value: false, any: false } }));
+            const source = { hidden: { name: [], container: [], show: false, value: -1 }, options: {} };
+            const inventory = { available: true, owned: items, favorites: [], auction: [] };
+            const data = new Function('traderInventory', 'traderSource', 'traderItemMetadata', layout.formulaJavaScript!)(inventory, source, {});
+            Object.assign(data, { traderInventory: inventory, traderSource: source, traderItemMetadata: {} });
+            await page.evaluate(async ({ layout, data }: any) => {
+                await (window as any).ClientStream.render({ viewId: 'owned-test', layout, data }, () => {}, 1, { width: 1, height: 1 }, undefined, { width: 900, height: 600 }, undefined, undefined, undefined, false, null, undefined, () => new Promise(() => {}));
+            }, { layout, data });
+            const name = await page.$eval('[data-stream-action="trader-hide-name"]', (button: HTMLElement) => button.dataset.actionName);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await page.click('[data-stream-action="trader-hide-name"]');
+            await page.waitForFunction((target: string) => !Array.from(document.querySelectorAll<HTMLElement>('[data-stream-action="trader-hide-name"]')).some(button => button.dataset.actionName === target), { timeout: 3000 }, name);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(await page.$eval('.trader-owned', (element: HTMLElement) => element.textContent)).toContain('2379 items');
+        } finally { await browser.close(); }
+    }, 30000);
     (available ? it : it.skip)('resizes a Variables column and opens a complete value', async () => {
         // ============================================================================
         // ARRANGE
