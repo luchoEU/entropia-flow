@@ -1,4 +1,4 @@
-import { showPopupError } from './popupDiagnostics';
+import { errorDescription, showPopupError } from './popupDiagnostics';
 import { readClientSettings } from './clientSettings';
 import { BACKGROUNDS_LAYOUT_ID, mountBackgroundsLayout } from './backgroundsLayout';
 import { watchBackgroundFavorites } from './backgroundFavorites';
@@ -70,7 +70,7 @@ async function synchronizeOverlayRole(): Promise<void> {
         _roleFailureReported = false;
     } catch (error) {
         console.error('Could not switch overlay role', error);
-        if (!_roleFailureReported) { _roleFailureReported = true; void showPopupError('Could not switch overlay role', 'An overlay role could not be updated.', 'overlay'); }
+        if (!_roleFailureReported) { _roleFailureReported = true; void showPopupError('Could not switch overlay role', errorDescription(error), 'overlay'); }
     } finally { _roleSyncBusy = false; }
 }
 
@@ -1114,7 +1114,7 @@ async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise
         }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
     } catch (error) {
         _closing = false;
-        void showPopupError('Could not close layout', String(error), 'overlay');
+        void showPopupError('Could not close layout', errorDescription(error), 'overlay');
         throw error;
     }
 }

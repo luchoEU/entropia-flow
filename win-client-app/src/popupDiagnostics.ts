@@ -1,6 +1,15 @@
 import { clientDataPaths } from './clientDataPaths';
 
 const MAX_POPUP_RECORDS = 100;
+export function errorDescription(error: unknown): string {
+    if (error instanceof Error) return error.message;
+    if (error && typeof error === 'object') {
+        const value = error as { message?: unknown; code?: unknown };
+        const message = typeof value.message === 'string' && value.message ? value.message : 'The operation failed.';
+        return typeof value.code === 'string' && value.code ? `${message} (${value.code})` : message;
+    }
+    return String(error);
+}
 /** Preserve exactly what was displayed so the popup can be diagnosed later. */
 export function popupDiagnostic(title: string, message: string, component: string, time = new Date().toISOString()): { time: string; component: string; title: string; description: string } {
     return { time, component: /^[a-z-]{1,40}$/.test(component) ? component : 'client', title: String(title), description: String(message) };

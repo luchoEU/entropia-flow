@@ -19,13 +19,26 @@ export interface OverlayRequestTransport {
 export async function requestOverlayResult<T>(type: string, prefix: string, payload: object, transport: OverlayRequestTransport): Promise<T> {
     const requestId = transport.uuid();
     const key = `${prefix}-${requestId.replace(/-/g, '')}`;
-    const deadline = transport.now() + 20000;
+    const isClose = type === 'overlay-geometry-request' && (payload as { action?: string }).action === 'remember';
+    let deliveryUnknown = false;
     try {
-        await transport.send(type, { ...payload, requestId });
-        while (transport.now() < deadline) {
+        try { await transport.send(type, { ...payload, requestId }); }
+        catch (error) {
+            if (!isClose || !(error instanceof Error) || error.message !== 'The direct command outcome is unknown.') throw error;
+            deliveryUnknown = true;
+        }
+        let deadline = transport.now() + 20000;
+        const hardDeadline = transport.now() + 120000;
+        let lastProgress: number | undefined;
+        while (transport.now() < deadline && (!isClose || transport.now() < hardDeadline)) {
             try {
-                const reply = JSON.parse(await transport.read(key)) as { ok?: boolean; result?: T; error?: string };
+                const reply = JSON.parse(await transport.read(key)) as { ok?: boolean; result?: T; error?: string; pending?: number };
                 if (reply.error) throw new Error(reply.error);
+                if (isClose && Number.isSafeInteger(reply.pending) && reply.pending! >= 0) {
+                    if (reply.pending !== lastProgress) { lastProgress = reply.pending; deadline = transport.now() + 20000; }
+                    await transport.sleep(100);
+                    continue;
+                }
                 if (reply.ok !== true) throw new Error('Invalid overlay response.');
                 return reply.result as T;
             } catch (error) {
@@ -33,8 +46,9 @@ export async function requestOverlayResult<T>(type: string, prefix: string, payl
             }
             await transport.sleep(100);
         }
-        if (type === 'overlay-geometry-request' && (payload as { action?: string }).action === 'remember') {
+        if (isClose) {
             try { void Neutralino.debug?.log?.('Overlay close: acknowledgement timed out after delivery.').catch(() => {}); } catch { /* Optional diagnostics. */ }
+            if (deliveryUnknown) throw new Error('The close save outcome is unknown. Please try again after the client reconnects.');
             throw new Error('Could not confirm saving this layout before closing. Please try again.');
         }
         throw new Error('The client did not confirm the overlay operation.');

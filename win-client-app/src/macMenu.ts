@@ -1,4 +1,4 @@
-import { showPopupError } from './popupDiagnostics';
+import { errorDescription, showPopupError } from './popupDiagnostics';
 import { sendMessageToMain } from './messages';
 import { closeEditorWindow } from './clientPlatform';
 
@@ -83,7 +83,7 @@ export function initMacMenu(main: boolean, signIn: () => boolean = () => false, 
     });
     target.__flowNativeQuit = () => {
         void nativeQuit().catch(error => {
-            void showPopupError('Could not close window', String(error), 'mac-menu').catch(() => {});
+            void showPopupError('Could not close window', errorDescription(error), 'mac-menu').catch(() => {});
         });
     };
     let busy = false;

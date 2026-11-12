@@ -36,6 +36,33 @@ it('correlates state persistence and refresh to the initiating editor click', as
 });
 
 describe('standalone stream runtime', () => {
+    it('waits for stream initialization before synchronizing an overlay role', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, entered!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const ready = new Promise<void>(resolve => { entered = resolve; });
+        const events: string[] = [];
+        const publisher = { initialize: async () => { entered(); await gate; events.push('initialized'); }, tick: async () => true, registerOverlay: async () => { events.push('register'); }, changeOverlayState: async () => { events.push('role'); } };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {});
+        const startup = runtime.start();
+        await ready;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const command = runtime.command('change-state', { overlayId: 'overlay', layoutId: 'layout', key: 'activeOverlayRole', value: 'all' });
+        await Promise.resolve();
+        const before = [...events];
+        release();
+        await Promise.all([startup, command]);
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toEqual([]);
+        expect(events).toEqual(['initialized', 'register', 'role']);
+    });
     it('defers calculations during a role transition while persisting state, then resumes', async () => {
         // ============================================================================
         // ARRANGE

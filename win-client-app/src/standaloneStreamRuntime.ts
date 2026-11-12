@@ -106,6 +106,8 @@ class StandaloneStreamRuntime {
     private firstPublished = false;
     private accountState: StandaloneAccountStatus = { status: 'signed-out', monitoring: true };
     private statusReady = false;
+    private initialization?: Promise<void>;
+    private initialized = false;
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
     private readonly conversationTiming = new Map<string, any>();
     private readonly conversationEpoch = new Map<string, number>();
@@ -133,6 +135,13 @@ class StandaloneStreamRuntime {
     ) {}
 
     async start(): Promise<void> {
+        let release!: () => void;
+        this.initialized = false;
+        this.initialization = new Promise<void>(resolve => { release = resolve; });
+        try { await this.startStream(release); } finally { release(); }
+    }
+
+    private async startStream(release: () => void): Promise<void> {
         const generation = ++this.generation;
         this.active = true;
         this.statusReady = false;
@@ -156,6 +165,8 @@ class StandaloneStreamRuntime {
         this.onStage?.('Loading saved layouts, favorites, and game log');
         await this.publisher.initialize();
         if (!this.active || generation !== this.generation) return;
+        this.initialized = true;
+        release();
         this.statusReady = true;
         for (const id of Object.keys((await this.api.loadStream()).layouts)) {
             if (!this.active || generation !== this.generation) return;
@@ -214,6 +225,10 @@ class StandaloneStreamRuntime {
     }
 
     async command(type: string, payload: any, receivedAt = Date.now()): Promise<boolean> {
+        if (type === 'change-state' && payload?.key === 'activeOverlayRole' && this.initialization) {
+            await this.initialization;
+            if (!this.initialized) return false;
+        }
         if (!this.active || !this.publisher) return false;
         const commandStarted = performance.now();
         let refreshScheduled = false;

@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'bun:test';
-import { popupDiagnostic, showLoggedPopup, showPopupError, writePopupDiagnostic, type PopupDiagnosticFiles } from './popupDiagnostics';
+import { errorDescription, popupDiagnostic, showLoggedPopup, showPopupError, writePopupDiagnostic, type PopupDiagnosticFiles } from './popupDiagnostics';
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 describe('popup diagnostics', () => {
+    it('describes native error objects without displaying object Object', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const error = { code: 'NE_ST_NOSTKEX', message: 'Storage key does not exist' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const description = errorDescription(error);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(description).toBe('Storage key does not exist (NE_ST_NOSTKEX)');
+    });
     it('writes a readable diagnostic while the popup remains open', async () => {
         // ============================================================================
         // ARRANGE

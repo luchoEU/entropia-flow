@@ -689,6 +689,10 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         const { requestId, action, layoutId, pid, chooserPosition, geometry, overlayId } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         const key = `og-r-${requestId.replace(/-/g, '')}`;
+                        let progressTimer: ReturnType<typeof setInterval> | undefined;
+                        let progressWrite: Promise<void> = Promise.resolve();
+                        let progress = 0;
+                        const stopProgress = async () => { if (progressTimer) clearInterval(progressTimer); await progressWrite; };
                         void (async () => { try {
                             if (typeof layoutId !== 'string' || !layoutId || !Number.isSafeInteger(pid) || pid <= 0) throw new Error('Invalid overlay request.');
                             let result: unknown;
@@ -697,6 +701,12 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                                 result = await prepareOverlayOpening(layoutId, pid, chooserPosition);
                             } else if (action === 'remember') {
                                 if (!geometry || typeof overlayId !== 'string' || !overlayId) throw new Error('Invalid overlay request.');
+                                const publishProgress = () => {
+                                    const pending = progress++;
+                                    progressWrite = progressWrite.then(() => Neutralino.storage.setData(key, JSON.stringify({ pending }))).catch(() => {});
+                                };
+                                publishProgress();
+                                progressTimer = setInterval(publishProgress, 2000);
                                 const logClose = (stage: string) => { try { void Neutralino.debug?.log?.(`Overlay close: ${stage}`).catch(() => {}); } catch { /* Optional diagnostics. */ } };
                                 logClose('request received');
                                 const timer = setTimeout(() => logClose('persistence pending'), 5000);
@@ -709,9 +719,10 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                                     logClose('geometry persistence complete');
                                 } finally { clearTimeout(timer); }
                             } else throw new Error('Invalid overlay request.');
+                            await stopProgress();
                             await Neutralino.storage.setData(key, JSON.stringify({ ok: true, result }));
                             if (action === 'remember') { try { void Neutralino.debug?.log?.('Overlay close: acknowledgement written').catch(() => {}); } catch { /* Optional diagnostics. */ } }
-                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); } })().catch(error => console.error('Could not report overlay geometry', error));
+                        } catch (error) { await stopProgress(); await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); } })().catch(error => console.error('Could not report overlay geometry', error));
                         break;
                     }
                     case 'mac-menu-command':
