@@ -105,6 +105,45 @@ it('orders initialization after its source while leaving unrelated overlays unbl
 });
 
 describe('overlay request acknowledgement', () => {
+    it('waits for a complete close acknowledgement after empty and partial reads', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const responses = ['', '{"pend', '{"pending":0}', '{"ok":true}'];
+        let time = 0, sends = 0;
+        const transport: OverlayRequestTransport = {
+            send: async () => { sends++; }, read: async () => responses.shift()!, remove: async () => {},
+            sleep: async ms => { time += ms; }, now: () => time, uuid: () => 'id',
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await requestOverlayResult('overlay-geometry-request', 'og-r', { action: 'remember' }, transport);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sends).toBe(1);
+        expect(time).toBe(300);
+    });
+    it('reports an unconfirmed close when acknowledgement reads remain incomplete', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let time = 0;
+        const transport: OverlayRequestTransport = {
+            send: async () => {}, read: async () => '{', remove: async () => {},
+            sleep: async ms => { time += ms; }, now: () => time, uuid: () => 'id',
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = requestOverlayResult('overlay-geometry-request', 'og-r', { action: 'remember' }, transport);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('Could not confirm saving this layout');
+        expect(time).toBe(20000);
+    });
     it('waits for reconciliation before sending a close blocked by an earlier unknown outcome', async () => {
         // ============================================================================
         // ARRANGE

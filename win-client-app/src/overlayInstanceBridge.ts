@@ -41,7 +41,14 @@ export async function requestOverlayResult<T>(type: string, prefix: string, payl
         let lastProgress: number | undefined;
         while (transport.now() < deadline && (!isClose || transport.now() < hardDeadline)) {
             try {
-                const reply = JSON.parse(await transport.read(key)) as { ok?: boolean; result?: T; error?: string; pending?: number };
+                const raw = await transport.read(key);
+                let reply: { ok?: boolean; result?: T; error?: string; pending?: number };
+                try { reply = JSON.parse(raw); }
+                catch (error) {
+                    if (!isClose || !(error instanceof SyntaxError)) throw error;
+                    await transport.sleep(100);
+                    continue;
+                }
                 if (reply.error) throw new Error(reply.error);
                 if (isClose && Number.isSafeInteger(reply.pending) && reply.pending! >= 0) {
                     if (reply.pending !== lastProgress) { lastProgress = reply.pending; deadline = transport.now() + 20000; }
