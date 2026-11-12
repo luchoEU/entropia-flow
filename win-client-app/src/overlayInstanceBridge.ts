@@ -33,6 +33,10 @@ export async function requestOverlayResult<T>(type: string, prefix: string, payl
             }
             await transport.sleep(100);
         }
+        if (type === 'overlay-geometry-request' && (payload as { action?: string }).action === 'remember') {
+            try { void Neutralino.debug?.log?.('Overlay close: acknowledgement timed out after delivery.').catch(() => {}); } catch { /* Optional diagnostics. */ }
+            throw new Error('Could not confirm saving this layout before closing. Please try again.');
+        }
         throw new Error('The client did not confirm the overlay operation.');
     } finally { await transport.remove(key).catch(() => {}); }
 }

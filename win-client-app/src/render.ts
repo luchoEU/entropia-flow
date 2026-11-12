@@ -1086,15 +1086,15 @@ async function prepareLayoutOpening(layoutId: string): Promise<boolean> {
 async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise<void>): Promise<void> {
     if (_closing) return;
     _closing = true;
-    stopGenericVoice();
-    _skillScannerUi.dispose();
-    conversationController.dispose();
     try {
         if (removeSavedData && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) {
             await overlayWrites.save();
             const geometry = JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, NL_PID))) as WindowData;
             await requestOverlayGeometry('remember', { layoutId: _layoutId, pid: Number(NL_PID), overlayId: _overlayId, geometry });
         }
+        stopGenericVoice();
+        _skillScannerUi.dispose();
+        conversationController.dispose();
         if (NL_OS !== 'Darwin') {
             await overlayWrites.close(removeSavedData);
             if (removeSavedData) await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });

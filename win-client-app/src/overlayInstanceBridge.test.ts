@@ -169,6 +169,25 @@ describe('overlay request acknowledgement', () => {
         await expect(result).rejects.toThrow('did not confirm');
         expect(removed).toEqual(['result-id']);
     });
+
+    it('identifies an unconfirmed close and leaves it safe to retry', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let time = 0;
+        const transport: OverlayRequestTransport = {
+            send: async () => {}, read: async () => { throw { code: 'NE_ST_NOSTKEX' }; },
+            remove: async () => {}, sleep: async () => { time += 10000; }, now: () => time, uuid: () => 'id',
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = requestOverlayResult('overlay-geometry-request', 'og-r', { action: 'remember' }, transport);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('Could not confirm saving this layout before closing. Please try again.');
+    });
 });
 
 describe('overlay command order', () => {

@@ -552,8 +552,8 @@ describe('overlay restoration', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const first = queue.run(async () => { events.push('first-start'); await gate; events.push('first-end'); throw new Error('save failed'); });
-        const second = queue.run(async () => { events.push('second'); });
+        const first = queue.run('layout', async () => { events.push('first-start'); await gate; events.push('first-end'); throw new Error('save failed'); });
+        const second = queue.run('layout', async () => { events.push('second'); });
         await Promise.resolve();
         const whileBlocked = [...events];
         release();
@@ -565,6 +565,29 @@ describe('overlay restoration', () => {
         expect(whileBlocked).toEqual(['first-start']);
         expect(events).toEqual(['first-start', 'first-end', 'second']);
         expect(results.map(result => result.status)).toEqual(['rejected', 'fulfilled']);
+    });
+    it('does not block another layout while a close save is pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const queue = new SerializedOverlayCloses();
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const events: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = queue.run('first', async () => { await gate; events.push('first'); });
+        const second = queue.run('second', async () => { events.push('second'); });
+        await second;
+        const beforeRelease = [...events];
+        release();
+        await first;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRelease).toEqual(['second']);
+        expect(events).toEqual(['second', 'first']);
     });
     it('restores position after sizing even when the platform recenters on resize', async () => {
         // ============================================================================

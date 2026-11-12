@@ -62,12 +62,14 @@ export function chooseOverlayGeometry(
     };
 }
 
-/** Serialize close persistence in the main client, including after a failed save. */
+/** Serialize operations for each layout, including after a failed save. */
 export class SerializedOverlayCloses {
-    private pending: Promise<void> = Promise.resolve();
-    run<T>(operation: () => Promise<T>): Promise<T> {
-        const result = this.pending.then(operation);
-        this.pending = result.then(() => {}, () => {});
+    private readonly pending = new Map<string, Promise<void>>();
+    run<T>(layoutId: string, operation: () => Promise<T>): Promise<T> {
+        const result = (this.pending.get(layoutId) ?? Promise.resolve()).then(operation);
+        const settled = result.then(() => {}, () => {});
+        this.pending.set(layoutId, settled);
+        void settled.then(() => { if (this.pending.get(layoutId) === settled) this.pending.delete(layoutId); });
         return result;
     }
 }

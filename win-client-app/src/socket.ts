@@ -697,9 +697,20 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                                 result = await prepareOverlayOpening(layoutId, pid, chooserPosition);
                             } else if (action === 'remember') {
                                 if (!geometry || typeof overlayId !== 'string' || !overlayId) throw new Error('Invalid overlay request.');
-                                await rememberCurrentOverlay(overlayId, overlayForOrigin(pid, layoutId), () => rememberOverlayGeometry(layoutId, geometry, snapshotId => requestOverlayBackend('remember-overlay', { overlayId, layoutId, snapshotId })));
+                                const logClose = (stage: string) => { try { void Neutralino.debug?.log?.(`Overlay close: ${stage}`).catch(() => {}); } catch { /* Optional diagnostics. */ } };
+                                logClose('request received');
+                                const timer = setTimeout(() => logClose('persistence pending'), 5000);
+                                try {
+                                    await rememberCurrentOverlay(overlayId, overlayForOrigin(pid, layoutId), () => rememberOverlayGeometry(layoutId, geometry, async snapshotId => {
+                                        logClose('backend persistence started');
+                                        await requestOverlayBackend('remember-overlay', { overlayId, layoutId, snapshotId });
+                                        logClose('backend persistence complete');
+                                    }));
+                                    logClose('geometry persistence complete');
+                                } finally { clearTimeout(timer); }
                             } else throw new Error('Invalid overlay request.');
                             await Neutralino.storage.setData(key, JSON.stringify({ ok: true, result }));
+                            if (action === 'remember') { try { void Neutralino.debug?.log?.('Overlay close: acknowledgement written').catch(() => {}); } catch { /* Optional diagnostics. */ } }
                         } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); } })().catch(error => console.error('Could not report overlay geometry', error));
                         break;
                     }

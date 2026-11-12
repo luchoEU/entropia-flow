@@ -56,7 +56,7 @@ function overlayForOrigin(pid: number, layoutId: string): string | undefined { r
 
 /** Select a live source or the last closed geometry before initializing a chooser. */
 function prepareOverlayOpening(layoutId: string, chooserPid: number, chooserPosition: { x: number; y: number }): Promise<{ source: 'open' | 'remembered' | 'new'; sourceOverlayId?: string; snapshotId?: string; geometry?: OverlayGeometry }> {
-    return rememberedOverlayOperations.run(async () => {
+    return rememberedOverlayOperations.run(layoutId, async () => {
         const active = usedLayouts.mostRecentlyOpened(layoutId, chooserPid);
         if (active) {
             const timedOut = await requestOverlaySaves([String(active.pid)], crypto.randomUUID(), {
@@ -90,7 +90,7 @@ function prepareOverlayOpening(layoutId: string, chooserPid: number, chooserPosi
 
 /** Coordinate backend and geometry persistence in close-request order. */
 function rememberOverlayGeometry(layoutId: string, geometry: OverlayGeometry, commit: (snapshotId: string) => Promise<void>): Promise<void> {
-    return rememberedOverlayOperations.run(async () => {
+    return rememberedOverlayOperations.run(layoutId, async () => {
         await publishRememberedOverlayGeometry(geometry, crypto.randomUUID(), commit,
             async record => Neutralino.storage.setData(await rememberedOverlayGeometryKey(layoutId), JSON.stringify(record)));
     });
