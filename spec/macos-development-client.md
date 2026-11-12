@@ -48,6 +48,7 @@ The client is a local development build for the current Mac. Public distribution
 
 - Keep the memory overhead of supervising macOS overlay and editor windows low as their number grows. Avoid retaining a separate Node.js launcher and `open -W` process for the lifetime of each window; use a shared or lightweight lifecycle mechanism that reliably detects the actual application exit. Preserve independently addressable window identities, prepared-bundle reservation, cleanup, window close behavior, crash handling, and client shutdown and restoration. Never reuse a reserved bundle while its application may still be running.
 - Measure process counts and memory before and after with the same number and configuration of overlays, identifying the metric and its limitations. Verify multiple concurrent windows, normal and abnormal exits, launch failures, reservation reuse, and full client shutdown with automated tests and on macOS. Report any remaining per-window application memory separately from supervisor overhead.
+- Automated launch-failure coverage must preserve the reservation and verify the failure result without displaying a macOS error dialog.
 
 ## Overlay window titles
 

@@ -371,7 +371,7 @@ int main(void) { @autoreleasepool {
         const helper = path.join(root, 'supervisor');
         const lock = path.join(root, 'reserved.lock');
         fs.mkdirSync(lock);
-        const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', path.join(__dirname, 'mac-window-supervisor.m'), '-o', helper]);
+        const compile = spawnSync('clang', ['-fobjc-arc', '-DFLOW_TEST_LAUNCH_FAILURE', '-framework', 'AppKit', path.join(__dirname, 'mac-window-supervisor.m'), '-o', helper]);
         expect(compile.status).toBe(0);
         try {
             // ============================================================================

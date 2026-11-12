@@ -29,7 +29,7 @@ int main(int argc, const char *argv[]) {
             NSRunningApplication *terminated = note.userInfo[NSWorkspaceApplicationKey];
             if (application && terminated.processIdentifier == application.processIdentifier) finish();
         }];
-        [workspace openApplicationAtURL:[NSURL fileURLWithPath:bundle] configuration:config completionHandler:^(NSRunningApplication *app, NSError *error) {
+        void (^completion)(NSRunningApplication *, NSError *) = ^(NSRunningApplication *app, NSError *error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (error || !app) {
                     // The system may have started an app even when reporting an error.
@@ -43,7 +43,12 @@ int main(int argc, const char *argv[]) {
                 close(STDOUT_FILENO);
                 if (app.terminated) finish();
             });
-        }];
+        };
+#ifdef FLOW_TEST_LAUNCH_FAILURE
+        completion(nil, [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError userInfo:nil]);
+#else
+        [workspace openApplicationAtURL:[NSURL fileURLWithPath:bundle] configuration:config completionHandler:completion];
+#endif
         CFRunLoopRun();
         [workspace.notificationCenter removeObserver:observer];
         return finished ? 0 : 1;
