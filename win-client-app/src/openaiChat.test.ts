@@ -5,6 +5,43 @@ const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 describe('OpenAI chat', () => {
+    it('runs a batch concurrently and returns ordered results despite a lookup failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void;
+        let started!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const bothStarted = new Promise<void>(resolve => { started = resolve; });
+        const calls = ['one', 'two'].map(id => ({ type: 'function_call', call_id: id, name: 'get_definition', arguments: JSON.stringify({ id }) }));
+        const fetchMock = mock().mockResolvedValueOnce(Response.json({ status: 'completed', output: calls }))
+            .mockResolvedValueOnce(Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'done' }] }] }));
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
+        const lookup = mock(async (_name: string, args: { id: string }) => {
+            if (args.id === 'one') { await gate; return 'first'; }
+            started();
+            throw new Error('second failed');
+        });
+        const exchanges: any[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = callOpenAI('key', 'system', [], 'question', 'model', undefined, lookup, undefined, async exchange => { exchanges.push(exchange); });
+        await bothStarted;
+        release();
+        const result = await pending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toBe('done');
+        const request = JSON.parse((fetchMock.mock.calls[1] as any)[1].body);
+        expect(request.input.slice(-2)).toEqual([
+            { type: 'function_call_output', call_id: 'one', output: '"first"' },
+            { type: 'function_call_output', call_id: 'two', output: '{"error":"second failed"}' },
+        ]);
+        expect(exchanges.map(exchange => exchange.request.args.id)).toEqual(['one', 'two']);
+    });
+
     it('sends history and executes definition tools before returning the response', async () => {
         // ============================================================================
         // ARRANGE
@@ -145,5 +182,34 @@ describe('Responses API regression', () => {
         // ============================================================================
         await expect(result).rejects.toMatchObject({ name: 'AbortError' });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not send batch results when cancelled while lookups are running', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const controller = new AbortController();
+        let release!: () => void;
+        let started!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const bothStarted = new Promise<void>(resolve => { started = resolve; });
+        const fetchMock = mock(async () => Response.json({ status: 'completed', output: ['one', 'two'].map(call_id => ({ type: 'function_call', call_id, name: 'get_definition', arguments: '{}' })) }));
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
+        let count = 0;
+        const lookup = async () => { if (++count === 2) started(); await gate; return 'done'; };
+        const exchanges = mock(async () => {});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = callOpenAI('key', 'instructions', [], 'question', 'model', controller.signal, lookup, undefined, exchanges);
+        await bothStarted;
+        controller.abort();
+        release();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(exchanges).not.toHaveBeenCalled();
     });
 });

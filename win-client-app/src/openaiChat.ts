@@ -49,11 +49,14 @@ export async function callOpenAI(key: string, system: string, history: GeminiMes
         }
         if (!execute) throw new Error('OpenAI requested an unavailable tool.');
         items.push(...data.output);
-        for (const call of calls) {
-            if (signal?.aborted) throw new DOMException('The request was interrupted.', 'AbortError');
+        if (signal?.aborted) throw new DOMException('The request was interrupted.', 'AbortError');
+        const results = await Promise.all(calls.map(async (call: any) => {
             let args: any; let result: unknown;
             try { args = JSON.parse(call.arguments); result = await execute(call.name, args); }
             catch (error) { result = { error: error instanceof Error ? error.message : 'Lookup failed' }; }
+            return { call, args, result };
+        }));
+        for (const { call, args, result } of results) {
             if (signal?.aborted) throw new DOMException('The request was interrupted.', 'AbortError');
             await onExchange?.({ request: { name: call.name, args }, result });
             items.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) });
