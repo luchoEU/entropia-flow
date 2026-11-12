@@ -16,6 +16,7 @@ import RawStoragePage from './rawStorage/RawStoragePage'
 import AtomDebugPage from './atomDebug/AtomDebugPage'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { TabId } from '../application/state/navigation'
+import { blueprintsAtom, staredAtom, craftWebDataAtom } from '../application/atoms/craft'
 import { settingsAtom } from '../application/atoms/settings'
 import { lastComputedAtom } from '../application/atoms/last'
 import { expandableAtom } from '../application/atoms/expandable'
@@ -99,6 +100,10 @@ const NotFoundPage = () => {
 }
 
 export function Content() {
+    // Keep the shared Crafter records mirrored even when another role is selected.
+    useAtomValue(blueprintsAtom)
+    useAtomValue(staredAtom)
+    useAtomValue(craftWebDataAtom)
     const mode = useAtomValue(modeAtom)
     const role = useAtomValue(roleAtom)
     const streamViewPinned = mode.streamViewPinned

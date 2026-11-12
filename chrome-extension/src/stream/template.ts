@@ -12,7 +12,9 @@ function _renderTemplate(template: string, variables: any): string {
 
 function renderHtmlTemplate(template: string, variables: any): string {
     const html = _renderTemplate(template, variables)
-    return DOMPurify.sanitize(html)
+    const error = typeof variables?.__layoutError === 'string' ? variables.__layoutError : ''
+    const notice = error && !template.includes('__layoutError') ? `<div role="alert">${Mustache.escape(error)}</div>` : ''
+    return DOMPurify.sanitize(notice + html)
 }
 
 function renderCssTemplate(template: string, variables: any): string {

@@ -70,14 +70,14 @@ export async function tryEvaluateNativeModule(code: string, context: Record<stri
 }
 const intrinsicNames = new Set(['undefined', 'NaN', 'Infinity', 'Object', 'Array', 'String', 'Number', 'Boolean', 'Math', 'JSON', 'Date', 'RegExp', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'parseInt', 'parseFloat', 'isFinite', 'isNaN', 'encodeURI', 'decodeURI', 'encodeURIComponent', 'decodeURIComponent'])
 const builtinOptionalInputs = new Map<string, Set<string>>([
-    [globalsLayout.formulaJavaScript, new Set(['avatar', 'pinnedName', 'viewMode'])],
-    [skillsLayout.formulaJavaScript, new Set(['sortKey', 'sortOrder', 'precision', 'percentPrecision'])],
-    [lootLayout.formulaJavaScript, new Set(['lootMode', 'lootView'])],
-    [hunterItemsLayout.formulaJavaScript, new Set(['hunterItemsOutput', 'hunterItemsError', 'inventoryMarkups', 'inventorySessionSettings', 'hunterExpanded', 'hunterTree', 'hunterMu', 'hunterFilter', 'hunterSort', 'hunterAscending', 'hunterEditName', 'hunterEditUnit', 'hunterEditValue', 'hunterLootedClosed', 'hunterDecayedClosed', 'hunterExcludedClosed'])],
+    [globalsLayout.formulaJavaScript, new Set(['gameLogEvents', 'accountStatus', 'pinnedName', 'viewMode'])],
+    [skillsLayout.formulaJavaScript, new Set(['gameLogSummary', 'sortKey', 'sortOrder', 'precision', 'percentPrecision'])],
+    [lootLayout.formulaJavaScript, new Set(['gameLogSummary', 'lootMode', 'lootView'])],
+    [hunterItemsLayout.formulaJavaScript, new Set(['hunterItems', 'inventorySettings', 'inventorySessionSettings', 'hunterExpanded', 'hunterTree', 'hunterMu', 'hunterFilter', 'hunterSort', 'hunterAscending', 'hunterEditName', 'hunterEditUnit', 'hunterEditValue', 'hunterLootedClosed', 'hunterDecayedClosed', 'hunterExcludedClosed'])],
     [traderAuctionLayout.formulaJavaScript, new Set(['traderInventory', 'traderExpanded', 'traderFavorites', 'traderFilter', 'traderSort', 'traderAscending'])],
-    [inventoryLayout.formulaJavaScript, new Set(['items', 'inventorySearch', 'inventorySort'])],
-    [variablesLayout.formulaJavaScript, new Set(['streamVariables', 'streamVariableMetadata', 'variablesSearch', 'variablesSort', 'variablesExpanded', 'variablesWidthSource', 'variablesWidthName', 'variablesWidthValue', 'variablesWidthSchema', 'variablesWidthDescription'])],
-    [refinedLayout.formulaJavaScript, new Set(['inventoryMarkups', 'refinedForceNexus', 'refinedVibrantSweat', 'refinedDilutedSweat', 'refinedSweetstuff', 'refinedFruit', 'refinedMind', 'refinedLight', 'refinedNutrio', 'refinedValueMind', 'refinedValueLight', 'refinedValueNutrio', 'refinedMaterial', 'streamActionError'])],
+    [inventoryLayout.formulaJavaScript, new Set(['currentInventory', 'inventorySearch', 'inventorySort'])],
+    [variablesLayout.formulaJavaScript, new Set(['variablesCatalog', 'streamVariables', 'streamVariableMetadata', 'variablesSearch', 'variablesSort', 'variablesExpanded', 'variablesWidthSource', 'variablesWidthName', 'variablesWidthValue', 'variablesWidthSchema', 'variablesWidthDescription'])],
+    [refinedLayout.formulaJavaScript, new Set(['inventorySettings', 'refinedForceNexus', 'refinedVibrantSweat', 'refinedDilutedSweat', 'refinedSweetstuff', 'refinedFruit', 'refinedMind', 'refinedLight', 'refinedNutrio', 'refinedValueMind', 'refinedValueLight', 'refinedValueNutrio', 'refinedMaterial', 'streamActionError'])],
 ])
 
 function ordinaryData(value: unknown, seen = new Set<object>()): boolean {

@@ -204,6 +204,23 @@ async function wiring(
                         if (!apiStorage.saveTraderFavorite) throw new Error('Item favorites are unavailable')
                         await apiStorage.saveTraderFavorite(action.name, action.type === 'favorite')
                         await streamDataBuilder.updateState('jotai-v1-inventory-availableCriteria')
+                    } else if (action?.type === 'crafter-markup') {
+                        if (!apiStorage.saveHunterMarkup) throw new Error('Markup saving is unavailable')
+                        if (typeof action.value !== 'string' || (action.value.trim() && (!Number.isFinite(Number(action.value)) || Number(action.value) < 0))) throw new Error('Enter a non-negative markup.')
+                        await apiStorage.saveHunterMarkup(action.name, action.value.trim(), action.unit)
+                        await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
+                    } else if (action?.type === 'crafter-material-load') {
+                        if (!apiStorage.loadCrafterMaterial || (action.unit !== 'item' && action.unit !== 'rawMaterials')) throw new Error('Material loading is unavailable')
+                        try { await apiStorage.loadCrafterMaterial(action.name, action.unit) } finally { await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS) }
+                    } else if (action?.type === 'crafter-item-override' || action?.type === 'crafter-item-reset') {
+                        if (!apiStorage.saveCrafterItemAction) throw new Error('Item editing is unavailable')
+                        await apiStorage.saveCrafterItemAction(action)
+                        await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
+                    } else if (typeof action?.type === 'string' && action.type.startsWith('crafter-')) {
+                        if (!apiStorage.saveCrafterAction) throw new Error('Crafter actions are unavailable')
+                        try { await apiStorage.saveCrafterAction(action) } finally {
+                            await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') ? 'craft-blueprints' : 'craft-stared')
+                        }
                     } else if (typeof action?.type === 'string' && action.type.startsWith('trader-')) {
                         if (!apiStorage.saveTraderAction) throw new Error('Trader actions are unavailable')
                         await apiStorage.saveTraderAction(action)
@@ -217,6 +234,7 @@ async function wiring(
                     await webSocketClient.send('hunter-item-action-result', { requestId, ...(typeof hidden === 'boolean' ? { hidden } : {}) })
                 } catch (error) {
                     markItemActionTiming(action?.timing, 'failed')
+                    if (typeof action?.type === 'string' && action.type.startsWith('crafter-')) { await streamDataBuilder.tick(); if (action.type === 'crafter-material-load') await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`) }
                     await webSocketClient.send('hunter-item-action-result', { requestId, error: itemActionError(error) })
                 }
                 break
@@ -349,8 +367,7 @@ async function wiring(
     }
     gameLogParser.onLines = (lines) => gameLogHistory.onLines(lines)
     const gameLog = await gameLogStorage.get()
-    if (gameLog)
-        await gameLogHistory.setGameLog(gameLog)
+    await gameLogHistory.attachJournal(gameLogStorage.createJournal(), gameLog)
     gameLogHistory.subscribeOnChanged(async (gameLog) => {
         await gameLogStorage.set(gameLog)
         await viewStateManager.setGameLog(gameLog)
@@ -420,8 +437,31 @@ async function wiring(
         [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any, layoutId?: string, localOnly?: boolean }) => {
             await streamDataBuilder.changeState(m.key, m.value, m.layoutId, m.localOnly === true)
         },
-        [MSG_NAME_TRADER_ACTION]: async (m: { action: { type: string, name?: string, value?: string, timing?: ItemActionTiming }, requestId: number }) => {
+        [MSG_NAME_TRADER_ACTION]: async (m: { action: { type: string, name?: string, value?: string, unit?: string, timing?: ItemActionTiming }, requestId: number }) => {
             try {
+                if (m.action.type.startsWith('crafter-')) {
+                    const action = m.action
+                    const name = action.name ?? ''
+                    if (action.type === 'crafter-markup') {
+                        if (!apiStorage.saveHunterMarkup) throw new Error('Markup saving is unavailable')
+                        if (typeof action.value !== 'string' || (action.value.trim() && (!Number.isFinite(Number(action.value)) || Number(action.value) < 0))) throw new Error('Enter a non-negative markup.')
+                        await apiStorage.saveHunterMarkup(name, action.value.trim(), action.unit ?? '')
+                        await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
+                    } else if (action.type === 'crafter-item-override' || action.type === 'crafter-item-reset') {
+                        if (!apiStorage.saveCrafterItemAction) throw new Error('Item editing is unavailable')
+                        await apiStorage.saveCrafterItemAction({ ...action, name })
+                        await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
+                    } else if (action.type === 'crafter-material-load') {
+                        if (!apiStorage.loadCrafterMaterial || (action.unit !== 'item' && action.unit !== 'rawMaterials')) throw new Error('Material loading is unavailable')
+                        try { await apiStorage.loadCrafterMaterial(name, action.unit) } finally { await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS) }
+                    } else {
+                        if (!apiStorage.saveCrafterAction) throw new Error('Crafter actions are unavailable')
+                        try { await apiStorage.saveCrafterAction({ ...action, name }) } finally { await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') ? 'craft-blueprints' : 'craft-stared') }
+                    }
+                    await streamDataBuilder.tick()
+                    await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)
+                    return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
+                }
                 if (!apiStorage.saveTraderAction) throw new Error('Trader actions are unavailable')
                 markItemActionTiming(m.action.timing, 'delivery')
                 markItemActionTiming(m.action.timing, 'queue-start')
@@ -435,6 +475,9 @@ async function wiring(
                 return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, ...(typeof hidden === 'boolean' ? { hidden } : {}) }
             } catch (error) {
                 markItemActionTiming(m.action.timing, 'failed')
+                if (m.action.type.startsWith('crafter-')) {
+                    try { await streamDataBuilder.tick(); if (m.action.type === 'crafter-material-load') await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(m.action)}`) } catch { /* Preserve the action error. */ }
+                }
                 return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, error: itemActionError(error) }
             }
         },

@@ -28,7 +28,7 @@ async function _loadFromSearch<T>(text: string, mapper: (html: string) => Promis
     return mapResponse(fetchText(url), mapper)
 }
 
-const _url = (href: string) => href && new URL(href, 'http://www.entropiawiki.com').href;
+const _url = (href: string | null | undefined) => href ? new URL(href, 'http://www.entropiawiki.com').href : '';
 
 async function _extractBlueprint(html: string): Promise<SourceLoadResponse<BlueprintWebData>> {
     const parser = new DOMParser();
@@ -69,15 +69,15 @@ async function _extractBlueprint(html: string): Promise<SourceLoadResponse<Bluep
     return {
         ok: true,
         data: {
-            name: bpName?.replace(/^Blueprint:\s*/, ''),
+            name: bpName?.replace(/^Blueprint:\s*/, '') ?? '',
             type: infoMap['Type:'],
             level: Number(infoMap['Level:']),
             profession: infoMap['Profession:'],
             item: {
                 name: infoMap['Item:'],
                 value: Number(infoMap['Item value:']?.match(/\d+/)?.[0] || 0),
-                type: undefined,
-                quantity: undefined
+                type: undefined!,
+                quantity: undefined!
             },
             materials
         },

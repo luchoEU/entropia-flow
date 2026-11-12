@@ -42,7 +42,11 @@ describe('hunting history aggregation', () => {
         try {
             comparisons = cases.map(context => ({
                 old: executeLayoutJavaScript(original, context),
-                updated: executeLayoutJavaScript(huntingLayout.formulaJavaScript, context),
+                updated: executeLayoutJavaScript(huntingLayout.formulaJavaScript, {
+                    inventoryChanges: context.inventoryChanges, inventorySessionSettings: context.inventorySessionSettings,
+                    currentInventory: { snapshotTime: context.inventoryTime }, gameLogSummary: { lootTotals: context.loot },
+                    gameLogStats: { statistics: { damageInflicted: context.damageInflicted, targetDodgedAttack: context.targetDodgedAttack, targetEvadedAttack: context.targetEvadedAttack, lootStats: context.lootStats, killsStats: context.killsStats } },
+                }),
             }))
         } finally { jest.useRealTimers() }
 

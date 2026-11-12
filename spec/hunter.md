@@ -17,6 +17,8 @@ The dashboard provides:
 - Item inclusion and exclusion
 - Session reset and undo
 
+The dashboard reads kill statistics from `gameLogStats.statistics`, player globals from `gameLogEvents.globalEvents`, the inventory avatar from `currentInventory.snapshotAvatar`, and markup settings from `inventorySettings.markupSettings`. Show an unavailable state when required game-log outputs or their source are unavailable.
+
 The dashboard must not read or modify domain data directly. Read domain data through stream variables and shared formula outputs, and use stream actions for every domain-data change. Local view state may hold presentation choices such as filters, sorting, grouping, and expansion.
 
 | Interaction | Responsibility |
@@ -28,7 +30,7 @@ The dashboard must not read or modify domain data directly. Read domain data thr
 
 Display action failures without pretending the requested change succeeded. Refresh the view from stream data after an action; do not mutate domain data in the dashboard as a shortcut.
 
-The dashboard consumes the editable default inventory-change module. Document the outputs Hunter requires in the module editor. Show a clear unavailable/error state rather than stale or fabricated results when the module:
+The dashboard and Hunter Items layout consume the editable `hunterItems` projection of the configured inventory-change module. Document the outputs Hunter requires in the module editor. Show a clear unavailable/error state rather than stale or fabricated results when the selected module or the projection:
 
 - Is deleted
 - Fails to run

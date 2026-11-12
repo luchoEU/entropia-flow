@@ -40,6 +40,10 @@ class ChromeAlarmManager implements IAlarmManager {
         return res
     }
 
+    public async getScheduledTime(): Promise<number | undefined> {
+        return (await chrome.alarms.get(this.name))?.scheduledTime
+    }
+
     public async getTimeLeft(): Promise<TimeLeft> {
         const alarm = await chrome.alarms.get(this.name)
         if (alarm) {

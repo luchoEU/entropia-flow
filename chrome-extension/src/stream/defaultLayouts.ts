@@ -1,4 +1,4 @@
-import { MENU_CSS_TEMPLATE, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
+import { MENU_CSS_TEMPLATE, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 import { BACKGROUNDS_LAYOUT_ID, backgroundsSystemLayout } from './backgroundsLayout'
 import type { StreamExportLayout, StreamSavedLayout } from './data'
 import { exportToSavedLayout } from './data.convert'
@@ -15,6 +15,7 @@ import globalsLayout from '../view/application/helpers/layout/globals.entropiafl
 import variablesLayout from '../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import historyLayout from '../view/application/helpers/layout/history.entropiaflow.layout.json'
 import inventoryLayout from '../view/application/helpers/layout/inventory.entropiaflow.layout.json'
+import crafterLayout from '../view/application/helpers/layout/crafter.entropiaflow.layout.json'
 import refinedLayout from '../view/application/helpers/layout/refined.entropiaflow.layout.json'
 import receivedDamageLayout from '../view/application/helpers/layout/received-damage.entropiaflow.layout.json'
 import skillsLayout from '../view/application/helpers/layout/skills.entropiaflow.layout.json'
@@ -29,13 +30,25 @@ function createInitialStreamState(): StreamStateIn {
     return {
         definitionVersion: 2,
         traderModuleInitialized: true,
+        accountStatusModuleInitialized: true,
+        currentInventoryModuleInitialized: true,
+        inventorySettingsModuleInitialized: true,
+        gameLogEventsModuleInitialized: true,
+        gameLogStatsModuleInitialized: true,
+        gameLogSummaryModuleInitialized: true,
+        layoutNavigationModuleInitialized: true,
+        overlayAppearanceModuleInitialized: true,
+        layoutVersionsModuleInitialized: true,
+        hunterItemsModuleInitialized: true,
+        variablesCatalogModuleInitialized: true,
+        crafterStatusModuleInitialized: true,
         modules: initialSharedModules(),
         advanced: false,
         defaultAuthor: undefined!,
         view: [],
         layouts: {
             [BACKGROUNDS_LAYOUT_ID]: backgroundsSystemLayout(),
-            'entropiaflow.chooser': { name: 'Layout Chooser', author: 'Entropia Flow', lastModified: 0, description: 'Choose layouts and overlay groups.', roles: ['design'], purpose: 'chooser', readonly: false, stared: false, resizeMode: 'reflow', htmlTemplate: STANDARD_CHOOSER_HTML, cssTemplate: MENU_CSS_TEMPLATE + '\n.layout-root[style*="overflow: auto"] .menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }' + STANDARD_CHOOSER_CARD_CSS, formulaJavaScript: STANDARD_CHOOSER_FORMULA },
+            'entropiaflow.chooser': { name: 'Layout Chooser', author: 'Entropia Flow', lastModified: 0, description: 'Choose layouts and overlay groups.', roles: ['design'], purpose: 'chooser', readonly: false, stared: false, resizeMode: 'reflow', dependencies: ['layoutNavigation'], htmlTemplate: STANDARD_CHOOSER_HTML, cssTemplate: MENU_CSS_TEMPLATE + '\n.layout-root[style*="overflow: auto"] .menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }' + STANDARD_CHOOSER_CARD_CSS, formulaJavaScript: STANDARD_CHOOSER_FORMULA },
             'entropiaflow.default': loadBuiltinLayout(defaultLayout),
             'entropiaflow.hunt': loadBuiltinLayout(huntLayout),
             'entropiaflow.hunter-items': loadBuiltinLayout(hunterItemsLayout as StreamExportLayout),
@@ -49,10 +62,20 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.inventory': loadBuiltinLayout(inventoryLayout),
             'entropiaflow.variables': loadBuiltinLayout(variablesLayout as StreamExportLayout),
             'entropiaflow.refined': loadBuiltinLayout(refinedLayout),
+            'entropiaflow.crafter': loadBuiltinLayout(crafterLayout as StreamExportLayout),
             'entropiaflow.history': loadBuiltinLayout(historyLayout),
         },
         trashLayouts: {},
     }
+}
+
+/** Upgrade only the unchanged built-in chooser, preserving edited layouts. */
+function upgradeNavigationChooser(layout?: StreamSavedLayout): boolean {
+    const builtin = createInitialStreamState().layouts['entropiaflow.chooser']
+    if (!layout || layout.htmlTemplate !== PRIOR_STANDARD_CHOOSER_HTML || layout.cssTemplate !== builtin.cssTemplate || layout.formulaJavaScript !== STANDARD_CHOOSER_FORMULA) return false
+    layout.htmlTemplate = STANDARD_CHOOSER_HTML
+    layout.dependencies = [...new Set([...(layout.dependencies ?? []), 'layoutNavigation'])]
+    return true
 }
 
 /** Replace legacy layout-owned content without touching unrelated stream settings. */
@@ -66,4 +89,4 @@ function resetLegacyDefinitions(existing: StreamStateIn): StreamStateIn {
         view: (existing.view ?? []).filter(id => !!layouts[id]) };
 }
 
-export { createInitialStreamState, resetLegacyDefinitions }
+export { createInitialStreamState, resetLegacyDefinitions, upgradeNavigationChooser }

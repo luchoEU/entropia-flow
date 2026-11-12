@@ -1,17 +1,20 @@
 import { renderHunterItems } from './hunterItemsView'
 import hunterLayout from '../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
-import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
+import { executeLayoutJavaScript as executeRawLayoutJavaScript } from '../background/client/formulaJavaScript'
 import { renderHtmlTemplate } from './template'
 import { bindLayoutClick } from './layoutClick'
 import MockApiStorage from '../chrome/mockApiStorage'
 import { StreamDataBuilder } from '../background/client/streamDataBuilder'
 import { createInitialStreamState } from './defaultLayouts'
+import { DEFAULT_HUNTER_ITEMS_MODULE } from './defaultFormulaModules'
+
+const executeLayoutJavaScript: typeof executeRawLayoutJavaScript = (source, data, ...rest) => executeRawLayoutJavaScript(source, { ...data, hunterItems: { selectedOutput: data.hunterItemsOutput, selectedError: data.hunterItemsError } }, ...rest)
 
 it('keeps the Items heading visible with reset and undo controls', () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const data = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, auctionChanges: [], huntingDiff: [] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    const data = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, auctionChanges: [], huntingDiff: [] }, inventorySettings: { markupSettings: {} }, inventorySessionSettings: { peds: [] } }
     // ============================================================================
     // ACT
     // ============================================================================
@@ -28,7 +31,7 @@ it('defines the Hunter view and calculations in its editable layout', () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const data = { hunterExpanded: '1', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    const data = { hunterExpanded: '1', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }] }, inventorySettings: { markupSettings: {} }, inventorySessionSettings: { peds: [] } }
     // ============================================================================
     // ACT
     // ============================================================================
@@ -46,7 +49,7 @@ it('calculates independent filtering, tree groups, markup, and unavailable data'
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const base = { hunterExpanded: '1', hunterTree: '1', hunterMu: '1', hunterFilter: 'o', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }, { key: 3, n: 'Hide', q: '1', v: '2', c: '' }] }, inventoryMarkups: { Loot: { value: '150', unit: '%' } }, inventorySessionSettings: { peds: [] } }
+    const base = { hunterExpanded: '1', hunterTree: '1', hunterMu: '1', hunterFilter: 'o', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }, { key: 3, n: 'Hide', q: '1', v: '2', c: '' }] }, inventorySettings: { markupSettings: { Loot: { value: '150', unit: '%' } } }, inventorySessionSettings: { peds: [] } }
     const calculate = (data: any) => Object.fromEntries(executeLayoutJavaScript((hunterLayout as any).formulaJavaScript, data).map(item => [item.name, item.value])) as any
     // ============================================================================
     // ACT
@@ -74,7 +77,7 @@ it('exposes editable markup and inclusion controls as layout-authored stream act
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const data = { hunterExpanded: '1', hunterMu: '1', hunterEditName: 'Loot; Oil', hunterEditValue: '125', hunterEditUnit: '%', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot; Oil', q: '2', v: '3', c: '' }] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    const data = { hunterExpanded: '1', hunterMu: '1', hunterEditName: 'Loot; Oil', hunterEditValue: '125', hunterEditUnit: '%', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot; Oil', q: '2', v: '3', c: '' }] }, inventorySettings: { markupSettings: {} }, inventorySessionSettings: { peds: [] } }
     const output = Object.fromEntries(executeLayoutJavaScript((hunterLayout as any).formulaJavaScript, data).map(item => [item.name, item.value]))
     const root = document.createElement('div')
     root.innerHTML = renderHtmlTemplate(hunterLayout.htmlTemplate, { ...data, ...output } as any)
@@ -98,7 +101,7 @@ it('calculates the bundled Hunter definition from the configured shared module',
     // ============================================================================
     const api = new MockApiStorage()
     const stream = createInitialStreamState()
-    stream.modules = [{ id: 'hunterTest', name: 'Test', source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 3; var huntingDeltaWithMarkup = 4; var auctionChanges = []; var huntingDiff = [{key: 1, n: "Loot", q: "2", v: "3", c: ""}];', dependencies: [] }]
+    stream.modules = [DEFAULT_HUNTER_ITEMS_MODULE, { id: 'hunterTest', name: 'Test', source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 3; var huntingDeltaWithMarkup = 4; var auctionChanges = []; var huntingDiff = [{key: 1, n: "Loot", q: "2", v: "3", c: ""}];', dependencies: [] }, { id: 'inventorySettings', name: 'Settings', source: 'var markupSettings = {};', dependencies: [] }]
     ;(stream as any).hunterModuleId = 'hunterTest'
     api.loadStreamMock.mockResolvedValue(stream)
     const builder = new StreamDataBuilder(api)
@@ -116,13 +119,35 @@ it('calculates the bundled Hunter definition from the configured shared module',
     expect(view.rows[0].n).toBe('Loot')
 })
 
+it('reports a missing selected module in the bundled Hunter layout', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const stream = createInitialStreamState()
+    stream.modules = [DEFAULT_HUNTER_ITEMS_MODULE, { id: 'inventorySettings', name: 'Settings', source: 'var markupSettings = {};', dependencies: [] }]
+    stream.hunterModuleId = 'deletedModule'
+    api.loadStreamMock.mockResolvedValue(stream)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.hunter-items']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect((renderData.layoutData['entropiaflow.hunter-items'] as any).hunterView.error).toContain('missing or disabled')
+    expect(renderData.commonData.hunterItemsOutput).toBeUndefined()
+})
+
 it.each([false, true])('publishes the complete Hunter rows and renders their actions in direct mode %s', async direct => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
     const api = new MockApiStorage()
     const stream = createInitialStreamState()
-    stream.modules = [{ id: 'hunterTest', name: 'Test', source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 3; var huntingDeltaWithMarkup = 4; var auctionChanges = []; var huntingDiff = [{key: 1, n: "Loot", q: "2", v: "3", c: ""}, {key: 2, n: "Ore", q: "1", v: "1", c: ""}];', dependencies: [] }]
+    stream.modules = [DEFAULT_HUNTER_ITEMS_MODULE, { id: 'hunterTest', name: 'Test', source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 3; var huntingDeltaWithMarkup = 4; var auctionChanges = []; var huntingDiff = [{key: 1, n: "Loot", q: "2", v: "3", c: ""}, {key: 2, n: "Ore", q: "1", v: "1", c: ""}];', dependencies: [] }, { id: 'inventorySettings', name: 'Settings', source: 'var markupSettings = {};', dependencies: [] }]
     ;(stream as any).hunterModuleId = 'hunterTest'
     api.loadStreamMock.mockResolvedValue(stream)
     const builder = new StreamDataBuilder(api)
@@ -155,7 +180,7 @@ it('filters and groups hunting rows and dispatches inclusion', async () => {
     const root = document.createElement('div')
     document.body.append(root)
     const action = jest.fn().mockResolvedValue(undefined)
-    const data = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    const data = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }] }, inventorySettings: { markupSettings: {} }, inventorySessionSettings: { peds: [] } }
     // ============================================================================
     // ACT
     // ============================================================================
@@ -197,7 +222,7 @@ it('keeps markup editing open when the backend rejects a save', async () => {
     const root = document.createElement('div')
     document.body.append(root)
     const action = jest.fn().mockRejectedValue(new Error('Save failed'))
-    const data = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 2, huntingDeltaWithMarkup: 2, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '2', c: '' }] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    const data = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 2, huntingDeltaWithMarkup: 2, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '2', c: '' }] }, inventorySettings: { markupSettings: {} }, inventorySessionSettings: { peds: [] } }
     // ============================================================================
     // ACT
     // ============================================================================
@@ -223,7 +248,7 @@ it('restores presentation state and keeps overlays independent', () => {
     const first = document.createElement('div'), second = document.createElement('div')
     const save = jest.fn()
     const saved = encodeURIComponent(JSON.stringify({ expanded: true, tree: false, mu: false, filter: '', groups: { Looted: true, Decayed: true, Excluded: true }, sort: { mode: 'standard', sortType: 5 } }))
-    const base = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, auctionChanges: [], huntingDiff: [] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    const base = { hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, auctionChanges: [], huntingDiff: [] }, inventorySettings: { markupSettings: {} }, inventorySessionSettings: { peds: [] } }
     // ============================================================================
     // ACT
     // ============================================================================
@@ -240,7 +265,7 @@ it('restores presentation state and keeps overlays independent', () => {
 
 it('prepares all session changes for copying even when the list is filtered', () => {
     // ARRANGE
-    const data = { hunterFilter: 'loot', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3.50', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-2.00', c: '', e: true }] }, inventoryMarkups: {}, inventorySessionSettings: { peds: [] } }
+    const data = { hunterFilter: 'loot', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3.50', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-2.00', c: '', e: true }] }, inventorySettings: { markupSettings: {} }, inventorySessionSettings: { peds: [] } }
     // ACT
     const vars = Object.fromEntries(executeLayoutJavaScript(hunterLayout.formulaJavaScript, data as any).map(item => [item.name, item.value])) as any
     // ASSERT

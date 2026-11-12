@@ -5,7 +5,8 @@ export async function sendHunterItemAction(action: { type: string, name: string,
     const requestId = crypto.randomUUID();
     const key = itemActionResultKey(requestId);
     await sendMessageToMain('hunter-item-action-request', { requestId, action });
-    const deadline = Date.now() + 10000;
+    const networkLoad = ['crafter-catalog-refresh', 'crafter-recipe-load', 'crafter-recipe-ensure', 'crafter-material-load'].includes(action.type);
+    const deadline = Date.now() + (networkLoad ? 120000 : 10000);
     try {
         while (Date.now() < deadline) {
             try {

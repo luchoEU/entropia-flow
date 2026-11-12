@@ -9,6 +9,44 @@ import type { StreamSavedLayout } from './data';
 export type OverviewVariable = { source: string; name: string; value: unknown; description?: string; formula?: string };
 export type OverviewRow = { source: string; name: string; value: string; description: string; formula?: string; copyValue?: string };
 
+// Guidance is shown only for a missing reference; an existing user value always wins.
+export const legacyModuleReferences: Record<string, string> = {
+    crafterSourceError: 'Add the crafterStatus dependency and use crafterStatus.sourceError.',
+    raw: 'Add the gameLogEvents dependency and use gameLogEvents.recentLines.',
+    variableRows: 'Add the variablesCatalog dependency and use variablesCatalog.rows.',
+    streamVariables: 'Add the variablesCatalog dependency and use variablesCatalog.values.',
+    streamVariableMetadata: 'Add the variablesCatalog dependency and use variablesCatalog.metadata.',
+    hunterItemsOutput: 'Add the hunterItems dependency and use hunterItems.selectedOutput.',
+    hunterItemsError: 'Add the hunterItems dependency and use hunterItems.selectedError.',
+    inventorySourceError: 'Add the inventoryChanges dependency and use inventoryChanges.inventorySourceError.',
+    traderSourceError: 'Add the traderInventory dependency and use traderInventory.sourceError.',
+    traderAuction: 'Add the traderInventory dependency and use traderInventory.legacyAuction.',
+    traderAuctionError: 'Add the traderInventory dependency and use traderInventory.legacyAuctionError.',
+    backDark: 'Add the overlayAppearance dependency and use overlayAppearance.backDark.',
+    logoUrl: 'Add the overlayAppearance dependency and use overlayAppearance.logoUrl.',
+    layoutNavigation: 'Restore or enable the layoutNavigation module to access layout navigation.',
+    deltaItems: 'Add the inventoryChanges dependency and use inventoryChanges.deltaItems.filter(item => !item.excluded).',
+    loot: 'Add the gameLogSummary dependency and use gameLogSummary.lootTotals.',
+    kills: 'Add the gameLogSummary dependency and use gameLogSummary.killGroups.',
+    team: 'Add the gameLogSummary dependency and use gameLogSummary.teamSummary.',
+    tier: 'Add the gameLogSummary dependency and use gameLogSummary.tierLevels.',
+    skill: 'Add the gameLogSummary dependency and use gameLogSummary.skillGains.',
+    global: 'Add the gameLogEvents dependency and use gameLogEvents.globalEvents.',
+    trade: 'Add the gameLogEvents dependency and use gameLogEvents.tradeEvents.',
+    event: 'Add the gameLogEvents dependency and use gameLogEvents.systemEvents.',
+    enhancerBroken: 'Add the gameLogEvents dependency and use gameLogEvents.brokenEnhancers.',
+    inventoryTime: 'Add the currentInventory dependency and use currentInventory.snapshotTime.',
+    inventoryAvatarName: 'Add the currentInventory dependency and use currentInventory.snapshotAvatar.',
+    items: 'Add the currentInventory dependency and use currentInventory.itemRows.',
+    inventoryMarkups: 'Add the inventorySettings dependency and use inventorySettings.markupSettings.',
+    message: 'Add the accountStatus dependency and use accountStatus.statusMessage.',
+    avatar: 'Add the accountStatus dependency and use accountStatus.accountAvatar.',
+};
+for (const name of ['delta', 'deltaBackColor', 'deltaWord']) legacyModuleReferences[name] = `Add the inventoryChanges dependency and use inventoryChanges.${name}.`;
+for (const name of ['deltaNoMarkup', 'deltaWithMarkup']) legacyModuleReferences[name] = `Add the inventoryChanges dependency and use Number(inventoryChanges.${name}).toFixed(2) to retain the former formatting.`;
+for (const name of ['attackMissesYou', 'criticalInflicted', 'criticalTaken', 'damageDeflected', 'damageInflicted', 'damageTaken', 'energyMatterResource', 'killsStats', 'lootStats', 'mineralResource', 'pickUp', 'playerWasKilled', 'reducedCritical', 'reducedPiercingDamage', 'selfHeal', 'targetDodgedAttack', 'targetEvadedAttack', 'targetJammedAttack', 'targetOutOfRange', 'universalAmmo', 'vehicleDamage', 'vehicleRepaired', 'youDodgedAttack', 'youEvadedAttack', 'youHealed', 'youMissed', 'youRepaired', 'youRevived', 'youWereHealed', 'youWereKilled']) legacyModuleReferences[name] = `Add the gameLogStats dependency and use gameLogStats.statistics.${name}.`;
+
+
 function format(value: unknown, bounded = true): string {
     if (value === undefined) return 'Unavailable';
     try {
@@ -109,7 +147,7 @@ export function overviewRows(layout: StreamSavedLayout, data?: Record<string, an
         const value = data?.[name];
         const builtin = (name === 'layoutCatalog' || name === 'layoutSnapshots') ? 'stream:layouts'
             : layout.builtinDataSources?.includes('commonVariables') && (name === 'streamVariables' || name === 'streamVariableMetadata' || name === 'variableRows') ? 'builtin:commonVariables' : undefined;
-        rows.push({ source: image && value !== undefined ? 'image' : builtin ?? 'unknown', name, value: format(value), description: '', copyValue: format(value, false) });
+        rows.push({ source: image && value !== undefined ? 'image' : builtin ?? 'unknown', name, value: format(value), description: value === undefined && !Object.prototype.hasOwnProperty.call(data ?? {}, name) ? legacyModuleReferences[name] ?? '' : '', copyValue: format(value, false) });
     }
     return rows;
 }

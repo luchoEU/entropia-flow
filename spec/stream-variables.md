@@ -1,10 +1,15 @@
 # Stream Variables Specification
-**Status:** Final contract for stream data and layout calculation ownership. | **Version:** 1.1.0 | **Last modified:** 2026-11-05
+**Status:** Final contract for stream data and layout calculation ownership. | **Version:** 2.0.0 | **Last modified:** 2026-11-11
 
 ## Contract
 
-- Expose source data as raw or minimally normalized variables, with availability and errors.
-- `layoutNavigation` exposes layout metadata, trash metadata, available roles, and per-role favorites as common stream data for any layout. Layout-specific filtering and presentation belong in layout JavaScript and templates.
+- Built-in stream variables expose primitive source facts: values obtained from a source, observation, saved user setting, or host capability that cannot be calculated from other available inputs. A primitive may be an object or array; primitive describes its origin, not its JSON type. Parsing and lossless normalization of external data are allowed. Filtering, aggregation, selection between records, formatting, presentation choices, and calculations from other inputs belong in formula modules or layout formulas. Expose availability and actual source failures as source facts; derive user-facing status and error text in modules or layouts.
+- Preserve recorded inventory snapshot fields, including tags and refresh wait values, in the inventory history source.
+- Expose raw account state, monitoring setting, the next scheduled refresh timestamp and a regularly updated current-time input so a module can calculate refresh status and countdowns in standalone and extension modes. Preserve the distinction between no scheduled refresh, a due refresh, and source failure. Expose sufficient parsed game-log events and session boundaries to reproduce all session aggregates, including across long sessions and restarts; do not rely on a truncated display log as the sole calculation input.
+- Existing saved sessions may contain aggregates from events older than the retained raw log. Preserve those aggregates as a clearly identified historical checkpoint when original events cannot be recovered, and apply subsequent source events exactly once after that checkpoint. Never present a checkpoint as reconstructed source events. Starting a new session clears its session checkpoint; preserve independently retained trade history as specified by the game-log session behavior.
+- Persist event batches and the matching aggregate through an atomic journal head. Preserve explicit undefined fields and non-finite numeric values through JSON-backed storage, escape user-owned marker names, and read existing journal records. Recover uncertain writes before accepting later events, retain failed events and retry them with bounded backoff even when no new line arrives, and report source failures without discarding the last committed session. Batch adjacent arrivals without allowing a reset or restore to reorder them, and use an event-scheduling mechanism that remains responsive in hidden desktop windows. Preserve source checkpoints, events and grouping boundaries through restart and session undo.
+- Copy long-session source snapshots in cancellable batches that yield to the event loop. Each snapshot represents one consistent committed source version even if events arrive or a session changes while it is being copied.
+- `layoutSources` contains the saved layout definitions, trash records, client-provided layouts, available roles, per-role favorites, and host management capability as isolated source inputs. The `layoutNavigation` formula module exposes their combined navigation projection for any layout; layout-specific filtering and presentation belong in layout JavaScript and templates.
 - `designSystemData` exposes design-system and trash metadata, the selected system, and status to layouts; management presentation and filtering live in the layout definition.
 - The current overlay group is available to layout calculations as `activeOverlayRole`, synchronized when the active role changes.
 - General layout actions support selecting a layout in the current overlay, opening a layout Definition, switching the active overlay role, and toggling a layout favorite; they are available to any layout rather than tied to a chooser.
@@ -21,12 +26,41 @@
 - Columns are resizable. Value and Schema show the beginning of their content on one line, with an ellipsis and expand button only when it overflows. Long content retains a readable beginning. Update overflow controls on resize. Expanded content fills the window; format JSON with indentation and syntax colors. Back restores the table, search, scroll position, and column widths. Each overlay has independent state.
 - Each column sorts the table in ascending or descending order. Keep the selected sort independent per overlay and preserve it during updates, search, and resizing.
 
+## Derived variable ownership
+
+The following outputs are provided by the named formula modules, not as calculated built-in source variables. Module outputs use their module-qualified names. Inputs are the underlying source records and settings, not copies of the calculated outputs.
+
+| Current built-in variable or group | Formula module | Calculation and required inputs |
+| --- | --- | --- |
+| `message` | `accountStatus` | Format account and inventory refresh status and countdown as `accountStatus.statusMessage` from raw account state, source error, monitoring state, refresh deadline, and current time. |
+| `delta`, `deltaNoMarkup`, `deltaWithMarkup`, `deltaBackColor`, `deltaWord` | `inventoryChanges` | Compute session inventory differences, markup and adjustments from inventory history, baseline and settings; derive the selected value, color and label from those results. |
+| `inventoryTime`, `items`, `inventoryAvatarName` | `currentInventory` | Select the latest valid inventory snapshot from `inventoryHistory`, exposing `snapshotTime`, `snapshotAvatar`, `inventoryAvailable` and normalized `itemRows`. |
+| `avatar` | `accountStatus` | Select the displayed avatar from the applicable raw account or inventory source, preserving platform-specific availability. |
+| `inventoryMarkups` | `inventorySettings` | Project markup and refinement settings as `markupSettings` from the saved item settings. |
+| `backDark`, `logoUrl` | `overlayAppearance` | Derive `backDark` and `logoUrl` from the overlay’s `overlayBackgroundType` and supplied image assets. Evaluate the module and any dependent modules for each overlay, preserving independent state and layout-specific image overrides. |
+| `loot`, `kills`, `team`, `tier`, `skill` | `gameLogSummary` | Expose `lootTotals`, `killGroups`, `teamSummary`, `tierLevels` and `skillGains` by aggregating parsed events with the existing session rules, including loot grouping and kill-count corrections. |
+| `global`, `trade`, `event`, `enhancerBroken` | `gameLogEvents` | Select the corresponding parsed event categories as `globalEvents`, `tradeEvents`, `systemEvents` and `brokenEnhancers`, preserving existing trade deduplication and ordering. |
+| `raw` | `gameLogEvents` | Expose the most recent retained parsed lines as `recentLines`, using the checkpoint and subsequent events in the original order. When no journal source is available, retained parsed lines remain a direct fallback source. |
+| `attackMissesYou`, `criticalInflicted`, `criticalTaken`, `damageDeflected`, `damageInflicted`, `damageTaken`, `energyMatterResource`, `killsStats`, `lootStats`, `mineralResource`, `pickUp`, `playerWasKilled`, `reducedCritical`, `reducedPiercingDamage`, `selfHeal`, `targetDodgedAttack`, `targetEvadedAttack`, `targetJammedAttack`, `targetOutOfRange`, `universalAmmo`, `vehicleDamage`, `vehicleRepaired`, `youDodgedAttack`, `youEvadedAttack`, `youHealed`, `youMissed`, `youRepaired`, `youRevived`, `youWereHealed`, `youWereKilled` | `gameLogStats` | Calculate counts, totals and temporal histories under `statistics` from parsed events, retaining the established precision, session, and kill-count semantics. |
+| `layoutNavigation` | `layoutNavigation` | Combine source layout and trash records, roles, favorites and host capabilities into the navigation projection. |
+| `traderAuction`, `traderAuctionError` | `traderInventory` | Calculate the legacy auction and owned-item presentation and its availability from inventory and Trader sources. |
+| `inventorySourceError`, `traderSourceError` | `inventoryChanges`, `traderInventory` | Interpret source availability and failures and provide actionable output errors without hiding the underlying source facts. |
+| `crafterSourceError` | `crafterStatus` | Interpret the Crafter source, loading attempt and failure facts with the host mode to provide its availability message. |
+| `hunterItemsOutput`, `hunterItemsError` | `hunterItems` | Resolve the configured Hunter module output and report its availability or failure. |
+| `variableRows`, `streamVariables`, `streamVariableMetadata` | `variablesCatalog` | Build the Variables view's source catalog, metadata and display rows from primitive input metadata; exclude module outputs and their aliases. |
+| `layoutVersionData` | `layoutVersions` | Compare saved definition snapshots and expose the version comparison from the supplied history and selection. |
+
+Parsed log events and checkpoints, inventory history, selected session boundary and settings, saved layout and design-system records, explicit user settings, actual host errors, and observed host measurements remain source inputs. Host-owned actions, conversation transport, module execution errors, and diagnostics remain host responsibilities; their source state is exposed without making their operational side effects formula-module work. Derived views of those inputs belong in the appropriate module or consuming layout.
+
+For existing layouts and modules, resolve referenced legacy game-log, inventory, delta, account and appearance names from the corresponding module outputs in their individual evaluation contexts. Explicit source, layout and overlay values take precedence; do not publish those compatibility names as common source variables. Identify compatibility values in the layout Variables view with their module-qualified replacement and dependency. Preserve the behavior of built-in and user-owned layouts in both client modes when moving these outputs to modules. Provide explicit, actionable migration for references to existing unqualified names; never silently reinterpret a user-defined name or overwrite edited modules or layouts. Module errors and unavailable inputs remain visible. Namespaces, source descriptions and the Variables view identify the actual source of each value.
+
 ## Acceptance coverage
 
 - Verify raw inputs and availability, module and layout calculations, layout-authored presentation, and actions in both client modes. Verify the directory paths match actual client locations on macOS and Windows, appear with metadata in Variables, are consumed by applicable layouts, and are unavailable outside the desktop client.
 - Verify independent overlay state, editable clones, export and import, and existing user-owned and legacy layouts.
 - Verify previews and overflow-dependent expansion for Value and Schema, formatted and syntax-highlighted JSON, and returning to the table during stream updates and resizing.
 - Verify sorting each column in both directions, the source of every displayed variable, and exclusion of shared module outputs and their aliases.
+- Verify that each built-in source value is primitive by origin and that every output in the ownership table is produced by its named module. Compare results with existing behavior across both modes, including countdown ticks, long game sessions, reset and restart, per-overlay backgrounds, missing inputs, module failures, migration and user-owned definitions.
 
 ## Related specs
 

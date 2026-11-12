@@ -1,7 +1,13 @@
 import { StandaloneStatusVariablesBuilder } from './standaloneStatus'
+import { DEFAULT_ACCOUNT_STATUS_MODULE } from './defaultFormulaModules'
+import { evaluateSharedModules } from '../background/client/sharedFormulaModules'
 
 describe('standalone status variables', () => {
-    const values = async (source: StandaloneStatusVariablesBuilder) => Object.fromEntries((await source.getVariables({})).map(entry => [entry.name, entry.value]))
+    const values = async (source: StandaloneStatusVariablesBuilder): Promise<Record<string, any>> => {
+        const raw: Record<string, any> = Object.fromEntries((await source.getVariables({})).map(entry => [entry.name, entry.value]))
+        const account: any = evaluateSharedModules([DEFAULT_ACCOUNT_STATUS_MODULE], raw).outputs.accountStatus
+        return { ...raw, message: account.statusMessage, avatar: account.accountAvatar }
+    }
 
     it('publishes the verified avatar and a live countdown from the real deadline', async () => {
         // ARRANGE
@@ -14,6 +20,24 @@ describe('standalone status variables', () => {
         expect((await values(source)).message).toBe('Next refresh in 1:01')
         now = 125000
         expect((await values(source)).message).toBe('Next refresh: due now')
+    })
+
+    it('exposes the raw account state and observation time', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const source = new StandaloneStatusVariablesBuilder(() => 5000)
+        source.setAccount({ status: 'waiting', monitoring: true, avatar: 'Avatar', nextRefreshAt: 65000 })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await values(source)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.accountStatusSource).toEqual({ status: 'waiting', monitoring: true, avatar: 'Avatar', nextRefreshAt: 65000, message: '' })
+        expect(result.currentTime).toBe(5000)
+        expect((await source.getVariables({})).map(entry => entry.name)).not.toEqual(expect.arrayContaining(['message', 'avatar']))
     })
 
     it('describes unscheduled states and retains errors with scheduled retries', async () => {

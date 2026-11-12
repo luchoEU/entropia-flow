@@ -6,8 +6,8 @@ import { StreamRenderData, StreamSavedLayoutSet, StreamStateVariablesSet, Stream
 import { definitionOnly, exportToSavedLayout, removeLegacyLayoutSpecifications } from '../../../stream/data.convert'
 import { STORAGE_VIEW_STREAM } from '../../../common/const'
 import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
-import { initialSharedModules, initializeTraderModule } from '../../../stream/defaultFormulaModules'
-import { createInitialStreamState } from '../../../stream/defaultLayouts'
+import { initialSharedModules, initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from '../../../stream/defaultFormulaModules'
+import { createInitialStreamState, upgradeNavigationChooser } from '../../../stream/defaultLayouts'
 import { favoritesAtom } from './role'
 import defaultLayout from '../helpers/layout/default.entropiaflow.layout.json'
 
@@ -107,8 +107,21 @@ export async function initializeStreamFromStorage(): Promise<void> {
     } catch { console.error('Failed to remove legacy layout history content.') }
     const storedState = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (storedState) {
-      const changed = removeLegacyLayoutSpecifications(storedState)
+      let changed = removeLegacyLayoutSpecifications(storedState)
+      changed = upgradeNavigationChooser(storedState.layouts?.['entropiaflow.chooser']) || changed
       const installed = initializeTraderModule(storedState)
+      const accountInstalled = initializeAccountStatusModule(storedState)
+      const inventoryInstalled = initializeCurrentInventoryModule(storedState)
+      const settingsInstalled = initializeInventorySettingsModule(storedState)
+      const eventsInstalled = initializeGameLogEventsModule(storedState)
+      const statsInstalled = initializeGameLogStatsModule(storedState)
+      const summaryInstalled = initializeGameLogSummaryModule(storedState)
+      const navigationInstalled = initializeLayoutNavigationModule(storedState)
+      const appearanceInstalled = initializeOverlayAppearanceModule(storedState)
+      const versionsInstalled = initializeLayoutVersionsModule(storedState)
+      const hunterInstalled = initializeHunterItemsModule(storedState)
+      const catalogInstalled = initializeVariablesCatalogModule(storedState)
+      const crafterStatusInstalled = initializeCrafterStatusModule(storedState)
       let inferred = false
       for (const [id, layout] of Object.entries(storedState.layouts ?? {}) as [string, StreamSavedLayout][]) {
         if (id !== 'entropiaflow.variables' && !layout.builtinDataSources && usesCommonVariables(id, layout, initialStateIn.layouts['entropiaflow.variables'])) {
@@ -116,7 +129,7 @@ export async function initializeStreamFromStorage(): Promise<void> {
           inferred = true
         }
       }
-      if (changed || installed || inferred) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, storedState)
+      if (changed || installed || accountInstalled || inventoryInstalled || settingsInstalled || eventsInstalled || statsInstalled || summaryInstalled || navigationInstalled || appearanceInstalled || versionsInstalled || hunterInstalled || catalogInstalled || crafterStatusInstalled || inferred) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, storedState)
       // Re-apply current builtin layout definitions so changes to bundled JSONs
       // (e.g. new description/roles fields) take effect without clearing storage.
       // User data (background, stared flag, and state) is preserved.
@@ -126,7 +139,7 @@ export async function initializeStreamFromStorage(): Promise<void> {
           layouts[id] = mergeBuiltinLayoutWithStoredData(builtin, layouts[id])
         }
       }
-      for (const id of ['entropiaflow.chooser', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.received-damage']) {
+      for (const id of ['entropiaflow.chooser', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.received-damage']) {
         if (!layouts[id] && !storedState.trashLayouts?.[id]) layouts[id] = initialStateIn.layouts[id]
       }
       cachedStreamData = { ...storedState, layouts, view: normalizeStreamView(storedState.view ?? [], layouts), modules: initialSharedModules(storedState.modules) }

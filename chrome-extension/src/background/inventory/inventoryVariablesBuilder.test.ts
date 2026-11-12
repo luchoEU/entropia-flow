@@ -7,7 +7,7 @@ it('exposes recorded inventory history and the selected session boundary', async
     // ARRANGE
     // ============================================================================
     const list = [
-        { meta: { date: 100 }, itemlist: [{ id: '1', n: 'Ore', q: '1', v: '0.10', c: 'AUCTION' }] },
+        { meta: { date: 100 }, tag: 'baseline', waitSeconds: 30, itemlist: [{ id: '1', n: 'Ore', q: '1', v: '0.10', c: 'AUCTION' }] },
         { meta: { date: 100 }, log: { class: 'info', message: 'update' } },
         { meta: { date: 100 }, itemlist: [{ id: '1', n: 'Ore', q: '2', v: '0.20', c: 'CARRIED' }] },
         { meta: { date: 101 }, itemlist: null },
@@ -27,8 +27,5 @@ it('exposes recorded inventory history and the selected session boundary', async
     expect(variables.find(v => v.name === 'inventoryHistory')?.value).toEqual(list)
     expect(variables.find(v => v.name === 'inventorySessionBoundary')?.value).toBe(100)
     expect(variables.find(v => v.name === 'inventorySessionSettings')?.value).toEqual({ blacklist: ['Ore'], permanentBlacklist: [], peds: [], showMarkup: true })
-    expect(variables.find(v => v.name === 'inventoryMarkups')?.value).toEqual({ Ore: { value: '120', unit: '%' } })
-    expect(variables.find(v => v.name === 'items')?.value).toEqual([
-        { name: 'Ore', quantity: 2, value: 0.2, container: 'CARRIED' }
-    ])
+    expect(variables.map(v => v.name)).not.toEqual(expect.arrayContaining(['inventoryMarkups', 'inventoryTime', 'inventoryAvatarName', 'items']))
 })

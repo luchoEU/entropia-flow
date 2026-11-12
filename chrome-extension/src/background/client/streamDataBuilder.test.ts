@@ -11,7 +11,7 @@ import skillsLayout from "../../view/application/helpers/layout/skills.entropiaf
 import huntLayout from "../../view/application/helpers/layout/hunt.entropiaflow.layout.json"
 import historyLayout from "../../view/application/helpers/layout/history.entropiaflow.layout.json"
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
-import { DEFAULT_INVENTORY_CHANGES_MODULE } from '../../stream/defaultFormulaModules'
+import { DEFAULT_INVENTORY_CHANGES_MODULE, DEFAULT_INVENTORY_SETTINGS_MODULE, initialSharedModules } from '../../stream/defaultFormulaModules'
 import { evaluateSharedModules } from './sharedFormulaModules'
 import { renderHtmlTemplate } from '../../stream/template'
 import { createInitialStreamState } from '../../stream/defaultLayouts'
@@ -19,6 +19,16 @@ import { serialize, deserialize } from 'v8'
 import * as nativeLayoutEvaluator from './nativeLayoutEvaluator'
 import { DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
 const { definitionSystemLayout } = require('../../../../win-client-app/src/definitionLayout')
+
+// Test adapters supply the same module contracts used by the built-in Hunting layout.
+const huntingDependencies = [
+    initialSharedModules().find(module => module.id === 'overlayAppearance')!,
+    { id: 'accountStatus', name: 'Account', dependencies: [], source: 'var statusMessage = "ready";' },
+    { id: 'currentInventory', name: 'Current inventory', dependencies: [], source: "var snapshotTime = typeof inventoryTime === 'undefined' ? null : inventoryTime;" },
+    { id: 'gameLogSummary', name: 'Game-log summary', dependencies: [], source: 'var lootTotals = loot; var skillGains = []; var summarySourceAvailable = true;' },
+    { id: 'gameLogStats', name: 'Game-log statistics', dependencies: [], source: 'var statistics = { damageInflicted: damageInflicted, targetDodgedAttack: targetDodgedAttack, targetEvadedAttack: targetEvadedAttack, lootStats: lootStats, killsStats: killsStats }; var statsSourceAvailable = true;' },
+]
+
 
 test('exposes connected client scanners to chooser navigation only for the announced platform', async () => {
     // ============================================================================
@@ -383,7 +393,7 @@ describe('stream data builder temporal refresh', () => {
         api.loadStreamMock.mockResolvedValue({ layouts: {
             picker: { name: 'Picker', formulaJavaScript: 'return { navigation: layoutNavigation };' },
             example: { name: 'Example', author: 'Author', roles: ['hunter'], readonly: false },
-        }, trashLayouts: { removed: { name: 'Removed', author: 'Author' } }, modules: [] } as any)
+        }, trashLayouts: { removed: { name: 'Removed', author: 'Author' } }, modules: initialSharedModules().filter(module => module.id === 'layoutNavigation') } as any)
         const builder = new StreamDataBuilder(api)
         builder.setRoles(['hunter'])
         builder.setFavorites({ hunter: ['example'] })
@@ -1038,7 +1048,7 @@ describe('stream data builder temporal refresh', () => {
         if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
         const api = new MockApiStorage()
         const state = createInitialStreamState()
-        state.modules = [{ id: 'inventoryChanges', name: 'Inventory', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 0; var huntingDeltaWithMarkup = 0;' }]
+        state.modules = [{ id: 'inventoryChanges', name: 'Inventory', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 0; var huntingDeltaWithMarkup = 0;' }, ...huntingDependencies]
         api.loadStreamMock.mockResolvedValue(state)
         ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
         const builder = new StreamDataBuilder(api)
@@ -1113,7 +1123,7 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         expect(renderData.commonData.traderSource).toEqual(trader)
     })
-    test('exposes raw item metadata and the inventory availability error to modules', async () => {
+    test('exposes raw item metadata and host mode without a calculated common error', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -1133,7 +1143,8 @@ describe('stream data builder temporal refresh', () => {
         // ASSERT
         // ============================================================================
         expect(renderData.commonData.traderItemMetadata).toEqual(metadata)
-        expect(renderData.commonData.inventorySourceError).toContain('Sign in')
+        expect(renderData.commonData.streamSourceMode).toBe('standalone')
+        expect(renderData.commonData.inventorySourceError).toBeUndefined()
     })
     test('does not publish the legacy Trader view model for layouts that do not use it', async () => {
         // ============================================================================
@@ -1167,7 +1178,7 @@ describe('stream data builder temporal refresh', () => {
         api.loadLastMock.mockResolvedValue({} as any)
         api.loadItemsMock.mockResolvedValue({ map: {} } as any)
         const stream = createInitialStreamState()
-        stream.layouts.legacyTrader = { ...stream.layouts['entropiaflow.trader-auction'], htmlTemplate: '<div data-trader-auction></div>{{traderAuction}}{{traderAuctionError}}', formulaJavaScript: '', dependencies: [] }
+        stream.layouts.legacyTrader = { ...stream.layouts['entropiaflow.trader-auction'], htmlTemplate: '<div data-trader-auction></div>', formulaJavaScript: '', dependencies: [] }
         api.loadStreamMock.mockResolvedValue(stream)
         const builder = new StreamDataBuilder(api)
         builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ id: '1', n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }] }] as any }] })
@@ -1185,8 +1196,9 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(publish.mock.calls[0][0].commonData.traderAuction).toMatchObject({ auction: [{ n: 'Ore' }], favorites: ['Oil'] })
-        expect(publish.mock.calls[1][0].commonData.traderAuction.favorites).toEqual(['Ore'])
+        expect(publish.mock.calls[0][0].layoutData.legacyTrader.traderAuction).toMatchObject({ auction: [{ n: 'Ore' }], favorites: ['Oil'] })
+        expect(publish.mock.calls[1][0].layoutData.legacyTrader.traderAuction.favorites).toEqual(['Ore'])
+        expect(publish.mock.calls[0][0].commonData.traderAuction).toBeUndefined()
     })
     test.each(['standalone', 'extension'])('publishes updated owned inventory inputs to layout calculations in %s mode', async (mode) => {
         // ============================================================================
@@ -1230,9 +1242,9 @@ describe('stream data builder temporal refresh', () => {
         ;(api as any).traderSourceMode = 'standalone'
         ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
         api.loadItemsMock.mockResolvedValue({ map: {} } as any)
-        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{inventorySourceError}}' } }, modules: initialSharedModules() } as any)
         const builder = new StreamDataBuilder(api)
-        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [] }] })
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [] }, { name: 'inventorySessionBoundary', value: 0 }, { name: 'inventorySessionSettings', value: {} }] })
         await builder.updateState('stream')
         // ============================================================================
         // ACT
@@ -1241,7 +1253,8 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(renderData.commonData.inventorySourceError).toContain('Sign in')
+        expect(renderData.layoutData.legacy.inventorySourceError).toContain('Sign in')
+        expect(renderData.commonData.inventorySourceError).toBeUndefined()
     })
 
     test('distinguishes missing favorites from unavailable inventory', async () => {
@@ -1252,7 +1265,7 @@ describe('stream data builder temporal refresh', () => {
         ;(api as any).traderSourceMode = 'extension'
         ;(api as any).loadTraderState = async () => undefined
         api.loadItemsMock.mockResolvedValue({ map: {} } as any)
-        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{traderSourceError}}' } }, modules: initialSharedModules() } as any)
         const builder = new StreamDataBuilder(api)
         builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [] }] as any }] })
         await builder.updateState('stream')
@@ -1263,8 +1276,9 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(renderData.commonData.traderSourceError).toContain('favorites')
-        expect(renderData.commonData.traderSourceError).toContain('Trader dashboard')
+        expect(renderData.layoutData.legacy.traderSourceError).toContain('favorites')
+        expect(renderData.layoutData.legacy.traderSourceError).toContain('Trader dashboard')
+        expect(renderData.commonData.traderSourceError).toBeUndefined()
     })
     test('publishes auction rows and enriched favorite candidates from the latest inventory', async () => {
         // ============================================================================
@@ -1273,7 +1287,7 @@ describe('stream data builder temporal refresh', () => {
         const api = new MockApiStorage()
         ;(api as any).loadTraderState = async () => ({ favorites: ['Ore'], options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [], container: [], value: -1 } })
         api.loadItemsMock.mockResolvedValue({ map: {} } as any)
-        api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{traderAuction}}' } }, modules: [] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{traderAuction}}' } }, modules: [initialSharedModules().find(module => module.id === 'traderInventory')] } as any)
         const builder = new StreamDataBuilder(api)
         builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [{ itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }, { n: 'Oil', q: '2', v: '3.00', c: 'CARRIED' }] }] as any }] })
         await builder.updateState('stream')
@@ -1284,7 +1298,29 @@ describe('stream data builder temporal refresh', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(result.renderData.commonData.traderAuction).toMatchObject({ auction: [{ n: 'Ore', c: 'AUCTION' }], owned: expect.arrayContaining([expect.objectContaining({ n: 'Oil' })]), favorites: ['Ore'] })
+        expect(result.renderData.layoutData.legacy.traderAuction).toMatchObject({ auction: [{ n: 'Ore', c: 'AUCTION' }], owned: expect.arrayContaining([expect.objectContaining({ n: 'Oil' })]), favorites: ['Ore'] })
+    })
+    test('preserves the legacy Trader view model produced by the previous calculation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { computeEnrichedItems } = require('../../view/application/helpers/traderEnrichment')
+        const { sortOwnedItems } = require('../../view/application/helpers/trader')
+        const { SORT_VALUE_DESCENDING } = require('../../view/application/helpers/inventory.sort')
+        const { evaluateSharedModules } = require('./sharedFormulaModules')
+        const module = initialSharedModules().find(item => item.id === 'traderInventory')!
+        const items = [{ id: '1', n: 'Ore', q: '2', v: '4.00', c: 'AUCTION' }, { id: '2', n: 'Oil', q: '1', v: '3.00', c: 'CARRIED' }]
+        const source = { favorites: ['Ore'], options: { reserve: false, auction: false, aggregateRefined: false }, hidden: { show: false, name: [], container: [], value: -1 } }
+        const expected = { auction: items.filter(item => item.c === 'AUCTION'), owned: sortOwnedItems(computeEnrichedItems(items.map(data => ({ data })), source.options, {}, null, undefined, source.hidden, false), { mode: 'standard', sortType: SORT_VALUE_DESCENDING }, {}).map((item: any) => item.data), favorites: source.favorites }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = evaluateSharedModules([module], { inventoryHistory: [{ itemlist: items }], traderSource: source, traderItemMetadata: {} })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.errors).toEqual({})
+        expect((result.outputs.traderInventory as any).legacyAuction).toEqual(expected)
     })
     test('does not rewrite a restored overlay when its role is already persisted', async () => {
         // ============================================================================
@@ -2055,6 +2091,57 @@ describe('stream data builder next background', () => {
 })
 
 describe('shared module stream data', () => {
+    test('preserves explicit source values and module IDs that overlap host inputs', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage() as any
+        api.loadTraderState = async () => ({ favorites: ['host'], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: { host: {} } })
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [{ id: 'layoutSources', name: 'User module', dependencies: [], source: 'var mine = true;' }] })
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'user', getVariables: async () => [
+            { name: 'traderSource', value: { favorites: ['user'] } },
+            { name: 'traderItemMetadata', value: { user: {} } },
+            { name: 'designSystemData', value: { selected: 'user' } },
+            { name: 'hunterInventoryModuleId', value: 'custom' },
+        ] })
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.commonData.traderSource).toEqual({ favorites: ['user'] })
+        expect(renderData.commonData.traderItemMetadata).toEqual({ user: {} })
+        expect(renderData.commonData.designSystemData).toEqual({ selected: 'user' })
+        expect(renderData.commonData.hunterInventoryModuleId).toBe('custom')
+        expect(renderData.commonData.layoutSources).toEqual({ mine: true })
+    })
+    test('supplies retained log lines from the event module only to legacy consumers', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const events = initialSharedModules().find(module => module.id === 'gameLogEvents')!
+        api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', formulaJavaScript: 'return { first: raw[0].serial };', htmlTemplate: '{{first}}' } }, modules: [events] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'log', getVariables: async () => [{ name: 'gameLogSource', value: { checkpoint: { raw: [{ serial: 1, data: {} }] }, events: [{ serial: 2, data: {} }] } }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['legacy'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.legacy.first).toBe(2)
+        expect((renderData.layoutData.legacy.raw as any[]).map(line => line.serial)).toEqual([2, 1])
+        expect(renderData.commonData.raw).toBeUndefined()
+    })
     test('recomputes shared outputs independently of the selected layout', async () => {
         // ============================================================================
         // ARRANGE
@@ -2098,7 +2185,7 @@ describe('shared module stream data', () => {
         const api = new MockApiStorage()
         api.loadLastMock.mockResolvedValue({})
         api.loadItemsMock.mockResolvedValue({})
-        api.loadStreamMock.mockResolvedValue({ layouts: {}, hunterModuleId: 'myInventory', modules: [
+        api.loadStreamMock.mockResolvedValue({ layouts: {}, hunterModuleId: 'myInventory', modules: [initialSharedModules().find(module => module.id === 'hunterItems'),
             { id: 'myInventory', name: 'Inventory', source: 'var ready = true;', enabled: true, dependencies: [] }
         ] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
@@ -2112,7 +2199,31 @@ describe('shared module stream data', () => {
         // ============================================================================
         expect(result.renderData.commonData.hunterInventoryModuleId).toBe('myInventory')
         expect(result.renderData.commonData.myInventory).toEqual({ ready: true })
-        expect(result.renderData.commonData.hunterItemsOutput).toEqual({ ready: true })
+        expect(result.renderData.commonData.hunterItems).toMatchObject({ selectedOutput: { ready: true }, selectedError: '' })
+        expect(result.renderData.commonData.hunterItemsOutput).toBeUndefined()
+    })
+    test.each(['standalone', 'extension'])('publishes legacy Hunter inputs per layout in %s mode', async mode => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        ;(api as any).traderSourceMode = mode
+        const hunter = initialSharedModules().find(module => module.id === 'hunterItems')!
+        api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '<div data-hunter-items></div>' } }, hunterModuleId: 'custom', modules: [hunter, { id: 'custom', name: 'Custom', dependencies: [], source: 'var ready = true;' }] } as any)
+        const builder = new StreamDataBuilder(api)
+        const publish = jest.fn().mockResolvedValue(undefined)
+        builder.sendClientData = publish
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['legacy'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.tick()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(publish.mock.calls[0][0].layoutData.legacy.hunterItemsOutput).toEqual({ ready: true })
+        expect(publish.mock.calls[0][0].commonData.hunterItemsOutput).toBeUndefined()
     })
 
 })
@@ -2252,7 +2363,7 @@ describe('bundled layout parameters', () => {
         api.loadLastMock.mockResolvedValue({})
         api.loadItemsMock.mockResolvedValue({})
         api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
-            { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 5; var huntingDeltaWithMarkup = 6;' }
+            { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 5; var huntingDeltaWithMarkup = 6;' }, ...huntingDependencies
         ] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         builder.addBuilder({ getName: () => 'test', getVariables: async () => [
@@ -2283,7 +2394,7 @@ describe('bundled layout parameters', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const result = evaluateSharedModules([DEFAULT_INVENTORY_CHANGES_MODULE], common as any)
+        const result = evaluateSharedModules([DEFAULT_INVENTORY_CHANGES_MODULE, DEFAULT_INVENTORY_SETTINGS_MODULE], common as any)
         const inventory = result.outputs.inventoryChanges as any
 
         // ============================================================================
@@ -2322,7 +2433,7 @@ describe('bundled layout parameters', () => {
             api.loadLastMock.mockResolvedValue({})
             api.loadItemsMock.mockResolvedValue({})
             api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
-                { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 5; var huntingDeltaWithMarkup = 6;' }
+                { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = 5; var huntingDeltaWithMarkup = 6;' }, ...huntingDependencies
             ] } as any)
             const builder = new StreamDataBuilder(api as IApiStorage)
             builder.addBuilder({ getName: () => 'test', getVariables: async () => [
@@ -2355,7 +2466,7 @@ describe('bundled layout parameters', () => {
         api.loadLastMock.mockResolvedValue({})
         api.loadItemsMock.mockResolvedValue({})
         api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
-            { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: "var available = false; var error = 'Inventory baseline unavailable';" }
+            { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: "var available = false; var error = 'Inventory baseline unavailable';" }, ...huntingDependencies
         ] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         builder.addBuilder({ getName: () => 'test', getVariables: async () => [
@@ -2396,7 +2507,7 @@ describe('bundled layout parameters', () => {
             const api = new MockApiStorage()
             api.loadLastMock.mockResolvedValue({})
             api.loadItemsMock.mockResolvedValue({})
-            api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [{ id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source }] } as any)
+            api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [{ id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source }, ...huntingDependencies] } as any)
             const builder = new StreamDataBuilder(api as IApiStorage)
             builder.addBuilder({ getName: () => 'test', getVariables: async () => [
                 { name: 'inventoryTime', value: 1 }, { name: 'loot', value: [] }, { name: 'inventorySessionSettings', value: { showMarkup: false } },
@@ -2456,7 +2567,7 @@ describe('bundled layout parameters', () => {
         const api = new MockApiStorage()
         api.loadLastMock.mockResolvedValue({})
         api.loadItemsMock.mockResolvedValue({})
-        api.loadStreamMock.mockResolvedValue({ layouts: { globals: globalsLayout, skills: skillsLayout }, modules: [] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { globals: globalsLayout, skills: skillsLayout }, modules: [{ id: 'gameLogEvents', name: 'Events', dependencies: [], source: 'var sourceAvailable = true; var globalEvents = [];' }, { id: 'accountStatus', name: 'Account', dependencies: [], source: "var accountAvatar = 'Player';" }, { id: 'gameLogSummary', name: 'Summary', dependencies: [], source: 'var skillGains = []; var summarySourceAvailable = true;' }] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         builder.addBuilder({ getName: () => 'test', getVariables: async () => [
             { name: 'global', value: [] }, { name: 'raw', value: [] }, { name: 'avatar', value: 'Player' }, { name: 'skill', value: [] }
@@ -2477,12 +2588,129 @@ describe('bundled layout parameters', () => {
 })
 
  describe('variables overlay', () => {
+    test('renders the bundled Variables layout from edited catalog output', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const stream = createInitialStreamState()
+        const catalog = stream.modules!.find(module => module.id === 'variablesCatalog')!
+        catalog.source = 'var available = true; var values = { customValue: "from module" }; var metadata = {}; var rows = [{ name: "customValue", value: "from module" }];'
+        api.loadStreamMock.mockResolvedValue(stream)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: 'source' }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['entropiaflow.variables'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.variables']))
+        const rows = (renderData.layoutData['entropiaflow.variables'] as any).filteredVariableRows
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'customValue', value: 'from module' })]))
+        expect(rows).not.toEqual(expect.arrayContaining([expect.objectContaining({ name: 'example' })]))
+    })
+    test('isolates source records from an edited catalog module', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const catalog = { ...initialSharedModules().find(module => module.id === 'variablesCatalog')!, source: 'streamSourceRecords.values.example.nested = "changed"; var available = true; var values = streamSourceRecords.values; var metadata = streamSourceRecords.metadata; var rows = [];' }
+        api.loadStreamMock.mockResolvedValue({ layouts: { copy: { name: 'Copy', dependencies: ['variablesCatalog'], formulaJavaScript: 'return { shown: variablesCatalog.values.example.nested };' } }, modules: [catalog] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.trustedPlainContext = true
+        builder.directEvaluation = true
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: { nested: 'original' } }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['copy'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['copy']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.copy.shown).toBe('changed')
+        expect((renderData.commonData.example as any).nested).toBe('original')
+    })
+    test('isolates catalog data from edits in another layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const catalog = initialSharedModules().find(module => module.id === 'variablesCatalog')!
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            first: { name: 'First', dependencies: ['variablesCatalog'], formulaJavaScript: 'variablesCatalog.values.example.nested = "changed"; return { value: variablesCatalog.values.example.nested };' },
+            second: { name: 'Second', dependencies: ['variablesCatalog'], formulaJavaScript: 'return { value: variablesCatalog.values.example.nested };' },
+        }, modules: [catalog] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.trustedPlainContext = true
+        builder.directEvaluation = true
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: { nested: 'original' } }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['first', 'second'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['first', 'second']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.first.value).toBe('changed')
+        expect(renderData.layoutData.second.value).toBe('original')
+        expect((renderData.commonData.example as any).nested).toBe('original')
+    })
+    test('reports a missing catalog instead of inventing legacy rows', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { copy: { name: 'Copy', builtinDataSources: ['commonVariables'], htmlTemplate: '{{#variableRows}}{{name}}{{/variableRows}}' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: 'source' }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['copy'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.copy.variableRows).toBeUndefined()
+        expect(renderData.layoutData.copy.__layoutError).toContain('variablesCatalog')
+    })
+    test('uses an edited catalog module and preserves explicit layout values', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const catalog = { ...initialSharedModules().find(module => module.id === 'variablesCatalog')!, source: 'var available = true; var values = { edited: streamSourceRecords.values.example }; var metadata = {}; var rows = [{ name: "edited", value: "custom" }];' }
+        api.loadStreamMock.mockResolvedValue({ layouts: { copy: { name: 'Copy', builtinDataSources: ['commonVariables'], state: { variableRows: [{ name: 'mine', value: 'state' }] }, formulaJavaScript: 'return { raw: streamVariables.edited };', htmlTemplate: '{{raw}}' } }, modules: [catalog] } as any)
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: 'source' }] })
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['copy'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const { renderData } = await builder.getVariablesAndData()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(renderData.layoutData.copy.raw).toBe('source')
+        expect(renderData.layoutData.copy.variableRows).toEqual([{ name: 'mine', value: 'state' }])
+        expect(renderData.commonData.variableRows).toBeUndefined()
+        expect(catalog.source).toContain('custom')
+    })
     test('keeps the source input and its producer when a module shares its name', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const api = new MockApiStorage()
-        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', author: 'test', lastModified: 0 } }, modules: [{ id: 'shared', name: 'Shared', source: 'var value = 7;', dependencies: [] }] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', author: 'test', lastModified: 0 } }, modules: [initialSharedModules().find(module => module.id === 'variablesCatalog'), { id: 'shared', name: 'Shared', source: 'var value = 7;', dependencies: [] }] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         builder.addBuilder({ getName: () => 'account', getVariables: async () => [{ name: 'shared', value: 'input' }] })
         await builder.updateState('stream')
@@ -2504,7 +2732,7 @@ describe('bundled layout parameters', () => {
         // ARRANGE
         // ============================================================================
         const api = new MockApiStorage()
-        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', author: 'test', lastModified: 0 } }, modules: [] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', author: 'test', lastModified: 0 } }, modules: [initialSharedModules().find(module => module.id === 'variablesCatalog')] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         builder.addBuilder({ getName: () => 'account', getVariables: async () => [{ name: 'avatar', value: 'Trader', description: 'Avatar name' }] })
         await builder.updateState('stream')
@@ -2523,7 +2751,7 @@ describe('bundled layout parameters', () => {
         // ARRANGE
         // ============================================================================
         const api = new MockApiStorage()
-        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', backgroundType: 0, author: 'test', lastModified: 0 } }, modules: [{ id: 'shared', name: 'Shared', source: 'var value = 7;', dependencies: [] }] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { 'entropiaflow.variables': { name: 'Variables', backgroundType: 0, author: 'test', lastModified: 0 } }, modules: [initialSharedModules().find(module => module.id === 'variablesCatalog'), { id: 'shared', name: 'Shared', source: 'var value = 7;', dependencies: [] }] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: 'hello' }] })
         await builder.updateState('stream')
@@ -2541,6 +2769,8 @@ describe('bundled layout parameters', () => {
         expect(result.renderData.layoutData['entropiaflow.variables'].variableRows).not.toEqual(expect.arrayContaining([{ name: 'shared', value: '{"value":7}' }]))
         expect(result.renderData.layoutData['entropiaflow.variables'].streamVariables).toMatchObject({ example: 'hello' })
         expect(result.renderData.layoutData['entropiaflow.variables'].streamVariables).not.toHaveProperty('shared')
+        expect(result.renderData.layoutData['entropiaflow.variables'].streamVariables).toHaveProperty('layoutSources.definitions')
+        expect(result.renderData.layoutData['entropiaflow.variables'].streamVariables).not.toHaveProperty('layoutNavigation')
         expect(result.renderData.layoutData['entropiaflow.variables'].streamVariables).not.toHaveProperty('hunterItemsOutput')
         expect(result.renderData.layoutData['entropiaflow.variables'].streamVariableMetadata).toMatchObject({ example: { source: 'test', description: '' } })
     })
@@ -2585,7 +2815,7 @@ describe('bundled layout parameters', () => {
         // ARRANGE
         // ============================================================================
         const api = new MockApiStorage()
-        api.loadStreamMock.mockResolvedValue({ layouts: { copy: { name: 'Copy', builtinDataSources: ['commonVariables'], formulaJavaScript: 'return { found: variableRows.filter(function(row) { return row.name === "example"; }).length, raw: streamVariables.example };' } }, modules: [] } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { copy: { name: 'Copy', builtinDataSources: ['commonVariables'], formulaJavaScript: 'return { found: variableRows.filter(function(row) { return row.name === "example"; }).length, raw: streamVariables.example };' } }, modules: [initialSharedModules().find(module => module.id === 'variablesCatalog')] } as any)
         const builder = new StreamDataBuilder(api as IApiStorage)
         builder.addBuilder({ getName: () => 'test', getVariables: async () => [{ name: 'example', value: 'hello' }] })
         await builder.updateState('stream')
@@ -2653,4 +2883,541 @@ test.each(['standalone', 'extension'])('reuses unchanged inventory calculations 
     } finally {
         if (!originalClone) delete (globalThis as any).structuredClone
     }
+})
+
+test('supplies legacy game-log values to editable layouts without publishing them as source facts', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: {
+        legacy: { name: 'Legacy', htmlTemplate: '{{loot}} {{total}} {{killCount}}', formulaJavaScript: 'return { total: loot.length, killCount: killsStats.count };' },
+        user: { name: 'User', state: { loot: 'mine' }, htmlTemplate: '{{loot}}' },
+        inspector: { name: 'Inspector', builtinDataSources: ['layoutCatalog'], state: { layoutSnapshotIds: 'legacy' }, formulaJavaScript: 'return { snapshots: layoutSnapshots };' },
+    }, modules: [
+        { id: 'gameLogSummary', name: 'Summary', dependencies: [], source: 'var summarySourceAvailable = true; var lootTotals = [{name:"Ore"}];' },
+        { id: 'gameLogStats', name: 'Statistics', dependencies: [], source: 'var statsSourceAvailable = true; var statistics = {killsStats:{count:7, total:7, history:[]}};' },
+    ] } as any)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData, variables } = await builder.getVariablesAndData(undefined, undefined, new Set(['legacy', 'user', 'inspector']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.commonData).not.toHaveProperty('loot')
+    expect(renderData.commonData).not.toHaveProperty('killsStats')
+    expect(Object.values(variables.single).flat().some(variable => variable.name === 'loot' || variable.name === 'killsStats')).toBe(false)
+    expect(renderData.layoutData.legacy).toMatchObject({ loot: [{ name: 'Ore' }], total: 1, killCount: 7 })
+    expect(renderData.layoutData.user.loot).toBe('mine')
+    const row = (renderData.layoutData.inspector.snapshots as any).legacy.referencedVariables.find((item: any) => item.name === 'loot')
+    expect(row).toMatchObject({ source: 'compatibility', description: expect.stringContaining('gameLogSummary.lootTotals') })
+})
+
+test('reports an unavailable module for a legacy game-log layout', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{loot}}' } }, modules: [] } as any)
+    const builder = new StreamDataBuilder(api)
+    builder.addBuilder({ getName: () => 'gameLog', getVariables: async () => [{ name: 'gameLogSource', value: { checkpoint: {}, events: [] } }] })
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['legacy'])
+    let published: any
+    builder.sendClientData = async delta => { published = delta }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['legacy']))
+    await builder.tick(0)
+    const html = renderHtmlTemplate('{{loot}}', renderData.layoutData.legacy)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData.legacy.__layoutError).toContain('restore or enable gameLogSummary')
+    expect(renderData.layoutData.legacy.__layoutError).toContain('gameLogSummary.lootTotals')
+    expect(renderData.layoutData.legacy['!error']).toContain('gameLogSummary')
+    expect(published.layoutData.legacy.__layoutError).toContain('gameLogSummary')
+    expect(html).toContain('role="alert"')
+    expect(html).toContain('gameLogSummary.lootTotals')
+})
+
+test('keeps legacy temporal formulas working with module statistics', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{recentKills}}' } }, modules: [
+        { id: 'gameLogStats', name: 'Statistics', dependencies: [], source: 'var statsSourceAvailable = true; var statistics = {killsStats:{count:2, total:3, history:[{time:1,value:1},{time:2,value:2}]}};' },
+    ] } as any)
+    const builder = new StreamDataBuilder(api)
+    builder.addBuilder({ getName: () => 'legacy-formula', getVariables: async () => [{ name: 'recentKills', value: '=SUM(AFTER(killsStats, 0))' }] })
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['legacy']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData.legacy.recentKills).toBe(3)
+    expect(renderData.commonData).not.toHaveProperty('killsStats')
+})
+
+test('supplies inventory and account compatibility values from module outputs', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadItemsMock.mockResolvedValue({ map: { Ore: { markup: { value: '120', unit: '%' } } } } as any)
+    const state = createInitialStreamState()
+    state.modules!.push({ id: 'custom', name: 'Custom', dependencies: [], source: 'var total = items[0].quantity + Number(inventoryMarkups.Ore.value) + Number(delta);' })
+    state.layouts.legacy = { name: 'Legacy', author: '', lastModified: 0, htmlTemplate: '{{avatar}} {{message}} {{inventoryTime}} {{items}} {{inventoryMarkups}} {{delta}} {{deltaNoMarkup}}' }
+    api.loadStreamMock.mockResolvedValue(state)
+    const builder = new StreamDataBuilder(api)
+    builder.addBuilder({ getName: () => 'sources', getVariables: async () => [
+        { name: 'inventoryHistory', value: [{ meta: { date: 12 }, avatarName: 'Avatar', itemlist: [{ n: 'Ore', q: '2', v: '1', c: 'CARRIED' }] }] },
+        { name: 'accountStatusSource', value: { status: 'waiting', monitoring: true, avatar: 'Avatar', nextRefreshAt: 65000 } },
+        { name: 'currentTime', value: 5000 }, { name: 'inventorySessionBoundary', value: 12 }, { name: 'inventorySessionSettings', value: {} },
+    ] as any })
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData, variables } = await builder.getVariablesAndData(undefined, undefined, new Set(['legacy']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData.legacy).toMatchObject({ avatar: 'Avatar', message: 'Next refresh in 1:00', inventoryTime: 12, items: [{ name: 'Ore', quantity: 2, value: 1, container: 'CARRIED' }], inventoryMarkups: { Ore: { value: '120', unit: '%' } }, delta: '0.00', deltaNoMarkup: '0.00' })
+    expect(renderData.commonData.custom).toMatchObject({ total: 122 })
+    for (const name of ['avatar', 'message', 'inventoryTime', 'items', 'inventoryMarkups', 'inventoryAvatarName', 'delta', 'deltaNoMarkup']) {
+        expect(renderData.commonData).not.toHaveProperty(name)
+        expect(Object.values(variables.single).flat().some(variable => variable.name === name)).toBe(false)
+    }
+})
+
+test('reports invalid legacy delta inputs instead of publishing NaN', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{deltaNoMarkup}}' } }, modules: [
+        { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var deltaNoMarkup = "invalid";' },
+    ] } as any)
+    const builder = new StreamDataBuilder(api)
+    builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [] }] })
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['legacy']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData.legacy).not.toHaveProperty('deltaNoMarkup')
+    expect(renderData.layoutData.legacy.__layoutError).toContain('inventoryChanges.deltaNoMarkup')
+    expect(JSON.stringify(renderData.layoutData.legacy)).not.toContain('NaN')
+})
+
+test('uses edited navigation module output without replacing its definition', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const source = 'var output = { layouts: [{ id: "custom", name: "From module" }], trash: [], roles: [], favorites: {}, canManage: false };'
+    api.loadStreamMock.mockResolvedValue({ layouts: { picker: { name: 'Picker', formulaJavaScript: 'return { names: layoutNavigation.layouts.map(function(item) { return item.name; }) };' } }, modules: [{ id: 'layoutNavigation', name: 'Custom navigation', source, dependencies: [] }, { id: 'legacyConsumer', name: 'Legacy consumer', source: 'var name = layoutNavigation.layouts[0].name;', dependencies: [] }] } as any)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['picker']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData.picker.names).toEqual(['From module'])
+    expect(renderData.commonData.legacyConsumer).toMatchObject({ name: 'From module' })
+    expect((renderData.commonData.layoutSources as any).definitions.picker.name).toBe('Picker')
+    expect((await api.loadStream()).modules![0].source).toBe(source)
+})
+
+test('shows a missing navigation module in the built-in chooser', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = createInitialStreamState()
+    state.modules = []
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue(state)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.chooser']))
+    const data = result.renderData.layoutData['entropiaflow.chooser']
+    const html = renderHtmlTemplate(state.layouts['entropiaflow.chooser'].htmlTemplate!, data)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(data.__layoutError).toContain('layoutNavigation')
+    expect(html).toContain('layoutNavigation')
+    expect(html).toContain('role="alert"')
+})
+
+test('isolates saved layout source records from module and layout mutations', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const navigation = initialSharedModules().find(module => module.id === 'layoutNavigation')!
+    api.loadStreamMock.mockResolvedValue({ layouts: {
+        victim: { name: 'Original' },
+        editor: { name: 'Editor', formulaJavaScript: 'layoutSources.definitions.victim.name = "layout mutation"; return { done: true };' },
+    }, modules: [
+        { id: 'mutator', name: 'Mutator', dependencies: [], source: 'layoutSources.definitions.victim.name = "module mutation"; var done = true;' }, navigation,
+    ] } as any)
+    const builder = new StreamDataBuilder(api)
+    builder.directEvaluation = true
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['editor']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(builder.getSavedLayouts().victim.name).toBe('Original')
+    expect((renderData.commonData.layoutSources as any).definitions.victim.name).toBe('Original')
+    expect((renderData.commonData.layoutNavigation as any).layouts.find((item: any) => item.id === 'victim').name).toBe('Original')
+    expect(renderData.layoutData.editor.done).toBe(true)
+})
+
+test('allows layout validation while a legacy source is temporarily unavailable', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const layout = { name: 'Legacy', htmlTemplate: '{{delta}}' }
+    api.loadStreamMock.mockResolvedValue({ layouts: { legacy: layout }, modules: [{ id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = false; var error = "Inventory unavailable";' }] } as any)
+    const builder = new StreamDataBuilder(api)
+    builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [] }] })
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['legacy']))
+    const validation = builder.validateLayout('legacy', layout as any)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.renderData.layoutData.legacy.__layoutError).toContain('Inventory unavailable')
+    expect(result.renderData.layoutData.legacy['!error']).toBeUndefined()
+    await expect(validation).resolves.toBeUndefined()
+})
+
+test('calculates editable appearance and dependent modules independently per overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const appearance = initialSharedModules().find(module => module.id === 'overlayAppearance')!
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', images: [{ name: 'logoWhite', value: 'custom-white.svg' }], dependencies: ['overlayAppearance', 'theme'], formulaJavaScript: 'return { dark: overlayAppearance.backDark, logo: overlayAppearance.logoUrl, label: theme.label };', htmlTemplate: '{{dark}} {{logo}} {{label}}' } }, modules: [appearance, { id: 'theme', name: 'Theme', dependencies: ['overlayAppearance'], source: 'var label = overlayAppearance.backDark ? "dark" : "light";' }] } as any)
+    ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+    const builder = new StreamDataBuilder(api)
+    builder.addBuilder({ getName: () => 'assets', getVariables: async () => [{ name: 'logoWhite', value: 'white.svg', isImage: true }, { name: 'logoBlack', value: 'black.svg', isImage: true }] })
+    await builder.updateState('stream')
+    await builder.registerOverlay('light', 'demo')
+    await builder.registerOverlay('dark', 'demo')
+    await builder.setOverlayBackground('light', 0)
+    await builder.setOverlayBackground('dark', 1)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData['overlay:light']).toMatchObject({ dark: false, logo: 'black.svg', label: 'light' })
+    expect(renderData.layoutData['overlay:dark']).toMatchObject({ dark: true, logo: 'custom-white.svg', label: 'dark' })
+    expect(renderData.commonData).not.toHaveProperty('backDark')
+    expect(renderData.commonData).not.toHaveProperty('logoUrl')
+})
+
+test('does not reuse an edited appearance calculation across different dark backgrounds', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const appearance = { ...initialSharedModules().find(module => module.id === 'overlayAppearance')!, source: 'var output = { backDark: true, logoUrl: String(overlayBackgroundType) };' }
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', dependencies: ['overlayAppearance'], formulaJavaScript: 'return { logo: overlayAppearance.logoUrl };', htmlTemplate: '{{logo}}' } }, modules: [appearance] } as any)
+    ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    await builder.registerOverlay('one', 'demo')
+    await builder.registerOverlay('two', 'demo')
+    await builder.setOverlayBackground('one', 1)
+    await builder.setOverlayBackground('two', 2)
+    builder.trustedPlainContext = true
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.renderData.layoutData['overlay:one'].logo).toBe('1')
+    expect(result.renderData.layoutData['overlay:two'].logo).toBe('2')
+    expect((await api.loadStream()).modules![0].source).toBe(appearance.source)
+})
+
+test('reports a missing appearance module for a legacy logo reference', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{logoUrl}}' } }, modules: [] } as any)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['legacy']))
+    const data = renderData.layoutData.legacy
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(data.__layoutError).toContain('overlayAppearance')
+    expect(renderHtmlTemplate('{{logoUrl}}', data)).toContain('role="alert"')
+})
+
+test('preserves user-owned appearance names while exposing the overlay module', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const appearance = initialSharedModules().find(module => module.id === 'overlayAppearance')!
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', backgroundType: 1, state: { backDark: false, logoUrl: 'mine.svg' }, formulaJavaScript: 'return { userDark: backDark, userLogo: logoUrl, actualDark: overlayAppearance.backDark };', htmlTemplate: '{{userDark}} {{userLogo}} {{actualDark}}' } }, modules: [appearance] } as any)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData.demo).toMatchObject({ userDark: false, userLogo: 'mine.svg', actualDark: true })
+})
+
+test('calculates layout version selections independently and keeps history private', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const versions = initialSharedModules().find(module => module.id === 'layoutVersions')!
+    const older = { name: 'Older', htmlTemplate: 'old' }, newer = { name: 'Newer', htmlTemplate: 'new' }
+    const comparison = { name: 'Comparison', dependencies: ['layoutVersions', 'summary'], formulaJavaScript: 'return { result: layoutVersions.targetName, oldResult: layoutVersionData.targetName, fromModule: summary.name };', htmlTemplate: '{{result}} {{oldResult}} {{fromModule}}' }
+    const summary = { id: 'summary', name: 'Summary', dependencies: [], source: 'var name = layoutVersionData.targetName;' }
+    api.loadStreamMock.mockResolvedValue({ layouts: { comparison, one: newer, two: older }, layoutEditing: { one: { undo: [older], redo: [], conversation: [{ role: 'user', text: 'private chat' }] } }, modules: [versions, summary] } as any)
+    ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    await builder.registerOverlay('first', 'comparison', { layoutDiffTarget: 'one' })
+    await builder.registerOverlay('second', 'comparison', { layoutDiffTarget: 'two' })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['comparison']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData['overlay:first']).toMatchObject({ result: 'Newer', oldResult: 'Newer', fromModule: 'Newer', layoutVersions: { changes: expect.any(Array) } })
+    expect(renderData.layoutData['overlay:second']).toMatchObject({ result: 'Older', oldResult: 'Older', fromModule: 'Older' })
+    expect(JSON.stringify(renderData)).not.toContain('private chat')
+    expect(renderData.commonData).not.toHaveProperty('layoutVersionData')
+})
+
+test('uses edited version module source and reports a deleted module', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    const versions = { ...initialSharedModules().find(module => module.id === 'layoutVersions')!, source: 'var output = { targetName: "custom " + layoutVersionSource.target, versions: [], changes: [] };' }
+    const comparison = { name: 'Comparison', state: { layoutDiffTarget: 'target' }, htmlTemplate: '{{layoutVersionData.targetName}}{{layoutVersionData.error}}' }
+    const stream: any = { layouts: { comparison, target: { name: 'Target' } }, modules: [versions] }
+    api.loadStreamMock.mockResolvedValue(stream)
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const present = await builder.getVariablesAndData(undefined, undefined, new Set(['comparison']))
+    stream.modules = []
+    await builder.updateState('stream')
+    const missing = await builder.getVariablesAndData(undefined, undefined, new Set(['comparison']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect((present.renderData.layoutData.comparison.layoutVersionData as any).targetName).toBe('custom target')
+    expect((missing.renderData.layoutData.comparison.layoutVersionData as any).error).toContain('restore or enable layoutVersions')
+    expect(versions.source).toContain('custom ')
+})
+
+test('supplies the Crafter source only when a layout requests it', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const storage = new MockApiStorage() as any
+    storage.loadCrafterState = jest.fn().mockResolvedValue({ catalog: ['Widget Blueprint'], favorites: [], blueprints: {} })
+    const builder = new StreamDataBuilder(storage) as any
+    await builder.updateState(undefined)
+    const layouts = { crafter: { name: 'Crafter', author: '', lastModified: 0, htmlTemplate: '{{count}}', formulaJavaScript: 'return { count: crafterSource.catalog.length };' } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(layouts)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(storage.loadCrafterState).toHaveBeenCalledTimes(1)
+    expect(result.renderData.commonData.crafterSource.catalog).toEqual(['Widget Blueprint'])
+})
+
+test('invalidates stream data when shared Crafter records change', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    await builder.updateState(undefined)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const results = []
+    for (const key of ['craft-webData', 'craft-blueprints', 'craft-stared']) {
+        builder._isDirty = false
+        await builder.updateState(key)
+        results.push(builder._isDirty)
+    }
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(results).toEqual([true, true, true])
+})
+
+test('does not load Crafter data for unrelated open layouts', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const storage = new MockApiStorage() as any
+    storage.loadCrafterState = jest.fn().mockResolvedValue({ catalog: [], favorites: [], blueprints: {} })
+    const builder = new StreamDataBuilder(storage) as any
+    await builder.updateState(undefined)
+    const layouts = {
+        crafter: { name: 'Crafter', author: '', lastModified: 0, htmlTemplate: '{{count}}', formulaJavaScript: 'return { count: crafterSource.catalog.length };' },
+        other: { name: 'Other', author: '', lastModified: 0, htmlTemplate: 'Other' },
+    }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.getVariablesAndData(layouts, undefined, new Set(['other']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(storage.loadCrafterState).not.toHaveBeenCalled()
+})
+
+test('offers standalone Crafter setup guidance when no cache exists', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const storage = new MockApiStorage() as any
+    storage.traderSourceMode = 'standalone'
+    storage.loadCrafterState = jest.fn().mockResolvedValue(undefined)
+    const builder = new StreamDataBuilder(storage) as any
+    await builder.updateState(undefined)
+    const layouts = { crafter: { name: 'Crafter', author: '', lastModified: 0, htmlTemplate: '{{message}}', formulaJavaScript: "return { message: typeof crafterSource === 'undefined' ? 'unavailable' : 'ready' };" } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(layouts, undefined, new Set(['crafter']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect((result.renderData.commonData.crafterStatus as any).sourceError).toContain('Load the blueprint catalog')
+    expect(result.renderData.commonData.crafterSourceAttempted).toBe(true)
+    expect(result.renderData.commonData.crafterSourceError).toBeUndefined()
+})
+
+test('loads Crafter availability when its module is inspected', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const storage = new MockApiStorage() as any
+    storage.traderSourceMode = 'standalone'
+    storage.loadCrafterState = jest.fn().mockResolvedValue(undefined)
+    const builder = new StreamDataBuilder(storage)
+    await builder.updateState('stream')
+    await builder.updateShowingModuleId('crafterStatus')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set())
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(storage.loadCrafterState).toHaveBeenCalledTimes(1)
+    expect((renderData.commonData.crafterStatus as any).sourceError).toContain('Load the blueprint catalog')
+})
+
+test.each(['standalone', 'extension'])('resolves the former Crafter error per layout in %s mode', async mode => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const storage = new MockApiStorage() as any
+    storage.traderSourceMode = mode
+    storage.loadCrafterState = jest.fn().mockResolvedValue(undefined)
+    const status = initialSharedModules().find(module => module.id === 'crafterStatus')!
+    storage.loadStreamMock.mockResolvedValue({ layouts: { legacy: { name: 'Legacy', htmlTemplate: '{{crafterSourceError}}' } }, modules: [status] })
+    const builder = new StreamDataBuilder(storage)
+    await builder.updateState('stream')
+    builder.setUsedLayouts(['legacy'])
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const { renderData } = await builder.getVariablesAndData(undefined, undefined, new Set(['legacy']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderData.layoutData.legacy.crafterSourceError).toContain(mode === 'standalone' ? 'Load the blueprint catalog' : 'Open the extension')
+    expect(renderData.commonData.crafterSourceError).toBeUndefined()
+})
+
+test('renders independent Crafter filters for two overlay instances', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    api.loadStreamMock.mockResolvedValue({ layouts: { crafter: layout }, modules: [initialSharedModules().find(module => module.id === 'crafterStatus')], view: [], trashLayouts: {} })
+    api.saveOverlay = jest.fn().mockResolvedValue(undefined)
+    api.loadCrafterState = jest.fn().mockResolvedValue({ catalog: ['Iron Blueprint', 'Oil Blueprint'], favorites: [], blueprints: {} })
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    await builder.registerOverlay('first', 'crafter', { crafterScope: 'all', crafterQuery: 'iron' })
+    await builder.registerOverlay('second', 'crafter', { crafterScope: 'all', crafterQuery: 'oil' })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['crafter']))
+    const first = result.renderData.layoutData['overlay:first'] as any
+    const second = result.renderData.layoutData['overlay:second'] as any
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first.crafterRows.map((row: any) => row.name)).toEqual(['Iron Blueprint'])
+    expect(second.crafterRows.map((row: any) => row.name)).toEqual(['Oil Blueprint'])
 })

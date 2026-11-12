@@ -19,11 +19,12 @@ async function _fetch<T>(url: string, getResult: (response: Response) => Promise
             data.result = await getResult(response);
         }
     } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
         data = {
             ok: false,
-            errorText: error.message === 'Failed to fetch' ?
+            errorText: message === 'Failed to fetch' ?
                 'You are disconnected from the internet. Please check your connection' :
-                error.message
+                message
         }
         console.error(`Error during ${type} call:`, error);
     }

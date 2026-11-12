@@ -40,6 +40,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/inventory-layout.md](spec/inventory-layout.md) | Inventory layout filtering |
 | [spec/variables-layout.md](spec/variables-layout.md) | Variables layout filtering and cloning |
 | [spec/refined-layout.md](spec/refined-layout.md) | Refined calculator editing and refresh behavior |
+| [spec/crafter-layout.md](spec/crafter-layout.md) | Crafter blueprint and recipe layout |
 | [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Layout Definition built-in layout behavior |
 | [spec/layout-conversation-layout.md](spec/layout-conversation-layout.md) | Customization chat built-in layout behavior |
 | [spec/layout-diff-layout.md](spec/layout-diff-layout.md) | Layout diff comparison behavior |
@@ -297,7 +298,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/layoutSearch.ts](chrome-extension/src/stream/layoutSearch.ts) | Local search filtering for overlay layouts |
 | [chrome-extension/src/stream/layoutSearch.test.ts](chrome-extension/src/stream/layoutSearch.test.ts) | Search and redraw coverage |
 | [chrome-extension/src/stream/defaultLayouts.ts](chrome-extension/src/stream/defaultLayouts.ts) | Shared initial stream layouts and state for both runtimes |
-| [chrome-extension/src/stream/standaloneStatus.ts](chrome-extension/src/stream/standaloneStatus.ts) | Standalone layout status, avatar, refresh countdown, and desktop paths source |
+| [chrome-extension/src/stream/standaloneStatus.ts](chrome-extension/src/stream/standaloneStatus.ts) | Standalone account source facts, legacy status and avatar, refresh countdown, and desktop paths |
 | [chrome-extension/src/stream/backgroundVariablesBuilder.ts](chrome-extension/src/stream/backgroundVariablesBuilder.ts) | Shared background and extension-connected desktop path variables |
 | [chrome-extension/src/stream/backgroundVariablesBuilder.test.ts](chrome-extension/src/stream/backgroundVariablesBuilder.test.ts) | Extension-connected desktop path variable coverage |
 | [chrome-extension/src/stream/standaloneStatus.test.ts](chrome-extension/src/stream/standaloneStatus.test.ts) | Standalone status, countdown, session-state, and desktop path coverage |
@@ -496,11 +497,19 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/activity/activityVirtualization.test.tsx](chrome-extension/src/view/components/activity/activityVirtualization.test.tsx) | Activity table virtualization coverage for collapsed and expanded states |
 | [chrome-extension/src/view/application/state/role.test.ts](chrome-extension/src/view/application/state/role.test.ts) | Role model coverage including Fishing |
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
+| [chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json) | Built-in Crafter blueprint and recipe layout |
+| [chrome-extension/src/stream/crafterStorage.ts](chrome-extension/src/stream/crafterStorage.ts) | Shared Crafter layout data, recipe loading, and mutations |
 | [chrome-extension/src/background/client/streamDataBuilder.ts](chrome-extension/src/background/client/streamDataBuilder.ts) | Shared stream computation, standalone design styles, and layout result validation |
 | [chrome-extension/src/background/client/streamDataBuilder.test.ts](chrome-extension/src/background/client/streamDataBuilder.test.ts) | Stream builder refresh, formula validation, background, shared-module, and hunting unavailable-state coverage |
 | [chrome-extension/src/stream/defaultInventoryFormula.ts](chrome-extension/src/stream/defaultInventoryFormula.ts) | Editable default inventory comparison formula source |
-| [chrome-extension/src/stream/defaultFormulaModules.ts](chrome-extension/src/stream/defaultFormulaModules.ts) | Default user-owned shared inventory module and initialization |
+| [chrome-extension/src/stream/defaultFormulaModules.ts](chrome-extension/src/stream/defaultFormulaModules.ts) | Default shared inventory, Trader, account-status, current-inventory, inventory-settings and game-log-event formulas and initialization |
 | [chrome-extension/src/stream/defaultFormulaModules.test.ts](chrome-extension/src/stream/defaultFormulaModules.test.ts) | Default module migration and edit preservation coverage |
+| [chrome-extension/src/background/client/gameLogJournal.ts](chrome-extension/src/background/client/gameLogJournal.ts) | Durable checkpoint and immutable event-page journal for game-log source data |
+| [chrome-extension/src/background/client/gameLogJournal.test.ts](chrome-extension/src/background/client/gameLogJournal.test.ts) | Game-log journal restart, reset and failed-write coverage |
+| [chrome-extension/src/stream/defaultGameLogStatsModule.ts](chrome-extension/src/stream/defaultGameLogStatsModule.ts) | Editable game-log statistics formula and verified native equivalent |
+| [chrome-extension/src/stream/defaultGameLogStatsModule.test.ts](chrome-extension/src/stream/defaultGameLogStatsModule.test.ts) | Game-log statistics replay, restart and native-equivalence coverage |
+| [chrome-extension/src/stream/defaultGameLogSummaryModule.ts](chrome-extension/src/stream/defaultGameLogSummaryModule.ts) | Editable game-log summary formula and native equivalent |
+| [chrome-extension/src/stream/defaultGameLogSummaryModule.test.ts](chrome-extension/src/stream/defaultGameLogSummaryModule.test.ts) | Game-log summary replay compatibility tests |
 | [chrome-extension/src/view/components/dashboard/HunterDashboard.test.tsx](chrome-extension/src/view/components/dashboard/HunterDashboard.test.tsx) | Hunter module errors and auction display coverage |
 | [chrome-extension/src/view/application/helpers/hunterStreamData.ts](chrome-extension/src/view/application/helpers/hunterStreamData.ts) | Hunter shared-module output validation |
 | [chrome-extension/src/view/application/helpers/hunterStreamData.test.ts](chrome-extension/src/view/application/helpers/hunterStreamData.test.ts) | Hunter unavailable and malformed output coverage |
@@ -515,7 +524,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/atoms/streamActions.ts](chrome-extension/src/view/application/atoms/streamActions.ts) | Stream domain actions for inclusion, markup, reset, and undo |
 | [chrome-extension/src/view/application/atoms/streamActions.test.ts](chrome-extension/src/view/application/atoms/streamActions.test.ts) | Stream action success and persistence failure coverage |
 | [chrome-extension/src/chrome/chromeStorageArea.test.ts](chrome-extension/src/chrome/chromeStorageArea.test.ts) | Chrome storage completion and failure coverage |
-| [chrome-extension/src/background/inventory/lastDeltaVariablesBuilder.test.ts](chrome-extension/src/background/inventory/lastDeltaVariablesBuilder.test.ts) | Scalar delta and removed variable coverage |
+| [chrome-extension/src/background/inventory/lastDeltaVariablesBuilder.test.ts](chrome-extension/src/background/inventory/lastDeltaVariablesBuilder.test.ts) | Inventory-change notification and primitive source coverage |
 | [chrome-extension/src/background/inventory/inventoryVariablesBuilder.test.ts](chrome-extension/src/background/inventory/inventoryVariablesBuilder.test.ts) | Raw inventory history stream variable coverage |
 | [chrome-extension/src/view/components/stream/streamAgentStorage.ts](chrome-extension/src/view/components/stream/streamAgentStorage.ts) | LocalStorage trimming and quota-safe persistence for stream agent chat |
 | [chrome-extension/src/view/components/stream/streamAgentStorage.test.ts](chrome-extension/src/view/components/stream/streamAgentStorage.test.ts) | Regression coverage for stream agent storage quota handling |

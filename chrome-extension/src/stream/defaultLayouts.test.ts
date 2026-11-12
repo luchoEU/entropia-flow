@@ -32,7 +32,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         jest.useFakeTimers().setSystemTime(10000)
         const layout = createInitialStreamState().layouts['entropiaflow.received-damage']
-        const calculate = (history: any[]) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { vehicleDamage: { history } }).map(v => [v.name, v.value]))
+        const calculate = (history: any[]) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { gameLogStats: { statistics: { vehicleDamage: { history } } } }).map(v => [v.name, v.value]))
         try {
             // ============================================================================
             // ACT
@@ -55,7 +55,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         jest.useFakeTimers().setSystemTime(10000)
         const layout = createInitialStreamState().layouts['entropiaflow.received-damage']
-        const calculate = (history: any[]) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { vehicleDamage: { history } }).map(v => [v.name, v.value]))
+        const calculate = (history: any[]) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { gameLogStats: { statistics: { vehicleDamage: { history } } } }).map(v => [v.name, v.value]))
         try {
             // ============================================================================
             // ACT
@@ -79,7 +79,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         jest.useFakeTimers().setSystemTime(10000)
         const layout = createInitialStreamState().layouts['entropiaflow.received-damage']
-        const calculate = (hitInterval: string) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { hitInterval, vehicleDamage: { history: [{ time: 9800, value: 4 }, { time: 8100, value: 6 }, { time: 8000, value: 8 }] } }).map(v => [v.name, v.value]))
+        const calculate = (hitInterval: string) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { hitInterval, gameLogStats: { statistics: { vehicleDamage: { history: [{ time: 9800, value: 4 }, { time: 8100, value: 6 }, { time: 8000, value: 8 }] } } } }).map(v => [v.name, v.value]))
         try {
             // ============================================================================
             // ACT
@@ -277,7 +277,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const computed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { items, inventorySearch: 'storage', inventorySort: 'quantity:asc' }).map(v => [v.name, v.value]))
+        const computed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { currentInventory: { itemRows: items }, inventorySearch: 'storage', inventorySort: 'quantity:asc' }).map(v => [v.name, v.value]))
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -293,7 +293,7 @@ describe('default stream layouts', () => {
         const layout = createInitialStreamState().layouts['entropiaflow.inventory']
         const items = [{ name: 'Iron', container: 'Storage', quantity: '12', value: '10.00' }, { name: 'Oil', container: 'Carried', quantity: '2', value: '3.00' }]
         // ACT
-        const computed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { items, inventorySearch: 'iron' }).map(v => [v.name, v.value]))
+        const computed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { currentInventory: { itemRows: items }, inventorySearch: 'iron' }).map(v => [v.name, v.value]))
         const html = renderHtmlTemplate(layout.htmlTemplate!, computed)
         // ASSERT
         expect(computed.filteredInventoryRows).toBeUndefined()
@@ -335,7 +335,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, { message: 'Next refresh in 1:00', __layoutRefreshDurationMs: '5.0' })
+        root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, { accountStatus: { statusMessage: 'Next refresh in 1:00' }, __layoutRefreshDurationMs: '5.0' })
         const countdown = root.querySelector('.message')
         const duration = root.querySelector('.variable-refresh')
 
@@ -375,7 +375,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         let unusedReads = 0
         const empty = { history: [] }
-        const context = { inventoryTime: 1, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0 }, inventorySessionSettings: { showMarkup: false }, loot: [], damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: empty, get unrelatedPayload() { unusedReads++; return [1, 2, 3] } }
+        const context = { currentInventory: { snapshotTime: 1 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [] }, gameLogStats: { statistics: { damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: empty } }, get unrelatedPayload() { unusedReads++; return [1, 2, 3] } }
 
         // ============================================================================
         // ACT
@@ -470,7 +470,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history']
+        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.history']
 
         // ============================================================================
         // ACT
@@ -609,7 +609,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const result = executeLayoutJavaScript(layout.formulaJavaScript!, { items })
+        const result = executeLayoutJavaScript(layout.formulaJavaScript!, { currentInventory: { itemRows: items } })
         const empty = executeLayoutJavaScript(layout.formulaJavaScript!, {})
 
         // ============================================================================
@@ -647,14 +647,14 @@ describe('default stream layouts', () => {
         // ============================================================================
         const layouts = createInitialStreamState().layouts
         const empty = { history: [] }
-        const hunt = { inventoryTime: 1, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 5, huntingDeltaWithMarkup: 6 }, inventorySessionSettings: { showMarkup: false }, loot: [], damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: { history: [{ time: 10 }, { time: 1 }] }, baseDPP: '2.8', fixedDPP: '' }
+        const hunt = { currentInventory: { snapshotTime: 1 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 5, huntingDeltaWithMarkup: 6 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [] }, gameLogStats: { statistics: { damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: { history: [{ time: 10 }, { time: 1 }] } } }, baseDPP: '2.8', fixedDPP: '' }
         const cases: [string, any, string[]][] = [
             ['hunt', hunt, ['huntingAvailable', 'huntingDelta', 'dpp', 'dps', 'lastKillLoot_', 'lastKillDmg', 'prevKillTime']],
-            ['globals', { global: [], raw: [] }, ['isAll', 'isMine', 'isPinned', 'list', 'filtered']],
+            ['globals', { gameLogEvents: { globalEvents: [] }, accountStatus: { accountAvatar: '' }, raw: [] }, ['isAll', 'isMine', 'isPinned', 'list', 'filtered']],
             ['history', {}, ['historyView']],
             ['inventory', {}, ['inventoryRows']],
-            ['loot', { lootMode: 'solo', lootView: 'list', loot: [], kills: [], team: {} }, ['isSolo', 'isSoloList', 'total', 'soloTree', 'teamTable']],
-            ['skills', { skill: [] }, ['currentSortKey', 'sortedSkills', 'totalRow', 'sortIconName']],
+            ['loot', { lootMode: 'solo', lootView: 'list', gameLogSummary: { lootTotals: [], killGroups: [], teamSummary: {} } }, ['isSolo', 'isSoloList', 'total', 'soloTree', 'teamTable']],
+            ['skills', { gameLogSummary: { skillGains: [] } }, ['currentSortKey', 'sortedSkills', 'totalRow', 'sortIconName']],
         ]
         // ============================================================================
         // ACT / ASSERT
@@ -673,10 +673,168 @@ describe('default stream layouts', () => {
             expect(result).not.toHaveProperty('on')
             expect(result).not.toHaveProperty('__layoutValues')
         }
-        const noKill = Object.fromEntries(executeLayoutJavaScript(layouts['entropiaflow.hunt'].formulaJavaScript!, { ...hunt, killsStats: empty }).map(item => [item.name, item.value]))
+        const noKill = Object.fromEntries(executeLayoutJavaScript(layouts['entropiaflow.hunt'].formulaJavaScript!, { ...hunt, gameLogStats: { statistics: { ...hunt.gameLogStats.statistics, killsStats: empty } } }).map(item => [item.name, item.value]))
         expect(noKill).not.toHaveProperty('lastKillLoot_')
         expect(noKill).not.toHaveProperty('prevKillTime')
         expect(noKill.dps).toBe('0.0')
     })
 
+})
+
+it('renders layout errors safely when a template does not provide its own error display', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const data = { __layoutError: '<img src=x onerror=alert(1)> failed' }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const automatic = renderHtmlTemplate('<p>Content</p>', data)
+    const explicit = renderHtmlTemplate('{{#__layoutError}}<div role="alert">{{__layoutError}}</div>{{/__layoutError}}', data)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(automatic).toContain('role="alert"')
+    expect(automatic).toContain('&lt;img')
+    expect(automatic).not.toContain('<img')
+    expect((explicit.match(/role="alert"/g) ?? [])).toHaveLength(1)
+})
+
+it('builds Crafter results and recipe totals from shared data', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const input = {
+        crafterScope: 'all', crafterSelected: 'Widget Blueprint',
+        inventoryHistory: [{ itemlist: [{ id: 'a', n: 'Widget Blueprint', q: 1, v: 0.01, c: 'CARRIED' }, { id: 'b', n: 'Ore', q: 8, v: 0.8, c: 'CARRIED' }] }],
+        crafterSource: { catalog: ['Widget Blueprint', 'Other Blueprint'], favorites: ['Widget Blueprint'], blueprints: { 'Widget Blueprint': { web: { blueprint: { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', quantity: 2, value: 0.1, type: 'Material' }] } } } } } } },
+        traderItemMetadata: { Ore: { markup: { value: '150', unit: '%' } } },
+    }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, input).map(v => [v.name, v.value])) as any
+    const html = renderHtmlTemplate(layout.htmlTemplate!, values)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(layout.roles).toContain('crafter')
+    expect(values.crafterCount).toBe(2)
+    expect(values.crafterAttempts).toBe(4)
+    expect(values.crafterTT).toBe('0.2')
+    expect(values.crafterMU).toBe('0.3')
+    expect(html).toContain('Widget Blueprint')
+    expect(html).not.toMatch(/residue|session|budget/i)
+})
+
+it('keeps ownership and limited blueprint attempts unknown without reliable inputs', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const source = { catalog: ['Widget Blueprint (L)'], favorites: [], blueprints: { 'Widget Blueprint (L)': { web: { blueprint: { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', quantity: 2, value: 0.1 }] } } } } } } }
+    const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { crafterScope: 'all', crafterSelected: 'Widget Blueprint (L)', crafterSource: source, ...input }).map(v => [v.name, v.value])) as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const offline = calculate({})
+    const inventoryHistory = [{ itemlist: [{ id: 'a', n: 'Widget Blueprint (L)', q: 1, c: 'CARRIED' }, { id: 'b', n: 'Ore', q: 8, c: 'CARRIED' }] }]
+    const noUses = calculate({ inventoryHistory })
+    const knownUses = calculate({ inventoryHistory, crafterUses: '2' })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(offline.crafterOwned).toBe('Unknown')
+    expect(offline.crafterExecutable).toBe('—')
+    expect(noUses.crafterAttempts).toBe(4)
+    expect(noUses.crafterExecutable).toBe('—')
+    expect(knownUses.crafterExecutable).toBe('2')
+})
+
+it('scopes nested inventory and guards recipe-chain cycles', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const input = {
+        crafterSelected: 'Widget Blueprint', crafterPlanet: 'Calypso', crafterTrail: '["Ore Blueprint"]', crafterScope: 'all',
+        inventoryHistory: [{ itemlist: [
+            { id: 'box', n: 'Box', q: 1, c: 'STORAGE (Planet Calypso)' },
+            { id: 'ore', r: 'box', n: 'Ore', q: 8, c: 'Box' },
+            { id: 'other', n: 'Ore', q: 99, c: 'STORAGE (Arkadia)' },
+            { id: 'bp', n: 'Widget Blueprint', q: 1, c: 'CARRIED' },
+        ] }],
+        crafterSource: { catalog: ['Widget Blueprint', 'Ore Blueprint', 'Ore Blueprint (L)'], favorites: [], blueprints: { 'Widget Blueprint': { web: { blueprint: { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', quantity: 2, value: 0.1 }] } } } } } } },
+    }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, input).map(v => [v.name, v.value])) as any
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(data.crafterMaterials[0].available).toBe(8)
+    expect(data.crafterAttempts).toBe(4)
+    expect(data.crafterMaterials[0].stacks[0].path).toBe('STORAGE (Planet Calypso) / Box')
+    expect(data.crafterMaterials[0].blueprints.map((row: any) => row.name)).toEqual(['Ore Blueprint (L)'])
+    expect(data.crafterTrailParent).toBe('Ore Blueprint')
+})
+
+it('searches a large catalog without loading individual recipes', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const catalog = Array.from({ length: 1500 }, (_, i) => `Blueprint ${i}`)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { crafterScope: 'all', crafterQuery: '1499', crafterSource: { catalog, blueprints: {}, favorites: [] } }).map(v => [v.name, v.value])) as any
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(data.crafterRows.map((row: any) => row.name)).toEqual(['Blueprint 1499'])
+})
+
+it('keeps Crafter filters and drafts specific to each overlay state', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const source = { catalog: ['Iron Blueprint', 'Oil Blueprint'], favorites: ['Oil Blueprint'], blueprints: {} }
+    const calculate = (state: Record<string, unknown>) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { crafterSource: source, crafterScope: 'all', ...state }).map(v => [v.name, v.value])) as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = calculate({ crafterQuery: 'iron', crafterSelected: 'Iron Blueprint', crafterEdit: 'yes', crafterRecipeDraft: '[{"name":"Ore","quantity":"2"}]' })
+    const second = calculate({ crafterQuery: 'oil', crafterFavorites: 'yes', crafterSelected: 'Oil Blueprint', crafterEdit: 'yes', crafterRecipeDraft: '[{"name":"Oil","quantity":"4"}]' })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first.crafterRows.map((row: any) => row.name)).toEqual(['Iron Blueprint'])
+    expect(second.crafterRows.map((row: any) => row.name)).toEqual(['Oil Blueprint'])
+    expect(first.crafterDraftRows[0].name).toBe('Ore')
+    expect(second.crafterDraftRows[0].name).toBe('Oil')
+})
+
+it('recalculates a Crafter material markup draft without changing shared data', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const metadata = { Ore: { markup: { value: '120', unit: '%' } } }
+    const common = { crafterSelected: 'Widget Blueprint', crafterSource: { catalog: ['Widget Blueprint'], favorites: [], blueprints: { 'Widget Blueprint': { web: { blueprint: { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', quantity: 2, value: 0.1 }] } } } } } } }, traderItemMetadata: metadata }
+    const calculate = (state: Record<string, unknown>) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...common, ...state }).map(v => [v.name, v.value])) as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const editing = calculate({ crafterMarkupName: 'Ore', crafterMarkupDraft: '150', crafterMarkupUnit: '%' })
+    const canceled = calculate({})
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(editing.crafterMU).toBe('0.3')
+    expect(canceled.crafterMU).toBe('0.24')
+    expect(metadata.Ore.markup.value).toBe('120')
 })

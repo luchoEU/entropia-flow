@@ -640,6 +640,27 @@ describe('full', () => {
             expect(viewPort.sendMock).toHaveBeenCalledWith(MSG_NAME_ACTION_VIEW, { action: `hunter-item-action:${JSON.stringify(action)}` })
         })
 
+        test('validates and saves Crafter markup through shared item state', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const save = jest.fn().mockResolvedValue(undefined)
+            ;(apiStorage as any).saveHunterMarkup = save
+            await doWiring()
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'hunter-item-action', data: { requestId, action: { type: 'crafter-markup', name: 'Ore', value: ' 125 ', unit: '%' } } })
+            await webSocketClient.onMessage({ type: 'hunter-item-action', data: { requestId, action: { type: 'crafter-markup', name: 'Ore', value: '-1', unit: '%' } } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(save).toHaveBeenCalledTimes(1)
+            expect(save).toHaveBeenCalledWith('Ore', '125', '%')
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('hunter-item-action-result', { requestId, error: 'Enter a non-negative markup.' })
+        })
+
         test('acknowledges a persisted refined markup and notifies open views', async () => {
             // ============================================================================
             // ARRANGE

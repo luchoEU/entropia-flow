@@ -563,5 +563,10 @@ const exportedNames = [
     'available', 'error', 'sessionDiff', 'deltaItems', 'deltaNoMarkup', 'deltaWithMarkup',
     'huntingDiff', 'huntingDeltaNoMarkup', 'huntingDeltaWithMarkup', 'updates', 'auctionChanges', 'incomplete'
 ]
-export const DEFAULT_INVENTORY_FORMULA = 'var __inventoryResult = (function () {\n' + implementation +
+export const PREVIOUS_DEFAULT_INVENTORY_FORMULA = 'var __inventoryResult = (function () {\n' + implementation +
     '\n})();\n' + exportedNames.map(name => `var ${name} = __inventoryResult.${name};`).join('\n')
+
+export const PREVIOUS_PRESENTATION_INVENTORY_FORMULA = PREVIOUS_DEFAULT_INVENTORY_FORMULA + `\nvar delta = available ? Number(inventorySessionSettings && inventorySessionSettings.showMarkup ? deltaWithMarkup : deltaNoMarkup).toFixed(2) : undefined;\nvar deltaBackColor = available ? (Number(delta) > 0 ? 'green' : Number(delta) < 0 ? 'red' : 'black') : undefined;\nvar deltaWord = available ? (Number(delta) > 0 ? 'Profit' : Number(delta) < 0 ? 'Loss' : '') : undefined;`
+
+export const PREVIOUS_MARKUP_INVENTORY_FORMULA = 'var __inventoryMarkups = inventorySettings.markupSettings;\n' + PREVIOUS_PRESENTATION_INVENTORY_FORMULA.replace(/\binventoryMarkups\b/g, '__inventoryMarkups')
+export const DEFAULT_INVENTORY_FORMULA = PREVIOUS_MARKUP_INVENTORY_FORMULA + `\nvar __sourceHasInventory = typeof inventoryHistory !== 'undefined' && Array.isArray(inventoryHistory) && inventoryHistory.some(function(entry) { return entry && typeof entry.log === 'undefined' && Array.isArray(entry.itemlist); });\nvar inventorySourceError = __sourceHasInventory ? '' : typeof streamSourceMode !== 'undefined' && streamSourceMode === 'standalone' ? 'No inventory is available. Sign in and refresh inventory in client Settings.' : 'No inventory is available. Connect the extension and refresh the items page.';`

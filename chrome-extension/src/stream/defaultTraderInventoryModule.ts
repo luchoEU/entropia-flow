@@ -1,7 +1,7 @@
 import type { SharedFormulaModule } from './data'
 
 /** Native equivalent of the stable editable formula below. */
-export function calculateBundledTrader(inventoryHistory: any, traderSource: any, traderItemMetadata: any, inventorySourceError: any, traderSourceError: any): any {
+export function calculateBundledTrader(inventoryHistory: any, traderSource: any, traderItemMetadata: any, inventorySourceError: any, traderSourceError: any, streamSourceMode?: any, traderSourceAttempted?: any): any {
 var available = false;
 var error = '';
 var auction = [];
@@ -14,8 +14,9 @@ var snapshot = null;
 if (Array.isArray(history)) for (var i = history.length - 1; i >= 0; i--) {
     if (history[i] && history[i].log === undefined && Array.isArray(history[i].itemlist)) { snapshot = history[i]; break; }
 }
-if (!snapshot) error = typeof inventorySourceError === 'string' && inventorySourceError ? inventorySourceError : 'No inventory is available. Refresh inventory and retry.';
-else if (!source || !Array.isArray(source.favorites)) error = typeof traderSourceError === 'string' && traderSourceError ? traderSourceError : 'Trader favorites are unavailable.';
+var sourceError = traderSourceAttempted && (!source || !Array.isArray(source.favorites)) ? (streamSourceMode === 'extension' ? 'Trader favorites are unavailable. Open the Trader dashboard in the extension and try again.' : 'Trader favorites could not be loaded. Retry the client stream.') : '';
+if (!snapshot) error = typeof inventorySourceError === 'string' && inventorySourceError ? inventorySourceError : streamSourceMode === 'standalone' ? 'No inventory is available. Sign in and refresh inventory in client Settings.' : streamSourceMode === 'extension' || streamSourceMode === null ? 'No inventory is available. Connect the extension and refresh the items page.' : 'No inventory is available. Refresh inventory and retry.';
+else if (!source || !Array.isArray(source.favorites)) error = typeof traderSourceError === 'string' && traderSourceError ? traderSourceError : sourceError || 'Trader favorites are unavailable.';
 else {
     favorites = source.favorites.slice();
     var options = source.options || {};
@@ -105,7 +106,8 @@ else {
     });
     available = true;
 }
-return { available: available, error: error, auction: auction, owned: owned, favorites: favorites };
+var legacyOwned = owned.map(function(row: any) { var result: Record<string, any> = {}; Object.keys(row).forEach(function(key) { if (key !== 'hidden') result[key] = row[key]; }); return result; });
+return { available: available, error: error, auction: auction, owned: owned, favorites: favorites, legacyAuction: available ? { auction: auction, owned: legacyOwned, favorites: favorites } : null, legacyAuctionError: error, sourceError: sourceError };
 }
 
 // Stable editable source. Keep this equivalent to calculateBundledTrader;
@@ -230,7 +232,12 @@ export const LEGACY_TRADER_FORMULA_SOURCE = TRADER_FORMULA_SOURCE.replace(`     
         row.hidden = { name: hiddenByName, container: hiddenByContainer, value: hiddenByValue, any: hiddenByName || hiddenByContainer || hiddenByValue };
         if (options.reserve && meta && meta.reserveAmount) {`, `        if (options.reserve && meta && meta.reserveAmount) {`)
 
+export const PREVIOUS_TRADER_FORMULA_SOURCE = TRADER_FORMULA_SOURCE
+
+export const PREVIOUS_TRADER_PRESENTATION_SOURCE = TRADER_FORMULA_SOURCE + `\nvar __legacyOwned = owned.map(function(row) { var result = {}; Object.keys(row).forEach(function(key) { if (key !== 'hidden') result[key] = row[key]; }); return result; });\nvar legacyAuction = available ? { auction: auction, owned: __legacyOwned, favorites: favorites } : null;\nvar legacyAuctionError = error;`
+const INVENTORY_ERROR_LINE = "if (!snapshot) error = typeof inventorySourceError === 'string' && inventorySourceError ? inventorySourceError : 'No inventory is available. Refresh inventory and retry.';"
+const TRADER_ERROR_LINE = "else if (!source || !Array.isArray(source.favorites)) error = typeof traderSourceError === 'string' && traderSourceError ? traderSourceError : 'Trader favorites are unavailable.';"
 export const DEFAULT_TRADER_INVENTORY_MODULE: SharedFormulaModule = {
     id: 'traderInventory', name: 'Trader inventory', description: 'Auction and enriched owned inventory', dependencies: [],
-    source: TRADER_FORMULA_SOURCE
+    source: PREVIOUS_TRADER_PRESENTATION_SOURCE.replace(INVENTORY_ERROR_LINE, "if (!snapshot) error = typeof inventorySourceError === 'string' && inventorySourceError ? inventorySourceError : typeof streamSourceMode !== 'undefined' && streamSourceMode === 'standalone' ? 'No inventory is available. Sign in and refresh inventory in client Settings.' : typeof streamSourceMode !== 'undefined' && (streamSourceMode === 'extension' || streamSourceMode === null) ? 'No inventory is available. Connect the extension and refresh the items page.' : 'No inventory is available. Refresh inventory and retry.';").replace(TRADER_ERROR_LINE, "else if (!source || !Array.isArray(source.favorites)) error = typeof traderSourceError === 'string' && traderSourceError ? traderSourceError : typeof traderSourceAttempted !== 'undefined' && traderSourceAttempted ? (typeof streamSourceMode !== 'undefined' && streamSourceMode === 'extension' ? 'Trader favorites are unavailable. Open the Trader dashboard in the extension and try again.' : 'Trader favorites could not be loaded. Retry the client stream.') : 'Trader favorites are unavailable.';") + `\nvar sourceError = typeof traderSourceAttempted !== 'undefined' && traderSourceAttempted && (typeof traderSource === 'undefined' || !traderSource || !Array.isArray(traderSource.favorites)) ? (typeof streamSourceMode !== 'undefined' && streamSourceMode === 'extension' ? 'Trader favorites are unavailable. Open the Trader dashboard in the extension and try again.' : 'Trader favorites could not be loaded. Retry the client stream.') : '';`
 }

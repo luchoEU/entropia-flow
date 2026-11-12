@@ -95,6 +95,7 @@ WebSocket game client connection and game log monitoring.
 - **Connection Settings** — WebSocket URI configuration, status display, manual reconnect, auto-reconnect
 - **Game Log Tables** (10 types, all sortable/filterable with virtual scrolling):
   - Loot, Tier, Skill, Enhancer Broken, Global Notifications, Statistics, Events, Missing, Raw Log, Trade Log
+- **Game-log source journal** — Retains parsed session events and a matching recovery checkpoint; Chrome's unlimited-storage permission supports long sessions without relying on the shortened display log.
 
 ### 10. Settings (`/setting`)
 
@@ -175,3 +176,5 @@ Separate build target using Snabbdom (not React) for game overlay rendering.
 ## Crafter role
 
 Use the Crafter role to search My blueprints or All blueprints from the known catalog, filter favorites, and sort by name, owned quantity, or favorite status. Favorites are shared with Legacy. Blueprint details include recipe editing, accurate TT/markup costs, material-limited attempts, planet inventory and locations, ingredient/product notes and overrides, raw-material breakdowns, recipe chains, residue top-up estimates, inventory sessions, and optional Sheets budgets; browsing the catalog does not require a Windows client connection. Catalog refresh and recipe retry preserve cached data on failure. See [the Crafter specification](../spec/crafter.md).
+
+The Crafter overlay provides blueprint search, recipe planning and editing, shared item details, markups, and ingredient navigation. It does not include the role’s residue calculator, sessions, or budgets. See [the Crafter layout specification](../spec/crafter-layout.md).

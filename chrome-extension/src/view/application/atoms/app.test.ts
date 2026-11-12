@@ -3,6 +3,7 @@ import { createStore } from 'jotai'
 import { rawInventoryItemsAtom } from './inventory'
 import { craftWebDataAtom } from './craft'
 import { initializeAppAtom } from './app'
+import { itemsMapAtom } from './items'
 import { roleAtom } from './role'
 import { Role } from '../state/role'
 import messagesApi from '../../services/api/messages'
@@ -29,7 +30,8 @@ jest.mock('./last', () => ({
     lastTimestampAtom: require('jotai').atom(0)
 }))
 jest.mock('./items', () => ({
-    initializeItemsAtom: require('jotai').atom(null, () => {})
+    initializeItemsAtom: require('jotai').atom(null, () => {}),
+    itemsMapAtom: require('jotai').atom({})
 }))
 jest.mock('./refined', () => ({
     initializeRefinedAtom: require('jotai').atom(null, () => {})
@@ -146,4 +148,25 @@ it('clears previous owned rows when the latest inventory is empty', async () => 
     // ASSERT
     // ============================================================================
     expect(store.get(rawInventoryItemsAtom)).toEqual([])
+})
+
+
+it('applies overlay Crafter markup and item overrides to the role data', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    const store = createStore()
+    store.set(itemsMapAtom, { Ore: { markup: { value: '100', unit: '%' } } } as any)
+    await store.set(initializeAppAtom)
+    const dispatch = mockInitMessageClient.mock.calls[0][1] as (m: any) => Promise<void>
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await dispatch({ action: 'hunter-item-action:' + JSON.stringify({ type: 'crafter-markup', name: 'Ore', value: '125', unit: '%' }) })
+    await dispatch({ action: 'hunter-item-action:' + JSON.stringify({ type: 'crafter-item-override', name: 'Ore', value: '0.25', unit: 'Ore' }) })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(store.get(itemsMapAtom).Ore).toMatchObject({ markup: { value: '125', unit: '%' }, user: { type: 'Ore', value: 0.25 } })
 })

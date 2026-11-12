@@ -1,5 +1,4 @@
 import { showPopupError } from './popupDiagnostics';
-import { layoutVersionDiff } from '../../chrome-extension/src/stream/layoutVersionDiff';
 import { readClientSettings } from './clientSettings';
 import { BACKGROUNDS_LAYOUT_ID, mountBackgroundsLayout } from './backgroundsLayout';
 import { watchBackgroundFavorites } from './backgroundFavorites';
@@ -8,7 +7,7 @@ import { saveRefinedMarkup } from './refinedMarkupBridge';
 import { LatestRenderQueue, requestedLayoutReady, StreamAvailability, waitingPresentation } from './streamAvailability';
 import { buildClientTheme, paletteNotice, styleClientLayout, watchClientDesignTheme } from './clientDesignTheme';
 import type { DesignState } from './overlayDesignSystems';
-import { render as clientRender, applyDelta, loadBackground, executeLayoutJavaScript } from "clientStream";
+import { render as clientRender, applyDelta, loadBackground, executeLayoutJavaScript, evaluateSharedModulesAsync } from "clientStream";
 import { liveStatusData } from './accountRefreshCountdown';
 import type { StandaloneAccountStatus } from '../../chrome-extension/src/stream/accountRefreshCountdown';
 import { StreamRenderSingle } from "../resources/stream/stream/data";
@@ -94,10 +93,17 @@ const conversationController = new ConversationController({
     ready: (id, error) => { if (error) conversationOpenHandshake?.fail(error); else conversationOpenHandshake?.ready(id); },
     openDiff: async (id, snapshot) => {
         const requestedAt = Date.now();
-        const stream = snapshot ? undefined : await (await managementStorage()).loadStream();
-        const target = snapshot?.layout ?? stream?.layouts[id];
+        const stream = await (await managementStorage()).loadStream();
+        const target = snapshot?.layout ?? stream.layouts[id];
         if (!target || target.readonly) throw new Error('Select an editable layout to compare.');
-        const data = layoutVersionDiff(target, snapshot?.history ?? stream?.layoutEditing?.[id], undefined, undefined);
+        const history = snapshot?.history ?? stream.layoutEditing?.[id];
+        const fields = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'];
+        const definition = (value: any) => value ? structuredClone(Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(value, key)).map(key => [key, value[key]]))) : undefined;
+        const context: StreamRenderObject = structuredClone(_lastData.commonData ?? {});
+        for (const module of stream.modules ?? []) delete context[module.id];
+        if (!Object.prototype.hasOwnProperty.call(context, 'layoutVersionSource')) context.layoutVersionSource = { target: id, layout: definition(target), history: history ? { undo: history.undo.map(definition), redo: history.redo.map(definition) } : undefined } as any;
+        const result = await evaluateSharedModulesAsync(stream.modules ?? [], context);
+        const data = result.outputs.layoutVersions ?? { error: `Layout version comparison is unavailable: ${result.errors.layoutVersions ?? 'restore or enable layoutVersions'}.`, versions: [], changes: [] };
         await requestEditorOpen(id, crypto.randomUUID(), {
             send: (layoutId, requestId) => sendComparisonOpen({ id: layoutId, requestId, comparison: data, requestedAt }),
             read: key => Neutralino.storage.getData(key), remove: key => Neutralino.storage.setData(key, null!),
@@ -425,7 +431,7 @@ let _lastData: StreamWindowRenderData = {
                     .skill-scanner {
                         width: 100%; height: 100%; min-width: 0; min-height: 0;
                         box-sizing: border-box; overflow: auto; padding: 28px 8px 8px;
-                        background: rgba(0,0,0,.85); color: white; font-size: 12px;
+                        font-size: 12px;
                     }
                     .skill-scanner p { margin: 4px 0; }
                     .skill-scanner pre { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -441,7 +447,8 @@ let _scannerTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let _scannerAdjust = { x: 0, y: 0 };
 let _scannerCalibrated = false;
 let _lastOcrText = '';
-const _skillScannerUi = new SkillScannerUi();
+// Temporary unattended Windows scanner testing; restore manual start afterward.
+const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefined' && NL_OS === 'Windows');
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
 
@@ -1248,6 +1255,10 @@ async function selectLayout(layoutId: string, initialize = false, timingStarted 
 
 function switchMinimized() {
     _minimized = !_minimized;
+    const hoverArea = document.getElementById('entropia-flow-client-hover-area');
+    hoverArea?.classList.toggle('entropia-flow-client-minimized', _minimized);
+    if (_minimized) hoverArea?.classList.remove('entropia-flow-client-expanded', 'entropia-flow-client-close-visible');
+    if (minimizeButton) { minimizeButton.title = _minimized ? 'Restore' : 'Minimize'; minimizeButton.setAttribute('aria-label', minimizeButton.title); }
     storeWindowData();
     render({ layoutId: _layoutId, minimized: _minimized });
 }

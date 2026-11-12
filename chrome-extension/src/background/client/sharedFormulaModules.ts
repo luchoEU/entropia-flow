@@ -3,6 +3,15 @@ import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, executeDirectJ
 import { tryEvaluateNativeModule } from './nativeLayoutEvaluator'
 import { DEFAULT_INVENTORY_FORMULA, LEGACY_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
 import { calculateBundledTrader, DEFAULT_TRADER_INVENTORY_MODULE } from '../../stream/defaultTraderInventoryModule'
+import { replayBundledGameLogEvents, calculateBundledLayoutNavigation, isBundledLayoutNavigationInput, DEFAULT_CRAFTER_STATUS_MODULE, DEFAULT_HUNTER_ITEMS_MODULE, DEFAULT_LAYOUT_NAVIGATION_MODULE, DEFAULT_LAYOUT_VERSIONS_MODULE, DEFAULT_OVERLAY_APPEARANCE_MODULE, DEFAULT_VARIABLES_CATALOG_MODULE, DEFAULT_ACCOUNT_STATUS_MODULE, DEFAULT_CURRENT_INVENTORY_MODULE, DEFAULT_GAME_LOG_EVENTS_MODULE, DEFAULT_INVENTORY_SETTINGS_MODULE } from '../../stream/defaultFormulaModules'
+import { commonVariableRows } from '../../stream/data'
+import { replayBundledGameLogStats, DEFAULT_GAME_LOG_STATS_MODULE } from '../../stream/defaultGameLogStatsModule'
+import { replayBundledGameLogSummary, DEFAULT_GAME_LOG_SUMMARY_MODULE } from '../../stream/defaultGameLogSummaryModule'
+import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage'
+import { gameLogStatsKeys } from './gameLogData'
+import { layoutVersionDiff } from '../../stream/layoutVersionDiff'
+import variablesLayout from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
+import { isTrustedGameLogSource } from './gameLogVariablesBuilder'
 
 type ComparisonCache = { source: string; locale: string; entries: [string, unknown][] }
 export type SharedFormulaCache = Map<string, { key: string, value: any, trackedKey?: string }>
@@ -19,6 +28,14 @@ function yieldToPendingEvents(): Promise<void> {
         channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve() }
         channel.port2.postMessage(null)
     })
+}
+async function runNativeReplay<T>(replay: Generator<void, T, unknown>, signal?: AbortSignal): Promise<T> {
+    while (true) {
+        if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+        const result = replay.next()
+        if (result.done) return result.value
+        await yieldToPendingEvents()
+    }
 }
 // The one-sided singleton cases produce the same fresh rows as the full matcher.
 // Apply this only to the exact bundled source, never to user-edited modules.
@@ -165,18 +182,18 @@ async function executeModuleWorker(code: string, context: StreamRenderObject, op
 }
 
 const inventoryGlobals = [
-    'available', 'error', 'sessionDiff', 'deltaItems', 'deltaNoMarkup', 'deltaWithMarkup', 'huntingDiff',
-    'huntingDeltaNoMarkup', 'huntingDeltaWithMarkup', 'updates', 'auctionChanges', 'incomplete',
-    '__assign', '__spreadArray', '__inventoryResult', '__nativeInventoryDifference', 'Object', 'Array', 'String', 'Number', 'Math', 'JSON',
+    'available', 'error', 'sessionDiff', 'deltaItems', 'delta', 'deltaBackColor', 'deltaWord', 'deltaNoMarkup', 'deltaWithMarkup', 'huntingDiff',
+    'huntingDeltaNoMarkup', 'huntingDeltaWithMarkup', 'updates', 'auctionChanges', 'incomplete', 'inventorySourceError', '__sourceHasInventory', 'streamSourceMode',
+    '__assign', '__spreadArray', '__inventoryResult', '__inventoryMarkups', '__nativeInventoryDifference', 'Object', 'Array', 'String', 'Number', 'Math', 'JSON',
     'isNaN', 'isFinite', 'parseInt', 'parseFloat', 'undefined', 'NaN', 'Infinity', 'this', 'window', 'self',
     'globalThis', 'Function', 'eval', 'constructor', '__proto__', 'prototype'
 ]
-const directInventoryInputs = ['inventoryHistory', 'inventorySessionBoundary', 'inventorySessionSettings', 'inventoryMarkups', ...inventoryGlobals]
-const directTraderInputs = ['inventoryHistory', 'traderSource', 'traderItemMetadata', 'inventorySourceError', 'traderSourceError']
+const directInventoryInputs = ['inventoryHistory', 'inventorySessionBoundary', 'inventorySessionSettings', 'inventorySettings', ...inventoryGlobals]
+const directTraderInputs = ['inventoryHistory', 'traderSource', 'traderItemMetadata', 'inventorySourceError', 'traderSourceError', 'streamSourceMode', 'traderSourceAttempted']
 
 // These common values are overwritten by the bundled module's exports; they
 // are not read by its comparison logic, but must still participate in caching.
-const inventoryOptimizationGlobals = inventoryGlobals.filter(name => name !== 'deltaNoMarkup' && name !== 'deltaWithMarkup')
+const inventoryOptimizationGlobals = inventoryGlobals.filter(name => name !== 'deltaNoMarkup' && name !== 'deltaWithMarkup' && name !== 'streamSourceMode')
 
 /** Remove only name groups with identical ordered rows in every snapshot. */
 function compactBundledInventory(context: StreamRenderObject): StreamRenderObject | undefined {
@@ -243,6 +260,109 @@ export function dataSnapshot(value: unknown, forWorker = false): string | undefi
     } catch { return undefined }
 }
 
+export const legacyDerivedBindings: Record<string, { module: string; key: string }> = {
+    crafterSourceError: { module: 'crafterStatus', key: 'sourceError' },
+    raw: { module: 'gameLogEvents', key: 'recentLines' },
+    variableRows: { module: 'variablesCatalog', key: 'rows' }, streamVariables: { module: 'variablesCatalog', key: 'values' }, streamVariableMetadata: { module: 'variablesCatalog', key: 'metadata' },
+    hunterItemsOutput: { module: 'hunterItems', key: 'selectedOutput' }, hunterItemsError: { module: 'hunterItems', key: 'selectedError' },
+    inventorySourceError: { module: 'inventoryChanges', key: 'inventorySourceError' }, traderSourceError: { module: 'traderInventory', key: 'sourceError' },
+    traderAuction: { module: 'traderInventory', key: 'legacyAuction' }, traderAuctionError: { module: 'traderInventory', key: 'legacyAuctionError' },
+    layoutNavigation: { module: 'layoutNavigation', key: '__self' },
+    backDark: { module: 'overlayAppearance', key: 'backDark' }, logoUrl: { module: 'overlayAppearance', key: 'logoUrl' },
+    delta: { module: 'inventoryChanges', key: 'delta' }, deltaNoMarkup: { module: 'inventoryChanges', key: 'deltaNoMarkup' }, deltaWithMarkup: { module: 'inventoryChanges', key: 'deltaWithMarkup' }, deltaBackColor: { module: 'inventoryChanges', key: 'deltaBackColor' }, deltaWord: { module: 'inventoryChanges', key: 'deltaWord' },
+    inventoryTime: { module: 'currentInventory', key: 'snapshotTime' }, items: { module: 'currentInventory', key: 'itemRows' }, inventoryAvatarName: { module: 'currentInventory', key: 'snapshotAvatar' },
+    inventoryMarkups: { module: 'inventorySettings', key: 'markupSettings' }, message: { module: 'accountStatus', key: 'statusMessage' }, avatar: { module: 'accountStatus', key: 'accountAvatar' },
+    loot: { module: 'gameLogSummary', key: 'lootTotals' }, kills: { module: 'gameLogSummary', key: 'killGroups' },
+    team: { module: 'gameLogSummary', key: 'teamSummary' }, tier: { module: 'gameLogSummary', key: 'tierLevels' }, skill: { module: 'gameLogSummary', key: 'skillGains' },
+    global: { module: 'gameLogEvents', key: 'globalEvents' }, trade: { module: 'gameLogEvents', key: 'tradeEvents' }, event: { module: 'gameLogEvents', key: 'systemEvents' }, enhancerBroken: { module: 'gameLogEvents', key: 'brokenEnhancers' },
+}
+for (const name of gameLogStatsKeys) legacyDerivedBindings[name] = { module: 'gameLogStats', key: name }
+
+function neededLegacyInputs(module: SharedFormulaModule, common: StreamRenderObject): Array<[string, { module: string; key: string }]> {
+    const untouched = [DEFAULT_TRADER_INVENTORY_MODULE.source, DEFAULT_ACCOUNT_STATUS_MODULE.source, DEFAULT_CURRENT_INVENTORY_MODULE.source, DEFAULT_INVENTORY_SETTINGS_MODULE.source, DEFAULT_GAME_LOG_EVENTS_MODULE.source, DEFAULT_GAME_LOG_STATS_MODULE.source, DEFAULT_GAME_LOG_SUMMARY_MODULE.source, DEFAULT_LAYOUT_NAVIGATION_MODULE.source, DEFAULT_OVERLAY_APPEARANCE_MODULE.source, DEFAULT_LAYOUT_VERSIONS_MODULE.source, DEFAULT_HUNTER_ITEMS_MODULE.source, DEFAULT_VARIABLES_CATALOG_MODULE.source, DEFAULT_CRAFTER_STATUS_MODULE.source]
+    if (untouched.includes(module.source)) return []
+    const roots = module.source === DEFAULT_INVENTORY_FORMULA ? new Set<string>() : new Set([...overviewJavaScriptUsage(module.source).names].map(name => name.split('.')[0]))
+    const bindings: Array<[string, { module: string; key: string }]> = Object.entries(legacyDerivedBindings)
+    if (Object.prototype.hasOwnProperty.call(common, 'layoutVersionSource')) bindings.push(['layoutVersionData', { module: 'layoutVersions', key: '__self' }])
+    return bindings.filter(([name, binding]) => {
+        if (!roots.has(name) || binding.module === module.id || Object.prototype.hasOwnProperty.call(common, name) || module.dependencies.includes(name)) return false
+        if (binding.module === 'layoutVersions') return true
+        if (binding.module === 'hunterItems') return true
+        if (binding.module === 'crafterStatus') return Object.prototype.hasOwnProperty.call(common, 'crafterSourceAttempted')
+        if (binding.module === 'variablesCatalog') return Object.prototype.hasOwnProperty.call(common, 'streamSourceRecords')
+        if (binding.module === 'traderInventory') return Object.prototype.hasOwnProperty.call(common, 'inventoryHistory')
+        if (binding.module === 'overlayAppearance') return Object.prototype.hasOwnProperty.call(common, 'overlayBackgroundType')
+        if (binding.module === 'layoutNavigation') return Object.prototype.hasOwnProperty.call(common, 'layoutSources')
+        if (binding.module.startsWith('gameLog')) return !!common.gameLogSource
+        if (binding.module === 'inventorySettings') return Object.prototype.hasOwnProperty.call(common, 'traderItemMetadata')
+        if (binding.module === 'currentInventory' || binding.module === 'inventoryChanges') return Object.prototype.hasOwnProperty.call(common, 'inventoryHistory')
+        return Object.prototype.hasOwnProperty.call(common, 'accountStatusSource')
+    })
+}
+
+function optionalTraderInventoryError(module: SharedFormulaModule, name: string): boolean {
+    return module.id === 'traderInventory' && name === 'inventorySourceError' && module.source.includes("typeof inventorySourceError === 'string' && inventorySourceError ?")
+}
+
+/** Compatibility values must not let user code mutate another module's output. */
+export function cloneLegacyValue(value: any, seen = new WeakMap<object, any>()): any {
+    if (value === undefined || value === null || ['string', 'number', 'boolean'].includes(typeof value)) return value
+    if (typeof value !== 'object') throw new Error('Compatibility value is not plain data')
+    if (seen.has(value)) return seen.get(value)
+    const array = Array.isArray(value), prototype = Object.getPrototypeOf(value)
+    if (array ? !Array.isArray(prototype) : prototype !== null && Object.getPrototypeOf(prototype) !== null) throw new Error('Compatibility value is not plain data')
+    if (Object.getOwnPropertySymbols(value).length) throw new Error('Compatibility value is not plain data')
+    for (const key in value) if (!Object.prototype.hasOwnProperty.call(value, key)) throw new Error('Compatibility value is not plain data')
+    const descriptors = Object.getOwnPropertyDescriptors(value)
+    if (array && Object.keys(descriptors).length !== value.length + 1) throw new Error('Compatibility value is not plain data')
+    const result: any = array ? [] : Object.create(prototype === null ? null : Object.prototype)
+    seen.set(value, result)
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+        if (array && key === 'length') continue
+        if (!descriptor.enumerable || !('value' in descriptor)) throw new Error('Compatibility value is not plain data')
+        Object.defineProperty(result, key, { value: cloneLegacyValue(descriptor.value, seen), enumerable: true, configurable: true, writable: true })
+    }
+    return result
+}
+
+/** Keep saved definitions isolated from direct user code and other evaluations. */
+export function isolateLayoutSourceContext<T extends StreamRenderObject>(context: T, source: string): T {
+    const dynamic = /\b(?:globalThis|window|self|this|arguments|eval|Function|constructor)\b/.test(source)
+    const layout = Object.prototype.hasOwnProperty.call(context, 'layoutSources') && (dynamic || /\blayoutSources\b/.test(source))
+    const records = Object.prototype.hasOwnProperty.call(context, 'streamSourceRecords') && source !== DEFAULT_VARIABLES_CATALOG_MODULE.source && (dynamic || /\bstreamSourceRecords\b/.test(source))
+    const catalog = Object.prototype.hasOwnProperty.call(context, 'variablesCatalog') && source !== variablesLayout.formulaJavaScript && (dynamic || /\bvariablesCatalog\b/.test(source))
+    const log = Object.prototype.hasOwnProperty.call(context, 'gameLogSource') && ![DEFAULT_GAME_LOG_EVENTS_MODULE.source, DEFAULT_GAME_LOG_STATS_MODULE.source, DEFAULT_GAME_LOG_SUMMARY_MODULE.source].includes(source) && (dynamic || /\bgameLogSource\b/.test(source))
+    const raw = Object.prototype.hasOwnProperty.call(context, 'raw') && (dynamic || /\braw\b/.test(source))
+    if (!layout && !records && !catalog && !log && !raw) return context
+    return { ...context, ...(layout ? { layoutSources: cloneLegacyValue(context.layoutSources) } : {}), ...(records ? { streamSourceRecords: cloneLegacyValue(context.streamSourceRecords) } : {}), ...(catalog ? { variablesCatalog: cloneLegacyValue(context.variablesCatalog) } : {}), ...(log ? { gameLogSource: cloneLegacyValue(context.gameLogSource) } : {}), ...(raw ? { raw: cloneLegacyValue(context.raw) } : {}) }
+}
+
+function legacyContext(bindings: Array<[string, { module: string; key: string }]>, outputs: StreamRenderObject): StreamRenderObject {
+    const result: StreamRenderObject = {}
+    for (const [name, binding] of bindings) {
+        const output: any = outputs[binding.module]
+        if (!output || output.sourceAvailable === false || output.summarySourceAvailable === false || output.statsSourceAvailable === false || (binding.module === 'inventoryChanges' && output.available === false && name !== 'inventorySourceError') || (binding.module === 'currentInventory' && output.inventoryAvailable === false && name !== 'inventoryAvatarName')) continue
+        const value = binding.key === '__self' ? output : binding.module === 'gameLogStats' ? output.statistics?.[binding.key] : output[binding.key]
+        if (value === undefined) continue
+        if ((name === 'inventorySourceError' || name === 'traderSourceError' || name === 'crafterSourceError') && value === '') continue
+        if (binding.module === 'inventoryChanges' && (name === 'deltaNoMarkup' || name === 'deltaWithMarkup')) {
+            if (typeof value === 'number' && Number.isFinite(value)) result[name] = value.toFixed(2)
+        } else result[name] = cloneLegacyValue(value)
+    }
+    return result
+}
+
+/** Supply only the selected module's isolated result and execution error. */
+function hunterModuleContext(id: string, outputs: StreamRenderObject, errors: Record<string, string>): StreamRenderObject {
+    const selected: Record<string, any> = Object.create(null), failures: Record<string, string> = Object.create(null)
+    if (id === 'hunterItems') failures[id] = 'Hunter items cannot select itself as its inventory module.'
+    else if (errors[id]) failures[id] = errors[id]
+    else if (Object.prototype.hasOwnProperty.call(outputs, id)) {
+        try { selected[id] = cloneLegacyValue(outputs[id]) } catch { failures[id] = `Hunter module ${id} returned data that cannot be safely shared.` }
+    }
+    return { sharedModuleOutputs: selected, sharedModuleErrors: failures }
+}
+
 /** Evaluate each module once, isolating failures from unrelated modules. */
 export function evaluateSharedModules(modules: SharedFormulaModule[], common: StreamRenderObject): { outputs: StreamRenderObject, errors: Record<string, string> } {
     const outputs: StreamRenderObject = {}
@@ -274,9 +394,19 @@ export function evaluateSharedModules(modules: SharedFormulaModule[], common: St
                 if (errors[dependency] && !errors[id]) errors[id] = `Module ${module.name} (${id}) depends on ${dependency}: ${errors[dependency]}`
             }
         }
+        const hunterId = typeof common.hunterInventoryModuleId === 'string' && common.hunterInventoryModuleId ? common.hunterInventoryModuleId : 'inventoryChanges'
+        if (id === 'hunterItems' && hunterId !== id && byId.has(hunterId) && !visiting.includes(hunterId)) evaluate(hunterId)
+        const legacyBindings = neededLegacyInputs(module, common)
+        for (const [name, binding] of legacyBindings) {
+            if (optionalTraderInventoryError(module, name) && visiting.includes(binding.module)) continue
+            if (!byId.has(binding.module)) { if (!optionalTraderInventoryError(module, name)) errors[id] ??= `Module ${module.name} (${id}) needs ${binding.module} for legacy ${name}. Add the module and migrate the reference.`; continue }
+            evaluate(binding.module)
+            if (errors[binding.module] && !optionalTraderInventoryError(module, name)) errors[id] ??= `Module ${module.name} (${id}) needs ${binding.module} for legacy ${name}: ${errors[binding.module]}`
+        }
         if (!errors[id]) {
             try {
-                const context = { ...common, ...Object.fromEntries(module.dependencies.map(dep => [dep, outputs[dep]])) }
+                const hunterContext = id === 'hunterItems' ? hunterModuleContext(hunterId, outputs, errors) : {}
+                const context = isolateLayoutSourceContext({ ...common, ...hunterContext, ...legacyContext(legacyBindings, outputs), ...Object.fromEntries(module.dependencies.map(dep => { const value = outputs[dep]; if (module.source === DEFAULT_INVENTORY_FORMULA && dep === 'inventorySettings') { try { return [dep, cloneLegacyValue(value)] } catch { /* Unusual data uses the normal evaluator. */ } } return [dep, value] })) }, module.source)
                 const variables = executeFormulaJavaScript(module.source, context, 50000000)
                 const values = Object.fromEntries(variables.map(variable => [variable.name, variable.value]))
                 // Preserve user-owned modules written before root variables became exports.
@@ -304,7 +434,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         finally { try { options.timing?.(stage, performance.now() - start) } catch { /* Optional diagnostics. */ } }
     }
     const byId = new Map(modules.map(module => [module.id, module]))
-    const directModulesAudited = modules.every(module => module.dependencies.length === 0 && (module.source === DEFAULT_INVENTORY_FORMULA || module.source === DEFAULT_TRADER_INVENTORY_MODULE.source))
+    const directModulesAudited = modules.every(module => (module.source === DEFAULT_INVENTORY_FORMULA && module.dependencies.length === 1 && module.dependencies[0] === 'inventorySettings') || (module.dependencies.length === 0 && ( module.source === DEFAULT_TRADER_INVENTORY_MODULE.source || module.source === DEFAULT_ACCOUNT_STATUS_MODULE.source || module.source === DEFAULT_CURRENT_INVENTORY_MODULE.source || module.source === DEFAULT_INVENTORY_SETTINGS_MODULE.source || module.source === DEFAULT_GAME_LOG_EVENTS_MODULE.source || module.source === DEFAULT_GAME_LOG_STATS_MODULE.source || module.source === DEFAULT_GAME_LOG_SUMMARY_MODULE.source || module.source === DEFAULT_LAYOUT_NAVIGATION_MODULE.source || module.source === DEFAULT_OVERLAY_APPEARANCE_MODULE.source || module.source === DEFAULT_LAYOUT_VERSIONS_MODULE.source || module.source === DEFAULT_HUNTER_ITEMS_MODULE.source || module.source === DEFAULT_VARIABLES_CATALOG_MODULE.source || module.source === DEFAULT_CRAFTER_STATUS_MODULE.source)))
     const visiting: string[] = []
     const done = new Set<string>()
     const evaluate = async (id: string): Promise<void> => {
@@ -331,19 +461,120 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 if (errors[dependency] && !errors[id]) errors[id] = `Module ${module.name} (${id}) depends on ${dependency}: ${errors[dependency]}`
             }
         }
+        const hunterId = typeof common.hunterInventoryModuleId === 'string' && common.hunterInventoryModuleId ? common.hunterInventoryModuleId : 'inventoryChanges'
+        if (id === 'hunterItems' && hunterId !== id && byId.has(hunterId) && !visiting.includes(hunterId)) await evaluate(hunterId)
+        const legacyBindings = neededLegacyInputs(module, common)
+        for (const [name, binding] of legacyBindings) {
+            if (optionalTraderInventoryError(module, name) && visiting.includes(binding.module)) continue
+            if (!byId.has(binding.module)) { if (!optionalTraderInventoryError(module, name)) errors[id] ??= `Module ${module.name} (${id}) needs ${binding.module} for legacy ${name}. Add the module and migrate the reference.`; continue }
+            await evaluate(binding.module)
+            if (errors[binding.module] && !optionalTraderInventoryError(module, name)) errors[id] ??= `Module ${module.name} (${id}) needs ${binding.module} for legacy ${name}: ${errors[binding.module]}`
+        }
         if (!errors[id]) {
             try {
-                const context = { ...common, ...Object.fromEntries(module.dependencies.map(dep => [dep, outputs[dep]])) }
+                const hunterContext = id === 'hunterItems' ? hunterModuleContext(hunterId, outputs, errors) : {}
+                const context = isolateLayoutSourceContext({ ...common, ...hunterContext, ...legacyContext(legacyBindings, outputs), ...Object.fromEntries(module.dependencies.map(dep => { const value = outputs[dep]; if (module.source === DEFAULT_INVENTORY_FORMULA && dep === 'inventorySettings') { try { return [dep, cloneLegacyValue(value)] } catch { /* Unusual data uses the normal evaluator. */ } } return [dep, value] })) }, module.source)
+                const catalogSource: any = context.streamSourceRecords
+                const catalogDefault = module.dependencies.length === 0 && module.source === DEFAULT_VARIABLES_CATALOG_MODULE.source && catalogSource && typeof catalogSource === 'object' && catalogSource.values && catalogSource.metadata && !['Object', 'JSON', 'available', 'values', 'metadata', 'rows'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                if (catalogDefault && measure('module.variables-catalog.validate', () => dataSnapshot(catalogSource, true)) !== undefined) {
+                    try {
+                        const isolated = structuredClone(catalogSource)
+                        outputs[id] = measure('module.variables-catalog.native', () => ({ available: true, values: isolated.values, metadata: isolated.metadata, rows: commonVariableRows(isolated.values) })) as unknown as StreamRenderObject
+                        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                        visiting.pop(); done.add(id); return
+                    } catch (error) { if (options.signal?.aborted) throw error }
+                }
+                const versionSource: any = context.layoutVersionSource
+                const versionDefault = module.dependencies.length === 0 && module.source === DEFAULT_LAYOUT_VERSIONS_MODULE.source && versionSource && typeof versionSource === 'object' && typeof versionSource.target === 'string' && versionSource.target && !versionSource.error && (!versionSource.history || Array.isArray(versionSource.history.undo) && Array.isArray(versionSource.history.redo)) && !['Array', 'Object', 'JSON', 'Math', 'output'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                if (versionDefault && measure('module.layout-versions.validate', () => dataSnapshot(versionSource, true)) !== undefined) {
+                    try {
+                        const isolated = structuredClone(versionSource)
+                        outputs[id] = measure('module.layout-versions.native', () => layoutVersionDiff(isolated.layout, isolated.history, isolated.first, isolated.second)) as unknown as StreamRenderObject
+                        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                        visiting.pop(); done.add(id); return
+                    } catch (error) { if (options.signal?.aborted) throw error }
+                }
+                const eventDefault = module.dependencies.length === 0 && module.source === DEFAULT_GAME_LOG_EVENTS_MODULE.source &&
+                    context.gameLogSource !== null && typeof context.gameLogSource === 'object' &&
+                    !['Array', 'Math', 'sourceAvailable', 'globalEvents', 'tradeEvents', 'systemEvents', 'brokenEnhancers', 'recentLines'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                const trustedLog = isTrustedGameLogSource(context.gameLogSource)
+                if (eventDefault && (trustedLog || measure('module.game-log.validate', () => dataSnapshot(context.gameLogSource, true)) !== undefined)) {
+                    try {
+                        const started = performance.now()
+                        const value = await runNativeReplay(replayBundledGameLogEvents(trustedLog ? context.gameLogSource : structuredClone(context.gameLogSource)), options.signal)
+                        try { options.timing?.('module.game-log.native', performance.now() - started) } catch { /* Optional diagnostics. */ }
+                        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                        outputs[id] = (trustedLog ? structuredClone(value) : value) as unknown as StreamRenderObject
+                        visiting.pop(); done.add(id); return
+                    } catch (error) {
+                        if (options.signal?.aborted) throw error
+                        // Unusual source shapes retain the interpreter's behavior.
+                    }
+                }
+                const statsDefault = module.dependencies.length === 0 && module.source === DEFAULT_GAME_LOG_STATS_MODULE.source &&
+                    context.gameLogSource !== null && typeof context.gameLogSource === 'object' &&
+                    !['Array', 'Object', 'JSON', 'statistics', 'statsSourceAvailable'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                if (statsDefault && (trustedLog || measure('module.game-log-stats.validate', () => dataSnapshot(context.gameLogSource, true)) !== undefined)) {
+                    try {
+                        const started = performance.now()
+                        const value = await runNativeReplay(replayBundledGameLogStats(trustedLog ? context.gameLogSource : structuredClone(context.gameLogSource)), options.signal)
+                        try { options.timing?.('module.game-log-stats.native', performance.now() - started) } catch { /* Optional diagnostics. */ }
+                        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                        outputs[id] = (trustedLog ? structuredClone(value) : value) as unknown as StreamRenderObject
+                        visiting.pop(); done.add(id); return
+                    } catch (error) {
+                        if (options.signal?.aborted) throw error
+                        // Unusual source shapes retain the interpreter's behavior.
+                    }
+                }
+                const summaryDefault = module.dependencies.length === 0 && module.source === DEFAULT_GAME_LOG_SUMMARY_MODULE.source &&
+                    context.gameLogSource !== null && typeof context.gameLogSource === 'object' &&
+                    !['Array', 'Object', 'JSON', 'lootTotals', 'killGroups', 'teamSummary', 'tierLevels', 'skillGains', 'summarySourceAvailable'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                if (summaryDefault && (trustedLog || measure('module.game-log-summary.validate', () => dataSnapshot(context.gameLogSource, true)) !== undefined)) {
+                    try {
+                        const started = performance.now()
+                        const value = await runNativeReplay(replayBundledGameLogSummary(trustedLog ? context.gameLogSource : structuredClone(context.gameLogSource)), options.signal)
+                        try { options.timing?.('module.game-log-summary.native', performance.now() - started) } catch { /* Optional diagnostics. */ }
+                        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                        outputs[id] = (trustedLog ? structuredClone(value) : value) as unknown as StreamRenderObject
+                        visiting.pop(); done.add(id); return
+                    } catch (error) {
+                        if (options.signal?.aborted) throw error
+                    }
+                }
+                const appearanceDefault = module.dependencies.length === 0 && module.source === DEFAULT_OVERLAY_APPEARANCE_MODULE.source &&
+                    !['Array', 'output'].some(name => Object.prototype.hasOwnProperty.call(context, name)) &&
+                    (context.overlayBackgroundType == null || typeof context.overlayBackgroundType === 'number') &&
+                    (context.img == null || (typeof context.img === 'object' && dataSnapshot(context.img, true) !== undefined));
+                if (appearanceDefault) {
+                    const dark = [1, 2, 3, 4, 5, 7].includes(context.overlayBackgroundType as number);
+                    const images: any = context.img ?? {};
+                    outputs[id] = { backDark: dark, logoUrl: (dark ? images.logoWhite : images.logoBlack) || '' };
+                    visiting.pop(); done.add(id); return;
+                }
+                const navigationDefault = module.dependencies.length === 0 && module.source === DEFAULT_LAYOUT_NAVIGATION_MODULE.source &&
+                    context.layoutSources !== null && typeof context.layoutSources === 'object' && !context.layoutSourcesError &&
+                    !['Array', 'Object', 'JSON', 'Error', 'output'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                if (navigationDefault && measure('module.layout-navigation.validate', () => dataSnapshot(context.layoutSources, true)) !== undefined && isBundledLayoutNavigationInput(context.layoutSources)) {
+                    try {
+                        const value = measure('module.layout-navigation.native', () => calculateBundledLayoutNavigation(structuredClone(context.layoutSources)))
+                        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                        outputs[id] = value as unknown as StreamRenderObject
+                        visiting.pop(); done.add(id); return
+                    } catch (error) {
+                        if (options.signal?.aborted) throw error
+                    }
+                }
                 if (options.directEvaluation) {
-                    const inventory = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_INVENTORY_FORMULA
+                    const inventory = options.trustedPlainContext === true && module.dependencies.length === 1 && module.dependencies[0] === 'inventorySettings' && module.source === DEFAULT_INVENTORY_FORMULA
                     const trader = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_TRADER_INVENTORY_MODULE.source &&
-                        !['available', 'error', 'auction', 'owned', 'favorites', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                        !['available', 'error', 'auction', 'owned', 'favorites', 'legacyAuction', 'legacyAuctionError', 'sourceError', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
                     let directKey: string | undefined
                     try {
                         if (cache && options.directCacheSafe && directModulesAudited && options.trackedInventoryRevision !== undefined && (inventory || trader)) {
                             const values = inventory
-                                ? Object.fromEntries(inventoryGlobals.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
-                                : [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError].map(value => value === undefined ? [false] : [true, value])
+                                ? Object.fromEntries([...inventoryGlobals, 'inventorySettings'].filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
+                                : [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted].map(value => value === undefined ? [false] : [true, value])
                             const snapshot = dataSnapshot(values)
                             if (snapshot !== undefined) directKey = JSON.stringify(['direct', options.trackedInventoryRevision, module.source, snapshot, Intl.Collator().resolvedOptions()])
                         }
@@ -379,7 +610,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     }
                     let nativeTrader: unknown
                     if (trader && validated) try {
-                        nativeTrader = measure('module.trader.native', () => calculateBundledTrader(context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError))
+                        nativeTrader = measure('module.trader.native', () => calculateBundledTrader(context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted))
                     } catch { /* Preserve direct evaluation for inputs the native path cannot handle. */ }
                     if (nativeTrader !== undefined) outputs[id] = nativeTrader as StreamRenderObject
                     else {
@@ -445,9 +676,9 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     visiting.pop(); done.add(id); return
                 }
                 const traderDefault = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_TRADER_INVENTORY_MODULE.source &&
-                    !['available', 'error', 'auction', 'owned', 'favorites', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
+                    !['available', 'error', 'auction', 'owned', 'favorites', 'legacyAuction', 'legacyAuctionError', 'sourceError', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
                 if (traderDefault) {
-                    const trackedInputs = [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError].map(value => value === undefined ? [false] : [true, value])
+                    const trackedInputs = [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted].map(value => value === undefined ? [false] : [true, value])
                     const trackedSnapshot = options.trackedInventoryRevision !== undefined && cache ? dataSnapshot(trackedInputs) : undefined
                     let traderTrackedKey: string | undefined
                     try { if (trackedSnapshot !== undefined) traderTrackedKey = JSON.stringify(['trader-tracked', options.trackedInventoryRevision, module.source, trackedSnapshot, Intl.Collator().resolvedOptions()]) } catch { /* Fall back to full validation. */ }
@@ -460,7 +691,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     if (measure('module.trader.validate', () => dataSnapshot(context, true)) !== undefined) {
                     try {
                         const input = (value: unknown) => value === undefined ? [false] : [true, value]
-                        const inputs = [context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError].map(input)
+                        const inputs = [context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted].map(input)
                         // The cache key must distinguish missing properties from
                         // explicitly undefined values in returned auction rows.
                         const snapshot = cache ? measure('module.trader.inputs', () => dataSnapshot(inputs)) : undefined
@@ -472,7 +703,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                             try { options.timing?.('module.trader.cache.hit', 0) } catch { /* Optional diagnostics. */ }
                             visiting.pop(); done.add(id); return
                         }
-                        const value = measure('module.trader.native', () => calculateBundledTrader(context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError))
+                        const value = measure('module.trader.native', () => calculateBundledTrader(context.inventoryHistory, context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted))
                         const saved = dataSnapshot(value, true)
                         if (saved !== undefined) {
                             outputs[id] = structuredClone(value) as StreamRenderObject
@@ -483,8 +714,8 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     } catch { /* Malformed inputs or unsafe values use the interpreter. */ }
                     }
                 }
-                const defaultFormula = !!cache && options.trustedPlainContext === true && module.dependencies.length === 0 && hasSameProgram(module.source, DEFAULT_INVENTORY_FORMULA)
-                const globals = defaultFormula ? Object.fromEntries(inventoryGlobals.filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]])) : undefined
+                const defaultFormula = !!cache && options.trustedPlainContext === true && module.dependencies.length === 1 && module.dependencies[0] === 'inventorySettings' && hasSameProgram(module.source, DEFAULT_INVENTORY_FORMULA)
+                const globals = defaultFormula ? Object.fromEntries([...inventoryGlobals, 'inventorySettings'].filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]])) : undefined
                 let trackedKey: string | undefined
                 if (defaultFormula && options.trackedInventoryRevision !== undefined) {
                     try {
@@ -500,7 +731,8 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     done.add(id)
                     return
                 }
-                const customSnapshot = cache && !defaultFormula && hasCacheableFormulaSyntax(module.source) ? measure('module.cache.custom-check', () => dataSnapshot(context)) : undefined
+                const bundledSource = [DEFAULT_INVENTORY_FORMULA, DEFAULT_TRADER_INVENTORY_MODULE.source, DEFAULT_ACCOUNT_STATUS_MODULE.source, DEFAULT_CURRENT_INVENTORY_MODULE.source, DEFAULT_INVENTORY_SETTINGS_MODULE.source, DEFAULT_GAME_LOG_EVENTS_MODULE.source, DEFAULT_GAME_LOG_STATS_MODULE.source, DEFAULT_GAME_LOG_SUMMARY_MODULE.source, DEFAULT_LAYOUT_NAVIGATION_MODULE.source, DEFAULT_OVERLAY_APPEARANCE_MODULE.source, DEFAULT_LAYOUT_VERSIONS_MODULE.source, DEFAULT_HUNTER_ITEMS_MODULE.source, DEFAULT_VARIABLES_CATALOG_MODULE.source, DEFAULT_CRAFTER_STATUS_MODULE.source].includes(module.source)
+                const customSnapshot = cache && !defaultFormula && (options.trustedPlainContext === true || !bundledSource) && hasCacheableFormulaSyntax(module.source) ? measure('module.cache.custom-check', () => dataSnapshot(context)) : undefined
                 let inventorySnapshot: string | undefined
                 if (cache && defaultFormula) {
                     try {
@@ -516,7 +748,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                                 : context.inventoryHistory
                             inventorySnapshot = measure('module.cache.input-check', () => dataSnapshot([
                                 input(history), input(context.inventorySessionBoundary),
-                                input(context.inventorySessionSettings), input(context.inventoryMarkups), globals, locale
+                                input(context.inventorySessionSettings), globals, locale
                             ]))
                             if (inventorySnapshot === undefined) try { options.timing?.('module.cache.inputs', 0) } catch { /* Optional diagnostics. */ }
                         } else try { options.timing?.('module.cache.context', 0) } catch { /* Optional diagnostics. */ }

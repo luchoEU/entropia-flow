@@ -9,6 +9,7 @@ import { createInitialStreamState } from '../../stream/defaultLayouts'
 import { compress } from '../../view/application/atoms/compressionUtils'
 import { StreamDataBuilder } from './streamDataBuilder'
 import { LEGACY_TRADER_FORMULA_SOURCE } from '../../stream/defaultTraderInventoryModule'
+import { PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_HTML } from '../../stream/chooserTemplate'
 
 it('persists the one-time Trader module upgrade', async () => {
     // ============================================================================
@@ -31,6 +32,53 @@ it('persists the one-time Trader module upgrade', async () => {
     expect(LOCAL_STORAGE.set).toHaveBeenCalledWith('stream', expect.objectContaining({ traderModuleInitialized: true }))
 })
 
+it('preserves default modules deleted during the first session', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = createInitialStreamState()
+    const deleted = ['accountStatus', 'currentInventory', 'inventorySettings', 'gameLogEvents', 'gameLogStats', 'gameLogSummary', 'layoutNavigation', 'overlayAppearance', 'layoutVersions', 'hunterItems', 'variablesCatalog', 'crafterStatus']
+    state.modules = state.modules!.filter(module => !deleted.includes(module.id))
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(loaded.modules!.map(module => module.id)).not.toEqual(expect.arrayContaining(deleted))
+    expect(loaded.modules!.map(module => module.id)).toEqual(['inventoryChanges', 'traderInventory'])
+})
+
+it('upgrades an unchanged chooser and preserves an edited chooser', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = createInitialStreamState()
+    const chooser = state.layouts['entropiaflow.chooser']
+    chooser.htmlTemplate = PRIOR_STANDARD_CHOOSER_HTML
+    chooser.dependencies = []
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream()
+    const updated = loaded.layouts['entropiaflow.chooser']
+    const upgradedHtml = updated.htmlTemplate
+    updated.htmlTemplate = PRIOR_STANDARD_CHOOSER_HTML
+    updated.cssTemplate += '\n/* user edit */'
+    const retained = await storage.loadStream()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(updated.dependencies).toContain('layoutNavigation')
+    expect(upgradedHtml).toBe(STANDARD_CHOOSER_HTML)
+    expect(STANDARD_CHOOSER_HTML).toContain('{{#__layoutError}}')
+    expect(retained.layouts['entropiaflow.chooser'].htmlTemplate).toBe(PRIOR_STANDARD_CHOOSER_HTML)
+    expect(retained.layouts['entropiaflow.chooser'].cssTemplate).toContain('/* user edit */')
+})
+
 it('uses the current Hunter Items template for a saved read-only definition', async () => {
     // ============================================================================
     // ARRANGE
@@ -48,6 +96,28 @@ it('uses the current Hunter Items template for a saved read-only definition', as
     // ============================================================================
     expect(loaded.layouts['entropiaflow.hunter-items'].htmlTemplate).toBe(original.htmlTemplate)
     expect(loaded.layouts['entropiaflow.hunter-items'].stared).toBe(true)
+})
+
+it('loads the current read-only game-log and inventory layouts', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = createInitialStreamState()
+    const ids = ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory']
+    const expected = Object.fromEntries(ids.map(id => [id, state.layouts[id].formulaJavaScript]))
+    for (const id of ids) state.layouts[id] = { ...state.layouts[id], formulaJavaScript: 'old', stared: true }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    for (const id of ids) {
+        expect(loaded.layouts[id].formulaJavaScript).toBe(expected[id])
+        expect(loaded.layouts[id].stared).toBe(true)
+    }
 })
 
 it('preserves an editable layout at the Hunter Items identifier', async () => {
@@ -99,7 +169,7 @@ it('upgrades the unedited saved Trader formula through the extension builder loa
     // ACT
     // ============================================================================
     await builder.updateState('stream')
-    const result = await builder.getVariablesAndData()
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.trader-owned-items']))
     // ============================================================================
     // ASSERT
     // ============================================================================
@@ -134,4 +204,132 @@ it('orders a Trader refresh after an earlier preference save', async () => {
     expect(beforeSave).toBe(false)
     expect(refreshed).toBe(true)
     expect(LOCAL_STORAGE.set).toHaveBeenCalledWith('jotai-v1-inventory-hideCriteria', expect.objectContaining({ name: ['Ore'] }))
+})
+
+it('exposes shared Crafter recipes without session or budget data', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const values: Record<string, unknown> = {
+        'craft-webData': { simpleBlueprintList: ['Widget Blueprint'], refreshedAt: 42 },
+        'craft-blueprints': { 'Widget Blueprint': { user: { materials: [{ name: 'Ore', quantity: '2' }] }, session: { secret: true }, budget: { url: 'private' } } },
+        'craft-stared': { list: ['Widget Blueprint'] },
+    }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockImplementation(async (key: string) => values[key])
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await storage.loadCrafterState()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual({ catalog: ['Widget Blueprint'], refreshedAt: 42, catalogError: undefined, favorites: ['Widget Blueprint'], blueprints: { 'Widget Blueprint': { web: undefined, user: { materials: [{ name: 'Ore', quantity: '2' }] } } } })
+})
+
+it('validates and saves Crafter recipe edits without removing other blueprint data', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const stored: Record<string, any> = { 'craft-blueprints': { 'Widget Blueprint': { chain: 'parent', web: { cached: true } } } }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockImplementation(async (key: string) => stored[key])
+    ;(LOCAL_STORAGE.set as jest.Mock).mockImplementation(async (key: string, value: unknown) => { stored[key] = value })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await storage.saveCrafterAction({ type: 'crafter-recipe-save', name: 'Widget Blueprint', value: JSON.stringify([{ name: ' Ore ', quantity: '2' }]) })
+    const saved = JSON.parse(JSON.stringify(stored['craft-blueprints']))
+    const invalid = storage.saveCrafterAction({ type: 'crafter-recipe-save', name: 'Widget Blueprint', value: JSON.stringify([{ name: 'Ore', quantity: '-1' }]) })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(invalid).rejects.toThrow()
+    expect(stored['craft-blueprints']).toEqual(saved)
+    expect(saved['Widget Blueprint']).toEqual({ chain: 'parent', web: { cached: true }, user: { materials: [{ name: 'Ore', quantity: '2' }] } })
+})
+
+it('retains a cached recipe and its edits when a Crafter refresh fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const loader = await import('../../web/loader')
+    const request = jest.spyOn(loader, 'loadFromWebMultiple').mockImplementation(async function* () { yield { errors: [{ message: 'offline', href: '' }] } })
+    const stored: Record<string, any> = { 'craft-blueprints': { 'Widget Blueprint': { user: { materials: [{ name: 'Ore', quantity: '2' }] }, web: { blueprint: { data: { value: { name: 'Widget Blueprint' } } } } } } }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockImplementation(async (key: string) => stored[key])
+    ;(LOCAL_STORAGE.set as jest.Mock).mockImplementation(async (key: string, value: unknown) => { stored[key] = value })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = storage.saveCrafterAction({ type: 'crafter-recipe-load', name: 'Widget Blueprint' })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('Blueprint unavailable')
+    expect(stored['craft-blueprints']['Widget Blueprint'].web.blueprint.data.value.name).toBe('Widget Blueprint')
+    expect(stored['craft-blueprints']['Widget Blueprint'].web.blueprint.errors[0].message).toBe('offline')
+    expect(stored['craft-blueprints']['Widget Blueprint'].user.materials[0].quantity).toBe('2')
+    request.mockRestore()
+})
+
+it('validates item overrides while preserving markup and cached data', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = compress({ map: { Ore: { markup: { value: '120', unit: '%' }, notes: 'keep' } } })
+    ;(SYNC_STORAGE.get as jest.Mock).mockResolvedValue(previous)
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue({ map: { Ore: { web: { item: { data: { value: { type: 'Ore', value: 0.1 } } } } } } })
+    ;(LOCAL_STORAGE.set as jest.Mock).mockResolvedValue(undefined)
+    ;(SYNC_STORAGE.set as jest.Mock).mockResolvedValue(undefined)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await storage.saveCrafterItemAction({ type: 'crafter-item-override', name: 'Ore', value: '0.25', unit: 'Ore' })
+    const calls = (LOCAL_STORAGE.set as jest.Mock).mock.calls
+    const result = calls[calls.length - 1][1]
+    const invalid = storage.saveCrafterItemAction({ type: 'crafter-item-override', name: 'Ore', value: '-1', unit: 'Ore' })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(invalid).rejects.toThrow('non-negative')
+    expect(result.map.Ore).toMatchObject({ markup: { value: '120', unit: '%' }, notes: 'keep', user: { name: 'Ore', type: 'Ore', value: 0.25 }, web: { item: { data: { value: { type: 'Ore' } } } } })
+})
+
+it('does not overwrite unmigrated Crafter favorites from an overlay action', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(undefined)
+    ;(LOCAL_STORAGE.set as jest.Mock).mockClear()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = storage.saveCrafterAction({ type: 'crafter-favorite', name: 'Widget Blueprint' })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('Open the extension')
+    expect(LOCAL_STORAGE.set).not.toHaveBeenCalled()
+})
+
+it('retains the cached Crafter catalog after a failed refresh and replaces it on retry', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const catalogLoader = await import('../../web/nexus.background')
+    const request = jest.spyOn(catalogLoader, 'loadBlueprintList').mockResolvedValueOnce(undefined).mockResolvedValueOnce(['New Blueprint'])
+    const stored: Record<string, any> = { 'craft-webData': { simpleBlueprintList: ['Cached Blueprint'], refreshedAt: 42 } }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockImplementation(async (key: string) => stored[key])
+    ;(LOCAL_STORAGE.set as jest.Mock).mockImplementation(async (key: string, value: unknown) => { stored[key] = value })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await expect(storage.saveCrafterAction({ type: 'crafter-catalog-refresh', name: 'catalog' })).rejects.toThrow()
+    const stale = { ...stored['craft-webData'] }
+    await storage.saveCrafterAction({ type: 'crafter-catalog-refresh', name: 'catalog' })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(stale).toMatchObject({ simpleBlueprintList: ['Cached Blueprint'], refreshedAt: 42, catalogError: expect.any(String) })
+    expect(stored['craft-webData'].simpleBlueprintList).toEqual(['New Blueprint'])
+    expect(stored['craft-webData'].catalogError).toBeUndefined()
+    request.mockRestore()
 })

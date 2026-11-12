@@ -876,7 +876,7 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                             try {
                                 if (operatingMode !== 'standalone') throw new Error('Layout comparison is unavailable.');
                                 const state = { layoutDiffTarget: id, layoutDiffFirst: typeof first === 'string' ? first : '', layoutDiffSecond: typeof second === 'string' ? second : '' };
-                                const preview = comparison && typeof comparison === 'object' && !Array.isArray(comparison) ? { ...state, layoutVersionData: comparison, __definitionId: LAYOUT_DIFF_ID } : undefined;
+                                const preview = comparison && typeof comparison === 'object' && !Array.isArray(comparison) ? { ...state, layoutVersionData: comparison, layoutVersions: comparison, __definitionId: LAYOUT_DIFF_ID } : undefined;
                                 await openLayoutDiffWindow({ ...layoutWindowData(LAYOUT_DIFF_ID, state, requestId), overlayId: crypto.randomUUID(), ...(preview ? { definitionPreview: preview } : {}), ...(Number.isSafeInteger(requestedAt) && requestedAt > 0 ? { requestedAt } : {}) });
                             } catch (error) { await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })); }
                         })();

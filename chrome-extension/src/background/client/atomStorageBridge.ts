@@ -17,10 +17,11 @@ import { updateHunterInclusion, updateHunterMarkup } from '../../stream/hunterIt
 import { compress } from '../../view/application/atoms/compressionUtils'
 import { mergeDeep } from '../../common/merge'
 import { removeLegacyLayoutSpecifications } from '../../stream/data.convert'
-import { createInitialStreamState } from '../../stream/defaultLayouts'
-import { initializeTraderModule } from '../../stream/defaultFormulaModules'
+import { createInitialStreamState, upgradeNavigationChooser } from '../../stream/defaultLayouts'
+import { initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from '../../stream/defaultFormulaModules'
 import { updateChatTradeNotifications } from '../../stream/chatTradeNotifications'
 import { TraderItemAction, updateTraderPreference, updateTraderItem } from '../../stream/traderItemActions'
+import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction } from '../../stream/crafterStorage'
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../stream/traderFavorites'
 
 /**
@@ -43,6 +44,47 @@ class AtomStorageBridge implements IApiStorage {
   private markupWrites: Promise<void> = Promise.resolve()
 
   async loadTradeNotifications() { return (await LOCAL_STORAGE.get('jotai-v1-trade'))?.notifications ?? [] }
+
+  async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials'): Promise<void> {
+    const write = this.markupWrites.then(async () => {
+      const current = await this.loadItems()
+      const result = await loadCrafterMaterial(current, name, kind)
+      const cache = await LOCAL_STORAGE.get(STORAGE_VIEW_ITEMS)
+      await LOCAL_STORAGE.set(STORAGE_VIEW_ITEMS, { ...cache, map: { ...cache?.map, [name]: { ...cache?.map?.[name], web: result.state.map[name].web } } })
+      if (result.failed) throw new Error('Material data unavailable. Retry.')
+    })
+    this.markupWrites = write.catch(() => {})
+    return write
+  }
+
+  async saveCrafterItemAction(action: CrafterAction & { unit?: string }): Promise<void> {
+    const write = this.markupWrites.then(async () => {
+      const previous = await SYNC_STORAGE.get(STORAGE_VIEW_ITEMS)
+      const current = this._uncompress(previous) ?? { map: JSON.parse(JSON.stringify(refinedInitialMap)) }
+      const next = updateCrafterItem(current, action)
+      const cached = await LOCAL_STORAGE.get(STORAGE_VIEW_ITEMS)
+      await SYNC_STORAGE.set(STORAGE_VIEW_ITEMS, compress(next))
+      try { await LOCAL_STORAGE.set(STORAGE_VIEW_ITEMS, { ...cached, map: { ...cached?.map, [action.name]: { ...cached?.map?.[action.name], ...next.map[action.name], web: cached?.map?.[action.name]?.web } } }) }
+      catch (error) { await SYNC_STORAGE.set(STORAGE_VIEW_ITEMS, previous); throw error }
+    })
+    this.markupWrites = write.catch(() => {})
+    return write
+  }
+
+  async saveCrafterAction(action: CrafterAction): Promise<void> {
+    const write = this.markupWrites.then(async () => {
+      if (action.type !== 'crafter-catalog-refresh') {
+        const blueprints = await LOCAL_STORAGE.get('craft-blueprints')
+        const favorites = action.type === 'crafter-favorite' || action.type === 'crafter-unfavorite' ? await LOCAL_STORAGE.get('craft-stared') : true
+        if (blueprints === undefined || favorites === undefined) throw new Error('Open the extension to make your Crafter data available, then retry.')
+      }
+      await saveCrafterAction(LOCAL_STORAGE, action)
+    })
+    this.markupWrites = write.catch(() => {})
+    return write
+  }
+
+  async loadCrafterState() { return loadCrafterState(LOCAL_STORAGE) }
 
   async loadTraderState() {
     const [favorites, options, hidden] = await Promise.all([LOCAL_STORAGE.get(TRADER_FAVORITES_KEY), LOCAL_STORAGE.get(TRADER_OPTIONS_KEY), LOCAL_STORAGE.get(TRADER_HIDDEN_KEY)])
@@ -171,8 +213,21 @@ class AtomStorageBridge implements IApiStorage {
     const stream = await LOCAL_STORAGE.get(STORAGE_VIEW_STREAM)
     if (stream) {
       let changed = removeLegacyLayoutSpecifications(stream)
+      changed = upgradeNavigationChooser(stream.layouts?.['entropiaflow.chooser']) || changed
       changed = initializeTraderModule(stream) || changed
-      for (const id of ['entropiaflow.loot', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', 'entropiaflow.refined']) {
+      changed = initializeAccountStatusModule(stream) || changed
+      changed = initializeCurrentInventoryModule(stream) || changed
+      changed = initializeInventorySettingsModule(stream) || changed
+      changed = initializeGameLogEventsModule(stream) || changed
+      changed = initializeGameLogStatsModule(stream) || changed
+      changed = initializeGameLogSummaryModule(stream) || changed
+      changed = initializeLayoutNavigationModule(stream) || changed
+      changed = initializeOverlayAppearanceModule(stream) || changed
+      changed = initializeLayoutVersionsModule(stream) || changed
+      changed = initializeHunterItemsModule(stream) || changed
+      changed = initializeVariablesCatalogModule(stream) || changed
+      changed = initializeCrafterStatusModule(stream) || changed
+      for (const id of ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.default', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', 'entropiaflow.refined']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true

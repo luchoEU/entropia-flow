@@ -365,11 +365,11 @@ describe('standalone stream runtime', () => {
         await runtime.start();
         // ACT
         await runtime.command('used-layouts', ['entropiaflow.default']);
-        for (let i = 0; i < 40 && !published.commonData?.message?.includes('Next refresh'); i++) await new Promise(resolve => setTimeout(resolve, 25));
-        const countdown = published.commonData?.message;
+        for (let i = 0; i < 40 && !published.commonData?.accountStatus?.statusMessage?.includes('Next refresh'); i++) await new Promise(resolve => setTimeout(resolve, 25));
+        const countdown = published.commonData?.accountStatus?.statusMessage;
         runtime.setAccountState({ status: 'signed-out', monitoring: true });
-        for (let i = 0; i < 40 && !published.commonData?.message?.includes('Sign in'); i++) await new Promise(resolve => setTimeout(resolve, 25));
-        const signedOut = published.commonData?.message;
+        for (let i = 0; i < 40 && !published.commonData?.accountStatus?.statusMessage?.includes('Sign in'); i++) await new Promise(resolve => setTimeout(resolve, 25));
+        const signedOut = published.commonData?.accountStatus?.statusMessage;
         await runtime.stop();
         // ASSERT
         expect(countdown).toMatch(/^Next refresh in /);

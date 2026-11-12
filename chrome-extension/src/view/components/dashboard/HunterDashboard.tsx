@@ -89,14 +89,14 @@ const HunterDashboard = () => {
     const common = streamData.commonData
     const huntData = streamData.layoutData['entropiaflow.hunt']
     const errors = (common.sharedModuleErrors ?? {}) as Record<string, string>
-    const hunterModuleId = typeof common.hunterInventoryModuleId === 'string' ? common.hunterInventoryModuleId : 'inventoryChanges'
-    const hunterOutput = common[hunterModuleId]
-    const moduleState = readHunterChanges(hunterOutput, errors[hunterModuleId])
+    const hunter = common.hunterItems as any
+    const hunterOutput = hunter?.selectedOutput
+    const moduleState = readHunterChanges(hunterOutput, errors.hunterItems ?? hunter?.selectedError ?? 'Hunter items module is missing. Restore or enable it in Stream.')
     const changes = moduleState.value
     const diff = changes?.huntingDiff
     const [showMarkup, setShowMarkup] = useState(false)
     const delta = changes ? (showMarkup ? changes.huntingDeltaWithMarkup : changes.huntingDeltaNoMarkup) : undefined
-    const markups = (common.inventoryMarkups ?? {}) as Record<string, any>
+    const markups = ((common.inventorySettings as any)?.markupSettings ?? {}) as Record<string, any>
     const itemsMap: ItemsMap = Object.fromEntries(Object.entries(markups).map(([name, markup]) => [name, { markup }]))
     const itemsTotalPed = delta === undefined ? 0 : delta - ((common.inventorySessionSettings as any)?.peds ?? []).reduce((sum: number, ped: any) => sum + Number(ped.value || 0), 0)
     const runStreamAction = useSetAtom(streamActionAtom)
@@ -176,7 +176,8 @@ const HunterDashboard = () => {
         ? ((parseFloat(cached.loot) / parseFloat(cached.decay)) * 100).toFixed(1) + '%'
         : '--'
 
-    const killCount = (common.killsStats as any)?.count ?? 0
+    const statistics = (common.gameLogStats as any)?.statistics
+    const killCount = statistics?.killsStats?.count ?? 0
     const hasSessionData = killCount > 0 || (diff != null && diff.length > 0) || (changes?.auctionChanges.length ?? 0) > 0
     const allItems = useMemo(() => {
         if (sort.mode === 'standard') {
@@ -211,8 +212,11 @@ const HunterDashboard = () => {
         setTreeExpanded(prev => ({ ...prev, [group]: !prev[group] }))
     }
 
-    const avatarName = common.inventoryAvatarName as string
-    const allGlobals = avatarName && Array.isArray(common.global) ? (common.global as unknown as GameLogGlobal[]).filter(g => g.player === avatarName) : []
+    const avatarName = (common.currentInventory as any)?.snapshotAvatar as string
+    const globalEvents = (common.gameLogEvents as any)?.globalEvents
+    const allGlobals = avatarName && Array.isArray(globalEvents) ? (globalEvents as GameLogGlobal[]).filter(g => g.player === avatarName) : []
+    const missingLog = changes && (!statistics || !Array.isArray(globalEvents) || (common.gameLogStats as any)?.statsSourceAvailable === false || (common.gameLogEvents as any)?.sourceAvailable === false)
+    const logError = errors.gameLogStats || errors.gameLogEvents || (missingLog ? 'Game-log statistics or events are unavailable. Check the gameLogStats and gameLogEvents modules and game-log storage.' : '')
     const globalFilterLower = globalFilter.toLowerCase()
     const globals = globalFilterLower
         ? allGlobals.filter(g => g.name?.toLowerCase().includes(globalFilterLower))
@@ -285,6 +289,7 @@ const HunterDashboard = () => {
                 </div>
             </div>}
             {moduleState.error && <div role='alert'>{moduleState.error}</div>}
+            {logError && <div role='alert'>{logError}</div>}
             {(hunterOutput as any)?.available === false && Array.isArray(common.inventoryHistory) && <button onClick={doReset}>Start session</button>}
             {changes && (<>
                 <div className='dashboard-reset-row'>
@@ -317,7 +322,7 @@ const HunterDashboard = () => {
                 <div className='dashboard-stats'>
                     <div className='dashboard-stat'>
                         <span className='dashboard-stat-label'>Kills</span>
-                        <span className='dashboard-stat-value'>{killCount}</span>
+                        <span className='dashboard-stat-value'>{statistics ? killCount : '—'}</span>
                     </div>
                     <div className='dashboard-stat'>
                         <span className='dashboard-stat-label'>Current Kill</span>

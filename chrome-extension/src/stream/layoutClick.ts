@@ -146,10 +146,31 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
         if (Object.keys(options).length) action(payload, options)
         else action(payload)
     }
+    const crafterDraft = () => Array.from(root.querySelectorAll<HTMLElement>('[data-crafter-recipe-row]')).map(row => ({
+        name: row.querySelector<HTMLInputElement>('[data-crafter-field="name"]')?.value ?? '',
+        quantity: row.querySelector<HTMLInputElement>('[data-crafter-field="quantity"]')?.value ?? '',
+    }))
+    const saveCrafterDraft = (rows: Array<{ name: string; quantity: string }>) => {
+        const value = JSON.stringify(rows)
+        const field = root.querySelector<HTMLTextAreaElement>('textarea[data-state-input="crafterRecipeDraft"]')
+        if (field) field.value = value
+        remember(root, 'crafterRecipeDraft', value)
+        dispatch('set-input:' + JSON.stringify({ key: 'crafterRecipeDraft', value }))
+    }
     root.onclick = event => {
-        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows], [data-local-history-toggle], [data-positive-number-state]') as HTMLElement | null
+        const clickable = (event.target as Element).closest('[data-click], [data-stream-action], [data-state-key], [data-copy-rows], [data-local-history-toggle], [data-positive-number-state], [data-crafter-recipe-action]') as HTMLElement | null
         if (!clickable || !root.contains(clickable)) return
-        if (clickable.dataset.positiveNumberState) {
+        if (clickable.dataset.crafterRecipeAction) {
+            const rows = crafterDraft(), operation = clickable.dataset.crafterRecipeAction
+            const index = Number(clickable.dataset.crafterIndex)
+            if (operation === 'add') rows.push({ name: '', quantity: '1' })
+            else if (Number.isInteger(index) && index >= 0 && index < rows.length) {
+                if (operation === 'remove') rows.splice(index, 1)
+                else if (operation === 'up' && index > 0) [rows[index - 1], rows[index]] = [rows[index], rows[index - 1]]
+                else if (operation === 'down' && index + 1 < rows.length) [rows[index + 1], rows[index]] = [rows[index], rows[index + 1]]
+            }
+            saveCrafterDraft(rows)
+        } else if (clickable.dataset.positiveNumberState) {
             const key = clickable.dataset.positiveNumberState
             const draftKey = clickable.dataset.positiveNumberInput
             const editingKey = clickable.dataset.positiveNumberEditing
@@ -192,8 +213,12 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
             const clear = clickable.dataset.stateClear?.split(',').map(part => part.trim()).filter(Boolean) ?? []
             for (const name of clear) remember(root, name, null)
             remember(root, key, value)
-            if (editorClick && timing && root.ownerDocument.documentElement.dataset.clientTimingMode === 'standalone') dispatch('set-editor-state:' + JSON.stringify({ updates: { ...Object.fromEntries(clear.map(name => [name, null])), [key]: value }, timing }))
-            else if (clear.length) dispatch('set-state:' + JSON.stringify({ ...Object.fromEntries(clear.map(name => [name, null])), [key]: value }))
+            const extraKey = clickable.dataset.stateExtraKey
+            const extra = extraKey && /^[A-Za-z_$][\w$]*$/.test(extraKey) ? { [extraKey]: clickable.dataset.stateExtraValue ?? '' } : {}
+            if (extraKey && Object.keys(extra).length) remember(root, extraKey, extra[extraKey])
+            const updates = { ...Object.fromEntries(clear.map(name => [name, null])), ...extra, [key]: value }
+            if (editorClick && timing && root.ownerDocument.documentElement.dataset.clientTimingMode === 'standalone') dispatch('set-editor-state:' + JSON.stringify({ updates, timing }))
+            else if (clear.length || Object.keys(extra).length) dispatch('set-state:' + JSON.stringify(updates))
             else dispatch('set-input:' + JSON.stringify({ key, value }))
             if (editorClick) dispatchedMarkupEditorTiming()
         } else if (clickable.dataset.click !== undefined) {
@@ -208,6 +233,7 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
     root.oninput = event => {
         const input = event.target
         if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
+        if (input.dataset.crafterField) { saveCrafterDraft(crafterDraft()); return }
         if (input.dataset.positiveNumberField !== undefined) input.setCustomValidity('')
         const key = input.dataset.stateInput
         if (key) { remember(root, key, input.value); dispatch((input.dataset.localState === 'true' ? 'set-local-input:' : 'set-input:') + JSON.stringify({ key, value: input.value })) }

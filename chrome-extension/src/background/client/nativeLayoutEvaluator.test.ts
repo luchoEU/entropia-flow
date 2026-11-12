@@ -109,7 +109,7 @@ describe('restricted native layout evaluation', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const sources = [hunt, globals, skills, loot, hunterItems, traderAuction, inventory, variables, refined].map(layout => layout.formulaJavaScript)
+        const sources = [hunt, globals, skills, loot, hunterItems, inventory, variables, refined].map(layout => layout.formulaJavaScript)
         const source = 'return { total: input.value };'
         const original = { input: { value: 1 } }
         const updated = { input: { value: 2 } }
@@ -126,6 +126,8 @@ describe('restricted native layout evaluation', () => {
         // ASSERT
         // ============================================================================
         expect(eligibility.every(value => value !== undefined)).toBe(true)
+        // The Trader formula uses Object.create and therefore takes the restricted interpreter path.
+        expect(nativeLayoutInputs(traderAuction.formulaJavaScript, {})).toBeUndefined()
         expect(first).toEqual(original)
         expect(second).toEqual(updated)
         expect(changedSource).toBeUndefined()
@@ -154,15 +156,14 @@ describe('restricted native layout evaluation', () => {
         // ============================================================================
         const empty = { history: [] }
         const cases: [string, Record<string, any>][] = [
-            [globals.formulaJavaScript, { global: [], raw: [] }],
-            [skills.formulaJavaScript, { skill: [] }],
-            [loot.formulaJavaScript, { lootMode: 'solo', lootView: 'list', loot: [], kills: [], team: {} }],
-            [hunt.formulaJavaScript, { inventoryTime: 1, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 5, huntingDeltaWithMarkup: 6 }, inventorySessionSettings: { showMarkup: false }, loot: [], damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: { history: [{ time: 10 }, { time: 1 }] }, baseDPP: '2.8', fixedDPP: '' }],
-            [hunterItems.formulaJavaScript, { hunterExpanded: '1', hunterTree: '1', hunterMu: '1', hunterFilter: 'o', hunterItemsOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }] }, inventoryMarkups: { Loot: { value: '150', unit: '%' } }, inventorySessionSettings: { peds: [] } }],
-            [traderAuction.formulaJavaScript, { traderFavorites: 'true', traderInventory: { available: true, auction: [{ n: 'Ore', q: '1', v: '2.00', c: 'AUCTION' }], owned: [], favorites: ['Ore', 'Missing'] } }],
-            [inventory.formulaJavaScript, { items: [{ name: 'Iron', container: 'Storage', quantity: 12, value: 1.2 }], inventorySearch: 'ir' }],
+            [globals.formulaJavaScript, { gameLogEvents: { globalEvents: [] }, accountStatus: { accountAvatar: '' }, raw: [] }],
+            [skills.formulaJavaScript, { gameLogSummary: { skillGains: [] } }],
+            [loot.formulaJavaScript, { lootMode: 'solo', lootView: 'list', gameLogSummary: { lootTotals: [], killGroups: [], teamSummary: {} } }],
+            [hunt.formulaJavaScript, { currentInventory: { snapshotTime: 1 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 5, huntingDeltaWithMarkup: 6 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [] }, gameLogStats: { statistics: { damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: { history: [{ time: 10 }, { time: 1 }] } } }, baseDPP: '2.8', fixedDPP: '' }],
+            [hunterItems.formulaJavaScript, { hunterExpanded: '1', hunterTree: '1', hunterMu: '1', hunterFilter: 'o', hunterItems: { selectedOutput: { available: true, incomplete: false, huntingDeltaNoMarkup: 3, huntingDeltaWithMarkup: 4, auctionChanges: [], huntingDiff: [{ key: 1, n: 'Loot', q: '2', v: '3', c: '' }, { key: 2, n: 'Tool', q: '-1', v: '-1', c: '' }] }, selectedError: '' }, inventorySettings: { markupSettings: { Loot: { value: '150', unit: '%' } } }, inventorySessionSettings: { peds: [] } }],
+            [inventory.formulaJavaScript, { currentInventory: { itemRows: [{ name: 'Iron', container: 'Storage', quantity: 12, value: 1.2 }] }, inventorySearch: 'ir' }],
             [variables.formulaJavaScript, { streamVariables: { example: 7, other: 'hello' }, streamVariableMetadata: {}, variablesSearch: 'example', variablesWidthSource: undefined, variablesWidthName: undefined, variablesWidthValue: undefined, variablesWidthSchema: undefined, variablesWidthDescription: undefined, variablesExpanded: undefined }],
-            [refined.formulaJavaScript, { inventoryMarkups: {} }],
+            [refined.formulaJavaScript, { inventorySettings: { markupSettings: { 'Force Nexus': { value: '105', unit: '%' } } } }],
         ]
 
         // ============================================================================

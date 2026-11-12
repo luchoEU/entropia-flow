@@ -1,3 +1,6 @@
+import { updateCrafterItem } from '../../../stream/crafterStorage'
+import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
+import { STORAGE_VIEW_ITEMS } from '../../../common/const'
 import { updateTraderItem } from '../../../stream/traderItemActions'
 import { atom } from 'jotai'
 import { advanceCrafterSessionsAtom } from './crafterDetail'
@@ -109,9 +112,16 @@ export const initializeAppAtom = atom(
         async (m: ViewDispatch) => {
           if (m.action?.startsWith('hunter-item-action:')) {
             const action = JSON.parse(m.action.slice('hunter-item-action:'.length))
-            if (action.type === 'markup') {
+            if (action.type === 'markup' || action.type === 'crafter-markup') {
               const items = get(itemsMapAtom)
               set(itemsMapAtom, updateHunterMarkup({ map: items }, action.name, action.value, action.unit).map as typeof items)
+            } else if (action.type === 'crafter-item-override' || action.type === 'crafter-item-reset') {
+              const items = get(itemsMapAtom)
+              set(itemsMapAtom, updateCrafterItem({ map: items }, action).map as typeof items)
+            } else if (action.type === 'crafter-material-load') {
+              const cache = await LOCAL_STORAGE.get(STORAGE_VIEW_ITEMS)
+              const web = cache?.map?.[action.name]?.web
+              if (web) { const items = get(itemsMapAtom); set(itemsMapAtom, { ...items, [action.name]: { ...items[action.name], markup: items[action.name]?.markup ?? {}, web } }) }
             } else if (action.type === 'trader-reserve' || action.type === 'trader-notes') {
               const items = get(itemsMapAtom)
               set(itemsMapAtom, updateTraderItem({ map: items }, action).map as typeof items)

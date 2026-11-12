@@ -82,6 +82,10 @@ class StandaloneAlarm implements IAlarmManager {
         return this.deadline !== undefined;
     }
 
+    async getScheduledTime(): Promise<number | undefined> {
+        return this.deadline;
+    }
+
     async getTimeLeft(): Promise<TimeLeft | undefined> {
         if (this.deadline === undefined) return undefined;
         const seconds = Math.max(0, Math.floor((this.deadline - this.clock.now()) / 1000));

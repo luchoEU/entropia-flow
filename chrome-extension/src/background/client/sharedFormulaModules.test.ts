@@ -1,4 +1,4 @@
-import { evaluateSharedModules, evaluateSharedModulesAsync } from './sharedFormulaModules'
+import { dataSnapshot, evaluateSharedModules as evaluateRawModules, evaluateSharedModulesAsync as evaluateRawModulesAsync } from './sharedFormulaModules'
 import { SharedFormulaModule } from '../../stream/data'
 import { initialSharedModules } from '../../stream/defaultFormulaModules'
 import { getDifference } from '../../view/application/helpers/diff'
@@ -48,7 +48,227 @@ function installInventoryWorker(onPost?: (value: any) => void): () => void {
     }
 }
 
+// Older comparison fixtures describe markup directly; adapt them to the raw
+// settings input and include the real bundled settings dependency.
+function inventoryFixture(modules: SharedFormulaModule[], common: any): [SharedFormulaModule[], any] {
+    if (!modules.some(module => module.dependencies.includes('inventorySettings'))) return [modules, common]
+    const withSettings = modules.some(module => module.id === 'inventorySettings') ? modules : [...modules, initialSharedModules().find(module => module.id === 'inventorySettings')!]
+    if (!Object.prototype.hasOwnProperty.call(common, 'inventoryMarkups') || Object.prototype.hasOwnProperty.call(common, 'traderItemMetadata')) return [withSettings, common]
+    const metadata = Object.fromEntries(Object.entries(common.inventoryMarkups ?? {}).map(([name, value]: [string, any]) => [name, { markup: value, ...(value?.kValue !== undefined ? { refined: { kValue: value.kValue } } : {}) }]))
+    const next = Object.defineProperties({}, Object.getOwnPropertyDescriptors(common))
+    Object.defineProperty(next, 'traderItemMetadata', { value: metadata, enumerable: true, configurable: true, writable: true })
+    return [withSettings, next]
+}
+const evaluateSharedModules: typeof evaluateRawModules = (modules, common) => {
+    const [prepared, input] = inventoryFixture(modules, common)
+    return evaluateRawModules(prepared, input)
+}
+const evaluateSharedModulesAsync: typeof evaluateRawModulesAsync = (modules, common, ...rest) => {
+    const [prepared, input] = inventoryFixture(modules, common)
+    return evaluateRawModulesAsync(prepared, input, ...rest)
+}
+
 describe('shared formula modules', () => {
+    it('derives retained raw lines from a checkpoint and subsequent events', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'gameLogEvents')!
+        const checkpoint = { raw: [{ serial: -1, data: {} }, { serial: -2, data: {} }] }
+        const events = Array.from({ length: 1001 }, (_, serial) => ({ serial, data: {} }))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const short = evaluateSharedModules([module], { gameLogSource: { checkpoint, events: events.slice(0, 2) } })
+        const long = await evaluateSharedModulesAsync([module], { gameLogSource: { checkpoint, events } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((short.outputs.gameLogEvents as any).recentLines.map((line: any) => line.serial)).toEqual([1, 0, -1, -2])
+        expect((long.outputs.gameLogEvents as any).recentLines).toHaveLength(1000)
+        expect((long.outputs.gameLogEvents as any).recentLines[0].serial).toBe(1000)
+        expect((long.outputs.gameLogEvents as any).recentLines[999].serial).toBe(1)
+    })
+    it('yields and cancels native game-log replay between event batches', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'gameLogEvents')!
+        const source = { checkpoint: {}, events: Array.from({ length: 1024 }, (_, index) => ({ time: index, data: {} })), resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        const controller = new AbortController()
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const stages: string[] = []
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            const pending = evaluateSharedModulesAsync([module], { gameLogSource: source }, undefined, undefined, { signal: controller.signal, timing: stage => stages.push(stage) })
+            queueMicrotask(() => controller.abort())
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+            expect(stages).toContain('module.game-log.validate')
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+    it.each(['gameLogEvents', 'gameLogStats', 'gameLogSummary'])('replays long %s inputs equivalently across yield boundaries', async id => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === id)!
+        const source = { checkpoint: {}, events: Array.from({ length: 600 }, (_, index) => ({ time: index * 2000, data: { loot: { name: 'Ore', quantity: 1, value: 0.5 } } })), resetPositions: [300], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        const calculators: Record<string, (source: any) => unknown> = {
+            gameLogEvents: require('../../stream/defaultFormulaModules').calculateBundledGameLogEvents,
+            gameLogStats: require('../../stream/defaultGameLogStatsModule').calculateBundledGameLogStats,
+            gameLogSummary: require('../../stream/defaultGameLogSummaryModule').calculateBundledGameLogSummary,
+        }
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const stages: string[] = []
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await evaluateSharedModulesAsync([module], { gameLogSource: source }, undefined, undefined, { timing: stage => stages.push(stage) })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.errors).toEqual({})
+            expect(result.outputs[id]).toEqual(calculators[id](source))
+            expect(stages).toContain(id === 'gameLogEvents' ? 'module.game-log.native' : id === 'gameLogStats' ? 'module.game-log-stats.native' : 'module.game-log-summary.native')
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+    it.each([false, true])('resolves the selected Hunter module and errors in async mode %s', async asyncMode => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const hunter = initialSharedModules().find(module => module.id === 'hunterItems')!
+        const custom = { id: 'chosen', name: 'Chosen', dependencies: [], source: 'var rows = [1, 2];' }
+        const modules = [hunter, custom]
+        const evaluate = async (items: SharedFormulaModule[], selected: string) => asyncMode ? evaluateSharedModulesAsync(items, { hunterInventoryModuleId: selected }) : evaluateSharedModules(items, { hunterInventoryModuleId: selected })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const found = await evaluate(modules, 'chosen')
+        const missing = await evaluate(modules, 'missing')
+        const failed = await evaluate([hunter, { ...custom, source: 'throw new Error("broken");' }], 'chosen')
+        const self = await evaluate(modules, 'hunterItems')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(found.outputs.hunterItems).toMatchObject({ selectedOutput: { rows: [1, 2] }, selectedError: '' })
+        expect((missing.outputs.hunterItems as any).selectedError).toContain('missing or disabled')
+        expect((failed.outputs.hunterItems as any).selectedError).toContain('broken')
+        expect((self.outputs.hunterItems as any).selectedError).toContain('cannot select itself')
+    })
+    it('isolates selected module output from an edited Hunter projection', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const hunter = { ...initialSharedModules().find(module => module.id === 'hunterItems')!, source: 'sharedModuleOutputs.chosen.rows.push(3); var selectedOutput = sharedModuleOutputs.chosen;' }
+        const selected = { id: 'chosen', name: 'Chosen', dependencies: [], source: 'var rows = [1, 2];' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = evaluateSharedModules([hunter, selected], { hunterInventoryModuleId: 'chosen' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.outputs.chosen).toEqual({ rows: [1, 2] })
+        expect(result.outputs.hunterItems).toMatchObject({ selectedOutput: { rows: [1, 2, 3] } })
+    })
+    it.each(['standalone', 'extension'])('derives source availability in %s mode with native and editable Trader evaluation', async mode => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const inputs: any = { inventoryHistory: [{ itemlist: [] }], traderItemMetadata: {}, streamSourceMode: mode, traderSourceAttempted: true }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const interpreted = evaluateSharedModules([DEFAULT_TRADER_INVENTORY_MODULE], inputs)
+        const native = await evaluateSharedModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], inputs, undefined, undefined, { trustedPlainContext: true })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(native.errors).toEqual({})
+        expect(native.outputs.traderInventory).toEqual(interpreted.outputs.traderInventory)
+        expect((native.outputs.traderInventory as any).sourceError).toContain(mode === 'extension' ? 'Trader dashboard' : 'could not be loaded')
+    })
+    it('invalidates Trader availability when host mode changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const cache = new Map()
+        const inputs: any = { inventoryHistory: [{ itemlist: [] }], traderItemMetadata: {}, streamSourceMode: 'standalone', traderSourceAttempted: true }
+        const options = { trustedPlainContext: true, trackedInventoryRevision: 'same' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateSharedModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], inputs, cache, undefined, options)
+        const second = await evaluateSharedModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], { ...inputs, streamSourceMode: 'extension' }, cache, undefined, options)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((first.outputs.traderInventory as any).sourceError).toContain('could not be loaded')
+        expect((second.outputs.traderInventory as any).sourceError).toContain('Trader dashboard')
+    })
+    it('updates the inventory availability message when the host mode changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules = initialSharedModules().filter(module => ['inventoryChanges', 'inventorySettings'].includes(module.id))
+        const cache = new Map()
+        const inputs: any = { inventoryHistory: [], inventorySessionBoundary: 0, inventorySessionSettings: {}, traderItemMetadata: {}, streamSourceMode: 'standalone' }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateSharedModulesAsync(modules, inputs, cache, undefined, { trustedPlainContext: true, trackedInventoryRevision: 'same', directEvaluation: true, directCacheSafe: true })
+        const second = await evaluateSharedModulesAsync(modules, { ...inputs, streamSourceMode: 'extension' }, cache, undefined, { trustedPlainContext: true, trackedInventoryRevision: 'same', directEvaluation: true, directCacheSafe: true })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((first.outputs.inventoryChanges as any).inventorySourceError).toContain('Sign in')
+        expect((second.outputs.inventoryChanges as any).inventorySourceError).toContain('Connect the extension')
+    })
+    it('supplies former availability names to user modules without replacing explicit values', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules = initialSharedModules().filter(module => ['inventoryChanges', 'inventorySettings', 'traderInventory'].includes(module.id))
+        modules.push({ id: 'custom', name: 'Custom', dependencies: [], source: 'var inventoryMessage = typeof inventorySourceError === "undefined" ? "none" : inventorySourceError; var traderMessage = typeof traderSourceError === "undefined" ? "none" : traderSourceError;' })
+        const inputs: any = { inventoryHistory: [], inventorySessionBoundary: 0, inventorySessionSettings: {}, traderItemMetadata: {}, streamSourceMode: 'extension', traderSourceAttempted: true }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const unavailable = evaluateSharedModules(modules, inputs)
+        const explicit = evaluateSharedModules(modules, { ...inputs, inventorySourceError: 'mine', traderSourceError: 'my trader message' })
+        const available = evaluateSharedModules(modules, { ...inputs, inventoryHistory: [{ itemlist: [] }], traderSource: { favorites: [], options: {}, hidden: {} } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((unavailable.outputs.custom as any).inventoryMessage).toContain('Connect the extension')
+        expect((unavailable.outputs.custom as any).traderMessage).toContain('Trader dashboard')
+        expect(explicit.outputs.custom).toMatchObject({ inventoryMessage: 'mine', traderMessage: 'my trader message' })
+        expect(available.outputs.custom).toMatchObject({ inventoryMessage: 'none', traderMessage: 'none' })
+    })
+    it('exposes the formatted session delta and its presentation under inventoryChanges', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const item = (value: string) => ({ n: 'Ore', q: '1', v: value, c: 'CARRIED' })
+        const input = { inventoryHistory: [{ meta: { date: 1 }, itemlist: [item('1')] }, { meta: { date: 2 }, itemlist: [item('2')] }], inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = evaluateSharedModules([module], input as any)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.errors).toEqual({})
+        expect(result.outputs.inventoryChanges).toMatchObject({ delta: '1.00', deltaBackColor: 'green', deltaWord: 'Profit' })
+    })
     it('yields to pending work before an uncached direct inventory calculation and honors cancellation', async () => {
         // ============================================================================
         // ARRANGE
@@ -73,7 +293,7 @@ describe('shared formula modules', () => {
         // ASSERT
         // ============================================================================
         await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
-        expect(stages).not.toContain('module.direct')
+        expect(stages).not.toContain('module.inventory.function.sessionChanges')
     })
     it('bounds high-frequency direct profiling without changing formula results', () => {
         // ============================================================================
@@ -897,7 +1117,7 @@ describe('shared formula modules', () => {
         // ============================================================================
         const event = { time: 1, player: 'Player', name: 'Item', value: 1, type: 'Loot', isHoF: false, isATH: false, location: undefined }
         const gameLog = { ...emptyGameLogData(), global: [event], raw: [{ time: 1, data: { global: event } }] }
-        const builder = new GameLogVariablesBuilder({ getGameLog: () => gameLog, subscribeOnChanged: () => {} } as any)
+        const builder = new GameLogVariablesBuilder({ getGameLog: () => gameLog, getSourceSnapshot: () => ({ checkpoint: gameLog, events: [], resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }), subscribeOnChanged: () => {} } as any)
         const gameVariables = Object.fromEntries((await builder.getVariables({} as any)).map(variable => [variable.name, variable.value]))
         const items = Array.from({ length: 2750 }, (_, index) => ({ n: `Item ${index}`, q: '1', v: '1.00', c: 'CARRIED' }))
         const inventoryHistory = Array.from({ length: 15 }, (_, index) => ({ meta: { date: index + 1 },
@@ -914,16 +1134,16 @@ describe('shared formula modules', () => {
         // ============================================================================
         let result, workerStarts
         try {
-            result = await evaluateSharedModulesAsync(initialSharedModules(), context, new Map(), undefined, { trustedPlainContext: true })
+            result = await evaluateSharedModulesAsync(initialSharedModules().filter(module => module.id === 'inventoryChanges'), context, new Map(), undefined, { trustedPlainContext: true })
             workerStarts = workerCreation.mock.calls.length
         } finally { workerCreation.mockRestore(); restoreWorker() }
 
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect((gameVariables.raw as any)[0].data.global).toBe((gameVariables.global as any)[0])
-        expect((gameVariables.global as any)[0]).toHaveProperty('location', undefined)
-        expect({ error: result.errors.inventoryChanges, workerStarts }).toEqual({ error: undefined, workerStarts: 1 })
+        expect((gameVariables.gameLogSource as any).checkpoint.raw[0].data.global).toBe((gameVariables.gameLogSource as any).checkpoint.global[0])
+        expect((gameVariables.gameLogSource as any).checkpoint.global[0]).toHaveProperty('location', undefined)
+        expect({ error: result.errors.inventoryChanges, workerStarts }).toEqual({ error: undefined, workerStarts: 2 })
         expect(firstSnapshotSize).toBe(1)
         expect(result.outputs.inventoryChanges).toMatchObject({ available: true, incomplete: false, huntingDeltaNoMarkup: 14 })
     }, 30000)
@@ -1047,7 +1267,7 @@ describe('shared formula modules', () => {
         // ARRANGE
         // ============================================================================
         const source = DEFAULT_INVENTORY_FORMULA.replace(/\\u2b62/gi, '\u2b62').replace(/\\u27f9/gi, '\u27f9')
-        const modules: SharedFormulaModule[] = [{ id: 'inventoryChanges', name: 'Inventory', dependencies: [], source }]
+        const modules: SharedFormulaModule[] = [{ id: 'inventoryChanges', name: 'Inventory', dependencies: ['inventorySettings'], source }]
         const cache = new Map()
         const trace = jest.fn()
         const items = Array.from({ length: 128 }, (_, index) => ({ n: `Ore ${String(index).padStart(3, '0')}`, q: '1', v: '1.00', c: 'Carried' }))
@@ -1073,7 +1293,7 @@ describe('shared formula modules', () => {
         expect(repeated.outputs.inventoryChanges).toEqual(first.outputs.inventoryChanges)
         expect(changedInput.outputs.inventoryChanges).not.toBe(first.outputs.inventoryChanges)
         expect(changedSource.outputs.inventoryChanges).not.toBe(first.outputs.inventoryChanges)
-        expect(trace.mock.calls.filter(([event]) => event === 'start')).toHaveLength(3)
+        expect(trace.mock.calls.filter(([event, index]) => event === 'start' && index === 0)).toHaveLength(3)
     })
     it('does not reuse inventory output when the context shadows an exported global', async () => {
         // ============================================================================
@@ -1099,6 +1319,21 @@ describe('shared formula modules', () => {
         expect(first.outputs.inventoryChanges).toHaveProperty('available', true)
         expect(shadowed.outputs).toEqual(expected.outputs)
         expect(trace.mock.calls.filter(([event, index]) => event === 'start' && index === 0)).toHaveLength(2)
+    })
+    it('demonstrates that snapshot validation can invoke a proxy trap', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let inspections = 0
+        const proxy = new Proxy({ value: 1 }, { ownKeys(target) { inspections++; return Reflect.ownKeys(target) } })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        dataSnapshot({ extra: proxy })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(inspections).toBeGreaterThan(0)
     })
     it('does not inspect untrusted proxy contexts for inventory reuse', async () => {
         // ============================================================================
@@ -1421,7 +1656,7 @@ describe('shared formula modules', () => {
         // ============================================================================
         const globals = require('../../view/application/helpers/layout/globals.entropiaflow.layout.json')
         const readUnused = jest.fn(() => [{ large: true }])
-        const context = { global: [{ player: 'Ada', name: 'Mob', value: 23, time: 1 }], raw: [], get unrelatedInventory() { return readUnused() } }
+        const context = { gameLogEvents: { globalEvents: [{ player: 'Ada', name: 'Mob', value: 23, time: 1 }] }, accountStatus: { accountAvatar: '' }, raw: [], get unrelatedInventory() { return readUnused() } }
 
         // ============================================================================
         // ACT
@@ -1433,7 +1668,7 @@ describe('shared formula modules', () => {
         // ============================================================================
         expect(readUnused).not.toHaveBeenCalled()
         expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'list', value: [expect.objectContaining({ player: 'Ada', value: 23 })] })]))
-        expect(context.global).toEqual([{ player: 'Ada', name: 'Mob', value: 23, time: 1 }])
+        expect(context.gameLogEvents.globalEvents).toEqual([{ player: 'Ada', name: 'Mob', value: 23, time: 1 }])
     })
     it('yields to browser events during a long calculation and preserves its result', async () => {
         // ============================================================================
@@ -1495,7 +1730,7 @@ describe('shared formula modules', () => {
         const images = { logo: 'logo' }
         const common = { inventoryHistory: [], inventorySessionBoundary: undefined, inventorySessionSettings: undefined, inventoryMarkups: undefined, img: images, image: images, clock: 1 }
         const calls: string[] = []
-        const trace = (event: string) => calls.push(event)
+        const trace = (event: string, index: number) => { if (index === 0) calls.push(event) }
         // ACT
         const first = await evaluateSharedModulesAsync(initialSharedModules(), common, cache, trace, { trustedPlainContext: true })
         const second = await evaluateSharedModulesAsync(initialSharedModules(), { ...common, clock: 2 }, cache, trace, { trustedPlainContext: true })
@@ -1514,7 +1749,7 @@ describe('shared formula modules', () => {
         const history = [snapshot(1, '1'), entry(2), snapshot(3, '2')]
         const common = { inventoryHistory: history, inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
         const calls: string[] = []
-        const trace = (event: string) => calls.push(event)
+        const trace = (event: string, index: number) => { if (index === 0) calls.push(event) }
         // ACT
         const first = await evaluateSharedModulesAsync(initialSharedModules(), common, cache, trace, { trustedPlainContext: true })
         const changedLog = await evaluateSharedModulesAsync(initialSharedModules(), { ...common, inventoryHistory: [history[0], entry(99), history[2]] }, cache, trace, { trustedPlainContext: true })
@@ -1815,4 +2050,52 @@ describe('shared formula modules', () => {
             items: [expect.objectContaining({ n: 'Oil' }), expect.objectContaining({ n: 'Ore' })] }] })
     })
 
+})
+
+it('preserves legacy game-log inputs for edited modules without replacing user values', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const modules: SharedFormulaModule[] = [
+        { id: 'custom', name: 'Custom', dependencies: [], source: 'var total = loot[0].value + killsStats.count;' },
+        { id: 'gameLogSummary', name: 'Summary', dependencies: [], source: 'var summarySourceAvailable = true; var lootTotals = [{value: 5}];' },
+        { id: 'gameLogStats', name: 'Statistics', dependencies: [], source: 'var statsSourceAvailable = true; var statistics = {killsStats: {count: 2}};' },
+    ]
+    const context = { gameLogSource: { checkpoint: {}, events: [] } } as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const synchronous = evaluateSharedModules(modules, context)
+    const asynchronous = await evaluateSharedModulesAsync(modules, context)
+    const userValue = evaluateSharedModules(modules, { ...context, loot: [{ value: 9 }] })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(synchronous.errors).toEqual({})
+    expect(asynchronous.errors).toEqual({})
+    expect(synchronous.outputs.custom).toEqual({ total: 7 })
+    expect(asynchronous.outputs.custom).toEqual({ total: 7 })
+    expect(userValue.outputs.custom).toEqual({ total: 11 })
+    expect(context).not.toHaveProperty('loot')
+})
+
+it.each([false, true])('isolates legacy inputs from their module output in direct mode %s', async direct => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const modules: SharedFormulaModule[] = [
+        { id: 'user', name: 'User', dependencies: [], source: 'loot[0].value = 99; var changed = loot[0].value;' },
+        { id: 'gameLogSummary', name: 'Summary', dependencies: [], source: 'var summarySourceAvailable = true; var lootTotals = [{value: 5}];' },
+    ]
+    const context = { gameLogSource: { checkpoint: {}, events: [] } } as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await evaluateSharedModulesAsync(modules, context, undefined, undefined, { directEvaluation: direct })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.errors).toEqual({})
+    expect(result.outputs.user).toMatchObject({ changed: 99 })
+    expect((result.outputs.gameLogSummary as any).lootTotals).toEqual([{ value: 5 }])
 })

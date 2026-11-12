@@ -1,6 +1,5 @@
-import { layoutVersionDiff } from '../../stream/layoutVersionDiff';
+import Mustache from 'mustache';
 import { DiagnosticQueue, type Step } from '../../stream/queueDiagnostics';
-import { getBackgroundSpec } from "../../stream/background";
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../stream/itemActionTiming';
 import { StreamRenderData, StreamRenderLayoutSet, StreamRenderObject, OverlayInstance, StreamSavedLayout, StreamSavedLayoutSet, StreamStateVariable, StreamStateVariablesSet } from "../../stream/data";
 import { savedToRenderLayout } from "../../stream/data.convert";
@@ -16,18 +15,17 @@ import { ItemsState } from "../../view/application/state/items";
 import { StreamStateIn } from "../../view/application/state/stream";
 import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
-import { initialSharedModules } from "../../stream/defaultFormulaModules";
+import { DEFAULT_CRAFTER_STATUS_MODULE, DEFAULT_OVERLAY_APPEARANCE_MODULE, initialSharedModules } from "../../stream/defaultFormulaModules";
 import { executeLayoutJavaScript, executeDirectJavaScript, hasCacheableFormulaSyntax } from "./formulaJavaScript";
 import { isAuditedDirectLayout, tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
-import { dataSnapshot, evaluateSharedModulesAsync, SharedFormulaCache } from "./sharedFormulaModules";
+import { cloneLegacyValue, isolateLayoutSourceContext, dataSnapshot, evaluateSharedModulesAsync, legacyDerivedBindings, SharedFormulaCache } from "./sharedFormulaModules";
 import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json';
 import { SettingsState } from "../../view/application/state/settings";
-import { commonVariableRows, usesCommonVariables } from '../../stream/data';
-import { computeEnrichedItems } from '../../view/application/helpers/traderEnrichment';
-import { sortOwnedItems } from '../../view/application/helpers/trader';
-import { SORT_VALUE_DESCENDING } from '../../view/application/helpers/inventory.sort';
+import { usesCommonVariables } from '../../stream/data';
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY } from '../../stream/traderFavorites';
-import { highlightOverviewCode, overviewRows, type OverviewCode } from '../../stream/overviewVariables';
+import { highlightOverviewCode, overviewRows, legacyModuleReferences, type OverviewCode } from '../../stream/overviewVariables';
+import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage';
+import { gameLogStatsKeys } from './gameLogData';
 
 /** A variable containing its own overview row cannot have a finite full copy. */
 function containsRecursiveOverviewRow(value: unknown, name: string, marker: string): boolean {
@@ -64,6 +62,10 @@ interface IApiStorage {
     processTradeNotifications?(rows: import('./gameLogData').GameLogTrade[]): Promise<void>
     loadTradeNotifications?(): Promise<Array<{ time: string, filter: string }>>
     loadTraderState?(): Promise<{ favorites: string[], options: any, hidden: any } | undefined>
+    loadCrafterMaterial?(name: string, kind: 'item' | 'rawMaterials'): Promise<void>
+    saveCrafterItemAction?(action: { type: string; name: string; value?: string; unit?: string }): Promise<void>
+    saveCrafterAction?(action: { type: string; name: string; value?: string }): Promise<void>
+    loadCrafterState?(): Promise<{ catalog: string[], refreshedAt?: number, blueprints: Record<string, any>, favorites: string[] } | undefined>
     saveTraderAction?(action: import('../../stream/traderItemActions').TraderItemAction): Promise<void>
     saveTraderFavorite?(name: string, favorite: boolean): Promise<void>
     saveRefinedMarkup?(name: string, value: string, unit: string): Promise<void>
@@ -427,7 +429,7 @@ class StreamDataBuilder {
         const affectsInventory = !name || name === STORAGE_VIEW_LAST || name === STORAGE_VIEW_ITEMS || name === STORAGE_VIEW_STREAM || !this._builderState.last || !this._builderState.items || !this._builderState.layouts
         if (affectsInventory) this._inventoryCacheRevision++
         try {
-        if ([TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY].includes(name)) this._isDirty = true
+        if ([TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, 'craft-webData', 'craft-blueprints', 'craft-stared'].includes(name)) this._isDirty = true
         if (name === STORAGE_VIEW_LAST || !this._builderState.last)
         {
             this._builderState.last = await this.apiStorage.loadLast()
@@ -450,7 +452,7 @@ class StreamDataBuilder {
             this._builderState.trashLayouts = stream?.trashLayouts ?? {};
             if (layouts) {
                 this._builderState.computed = Object.fromEntries(
-                    Object.entries(layouts).map(([k, v]) => [k, { usedVariables: getUsedVariablesInTemplateList([v.htmlTemplate, v.cssTemplate]) }])
+                    Object.entries(layouts).map(([k, v]) => [k, { usedVariables: [...getUsedVariablesInTemplateList([v.htmlTemplate, v.cssTemplate]), ...((v.htmlTemplate ?? '').includes('data-trader-auction') ? ['traderAuction', 'traderAuctionError', 'traderAuctionState'] : []), ...((v.htmlTemplate ?? '').includes('data-hunter-items') ? ['hunterItemsOutput', 'hunterItemsError', 'hunterItemsState', 'inventoryMarkups', 'inventorySessionSettings'] : [])] }])
                 );
             } else {
                 this._builderState.computed = {} as any
@@ -528,7 +530,7 @@ class StreamDataBuilder {
         for (const [index, builder] of this._variablesBuilders.entries()) {
             this.trace('builder', 'start', index)
             const started = performance.now()
-            try { set.single[builder.getName()] = await builder.getVariables(this._builderState) }
+            try { set.single[builder.getName()] = await builder.getVariables(this._builderState, signal) }
             finally { try { this.timing?.(`builder.${index}`, performance.now() - started) } catch {} this.trace('builder', 'complete', index) }
             this.throwIfCancelled(signal)
         }
@@ -590,21 +592,23 @@ class StreamDataBuilder {
         this.trace('common', 'start', 0)
         const commonStarted = performance.now()
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
-        commonData.designSystemData = this._designSystemData as any;
-        commonData.layoutNavigation = {
-            layouts: [
-                ...Object.entries(layouts).map(([id, layout]) => ({ id, name: layout.name, author: layout.author ?? '', description: layout.description ?? '', roles: layout.roles ?? [], readonly: !!layout.readonly })),
-                ...(this.apiStorage.clientLayoutNavigation ?? this._connectedClientLayouts).filter(layout => !Object.prototype.hasOwnProperty.call(layouts, layout.id)),
-            ],
-            trash: Object.entries(this._builderState.trashLayouts ?? {}).map(([id, layout]) => ({ id, name: layout.name, author: layout.author ?? '' })),
-            roles: [...new Set([...this._roles, 'pilot', 'design', 'tools'])],
-            favorites: Object.fromEntries(Object.entries(this._favorites).map(([role, favorites]) => [role, [...favorites]])),
-            canManage: this.apiStorage.traderSourceMode === 'standalone',
-        } as any;
+        if (!Object.prototype.hasOwnProperty.call(commonData, 'designSystemData') && !(this._builderState.modules ?? []).some(module => module.id === 'designSystemData')) commonData.designSystemData = this._designSystemData as any;
+        if (!Object.prototype.hasOwnProperty.call(commonData, 'layoutSources') && !(this._builderState.modules ?? []).some(module => module.id === 'layoutSources')) {
+            try {
+                commonData.layoutSources = cloneLegacyValue({
+                    definitions: layouts,
+                    trash: this._builderState.trashLayouts ?? {},
+                    clientLayouts: this.apiStorage.clientLayoutNavigation ?? this._connectedClientLayouts,
+                    roles: this._roles,
+                    favorites: this._favorites,
+                    canManage: this.apiStorage.traderSourceMode === 'standalone',
+                });
+            } catch { commonData.layoutSourcesError = 'Layout source records are unavailable.'; }
+        }
         const sourceInputs: StreamRenderObject = {};
-        if (Object.values(layouts).some(layout => layout.htmlTemplate?.includes('data-chat-trade'))) {
+        if (Object.values(layouts).some(layout => layout.htmlTemplate?.includes('data-chat-trade')) && !Object.prototype.hasOwnProperty.call(commonData, 'chatTradeNotifications') && !(this._builderState.modules ?? []).some(module => module.id === 'chatTradeNotifications')) {
             try { commonData.chatTradeNotifications = await this.apiStorage.loadTradeNotifications?.() ?? [] }
-            catch { commonData.chatTradeNotificationError = 'Trade notifications are unavailable.' }
+            catch { if (!Object.prototype.hasOwnProperty.call(commonData, 'chatTradeNotificationError')) commonData.chatTradeNotificationError = 'Trade notifications are unavailable.' }
         }
         const streamVariableMetadata: Record<string, { source: string; description: string }> = {};
         for (const [source, entries] of Object.entries(variables.single)) {
@@ -616,36 +620,51 @@ class StreamDataBuilder {
                 streamVariableMetadata[entry.name] = { source, description: entry.description ?? '' };
             }
         }
-        sourceInputs.layoutNavigation = commonData.layoutNavigation;
-        sourceInputs.designSystemData = commonData.designSystemData;
+        if (Object.prototype.hasOwnProperty.call(commonData, 'layoutSources')) sourceInputs.layoutSources = commonData.layoutSources;
+        if (Object.prototype.hasOwnProperty.call(commonData, 'designSystemData')) sourceInputs.designSystemData = commonData.designSystemData;
         streamVariableMetadata.designSystemData = { source: 'design-systems', description: 'Design systems, their selected system, and trash.' };
-        streamVariableMetadata.layoutNavigation = { source: 'layouts', description: 'Available layouts, trash, roles, and favorites.' };
+        if (!streamVariableMetadata.layoutSources) streamVariableMetadata.layoutSources = { source: 'layouts', description: 'Saved layouts, trash, client layouts, roles, favorites and host capabilities.' };
         try { this.timing?.('stream.common', performance.now() - commonStarted) } catch { /* Diagnostics are optional. */ }
         this.trace('common', 'complete', 0)
-        commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
-        commonData.traderItemMetadata = (this._builderState.items?.map ?? {}) as any;
-        sourceInputs.hunterInventoryModuleId = commonData.hunterInventoryModuleId;
+        if (!Object.prototype.hasOwnProperty.call(commonData, 'hunterInventoryModuleId') && !(this._builderState.modules ?? []).some(module => module.id === 'hunterInventoryModuleId')) commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
+        if (!Object.prototype.hasOwnProperty.call(commonData, 'traderItemMetadata') && !(this._builderState.modules ?? []).some(module => module.id === 'traderItemMetadata')) commonData.traderItemMetadata = (this._builderState.items?.map ?? {}) as any;
+        if (Object.prototype.hasOwnProperty.call(commonData, 'hunterInventoryModuleId')) sourceInputs.hunterInventoryModuleId = commonData.hunterInventoryModuleId;
         streamVariableMetadata.hunterInventoryModuleId = { source: 'settings', description: '' };
-        sourceInputs.traderItemMetadata = commonData.traderItemMetadata;
+        if (Object.prototype.hasOwnProperty.call(commonData, 'traderItemMetadata')) sourceInputs.traderItemMetadata = commonData.traderItemMetadata;
         streamVariableMetadata.traderItemMetadata = { source: 'items', description: '' };
-        const inventoryHistory = commonData.inventoryHistory;
-        if (!Array.isArray(inventoryHistory) || !inventoryHistory.some((entry: any) => entry && entry.log === undefined && Array.isArray(entry.itemlist))) {
-            commonData.inventorySourceError = this.apiStorage.traderSourceMode === 'standalone'
-                ? 'No inventory is available. Sign in and refresh inventory in client Settings.'
-                : 'No inventory is available. Connect the extension and refresh the items page.';
+        if (!Object.prototype.hasOwnProperty.call(commonData, 'streamSourceMode') && !(this._builderState.modules ?? []).some(module => module.id === 'streamSourceMode')) commonData.streamSourceMode = this.apiStorage.traderSourceMode ?? null;
+        if (!Object.prototype.hasOwnProperty.call(commonData, 'traderSourceAttempted') && !(this._builderState.modules ?? []).some(module => module.id === 'traderSourceAttempted')) commonData.traderSourceAttempted = !!this.apiStorage.loadTraderState;
+        if (Object.prototype.hasOwnProperty.call(commonData, 'streamSourceMode')) sourceInputs.streamSourceMode = commonData.streamSourceMode;
+        if (Object.prototype.hasOwnProperty.call(commonData, 'traderSourceAttempted')) sourceInputs.traderSourceAttempted = commonData.traderSourceAttempted;
+        streamVariableMetadata.streamSourceMode = { source: 'host', description: 'Client source mode.' };
+        streamVariableMetadata.traderSourceAttempted = { source: 'host', description: 'Whether the Trader source can be requested.' };
+        const needsCrafterSource = this._builderState.showingModuleId === 'crafterStatus' || Object.entries(layouts).some(([id, layout]) => (!requestedLayouts || requestedLayouts.has(id) || id === showingLayoutId) && /\b(?:crafterSource|crafterSourceError|crafterStatus)\b/.test([layout.formulaJavaScript, layout.htmlTemplate, layout.cssTemplate].join(' ')))
+            || (this._builderState.modules ?? []).some(module => module.source !== DEFAULT_CRAFTER_STATUS_MODULE.source && /\b(?:crafterSource|crafterSourceError|crafterStatus)\b/.test(module.source ?? ''))
+        let crafterSourceAttempted = false, crafterSourceLoadFailed = false
+        if (this.apiStorage.loadCrafterState && needsCrafterSource) {
+            crafterSourceAttempted = true
+            try {
+                const crafter = await this.apiStorage.loadCrafterState()
+                if (crafter) {
+                    if (!Object.prototype.hasOwnProperty.call(commonData, 'crafterSource') && !(this._builderState.modules ?? []).some(module => module.id === 'crafterSource')) commonData.crafterSource = crafter as any
+                    if (Object.prototype.hasOwnProperty.call(commonData, 'crafterSource')) sourceInputs.crafterSource = commonData.crafterSource
+                    streamVariableMetadata.crafterSource = { source: 'crafter', description: 'Cached blueprint catalog, recipes, and favorites.' }
+                }
+            } catch { crafterSourceLoadFailed = true }
+        }
+        for (const [name, value] of Object.entries({ crafterSourceAttempted, crafterSourceLoadFailed })) {
+            if (!Object.prototype.hasOwnProperty.call(commonData, name) && !(this._builderState.modules ?? []).some(module => module.id === name)) commonData[name] = value
+            if (Object.prototype.hasOwnProperty.call(commonData, name)) sourceInputs[name] = commonData[name]
+            streamVariableMetadata[name] = { source: 'crafter', description: name === 'crafterSourceAttempted' ? 'Whether Crafter data loading was attempted.' : 'Whether Crafter data loading failed.' }
         }
         let trader: Awaited<ReturnType<NonNullable<IApiStorage['loadTraderState']>>>
-        const needsLegacyTrader = Object.values(layouts).some(layout => /\btraderAuction(?:Error|State)?\b|data-trader-auction/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')));
         if (this.apiStorage.loadTraderState) {
             try { trader = await this.apiStorage.loadTraderState() } catch { trader = undefined }
-            if (trader && Array.isArray(trader.favorites)) {
-                commonData.traderSource = trader as any;
-                sourceInputs.traderSource = trader as any;
+            if (trader) {
+                if (!Object.prototype.hasOwnProperty.call(commonData, 'traderSource') && !(this._builderState.modules ?? []).some(module => module.id === 'traderSource')) commonData.traderSource = trader as any;
+                if (Object.prototype.hasOwnProperty.call(commonData, 'traderSource')) sourceInputs.traderSource = commonData.traderSource;
                 streamVariableMetadata.traderSource = { source: 'trader', description: '' };
             }
-            else commonData.traderSourceError = this.apiStorage.traderSourceMode === 'extension'
-                ? 'Trader favorites are unavailable. Open the Trader dashboard in the extension and try again.'
-                : 'Trader favorites could not be loaded. Retry the client stream.';
         }
         const modulesStarted = performance.now()
         this.throwIfCancelled(signal)
@@ -654,31 +673,87 @@ class StreamDataBuilder {
         if (this.trustedPlainContext && this._trackedInventorySources) try { trackedHistoryRevision = this._trackedInventorySources(); trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, trackedHistoryRevision]) } catch { /* Use validation when tracking is unavailable. */ }
         const directCacheSafe = this.directEvaluation && !validatingId && !!requestedLayouts && Object.entries(layouts)
             .filter(([id]) => requestedLayouts.has(id)).every(([, layout]) => isAuditedDirectLayout(layout.formulaJavaScript) || (!!layout.formulaJavaScript && this.apiStorage.cacheSafeLayoutSources?.includes(layout.formulaJavaScript) === true))
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], commonData, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe });
+        const catalogDemand = !!this._builderState.showingModuleId || Object.entries(layouts).some(([id, layout]) =>
+            (requestedLayouts?.has(id) || this._builderState.usedLayouts?.includes(id) || this._overviewLayouts.has(id) || showingLayoutId === id || validatingId === id) &&
+            (usesCommonVariables(id, layout, layouts['entropiaflow.variables']) || (layout.dependencies ?? []).includes('variablesCatalog') || /\b(?:variablesCatalog|variableRows|streamVariables|streamVariableMetadata)\b/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')))) ||
+            (this._builderState.modules ?? []).some(module => module.id !== 'variablesCatalog' && ((module.dependencies ?? []).includes('variablesCatalog') || /\b(?:variablesCatalog|variableRows|streamVariables|streamVariableMetadata|streamSourceRecords)\b/.test(module.source)));
+        const catalogInput = catalogDemand && !Object.prototype.hasOwnProperty.call(commonData, 'streamSourceRecords') && !(this._builderState.modules ?? []).some(module => module.id === 'streamSourceRecords') ? { streamSourceRecords: { values: sourceInputs, metadata: streamVariableMetadata } as any } : {};
+        const moduleInputs = { ...commonData, ...catalogInput, ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') && !(this._builderState.modules ?? []).some(module => module.id === 'overlayBackgroundType') ? { overlayBackgroundType: null } : {}) };
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
-        const hunterModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
-        commonData.hunterItemsOutput = moduleResults.outputs[hunterModuleId];
-        commonData.hunterItemsError = moduleResults.errors[hunterModuleId] ?? '';
-        if (this.apiStorage.loadTraderState && needsLegacyTrader) {
-            const history = commonData.inventoryHistory
-            const newest: any = Array.isArray(history) ? [...history].reverse().find((entry: any) => entry && entry.log === undefined && Array.isArray(entry.itemlist)) : undefined
-            if (!newest) {
-                commonData.traderAuctionError = commonData.inventorySourceError
-            } else {
-                if (!trader || !Array.isArray(trader.favorites)) {
-                    commonData.traderAuctionError = commonData.traderSourceError
-                } else {
-                    try {
-                        const raw = newest.itemlist.map((item: any) => ({ data: item }))
-                        const enriched = computeEnrichedItems(raw, trader.options, this._builderState.items?.map ?? {}, null, undefined, trader.hidden, false)
-                        commonData.traderAuction = { auction: newest.itemlist.filter((item: any) => item.c === 'AUCTION'), owned: sortOwnedItems(enriched, { mode: 'standard', sortType: SORT_VALUE_DESCENDING }, this._builderState.items?.map ?? {}).map(item => item.data), favorites: trader.favorites } as any
-                    } catch {
-                        commonData.traderAuctionError = 'Trader inventory could not be processed. Refresh inventory and retry the client stream.'
-                    }
-                }
+        // Existing layouts can continue reading their old names without
+        // exposing calculated aggregates as common source variables. Real user
+        // values and overlay state always take precedence.
+        const summary: any = moduleResults.outputs.gameLogSummary;
+        const eventModule: any = moduleResults.outputs.gameLogEvents;
+        const statsModule: any = moduleResults.outputs.gameLogStats;
+        const legacyValues: Record<string, any> = {};
+        const crafterStatus: any = moduleResults.outputs.crafterStatus;
+        if (typeof crafterStatus?.sourceError === 'string' && crafterStatus.sourceError) legacyValues.crafterSourceError = crafterStatus.sourceError;
+        const variablesCatalog: any = moduleResults.outputs.variablesCatalog;
+        if (variablesCatalog?.available !== false && variablesCatalog) {
+            if (Object.prototype.hasOwnProperty.call(variablesCatalog, 'rows')) legacyValues.variableRows = variablesCatalog.rows;
+            if (Object.prototype.hasOwnProperty.call(variablesCatalog, 'values')) legacyValues.streamVariables = variablesCatalog.values;
+            if (Object.prototype.hasOwnProperty.call(variablesCatalog, 'metadata')) legacyValues.streamVariableMetadata = variablesCatalog.metadata;
+        }
+        const hunterItems: any = moduleResults.outputs.hunterItems;
+        if (hunterItems && Object.prototype.hasOwnProperty.call(hunterItems, 'selectedOutput')) legacyValues.hunterItemsOutput = hunterItems.selectedOutput;
+        if (hunterItems && typeof hunterItems.selectedError === 'string') legacyValues.hunterItemsError = hunterItems.selectedError;
+        const traderOutput: any = moduleResults.outputs.traderInventory;
+        if (traderOutput?.legacyAuction) legacyValues.traderAuction = traderOutput.legacyAuction;
+        if (typeof traderOutput?.legacyAuctionError === 'string') legacyValues.traderAuctionError = traderOutput.legacyAuctionError;
+        if (typeof traderOutput?.sourceError === 'string' && traderOutput.sourceError) legacyValues.traderSourceError = traderOutput.sourceError;
+        const inventoryOutput: any = moduleResults.outputs.inventoryChanges;
+        if (typeof inventoryOutput?.inventorySourceError === 'string' && inventoryOutput.inventorySourceError) legacyValues.inventorySourceError = inventoryOutput.inventorySourceError;
+        if (summary && summary.summarySourceAvailable !== false) for (const [oldName, newName] of Object.entries({ loot: 'lootTotals', kills: 'killGroups', team: 'teamSummary', tier: 'tierLevels', skill: 'skillGains' })) {
+            if (Object.prototype.hasOwnProperty.call(summary, newName)) legacyValues[oldName] = summary[newName];
+        }
+        if (eventModule && eventModule.sourceAvailable !== false) for (const [oldName, newName] of Object.entries({ global: 'globalEvents', trade: 'tradeEvents', event: 'systemEvents', enhancerBroken: 'brokenEnhancers' })) {
+            if (Object.prototype.hasOwnProperty.call(eventModule, newName)) legacyValues[oldName] = eventModule[newName];
+        }
+        if (eventModule?.sourceAvailable !== false && eventModule && Object.prototype.hasOwnProperty.call(eventModule, 'recentLines')) legacyValues.raw = eventModule.recentLines;
+        if (statsModule && statsModule.statsSourceAvailable !== false && statsModule.statistics && typeof statsModule.statistics === 'object') for (const name of gameLogStatsKeys) {
+            if (Object.prototype.hasOwnProperty.call(statsModule.statistics, name)) legacyValues[name] = statsModule.statistics[name];
+        }
+        const inventoryChanges: any = moduleResults.outputs.inventoryChanges;
+        if (inventoryChanges && inventoryChanges.available !== false) for (const name of ['delta', 'deltaNoMarkup', 'deltaWithMarkup', 'deltaBackColor', 'deltaWord']) {
+            if (!Object.prototype.hasOwnProperty.call(inventoryChanges, name)) continue;
+            const value = inventoryChanges[name];
+            if (name === 'deltaNoMarkup' || name === 'deltaWithMarkup') {
+                if (typeof value === 'number' && Number.isFinite(value)) legacyValues[name] = value.toFixed(2);
+            } else if (value !== undefined) legacyValues[name] = value;
+        }
+        const inventoryModule: any = moduleResults.outputs.currentInventory;
+        const settingsModule: any = moduleResults.outputs.inventorySettings;
+        const accountModule: any = moduleResults.outputs.accountStatus;
+        if (inventoryModule) {
+            if (inventoryModule.inventoryAvailable !== false) {
+                if (Object.prototype.hasOwnProperty.call(inventoryModule, 'snapshotTime')) legacyValues.inventoryTime = inventoryModule.snapshotTime;
+                if (Object.prototype.hasOwnProperty.call(inventoryModule, 'itemRows')) legacyValues.items = inventoryModule.itemRows;
+            }
+            if (Object.prototype.hasOwnProperty.call(inventoryModule, 'snapshotAvatar')) legacyValues.inventoryAvatarName = inventoryModule.snapshotAvatar;
+        }
+        if (settingsModule && Object.prototype.hasOwnProperty.call(settingsModule, 'markupSettings')) legacyValues.inventoryMarkups = settingsModule.markupSettings;
+        if (accountModule) {
+            if (Object.prototype.hasOwnProperty.call(accountModule, 'statusMessage')) legacyValues.message = accountModule.statusMessage;
+            if (Object.prototype.hasOwnProperty.call(accountModule, 'accountAvatar')) legacyValues.avatar = accountModule.accountAvatar;
+        }
+        const appearanceDependents = new Set(['overlayAppearance']);
+        for (const module of this._builderState.modules ?? []) {
+            if (module.id !== 'overlayAppearance' && /\b(?:backDark|logoUrl)\b/.test(module.source)) {
+                const roots = [...overviewJavaScriptUsage(module.source).names].map(name => name.split('.')[0]);
+                if (roots.includes('backDark') || roots.includes('logoUrl')) appearanceDependents.add(module.id);
             }
         }
+        let changedAppearanceDependencies = true;
+        while (changedAppearanceDependencies) { changedAppearanceDependencies = false; for (const module of this._builderState.modules ?? []) if (!appearanceDependents.has(module.id) && module.dependencies.some(id => appearanceDependents.has(id))) { appearanceDependents.add(module.id); changedAppearanceDependencies = true; } }
+        const versionDependents = new Set(['layoutVersions']);
+        for (const module of this._builderState.modules ?? []) {
+            if (module.id !== 'layoutVersions' && /\blayoutVersionData\b/.test(module.source) && [...overviewJavaScriptUsage(module.source).names].some(name => name.split('.')[0] === 'layoutVersionData')) versionDependents.add(module.id);
+        }
+        let changedVersionDependencies = true;
+        while (changedVersionDependencies) { changedVersionDependencies = false; for (const module of this._builderState.modules ?? []) if (!versionDependents.has(module.id) && module.dependencies.some(id => versionDependents.has(id))) { versionDependents.add(module.id); changedVersionDependencies = true; } }
         const sharedImageConflict = commonImageConflict || Object.prototype.hasOwnProperty.call(moduleResults.outputs, 'image');
         const sharedFormulaVariables: StreamStateVariable[] = Object.entries(moduleResults.outputs).flatMap(([id, value]) => [
             { name: id, value, moduleId: id },
@@ -687,7 +762,6 @@ class StreamDataBuilder {
         ]);
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
         const refreshResults = new Map<string, { key: string; variables: StreamStateVariable[] }>()
-        let rows: { name: string; value: string }[] | undefined
         let sliceStarted = performance.now()
         let layoutIndex = 0
         const conversations = new Map<string, Promise<Record<string, unknown>>>()
@@ -739,35 +813,97 @@ class StreamDataBuilder {
                 }
                 conversationData = await pending;
             }
-            let layoutVersionData: Record<string, unknown> = { error: 'Open this comparison from Customization chat to select a layout.', versions: [], changes: [] };
-            if (typeof state.layoutDiffTarget === 'string' && state.layoutDiffTarget) {
+            const appearanceRoots = [...getUsedVariablesInTemplateList([layout.htmlTemplate, layout.cssTemplate]), ...overviewJavaScriptUsage(layout.formulaJavaScript).names].map(name => name.split('.')[0]);
+            const versionsNeeded = /\b(?:layoutVersions|layoutVersionData|layoutVersionSource)\b/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')) || (layout.dependencies ?? []).some(id => versionDependents.has(id)) || appearanceRoots.some(id => versionDependents.has(id));
+            const versionSourceRequested = appearanceRoots.includes('layoutVersionSource') && !Object.prototype.hasOwnProperty.call(commonData, 'layoutVersionSource') && !Object.prototype.hasOwnProperty.call(state, 'layoutVersionSource');
+            let layoutVersionSource: Record<string, unknown> = {};
+            if (versionsNeeded && typeof state.layoutDiffTarget === 'string' && state.layoutDiffTarget) {
                 try {
                     const stream = await (versionStream ??= this.apiStorage.loadStream());
-                    layoutVersionData = layoutVersionDiff(stream.layouts[state.layoutDiffTarget], stream.layoutEditing?.[state.layoutDiffTarget], state.layoutDiffFirst, state.layoutDiffSecond);
-                } catch (error) { layoutVersionData = { error: `Could not load versions: ${error instanceof Error ? error.message : String(error)}. Please retry.`, versions: [], changes: [] }; }
+                    const history = stream.layoutEditing?.[state.layoutDiffTarget];
+                    const fields = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'];
+                    const snapshot = (value: any) => value ? cloneLegacyValue(Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(value, key)).map(key => [key, value[key]]))) : undefined;
+                    layoutVersionSource = { target: state.layoutDiffTarget, layout: snapshot(stream.layouts[state.layoutDiffTarget]), history: history ? { undo: history.undo.map(snapshot), redo: history.redo.map(snapshot) } : undefined, first: state.layoutDiffFirst, second: state.layoutDiffSecond };
+                } catch (error) { layoutVersionSource = { error: `Could not load versions: ${error instanceof Error ? error.message : String(error)}. Please retry.` }; }
             }
-            const backDark = getBackgroundSpec(layout.backgroundType)?.dark ?? false;
             const imageAssets = { ...sharedImages, ...Object.fromEntries((layout.images ?? []).map(v => [v.name, v.value])) };
             const namespaceConflict = sharedImageConflict || Object.prototype.hasOwnProperty.call(state, 'image');
+            const appearanceModule = (this._builderState.modules ?? []).find(module => module.id === 'overlayAppearance');
+            const appearanceNeeded = /\b(?:overlayAppearance|backDark|logoUrl)\b/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')) || (layout.dependencies ?? []).some(id => appearanceDependents.has(id)) || appearanceRoots.some(id => appearanceDependents.has(id)) || Object.keys(backDarkFormulaObj).length > 0;
+            let overlayOutputs = moduleResults.outputs, overlayErrors = moduleResults.errors;
+            if ((appearanceNeeded && appearanceModule) || versionsNeeded) {
+                const overlayContext = { ...moduleInputs, img: imageAssets, ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') ? { overlayBackgroundType: layout.backgroundType ?? null } : {}), ...(versionsNeeded && !Object.prototype.hasOwnProperty.call(commonData, 'layoutVersionSource') ? { layoutVersionSource: layoutVersionSource as any } : {}) };
+                if (versionsNeeded || (appearanceModule && (appearanceDependents.size > 1 || appearanceModule.dependencies.length > 0 || appearanceModule.source !== DEFAULT_OVERLAY_APPEARANCE_MODULE.source))) {
+                    const evaluated = await evaluateSharedModulesAsync(this._builderState.modules ?? [], overlayContext, undefined, undefined, { signal, timeoutMs: this.moduleTimeoutMs, trustedPlainContext: this.trustedPlainContext, directEvaluation: this.directEvaluation });
+                    overlayOutputs = evaluated.outputs; overlayErrors = evaluated.errors;
+                } else if (appearanceModule) {
+                    const missing = appearanceModule.dependencies.find(id => !Object.prototype.hasOwnProperty.call(moduleResults.outputs, id));
+                    if (missing) { overlayOutputs = { ...moduleResults.outputs }; delete overlayOutputs.overlayAppearance; overlayErrors = { ...moduleResults.errors, overlayAppearance: moduleResults.errors[missing] ?? `Missing module ${missing}` }; }
+                    else {
+                        const context = { ...overlayContext, ...Object.fromEntries(appearanceModule.dependencies.map(id => [id, moduleResults.outputs[id]])) };
+                        const evaluated = await evaluateSharedModulesAsync([{ ...appearanceModule, dependencies: [] }], context, undefined, undefined, { signal, timeoutMs: this.moduleTimeoutMs, trustedPlainContext: this.trustedPlainContext, directEvaluation: this.directEvaluation });
+                        overlayOutputs = { ...moduleResults.outputs }; delete overlayOutputs.overlayAppearance; Object.assign(overlayOutputs, evaluated.outputs); overlayErrors = { ...moduleResults.errors }; delete overlayErrors.overlayAppearance; Object.assign(overlayErrors, evaluated.errors);
+                    }
+                }
+            }
+            const scopedModuleIds = new Set([...(appearanceNeeded ? appearanceDependents : []), ...(versionsNeeded ? versionDependents : [])]);
+            const layoutVersionData = overlayOutputs.layoutVersions ?? { error: `Layout version comparison is unavailable: ${overlayErrors.layoutVersions ?? 'restore or enable layoutVersions'}.`, versions: [], changes: [] };
+            const appearance: any = overlayOutputs.overlayAppearance;
+            const backDark = typeof appearance?.backDark === 'boolean' ? appearance.backDark : false;
+            const perOverlayValues = { ...legacyValues };
+            if (overlayOutputs !== moduleResults.outputs) {
+                delete perOverlayValues.variableRows; delete perOverlayValues.streamVariables; delete perOverlayValues.streamVariableMetadata;
+                const scopedCatalog: any = overlayOutputs.variablesCatalog;
+                if (scopedCatalog && scopedCatalog.available !== false) {
+                    if (Object.prototype.hasOwnProperty.call(scopedCatalog, 'rows')) perOverlayValues.variableRows = scopedCatalog.rows;
+                    if (Object.prototype.hasOwnProperty.call(scopedCatalog, 'values')) perOverlayValues.streamVariables = scopedCatalog.values;
+                    if (Object.prototype.hasOwnProperty.call(scopedCatalog, 'metadata')) perOverlayValues.streamVariableMetadata = scopedCatalog.metadata;
+                }
+            }
+            if (appearance && typeof appearance.backDark === 'boolean') perOverlayValues.backDark = appearance.backDark;
+            if (appearance && typeof appearance.logoUrl === 'string') perOverlayValues.logoUrl = appearance.logoUrl;
             const needsRows = usesCommonVariables(definitionId, layout, layouts['entropiaflow.variables'])
                 && (showingLayoutId === id || id === validatingId || requestedLayouts?.has(definitionId) || this._builderState.usedLayouts?.includes(definitionId) || this._overviewLayouts.has(definitionId));
-            if (needsRows) rows ??= commonVariableRows(sourceInputs);
             const hasCatalog = usesCatalog(layout)
-            const backComputed = computeFormulas({ ...commonData, conversationData: conversationData as any, layoutVersionData: layoutVersionData as any, ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'variableRows') ? { variableRows: rows! } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariables') ? { streamVariables: sourceInputs } : {}), ...(needsRows && !Object.prototype.hasOwnProperty.call(commonData, 'streamVariableMetadata') ? { streamVariableMetadata } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), backDark, ...backDarkFormulaObj, ...state }, tObj);
+            const usage = overviewJavaScriptUsage(layout.formulaJavaScript);
+            const sourceFormulas = Object.fromEntries(Object.entries(vObjNoBackDark).filter(([, value]) => typeof value === 'string' && value.startsWith('=')));
+            const formulaReferences = new Set<string>();
+            for (const value of [...Object.values(sourceFormulas), ...Object.values(state)]) if (typeof value === 'string' && value.startsWith('=')) {
+                try { for (const name of parseFormula(value.slice(1)).usedVariables) formulaReferences.add(name); } catch { /* Existing formula errors are reported by the evaluator. */ }
+            }
+            const explicitReferenced = new Set([
+                ...getUsedVariablesInTemplateList([layout.htmlTemplate, layout.cssTemplate]).map(name => name.split('.')[0]),
+                ...[...usage.names].map(name => name.split('.')[0]),
+                ...formulaReferences,
+            ]);
+            if (needsRows) { explicitReferenced.add('variableRows'); explicitReferenced.add('streamVariables'); explicitReferenced.add('streamVariableMetadata'); }
+            if ((layout.htmlTemplate ?? '').includes('data-trader-auction')) { explicitReferenced.add('traderAuction'); explicitReferenced.add('traderAuctionError'); }
+            if ((layout.htmlTemplate ?? '').includes('data-hunter-items')) { explicitReferenced.add('hunterItemsOutput'); explicitReferenced.add('hunterItemsError'); explicitReferenced.add('inventoryMarkups'); }
+            const dynamicGlobals = usage.uncertain && /\b(?:this|window|self|globalThis|eval)\b/.test(layout.formulaJavaScript ?? '');
+            if (Object.keys(backDarkFormulaObj).length) explicitReferenced.add('backDark');
+            const referenced = new Set([...explicitReferenced, ...(dynamicGlobals ? Object.keys(perOverlayValues) : [])]);
+            const legacyInputs: StreamRenderObject = {};
+            for (const [name, value] of Object.entries(perOverlayValues)) {
+                if (!referenced.has(name) || Object.prototype.hasOwnProperty.call(commonData, name) || Object.prototype.hasOwnProperty.call(state, name)) continue;
+                try { legacyInputs[name] = cloneLegacyValue(value); } catch { /* Report unverifiable compatibility inputs as unavailable. */ }
+            }
+            const legacyTemporal = Object.fromEntries(gameLogStatsKeys.filter(name => Object.prototype.hasOwnProperty.call(legacyInputs, name)).map(name => [name, legacyInputs[name]])) as unknown as Record<string, import('../../common/state').TemporalValue>;
+            const hasLegacyFormulaInputs = [...formulaReferences].some(name => Object.prototype.hasOwnProperty.call(legacyInputs, name));
+            const backComputed = computeFormulas({ ...commonData, ...overlayOutputs, ...(scopedModuleIds.size ? { sharedModuleErrors: overlayErrors } : {}), ...(hasLegacyFormulaInputs ? sourceFormulas : {}), ...legacyInputs, conversationData: conversationData as any, ...(versionSourceRequested ? { layoutVersionSource: cloneLegacyValue(layoutVersionSource) } : {}), ...(versionsNeeded && !Object.prototype.hasOwnProperty.call(commonData, 'layoutVersionData') ? { layoutVersionData: layoutVersionData as any } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') ? { overlayBackgroundType: layout.backgroundType ?? null } : {}), ...backDarkFormulaObj, ...state }, { ...tObj, ...legacyTemporal });
             const failedDependency = layout.dependencies?.find(dependency =>
-                !Object.prototype.hasOwnProperty.call(moduleResults.outputs, dependency))
+                !Object.prototype.hasOwnProperty.call(overlayOutputs, dependency))
             const layoutStarted = performance.now()
             const source = layout.formulaJavaScript ?? ''
             const shareable = this.trustedPlainContext && id !== validatingId && !failedDependency &&
                 (source === huntingLayout.formulaJavaScript || hasCacheableFormulaSyntax(source))
-            const key = shareable ? dataSnapshot([state, backDark, namespaceConflict]) : undefined
+            const key = shareable ? dataSnapshot([state, appearanceRoots.includes('overlayBackgroundType') || dynamicGlobals ? layout.backgroundType ?? null : null, [...scopedModuleIds].map(id => overlayOutputs[id]), namespaceConflict]) : undefined
             const previous = key === undefined ? undefined : refreshResults.get(definitionId)
             let reused: StreamStateVariable[] | undefined
             if (previous && previous.key === key) {
                 try { reused = structuredClone(previous.variables) } catch { /* Recalculate values that cannot be cloned. */ }
             }
             const layoutVariables = failedDependency
-                ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${moduleResults.errors[failedDependency] ?? 'module is missing'}` }]
+                ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${overlayErrors[failedDependency] ?? 'module is missing'}` }]
                 : reused ?? await this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined, currentIndex, signal);
             if (reused) try { this.timing?.('layout.reuse', 0) } catch { /* Optional diagnostics. */ }
             if (!reused && key !== undefined && !layoutVariables.some(variable => variable.name === '!error')) {
@@ -776,23 +912,52 @@ class StreamDataBuilder {
             try { this.timing?.('layout.calculate', performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             const layoutObj: StreamRenderObject = {
+                ...Object.fromEntries([...scopedModuleIds].filter(id => Object.prototype.hasOwnProperty.call(overlayOutputs, id)).map(id => [id, overlayOutputs[id]])),
+                ...(scopedModuleIds.size ? { sharedModuleErrors: overlayErrors, __overlayModuleIds: [...scopedModuleIds].filter(id => Object.prototype.hasOwnProperty.call(overlayOutputs, id)) } : {}),
+                ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') ? { overlayBackgroundType: layout.backgroundType ?? null } : {}),
+                ...legacyInputs,
+                ...(hasLegacyFormulaInputs ? Object.fromEntries(Object.keys(sourceFormulas).map(name => [name, backComputed[name]])) : {}),
                 ...Object.fromEntries(layoutVariables.map(v => [v.name, v.value])),
                 conversationData: conversationData as any,
-                layoutVersionData: layoutVersionData as any,
-                backDark,
+                ...(versionSourceRequested ? { layoutVersionSource: cloneLegacyValue(layoutVersionSource) } : {}),
+                ...(versionsNeeded && !Object.prototype.hasOwnProperty.call(commonData, 'layoutVersionData') ? { layoutVersionData: layoutVersionData as any } : {}),
                 ...Object.fromEntries(Object.entries(backComputed).filter(([k]) => Object.keys(backDarkFormulaObj).includes(k))),
                 ...state
             };
             if (id.startsWith('overlay:')) { layoutObj.__backgroundType = layout.backgroundType; layoutObj.__definitionId = definitionId; }
             const layoutError = layoutVariables.find(variable => variable.name === '!error')?.value;
-            if (layoutError) layoutObj.__layoutError = String(layoutError);
-            if (needsRows
-                && !Object.prototype.hasOwnProperty.call(layoutObj, 'variableRows')) {
-                rows ??= commonVariableRows(commonData);
-                layoutObj.variableRows = rows;
+            const rootReferences = new Set([...usage.names].map(name => name.split('.')[0]).concat([...formulaReferences]));
+            if ((layout.htmlTemplate ?? '').includes('data-trader-auction')) rootReferences.add('traderAuction');
+            if ((layout.htmlTemplate ?? '').includes('data-hunter-items')) rootReferences.add('hunterItemsOutput');
+            for (const template of [layout.htmlTemplate, layout.cssTemplate]) if (template) {
+                try { for (const token of Mustache.parse(template)) if (['name', '&', '{', '#', '^'].includes(token[0])) rootReferences.add(String(token[1]).split('.')[0]); } catch { /* Incomplete templates remain editable. */ }
             }
-            if (needsRows && !Object.prototype.hasOwnProperty.call(layoutObj, 'streamVariables')) layoutObj.streamVariables = backComputed.streamVariables;
-            if (needsRows && !Object.prototype.hasOwnProperty.call(layoutObj, 'streamVariableMetadata')) layoutObj.streamVariableMetadata = backComputed.streamVariableMetadata;
+            const missingLegacy = [...rootReferences].find(name => {
+                const binding = legacyDerivedBindings[name];
+                if (!binding || Object.prototype.hasOwnProperty.call(legacyInputs, name) || Object.prototype.hasOwnProperty.call(commonData, name) || Object.prototype.hasOwnProperty.call(state, name) || layoutVariables.some(variable => variable.name === name)) return false;
+                if ((name === 'inventorySourceError' || name === 'traderSourceError') && (overlayOutputs[binding.module] as any)?.[binding.key] === '') return false;
+                if (name === 'crafterSourceError' && (overlayOutputs[binding.module] as any)?.[binding.key] === '') return false;
+                if (binding.module === 'currentInventory' && (moduleResults.outputs.currentInventory as any)?.inventoryAvailable === false) return false;
+                if (binding.module === 'overlayAppearance') return true;
+                if (binding.module === 'traderInventory') return Object.prototype.hasOwnProperty.call(commonData, 'inventoryHistory');
+                if (binding.module === 'hunterItems') return true;
+                if (binding.module === 'crafterStatus') return !!commonData.crafterSourceAttempted;
+                if (binding.module === 'variablesCatalog') return catalogDemand;
+                if (binding.module === 'layoutNavigation') return Object.prototype.hasOwnProperty.call(commonData, 'layoutSources');
+                if (binding.module.startsWith('gameLog')) return !!(commonData.gameLogSource || commonData.gameLogSourceError);
+                if (binding.module === 'currentInventory' || binding.module === 'inventoryChanges') return Object.prototype.hasOwnProperty.call(commonData, 'inventoryHistory');
+                if (binding.module === 'inventorySettings') return Object.prototype.hasOwnProperty.call(commonData, 'traderItemMetadata');
+                return Object.prototype.hasOwnProperty.call(commonData, 'accountStatusSource');
+            });
+            if (missingLegacy) {
+                const moduleId = legacyDerivedBindings[missingLegacy].module;
+                const output: any = overlayOutputs[moduleId];
+                layoutObj.__layoutError = `Legacy ${missingLegacy} is unavailable: ${overlayErrors[moduleId] ?? output?.error ?? commonData.gameLogSourceError ?? `restore or enable ${moduleId}`}. ${legacyModuleReferences[missingLegacy] ?? ''}`;
+                if (!output || overlayErrors[moduleId]) layoutObj['!error'] = layoutObj.__layoutError;
+            } else if (layoutError) layoutObj.__layoutError = String(layoutError);
+            if (!layoutObj.__layoutError && (layout.dependencies ?? []).includes('variablesCatalog') && (overlayOutputs.variablesCatalog as any)?.available === false) {
+                layoutObj.__layoutError = 'Variables catalog source records are unavailable. Check source name conflicts or restore the variablesCatalog module.';
+            }
             const imageConflict = namespaceConflict || layoutVariables.some(v => v.name === 'image');
             layoutObj.img = imageAssets;
             if (!imageConflict) layoutObj.image = imageAssets;
@@ -802,10 +967,18 @@ class StreamDataBuilder {
             if (useCatalog && snapshotKeys.has(id)) {
                 const snapshotData: Record<string, any> = { ...backComputed, ...layoutObj };
                 // Catalogs are inputs, not a nested copy of every prior catalog.
-                delete snapshotData.layoutCatalog; delete snapshotData.layoutSnapshots;
-                const inputs = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula').flatMap(([source, entries]) => entries.filter(v => !v.isImage).map(v => ({ source, name: v.name, value: snapshotData[v.name], description: v.description })));
+                delete snapshotData.layoutCatalog; delete snapshotData.layoutSnapshots; delete snapshotData.layoutSources;
+                if (!explicitReferenced.has('variablesCatalog') && !dynamicGlobals) delete snapshotData.variablesCatalog;
+                const inputs = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula').flatMap(([source, entries]) => entries.filter(v => !v.isImage).map(v => ({ source, name: v.name, value: v.name === 'layoutSources' ? backComputed.layoutSources : snapshotData[v.name], description: v.description })));
+                const compatibility = Object.entries(legacyInputs).map(([name, value]) => ({ source: 'compatibility', name, value, description: legacyModuleReferences[name] ?? 'Legacy game-log value.' }));
+                if ((explicitReferenced.has('layoutSources') || dynamicGlobals) && !inputs.some(variable => variable.name === 'layoutSources') && Object.prototype.hasOwnProperty.call(sourceInputs, 'layoutSources')) inputs.push({ source: 'layouts', name: 'layoutSources', value: backComputed.layoutSources, description: streamVariableMetadata.layoutSources?.description });
+                if (explicitReferenced.has('overlayBackgroundType') && !Object.prototype.hasOwnProperty.call(state, 'overlayBackgroundType')) inputs.push({ source: 'overlay', name: 'overlayBackgroundType', value: backComputed.overlayBackgroundType, description: 'Selected background type for this overlay.' });
+                const overlayShared = Object.entries(overlayOutputs).filter(([moduleId]) => moduleId !== 'variablesCatalog' || explicitReferenced.has('variablesCatalog') || dynamicGlobals).flatMap(([moduleId, value]) => [
+                    { name: moduleId, value, moduleId },
+                    ...(value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value).map(([name, nested]) => ({ name: `${moduleId}.${name}`, value: nested, moduleId })) : []),
+                ]);
                 const locals = layoutVariables.map(v => ({ source: 'local', name: v.name, value: v.value, description: v.description }));
-                const snapshotVariables = [...inputs, ...sharedFormulaVariables.map(v => ({ source: v.moduleId ? `module:${v.moduleId}` : 'local', name: v.name, value: v.value, description: v.description })), ...locals];
+                const snapshotVariables = [...inputs, ...compatibility, ...overlayShared.map(v => ({ source: v.moduleId ? `module:${v.moduleId}` : 'local', name: v.name, value: v.value })), ...locals];
                 const recursiveNames = new Set(layoutVariables.filter(v => containsRecursiveOverviewRow(v.value, v.name, this._overviewMetadataMarker)).map(v => v.name));
                 const referencedVariables = overviewRows(layout, snapshotData, snapshotVariables, state).map(row => ({
                     ...row, [this._overviewMetadataMarker]: true,
@@ -847,6 +1020,7 @@ class StreamDataBuilder {
     
         try {
             this.throwIfCancelled(signal)
+            context = isolateLayoutSourceContext(context, jsCode)
             if (this.directEvaluation) {
                 const started = performance.now()
                 try { return executeDirectJavaScript(jsCode, context, true) }
@@ -914,8 +1088,9 @@ class StreamDataBuilder {
                 .map(([id, data]) => {
                     const sourceId = id.startsWith('overlay:') ? this._overlayInstances[id.slice(8)]?.definitionId : id;
                     const usedLayoutVariables = computed[sourceId]?.usedVariables
-                    if (!usedLayoutVariables?.length) return [id, id.startsWith('overlay:') ? { __backgroundType: data.__backgroundType, __definitionId: data.__definitionId } : {}]
+                    if (!usedLayoutVariables?.length) return [id, { ...(typeof data.__layoutError === 'string' ? { __layoutError: data.__layoutError } : {}), ...(id.startsWith('overlay:') ? { __backgroundType: data.__backgroundType, __definitionId: data.__definitionId } : {}) }]
                     const filtered = filterObject(data, keyTree);
+                    if (typeof data.__layoutError === 'string') filtered.__layoutError = data.__layoutError;
                     if (id.startsWith('overlay:')) { filtered.__backgroundType = data.__backgroundType; filtered.__definitionId = data.__definitionId; }
                     return [id, filtered]
                 })),

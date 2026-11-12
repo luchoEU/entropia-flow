@@ -1,6 +1,6 @@
 import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
 
-/** Keep Trader preferences available to the background and existing local views. */
+/** Mirror local view state to the background while preserving existing local data. */
 export function traderStorage<T>() {
     let revision = 0
     return {

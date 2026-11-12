@@ -165,3 +165,68 @@ it('projects a hide immediately in the originating preview and rolls back a reje
     await waitFor(() => expect(shadow.textContent).toContain('Ore'))
     await waitFor(() => expect(messages.changeLayoutState).toHaveBeenCalledWith({ streamActionError: 'Save failed' }, undefined, 'copy'))
 })
+
+it('routes Crafter markup and recipe actions from the preview', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    ;(messages.saveTraderActionConfirmed as jest.Mock).mockReset().mockResolvedValue(undefined)
+    const layout = { name: 'Crafter', backgroundType: 0, htmlTemplate: '<input data-state-input="draft" value="125"><button data-stream-action="crafter-markup" data-action-name="Ore" data-action-value-state="draft" data-action-unit="%">Save</button>', cssTemplate: '' }
+    const { container } = render(<StreamViewLayout id="preview-crafter" layoutId="crafter" single={{ layout, data: {} } as any} />)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    fireEvent.click(container.firstElementChild!.shadowRoot!.querySelector('button')!)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith({ type: 'crafter-markup', name: 'Ore', value: '125', unit: '%' }))
+})
+
+it('requests the catalog once when a Crafter preview has no cached catalog', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    ;(messages.saveTraderActionConfirmed as jest.Mock).mockReset().mockResolvedValue(undefined)
+    const layout = { name: 'Crafter', backgroundType: 0, htmlTemplate: '<p data-crafter-loading></p><button hidden data-crafter-autoload data-stream-action="crafter-catalog-refresh" data-action-name="catalog"></button>', cssTemplate: '' }
+    const component = <StreamViewLayout id="preview-crafter-auto" layoutId="crafter" single={{ layout, data: {} } as any} />
+    const { rerender } = render(component)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledTimes(1))
+    rerender(component)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith({ type: 'crafter-catalog-refresh', name: 'catalog' })
+    expect(messages.saveTraderActionConfirmed).toHaveBeenCalledTimes(1)
+})
+
+it('edits the rendered Crafter recipe without exposing its serialized draft', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    const { createInitialStreamState } = await import('../../../stream/defaultLayouts')
+    const { executeLayoutJavaScript } = await import('../../../background/client/formulaJavaScript')
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const context = { crafterEdit: 'yes', crafterSelected: 'Widget Blueprint', crafterSource: { catalog: ['Widget Blueprint'], favorites: [], blueprints: { 'Widget Blueprint': { user: { materials: [{ name: 'Ore', quantity: '2' }] } } } } }
+    const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(v => [v.name, v.value]))
+    const { container } = render(<StreamViewLayout id="recipe-preview" layoutId="crafter" single={{ layout, data } as any} />)
+    const root = container.firstElementChild!.shadowRoot!
+    const draft = root.querySelector<HTMLTextAreaElement>('textarea[data-state-input="crafterRecipeDraft"]')!
+    const name = root.querySelector<HTMLInputElement>('[data-crafter-field="name"]')!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    fireEvent.input(name, { target: { value: 'Iron' } })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(draft.style.display).toBe('none')
+    expect(draft.value).toBe(JSON.stringify([{ name: 'Iron', quantity: '2' }]))
+    expect(messages.changeLayoutState).toHaveBeenCalledWith({ crafterRecipeDraft: JSON.stringify([{ name: 'Iron', quantity: '2' }]) }, undefined, 'crafter')
+})

@@ -24,6 +24,7 @@ import { IWebSource } from '../../../web/sources'
 import { renameNewBlueprintName } from '../../../web/rename'
 import { rawInventoryItemsAtom } from './inventory'
 import { itemsMapAtom } from './items'
+import { traderStorage } from './traderStorage'
 
 /**
  * Base atom for all blueprints
@@ -31,7 +32,8 @@ import { itemsMapAtom } from './items'
  */
 export const blueprintsAtom = atomWithStorage<{ [name: string]: BlueprintData }>(
   'craft-blueprints',
-  {}
+  {},
+  traderStorage<{ [name: string]: BlueprintData }>()
 )
 
 /**
@@ -50,7 +52,8 @@ export const staredAtom = atomWithStorage<{
     sortType: Sort.SORT_NAME_ASCENDING,
     filter: undefined,
     list: []
-  }
+  },
+  traderStorage<{ expanded: boolean; sortType: number; filter?: string; list: Array<string> }>()
 )
 
 /**
@@ -94,7 +97,8 @@ export const editModeBlueprintNameAtom = atomWithStorage<string | undefined>(
  */
 export const craftWebDataAtom = atomWithStorage<CraftingWebData | undefined>(
   'craft-webData',
-  undefined
+  undefined,
+  traderStorage<CraftingWebData | undefined>()
 )
 
 /**

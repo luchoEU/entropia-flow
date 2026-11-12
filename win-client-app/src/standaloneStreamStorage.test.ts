@@ -321,6 +321,28 @@ describe('standalone stream storage', () => {
         expect((await storage.loadStream()).layouts['imported-scanner'].scannerWorkflow).toBe(original.scannerWorkflow);
         expect(copy.author).toBe('Player');
     });
+    it('restores the skill scanner overlay background after a stream restart', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage(), layoutId = 'entropiaflow.client.skill-scanner', overlayId = 'scanner-overlay';
+        const first = new StreamDataBuilder(new StandaloneStreamStorage(area, false, 'Windows'));
+        await first.updateState('stream');
+        await first.registerOverlay(overlayId, layoutId);
+        await first.setOverlayBackground(overlayId, 6);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = new StreamDataBuilder(new StandaloneStreamStorage(area, false, 'Windows'));
+        await restored.updateState('stream');
+        await restored.registerOverlay(overlayId, layoutId);
+        const state = await restored.getVariablesAndData();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((state.renderData.layoutData[`overlay:${overlayId}`] as any).__backgroundType).toBe(6);
+    });
+
     it('exposes only the general scanner on macOS', () => {
         // ============================================================================
         // ARRANGE
@@ -468,6 +490,48 @@ describe('standalone stream storage', () => {
         // ============================================================================
         expect(installed).toBe(true);
         expect(reloaded.modules!.some(module => module.id === 'traderInventory')).toBe(false);
+    });
+    it('preserves default modules deleted before the first reload', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage(); const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const removed = ['accountStatus', 'currentInventory', 'inventorySettings', 'gameLogEvents', 'gameLogStats', 'gameLogSummary', 'layoutNavigation', 'overlayAppearance', 'layoutVersions', 'hunterItems', 'variablesCatalog', 'crafterStatus'];
+        stream.modules = stream.modules!.filter(module => !removed.includes(module.id));
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const reloaded = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(reloaded.modules!.map(module => module.id)).toEqual(['inventoryChanges', 'traderInventory']);
+    });
+    it('upgrades the untouched comparison template while preserving an edited one', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage(); const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const comparison = stream.layouts['entropiaflow.layout-diff'];
+        comparison.htmlTemplate = comparison.htmlTemplate!.replace(/layoutVersions\./g, 'layoutVersionData.');
+        comparison.dependencies = [];
+        const oldTemplate = comparison.htmlTemplate;
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const upgraded = await storage.loadStream();
+        upgraded.layouts['entropiaflow.layout-diff'].htmlTemplate = oldTemplate + '<!-- user edit -->';
+        await area.set(STORAGE_VIEW_STREAM, upgraded);
+        const retained = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(upgraded.layouts['entropiaflow.layout-diff'].dependencies).toContain('layoutVersions');
+        expect(retained.layouts['entropiaflow.layout-diff'].htmlTemplate).toBe(oldTemplate + '<!-- user edit -->');
     });
     it('renames the built-in chat without renaming user copies or losing overlay state', async () => {
         // ============================================================================
@@ -670,7 +734,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(20);
+        expect(Object.keys(initial.layouts)).toHaveLength(21);
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-conversation']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.received-damage']).toBeDefined();
@@ -1159,4 +1223,27 @@ it('persists trade notification filters and reports each matching message once',
         expect(shown).toEqual(['New Trade Matches: oil']);
         expect(await storage.loadTradeNotifications()).toEqual([]);
     } finally { (globalThis as any).Neutralino = previous; }
+});
+
+it('persists standalone Crafter favorites, recipe overrides, and item details', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage(area);
+    await area.set('craft-webData', { simpleBlueprintList: ['Widget Blueprint'] });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await storage.saveCrafterAction({ type: 'crafter-favorite', name: 'Widget Blueprint' });
+    await storage.saveCrafterAction({ type: 'crafter-recipe-save', name: 'Widget Blueprint', value: JSON.stringify([{ name: 'Ore', quantity: '2' }]) });
+    await storage.saveCrafterItemAction({ type: 'crafter-item-override', name: 'Ore', value: '0.2', unit: 'Ore' });
+    const source = await new StandaloneStreamStorage(area).loadCrafterState();
+    const items = await new StandaloneStreamStorage(area).loadItems();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(source?.favorites).toEqual(['Widget Blueprint']);
+    expect(source?.blueprints['Widget Blueprint'].user.materials).toEqual([{ name: 'Ore', quantity: '2' }]);
+    expect(items.map.Ore.user).toMatchObject({ name: 'Ore', type: 'Ore', value: 0.2 });
 });

@@ -348,3 +348,43 @@ it('validates and saves a positive interval and supports keyboard cancellation',
     expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ interval: '2.5', draft: null, editing: null }))
     expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ draft: null, editing: '' }))
 })
+
+it('updates navigation state and its trail together', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<button data-state-key="selection" data-state-value="child" data-state-extra-key="trail" data-state-extra-value="[&quot;parent&quot;]" data-state-clear="draft">Open</button>'
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    root.querySelector('button')!.click()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ draft: null, trail: '["parent"]', selection: 'child' }))
+})
+
+it('edits and reorders recipe rows in the overlay draft', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<textarea hidden data-state-input="crafterRecipeDraft"></textarea><div data-crafter-recipe-row><input data-crafter-field="name" value="Ore"><input data-crafter-field="quantity" value="2"></div><div data-crafter-recipe-row><input data-crafter-field="name" value="Oil"><input data-crafter-field="quantity" value="1"></div><button data-crafter-recipe-action="up" data-crafter-index="1">Up</button>'
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const quantity = root.querySelector<HTMLInputElement>('[data-crafter-field="quantity"]')!
+    quantity.value = '3'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    root.querySelector('button')!.click()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(dispatch).toHaveBeenLastCalledWith('set-input:' + JSON.stringify({ key: 'crafterRecipeDraft', value: JSON.stringify([{ name: 'Oil', quantity: '1' }, { name: 'Ore', quantity: '3' }]) }))
+    expect(root.querySelector('textarea')!.value).toContain('"quantity":"3"')
+})

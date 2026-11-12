@@ -47,13 +47,20 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
     const current = useRef({ layoutId, single, generation: 0 });
     current.current = { layoutId, single, generation: current.current.generation + (current.current.layoutId === layoutId ? 0 : 1) };
     const previousLayout = useRef<string | undefined>(undefined);
+    const crafterCatalogRequested = useRef(false);
+    const crafterPendingLoads = useRef(0);
 
     useLayoutEffect(() => {
         const shadow = shadowRootRef.current?.shadowRoot;
         const root = shadow?.getElementById(id);
         if (!root || !shadow) return;
-        if (previousLayout.current !== layoutId) { resetPendingLayoutState(root); previousLayout.current = layoutId; }
+        if (previousLayout.current !== layoutId) { resetPendingLayoutState(root); previousLayout.current = layoutId; crafterCatalogRequested.current = false; }
         const generation = current.current.generation;
+        const showCrafterLoading = () => {
+            const status = root.querySelector<HTMLElement>('[data-crafter-loading]');
+            if (status) status.textContent = crafterPendingLoads.current ? 'Loading crafting data…' : '';
+        };
+        showCrafterLoading();
         for (const timing of projection.confirmed) paintItemActionTiming(timing, 'confirmed-paint');
         root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[data-state-input], textarea[data-state-input]').forEach(input => {
             if (shadow.activeElement !== input && input.value !== input.defaultValue) input.value = input.defaultValue;
@@ -68,7 +75,7 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
             } else if (action.type === 'markup' || action.type === 'refined-markup') {
                 const result = await getDefaultStore().set(streamActionAtom, { type: 'markup', name: action.name, value: action.value ?? '', unit: action.unit as '%' | '+' | '/k' });
                 if ('error' in result) throw new Error(result.error);
-            } else if (action.type.startsWith('trader-')) {
+            } else if (action.type.startsWith('crafter-') || action.type.startsWith('trader-')) {
                 return await messagesApi.saveTraderActionConfirmed(action);
             } else throw new Error('This action is unavailable.');
         };
@@ -84,6 +91,8 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
             if (timing) action.timing = timing;
             const intent = optimistic ? owned.current.begin(action.name, action.value === 'true', timing) : undefined;
             if (intent !== undefined) { setOwnedVirtualRevision(value => value + 1); paintItemActionTiming(timing, 'pending-paint'); }
+            const crafterLoad = action.type === 'crafter-catalog-refresh' || action.type === 'crafter-recipe-load' || action.type === 'crafter-recipe-ensure' || action.type === 'crafter-material-load';
+            if (crafterLoad) { crafterPendingLoads.current++; showCrafterLoading(); }
             const queueKey = `${action.type === 'favorite' || action.type === 'unfavorite' ? 'favorite' : action.type === 'include' || action.type === 'exclude' ? 'inclusion' : action.type}:${action.name}`;
             const pending = (previewActionQueues.get(queueKey) ?? Promise.resolve()).catch(() => {}).then(() => runAction(action));
             previewActionQueues.set(queueKey, pending);
@@ -106,8 +115,10 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
             }, error => {
                 if (intent !== undefined) { const unknown = /did not confirm|timed out|timeout/i.test(error instanceof Error ? error.message : String(error)); if (!owned.current.finish(action.name, intent, false, unknown)) return; setOwnedVirtualRevision(value => value + 1); if (unknown) void runAction({ type: 'trader-refresh', name: action.name }).then(result => { const hidden = (result as unknown as { hidden?: unknown })?.hidden; if (typeof hidden === 'boolean') { owned.current.resolve(action.name, intent, hidden); setOwnedVirtualRevision(value => value + 1); } }).catch(() => {}); }
                 if (current.current.generation === generation && root.isConnected) send('set-input:' + JSON.stringify({ key: 'streamActionError', value: error instanceof Error ? error.message : String(error) }));
-            }).finally(() => { if (previewActionQueues.get(queueKey) === pending) previewActionQueues.delete(queueKey); });
+            }).finally(() => { if (previewActionQueues.get(queueKey) === pending) previewActionQueues.delete(queueKey); if (crafterLoad) { crafterPendingLoads.current--; if (current.current.generation === generation && root.isConnected) showCrafterLoading(); } });
         });
+        const catalogTrigger = root.querySelector<HTMLButtonElement>('[data-crafter-autoload]');
+        if (catalogTrigger && !crafterCatalogRequested.current) { crafterCatalogRequested.current = true; catalogTrigger.click(); }
         const hunterRoot = root.querySelector<HTMLElement>('[data-hunter-items]');
         if (hunterRoot) renderHunterItems(hunterRoot, layoutId, single.data, async action => { await runAction(action) }, value => send(`set:hunterItemsState=${value}`));
         const traderRoot = root.querySelector<HTMLElement>('[data-trader-auction]');

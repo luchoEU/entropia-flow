@@ -47,6 +47,9 @@ function showHunterUndo(root: HTMLElement, view: string): void {
 const ownedPending = new OwnedPending();
 let lastOwnedSingle: StreamRenderSingle | undefined;
 let lastOwnedView: string | object | undefined;
+const crafterPendingLoads = new Map<string, number>()
+const crafterCatalogRequested = new Set<string>()
+
 export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string, timing?: import('./itemActionTiming').ItemActionTiming }) => Promise<void | { hidden?: boolean }>, liveMacResize = false, macContentBounds?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
         return null;
@@ -115,6 +118,11 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         chooserChildren = preserveChildren ? vNode.children as VNode[] : undefined;
         if (previousView !== view || previousRoot !== streamElement) { viewGeneration++; resetPendingLayoutState(streamElement); }
         const actionGeneration = viewGeneration;
+        const showCrafterLoading = () => {
+            const status = streamElement?.querySelector<HTMLElement>('[data-crafter-loading]')
+            if (status) status.textContent = crafterPendingLoads.get(String(view)) ? 'Loading crafting data…' : ''
+        }
+        showCrafterLoading();
 
         for (const timing of projected.confirmed) paintItemActionTiming(timing, 'confirmed-paint');
         const redrawOwned = (timing?: ReturnType<typeof startItemActionTiming>) => {
@@ -144,6 +152,8 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             if (timing) action.timing = timing;
             const intent = optimistic ? ownedPending.begin(action.name, action.value === 'true', timing) : undefined;
             if (intent !== undefined) redrawOwned(timing);
+            const crafterLoad = action.type === 'crafter-catalog-refresh' || action.type === 'crafter-recipe-load' || action.type === 'crafter-recipe-ensure' || action.type === 'crafter-material-load';
+            if (crafterLoad) { crafterPendingLoads.set(String(view), (crafterPendingLoads.get(String(view)) ?? 0) + 1); showCrafterLoading(); }
             const queueKey = `${action.type === 'favorite' || action.type === 'unfavorite' ? 'favorite' : action.type === 'include' || action.type === 'exclude' ? 'inclusion' : action.type}:${action.name}`;
             // Audio playback must be unlocked within the initiating user gesture.
             const pending = action.type === 'conversation-voice-start' && !actionQueues.has(queueKey)
@@ -172,8 +182,14 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
                 }
                 if (Object.keys(updates).length > 1) dispatchOnClick('set-state:' + JSON.stringify(updates));
                 else report('');
-            }, error => { if (intent !== undefined) { const unknown = /did not confirm|timed out|timeout/i.test(itemActionError(error)); if (!ownedPending.finish(action.name, intent, false, unknown)) return; redrawOwned(); if (unknown && hunterAction) void hunterAction({ type: 'trader-refresh', name: action.name }).then(result => { const hidden = (result as unknown as { hidden?: unknown })?.hidden; if (typeof hidden === 'boolean') { ownedPending.resolve(action.name, intent, hidden); redrawOwned(); } }).catch(() => {}); } if (viewGeneration === actionGeneration) report(itemActionError(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); });
+            }, error => { if (intent !== undefined) { const unknown = /did not confirm|timed out|timeout/i.test(itemActionError(error)); if (!ownedPending.finish(action.name, intent, false, unknown)) return; redrawOwned(); if (unknown && hunterAction) void hunterAction({ type: 'trader-refresh', name: action.name }).then(result => { const hidden = (result as unknown as { hidden?: unknown })?.hidden; if (typeof hidden === 'boolean') { ownedPending.resolve(action.name, intent, hidden); redrawOwned(); } }).catch(() => {}); } if (viewGeneration === actionGeneration) report(itemActionError(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); if (crafterLoad) { const count = (crafterPendingLoads.get(String(view)) ?? 1) - 1; if (count) crafterPendingLoads.set(String(view), count); else crafterPendingLoads.delete(String(view)); if (viewGeneration === actionGeneration) showCrafterLoading(); } });
         });
+
+        const catalogTrigger = streamElement.querySelector<HTMLButtonElement>('[data-crafter-autoload]');
+        if (catalogTrigger && !crafterCatalogRequested.has(String(view))) {
+            crafterCatalogRequested.add(String(view));
+            catalogTrigger.click();
+        }
 
         measureMarkupRender('focus-scroll', () => restoreLayoutSearch(streamElement!, searchState));
         setupLayoutSearch(streamElement);

@@ -18,7 +18,7 @@ interface StreamBuilderState {
 interface StreamVariablesBuilder {
     onChanged?: () => Promise<void>
     getName(): string
-    getVariables(state: StreamBuilderState): Promise<StreamStateVariable[]>
+    getVariables(state: StreamBuilderState, signal?: AbortSignal): Promise<StreamStateVariable[]>
 }
 
 interface StreamTemporalVariablesBuilder {

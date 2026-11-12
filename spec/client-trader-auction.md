@@ -8,7 +8,7 @@ Provide a selectable, reflowing client layout associated with the Trader role th
 | Element | Contract |
 | --- | --- |
 | Header | Show `ON AUCTION` or, with favorites enabled, `ON AUCTION + FAVORITES`, the two-decimal PED total, count, and expansion indicator. The total sums the raw values of auction rows and the count is their number, unaffected by the filter or favorites view. When collapsed, show the count beside the total; when expanded, show `(count items)` below. Toggle expansion from the header. |
-| Filter | When expanded, filter names by case-insensitive substring, with a clear control when text is present. With no matching rows, retain the filter and omit the table. |
+| Filter | When expanded, filter names by case-insensitive substring immediately in the overlay as the user types, without waiting for a layout recalculation or an inventory refresh. Provide a clear control when text is present. Retain the query independently for each overlay and reapply it after data or presentation changes. With no matching rows, retain the filter and show no item rows. |
 | Favorites | Remember each overlay’s star toggle across restarts; default it to off. When enabled, show all auction rows and favorites not on auction, even when the auction is empty. For an absent favorite use the first matching enriched owned row; if none exists, show quantity `0`, value `0.00`, and container `NOT OWNED`. Show favorite stars and an `AUC` badge for auction names in this view. Toggling a row's star adds or removes its name from shared favorites. |
 | Table | Show Name, Qty and Value, with numeric columns right-aligned. In favorites view, keep the star and auction badge column compact and left-aligned with the table edge, without unused space before the stars. Default to Value descending. Sort by each header, show the direction, toggle direction on repeated selection, and start a newly selected column ascending. Compare names case-insensitively and quantities and values numerically. |
 
@@ -28,6 +28,7 @@ Preserve existing user edits. Older copies using the auction placeholder continu
 
 - Verify both client modes with populated, empty, unavailable, expanded, collapsed, filtered, sorted, and updating data.
 - Verify auction totals remain unchanged by filtering and favorites, multiple auction rows remain separate, and owned and unowned favorite fallbacks match the extension.
+- Verify typing and clearing filter names changes visible rows immediately without a layout recalculation, including after redraws and in independent overlays. Verify numeric values and favorite controls do not match a name search.
 - Verify favorite changes save and refresh the rows in both modes, and failures show readable errors. Verify narrow sizes and independent overlay preferences that persist across restarts.
 - Verify favorites not on auction appear only in favorites view, including with empty auction or inventory data.
 - Exercise the complete data publication and client-render path in both modes with populated inventory, empty inputs, updates, and input or processing failures; verify the overlay shows the actual auction and favorite rows.

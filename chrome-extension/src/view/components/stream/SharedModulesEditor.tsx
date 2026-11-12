@@ -46,7 +46,7 @@ export default function SharedModulesList() {
     }
     const restoreModule = () => setStream(current => ({ ...current,
         hunterModuleId: (current.modules ?? []).some(item => item.id === (current.hunterModuleId ?? 'inventoryChanges')) ? current.hunterModuleId : 'inventoryChanges',
-        modules: [...(current.modules ?? []), { ...DEFAULT_INVENTORY_CHANGES_MODULE, dependencies: [], lastModified: Date.now() }] }))
+        modules: [...(current.modules ?? []), { ...DEFAULT_INVENTORY_CHANGES_MODULE, dependencies: [...DEFAULT_INVENTORY_CHANGES_MODULE.dependencies], lastModified: Date.now() }] }))
     return <JotaiSortableTableSection
         selector='Stream-shared-formulas'
         title='Shared formula modules'
@@ -87,7 +87,7 @@ export function SharedModuleEditor() {
     const isHunterModule = module.id === (stream.hunterModuleId ?? 'inventoryChanges')
     const saveId = () => {
         const nextId = idDraft.trim()
-        const reserved = new Set(('await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield output self window sharedModuleErrors hunterInventoryModuleId Array Boolean Date Error Infinity JSON Math NaN Number Object RegExp String undefined eval arguments __proto__ constructor prototype').split(' '))
+        const reserved = new Set(('await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield output self window sharedModuleErrors sharedModuleOutputs hunterInventoryModuleId Array Boolean Date Error Infinity JSON Math NaN Number Object RegExp String undefined eval arguments __proto__ constructor prototype').split(' '))
         if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(nextId) || reserved.has(nextId)) {
             setIdError('Enter a valid JavaScript identifier that is not reserved.')
             return
@@ -129,7 +129,7 @@ export function SharedModuleEditor() {
                 <label htmlFor='stream-module-source'>JavaScript source</label>
                 <CodeEditor textareaId='stream-module-source' language='javascript' readOnly={false} value={module.source} dispatchChange={source => change({ source })} />
                 {errors[module.id] && <p role='alert'>{errors[module.id]}</p>}
-                {isHunterModule && /\b(?:inventorySessionChanges|inventoryUpdateComparisons)\s*\(/.test(module.source) && <div><p>This source uses a removed runtime helper. Define the logic in this module or restore the default source.</p><button onClick={() => change({ source: DEFAULT_INVENTORY_CHANGES_MODULE.source })}>Restore default source</button></div>}
+                {isHunterModule && /\b(?:inventorySessionChanges|inventoryUpdateComparisons)\s*\(/.test(module.source) && <div><p>This source uses a removed runtime helper. Define the logic in this module or restore the default source.</p><button onClick={() => change({ source: DEFAULT_INVENTORY_CHANGES_MODULE.source, dependencies: Array.from(new Set([...module.dependencies, ...DEFAULT_INVENTORY_CHANGES_MODULE.dependencies])) })}>Restore default source</button></div>}
             </ExpandableSection>
             <ExpandableSection selector='StreamModule-help' title='Formula module help' subtitle='Editable module documentation'>
                 <label htmlFor='stream-module-help' style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }}>Module help</label>

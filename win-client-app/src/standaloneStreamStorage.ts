@@ -1,3 +1,4 @@
+import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction } from '../../chrome-extension/src/stream/crafterStorage';
 import { LAYOUT_DIFF_ID, layoutDiffLayout } from './layoutDiffLayout';
 import { DiagnosticQueue, type Step } from '../../chrome-extension/src/stream/queueDiagnostics';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
@@ -7,7 +8,7 @@ import { usesCommonVariables } from '../../chrome-extension/src/stream/data';
 import type { StreamStateIn } from '../../chrome-extension/src/view/application/state/stream';
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
 import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
-import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
 import { updateHunterInclusion, updateHunterMarkup } from '../../chrome-extension/src/stream/hunterItemActions';
@@ -25,7 +26,7 @@ import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import { definitionSystemLayout } from './definitionLayout';
 import { CONVERSATION_LAYOUT_ID, conversationSystemLayout } from './conversationLayout';
 import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
-import { initializeTraderModule } from '../../chrome-extension/src/stream/defaultFormulaModules';
+import { initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from '../../chrome-extension/src/stream/defaultFormulaModules';
 import { developmentClient } from './buildMode';
 
 const FAVORITES_KEY = 'jotai-v1-favorites';
@@ -68,6 +69,24 @@ class StandaloneStreamStorage {
     }
 
     async loadTradeNotifications() { return (await this.area.get('jotai-v1-trade'))?.notifications ?? []; }
+
+    async loadCrafterState() { return loadCrafterState(this.area); }
+
+    async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials'): Promise<void> {
+        await this.mutate(async () => {
+            const result = await loadCrafterMaterial(await this.loadItems(), name, kind);
+            await this.area.set(STORAGE_VIEW_ITEMS, result.state);
+            if (result.failed) throw new Error('Material data unavailable. Retry.');
+        }, 'crafter-material');
+    }
+
+    async saveCrafterItemAction(action: CrafterAction & { unit?: string }): Promise<void> {
+        await this.mutate(async () => { const current = await this.loadItems(); await this.area.set(STORAGE_VIEW_ITEMS, updateCrafterItem(current, action)); }, 'crafter-item');
+    }
+
+    async saveCrafterAction(action: CrafterAction): Promise<void> {
+        await this.mutate(() => saveCrafterAction(this.area, action), 'crafter-action');
+    }
 
     async loadTraderState() {
         const [favorites, options, hidden] = await Promise.all([this.area.get(TRADER_FAVORITES_KEY), this.area.get(TRADER_OPTIONS_KEY), this.area.get(TRADER_HIDDEN_KEY)]);
@@ -164,14 +183,35 @@ class StandaloneStreamStorage {
             if (this.platform === 'Windows') defaults.layouts[SKILL_SCANNER_LAYOUT_ID] = skillScannerLayout();
             let changed = removeLegacyLayoutSpecifications(existing);
             changed = initializeTraderModule(existing) || changed;
+            changed = initializeAccountStatusModule(existing) || changed;
+            changed = initializeCurrentInventoryModule(existing) || changed;
+            changed = initializeInventorySettingsModule(existing) || changed;
+            changed = initializeGameLogEventsModule(existing) || changed;
+            changed = initializeGameLogStatsModule(existing) || changed;
+            changed = initializeGameLogSummaryModule(existing) || changed;
+            changed = initializeLayoutNavigationModule(existing) || changed;
+            changed = initializeOverlayAppearanceModule(existing) || changed;
+            changed = initializeLayoutVersionsModule(existing) || changed;
+            changed = initializeHunterItemsModule(existing) || changed;
+            changed = initializeVariablesCatalogModule(existing) || changed;
+            changed = initializeCrafterStatusModule(existing) || changed;
+            const comparisonLayout = existing.layouts?.[LAYOUT_DIFF_ID];
+            const comparisonDefault = defaults.layouts[LAYOUT_DIFF_ID];
+            if (comparisonLayout?.htmlTemplate === comparisonDefault.htmlTemplate?.replace(/layoutVersions\./g, 'layoutVersionData.') && comparisonLayout.cssTemplate === comparisonDefault.cssTemplate && !comparisonLayout.formulaJavaScript) {
+                comparisonLayout.htmlTemplate = comparisonDefault.htmlTemplate;
+                comparisonLayout.dependencies = [...new Set([...(comparisonLayout.dependencies ?? []), 'layoutVersions'])];
+                changed = true;
+            }
             const chooser = existing.layouts?.['entropiaflow.chooser'];
             const oldChooserCss = MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }';
             const oldChooser = chooser?.htmlTemplate === LEGACY_STANDARD_CHOOSER_HTML && chooser.cssTemplate === oldChooserCss;
             const previousChooser = chooser?.htmlTemplate === PREVIOUS_STANDARD_CHOOSER_HTML && chooser.cssTemplate === oldChooserCss + PREVIOUS_CHOOSER_CARD_CSS;
-            const unsizedChooser = chooser?.htmlTemplate === STANDARD_CHOOSER_HTML && chooser.cssTemplate === oldChooserCss + STANDARD_CHOOSER_CARD_CSS;
-            if (chooser && (oldChooser || previousChooser || unsizedChooser) && chooser.formulaJavaScript === STANDARD_CHOOSER_FORMULA) {
+            const unsizedChooser = (chooser?.htmlTemplate === STANDARD_CHOOSER_HTML || chooser?.htmlTemplate === PRIOR_STANDARD_CHOOSER_HTML) && chooser.cssTemplate === oldChooserCss + STANDARD_CHOOSER_CARD_CSS;
+            const previousCurrentChooser = chooser?.htmlTemplate === PRIOR_STANDARD_CHOOSER_HTML && chooser.cssTemplate === defaults.layouts['entropiaflow.chooser'].cssTemplate;
+            if (chooser && (oldChooser || previousChooser || unsizedChooser || previousCurrentChooser) && chooser.formulaJavaScript === STANDARD_CHOOSER_FORMULA) {
                 chooser.htmlTemplate = defaults.layouts['entropiaflow.chooser'].htmlTemplate;
                 chooser.cssTemplate = defaults.layouts['entropiaflow.chooser'].cssTemplate;
+                chooser.dependencies = [...new Set([...(chooser.dependencies ?? []), 'layoutNavigation'])];
                 changed = true;
             }
             for (const collection of [existing.layouts, existing.trashLayouts]) {
@@ -213,7 +253,7 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = undefined;
                 }
             }
-            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
+            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

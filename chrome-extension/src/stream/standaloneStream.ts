@@ -1,5 +1,6 @@
 import { HunterSessionReset } from './hunterSessionReset'
-import { highlightOverviewCode, overviewRows } from './overviewVariables'
+import { highlightOverviewCode, overviewRows, legacyModuleReferences } from './overviewVariables'
+import { legacyDerivedBindings } from '../background/client/sharedFormulaModules'
 import { executeDirectJavaScript } from '../background/client/formulaJavaScript'
 import { IApiStorage, StreamDataBuilder } from '../background/client/streamDataBuilder'
 import { InventoryVariablesBuilder } from '../background/inventory/inventoryVariablesBuilder'
@@ -91,7 +92,7 @@ class StandaloneStream {
 
     async initialize(): Promise<void> {
         const savedLog = await this.gameLogStorage?.get()
-        if (savedLog) await this.gameLog.setGameLog(savedLog)
+        if (this.gameLogStorage) await this.gameLog.attachJournal(this.gameLogStorage.createJournal(), savedLog)
         await this.builder.updateState(undefined!)
         await this.builder.loadFavorites()
     }
@@ -136,9 +137,32 @@ class StandaloneStream {
         if (!data) return undefined
         const common = Object.entries(variables.single).filter(([source]) => source !== 'formula' && source !== 'layout')
             .flatMap(([source, entries]) => entries.filter(v => !v.isImage).map(v => ({ source, ...v, formula: typeof v.value === 'string' && v.value.startsWith('=') ? v.value : undefined, value: Object.prototype.hasOwnProperty.call(this.latestRenderData?.commonData ?? {}, v.name) ? this.latestRenderData!.commonData[v.name] : v.value })))
-        const shared = sharedFormulaVariables.map(v => ({ ...v, source: v.moduleId ? `module:${v.moduleId}` : 'local' }))
+        if (!common.some(variable => variable.name === 'layoutSources') && Object.prototype.hasOwnProperty.call(this.latestRenderData?.commonData ?? {}, 'layoutSources')) common.push({ source: 'layouts', name: 'layoutSources', formula: undefined, value: this.latestRenderData!.commonData.layoutSources, description: 'Saved layouts, trash, client layouts, roles, favorites and host capabilities.' })
+        const overlayKey = overlayId && this.builder.overviewOverlayState(overlayId, layoutId) !== undefined ? `overlay:${overlayId}` : layoutId
+        const overlayData = this.latestRenderData?.layoutData[overlayKey] ?? {}
+        const shared = sharedFormulaVariables.map(v => {
+            const moduleId = v.moduleId
+            const value: any = moduleId && Object.prototype.hasOwnProperty.call(overlayData, moduleId) ? overlayData[moduleId] : undefined
+            const projected = value === undefined ? v.value : v.name === moduleId ? value : value?.[v.name.slice(moduleId!.length + 1)]
+            return { ...v, value: projected, source: moduleId ? `module:${moduleId}` : 'local' }
+        })
+        for (const moduleId of Array.isArray(overlayData.__overlayModuleIds) ? overlayData.__overlayModuleIds : []) {
+            if (typeof moduleId !== 'string' || shared.some(variable => variable.name === moduleId && variable.moduleId === moduleId)) continue
+            const value: any = overlayData[moduleId]
+            shared.push({ name: moduleId, value, moduleId, source: `module:${moduleId}` })
+            if (value && typeof value === 'object' && !Array.isArray(value)) for (const [name, nested] of Object.entries(value)) shared.push({ name: `${moduleId}.${name}`, value: nested as any, moduleId, source: `module:${moduleId}` })
+        }
         const associated = overlayId && this.builder.overviewOverlayState(overlayId, layoutId) !== undefined ? `overlay:${overlayId}` : layoutId
         const local = (layoutVariables[associated] ?? []).map(v => ({ ...v, source: 'local' }))
+        const layout = this.builder.getSavedLayouts()[layoutId]
+        const state = overlayId ? this.builder.overviewOverlayState(overlayId, layoutId) : layout?.state
+        const localData = this.latestRenderData?.layoutData[associated] ?? {}
+        const overlayInputs = Object.prototype.hasOwnProperty.call(state ?? {}, 'overlayBackgroundType') ? [] : [{ source: 'overlay', name: 'overlayBackgroundType', value: localData.overlayBackgroundType, description: 'Selected background type for this overlay.' }]
+        const compatibility = Object.keys(legacyDerivedBindings).filter(name => Object.prototype.hasOwnProperty.call(localData, name)
+            && !Object.prototype.hasOwnProperty.call(this.latestRenderData?.commonData ?? {}, name)
+            && !Object.prototype.hasOwnProperty.call(state ?? {}, name)
+            && !local.some(variable => variable.name === name))
+            .map(name => ({ source: 'compatibility', name, value: localData[name], description: legacyModuleReferences[name] }))
         const imageEntries = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula')
             .flatMap(([, entries]) => entries.filter(v => v.isImage))
         const images = new Map(imageEntries.map(v => [v.name, v]))
@@ -149,7 +173,7 @@ class StandaloneStream {
             if (!v.value || !actual || typeof actual !== 'object' || actual[v.name] !== v.value) return []
             return [{ name: `${namespace}.${v.name}`, value: v.value, source: 'image', description: v.description }]
         }))
-        return [...common, ...shared, ...local, ...imageRows]
+        return [...common, ...shared, ...overlayInputs, ...compatibility, ...local, ...imageRows]
     }
 
     /** Build a first Definition render from the source overlay's last published values. */
@@ -195,6 +219,10 @@ class StandaloneStream {
 
     async refreshLast(): Promise<void> {
         await this.builder.updateState(STORAGE_VIEW_LAST)
+    }
+
+    async refreshCrafter(): Promise<void> {
+        await this.builder.updateState('craft-blueprints')
     }
 
     async refreshTrader(): Promise<void> {

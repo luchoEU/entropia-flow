@@ -1,8 +1,10 @@
-import { StreamStateVariable, StreamTemporalVariable } from "../../stream/data";
+import { StreamRenderValue, StreamStateVariable, StreamTemporalVariable } from "../../stream/data";
 import { StreamVariablesBuilder, StreamTemporalVariablesBuilder, StreamBuilderState } from "./streamVariablesBuilder";
-import { IGameLogHistory } from "./gameLogHistory";
-import { GameLogData, gameLogStatsDecimals, gameLogStatsKeys } from "./gameLogData";
-import { emptyTemporalValue } from "../../common/state";
+import GameLogHistory, { IGameLogHistory } from "./gameLogHistory";
+import { cloneJournalValue } from './gameLogJournal';
+
+const trustedGameLogSources = new WeakSet<object>()
+export function isTrustedGameLogSource(value: unknown): boolean { return !!value && typeof value === 'object' && trustedGameLogSources.has(value) }
 
 class GameLogVariablesBuilder implements StreamVariablesBuilder, StreamTemporalVariablesBuilder {
     private gameLogHistory: IGameLogHistory
@@ -18,9 +20,13 @@ class GameLogVariablesBuilder implements StreamVariablesBuilder, StreamTemporalV
         return 'gameLog'
     }
 
-    async getVariables(state: StreamBuilderState): Promise<StreamStateVariable[]> {
+    async getVariables(state: StreamBuilderState, signal?: AbortSignal): Promise<StreamStateVariable[]> {
         const gameLog = this.gameLogHistory.getGameLog()
-        return gameLogVariables(gameLog)
+        const error = this.gameLogHistory.getSourceError?.()
+        const source = this.gameLogHistory.getSourceSnapshotAsync ? await this.gameLogHistory.getSourceSnapshotAsync(signal) : this.gameLogHistory.getSourceSnapshot?.()
+        const gameLogSource = source ? { checkpoint: source.checkpoint, events: source.events, resetPositions: source.resetPositions, initialClocks: source.initialClocks } : undefined
+        if (gameLogSource && source && this.gameLogHistory instanceof GameLogHistory && this.gameLogHistory.isTrustedSourceSnapshot(source)) trustedGameLogSources.add(gameLogSource)
+        return [...(gameLogSource ? [{ name: 'gameLogSource', value: gameLogSource as unknown as StreamRenderValue, description: 'Parsed session events, restart boundaries and historical checkpoint' }] : [{ name: 'raw', value: cloneJournalValue(gameLog.raw) as unknown as StreamRenderValue, description: 'Retained parsed log records when the journal source is unavailable' }]), ...(error ? [{ name: 'gameLogSourceError', value: error, description: 'Game-log source persistence failure' }] : [])]
     }
 
     getTemporalName(): string {
@@ -28,40 +34,8 @@ class GameLogVariablesBuilder implements StreamVariablesBuilder, StreamTemporalV
     }
 
     async getTemporalVariables(state: StreamBuilderState): Promise<StreamTemporalVariable[]> {
-        const gameLog = this.gameLogHistory.getGameLog()
-        return gameLogStatsTemporalVariables(gameLog)
+        return []
     }
 }
-
-const gameLogVariables = (gameLog: GameLogData): StreamStateVariable[] => {
-    const teamPlayers = Array.from(new Set(gameLog.team.map(d => d.player))).sort()
-    const teamLoot = Object.entries(gameLog.team.reduce((acc, t) => {
-        acc[t.name] = acc[t.name] || new Array(teamPlayers.length).fill(0);
-        acc[t.name][teamPlayers.indexOf(t.player)] += t.quantity;
-        return acc;
-    }, { } as {[name: string]: number[]}))
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([k, v]) => ({ name: k, quantity: v }))
-
-    return [
-        { name: 'loot', value: gameLog.loot },
-        { name: 'kills', value: gameLog.kills },
-        { name: 'tier', value: gameLog.tier },
-        { name: 'skill', value: gameLog.skill },
-        { name: 'enhancerBroken', value: gameLog.enhancerBroken },
-        { name: 'global', value: gameLog.global },
-        { name: 'trade', value: gameLog.trade },
-        { name: 'event', value: gameLog.event as any },
-        { name: 'team', value: { players: teamPlayers, loot: teamLoot } },
-        { name: 'raw', value: gameLog.raw }
-    ]
-}
-
-const gameLogStatsTemporalVariables = (gameLog: GameLogData): StreamTemporalVariable[] =>
-    gameLogStatsKeys.map(k => ({
-        name: k.toString(),
-        value: gameLog.stats?.[k] ?? emptyTemporalValue(),
-        decimals: gameLogStatsDecimals[k]
-    }));
 
 export { GameLogVariablesBuilder }

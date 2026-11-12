@@ -99,3 +99,22 @@ describe('standalone alarm', () => {
         expect(await alarm.isActive()).toBe(false);
     });
 });
+
+it('reports the scheduled timestamp and clears it on cancellation', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const clock = makeClock();
+    const alarm = new StandaloneAlarm(clock);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await alarm.start(60);
+    const scheduled = await alarm.getScheduledTime();
+    await alarm.end();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(scheduled).toBe(60000);
+    expect(await alarm.getScheduledTime()).toBeUndefined();
+});

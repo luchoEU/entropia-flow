@@ -31,7 +31,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups, refinedMaterial: recipe, [key]: draft }).map(item => [item.name, item.value]))
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups }, refinedMaterial: recipe, [key]: draft }).map(item => [item.name, item.value]))
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -52,7 +52,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const results = ['8', '80'].map(value => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups, refinedMaterial: recipe, [key]: value }).map(item => [item.name, item.value])).refinedResult)
+        const results = ['8', '80'].map(value => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups }, refinedMaterial: recipe, [key]: value }).map(item => [item.name, item.value])).refinedResult)
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -68,7 +68,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups, refinedForceNexus: '' }).map(item => [item.name, item.value]))
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups }, refinedForceNexus: '' }).map(item => [item.name, item.value]))
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -85,7 +85,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups }).map(item => [item.name, item.value]))
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups } }).map(item => [item.name, item.value]))
         const html = renderHtmlTemplate(layout.htmlTemplate!, variables)
         // ============================================================================
         // ASSERT
@@ -112,7 +112,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups, refinedMaterial: recipe }).map(item => [item.name, item.value]))
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups }, refinedMaterial: recipe }).map(item => [item.name, item.value]))
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -128,7 +128,7 @@ describe('refined calculator', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups: {}, refinedForceNexus: '102', streamActionError: 'Save failed' }).map(item => [item.name, item.value]))
+        const variables = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventorySettings: { markupSettings: {} }, refinedForceNexus: '102', streamActionError: 'Save failed' }).map(item => [item.name, item.value]))
         // ============================================================================
         // ASSERT
         // ============================================================================
@@ -144,7 +144,7 @@ describe('refined calculator', () => {
         const source = createInitialStreamState().layouts['entropiaflow.refined']
         const copy = { ...source, name: 'My calculator', readonly: false }
         const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
-        const calculate = (state: Record<string, string>) => Object.fromEntries(executeLayoutJavaScript(copy.formulaJavaScript!, { inventoryMarkups, ...state }).map(item => [item.name, item.value]))
+        const calculate = (state: Record<string, string>) => Object.fromEntries(executeLayoutJavaScript(copy.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups }, ...state }).map(item => [item.name, item.value]))
         // ============================================================================
         // ACT
         // ============================================================================
@@ -169,7 +169,7 @@ describe('refined calculator', () => {
         // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.refined']
         const inventoryMarkups = { 'Force Nexus': { value: '101', unit: '%', kValue: 10 }, 'Vibrant Sweat': { value: '1.6', unit: '/k', kValue: .01 }, 'Mind Essence': { value: '120', unit: '%', kValue: .1 } }
-        const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventoryMarkups }).map(item => [item.name, item.value]))
+        const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { inventorySettings: { markupSettings: inventoryMarkups } }).map(item => [item.name, item.value]))
         const root = document.createElement('div')
         root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, data)
         const dispatch = jest.fn(), action = jest.fn()
@@ -197,14 +197,14 @@ describe('refined calculator', () => {
         const template = (data: any) => renderHtmlTemplate(layout.htmlTemplate!, Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, data).map(item => [item.name, item.value])))
         const root = document.createElement('div')
         document.body.append(root)
-        root.innerHTML = template({ inventoryMarkups })
+        root.innerHTML = template({ inventorySettings: { markupSettings: inventoryMarkups } })
         const input = root.querySelector<HTMLInputElement>(`[data-state-input="${key}"]`)!
         input.focus(); input.value = '12345'; input.setSelectionRange(1, 3, 'backward')
         // ============================================================================
         // ACT
         // ============================================================================
         const saved = captureLayoutSearch(root)
-        root.innerHTML = template({ inventoryMarkups: { ...inventoryMarkups, 'Mind Essence': { value: '130', unit: '%', kValue: .1 } } })
+        root.innerHTML = template({ inventorySettings: { markupSettings: { ...inventoryMarkups, 'Mind Essence': { value: '130', unit: '%', kValue: .1 } } } })
         restoreLayoutSearch(root, saved)
         const restored = root.querySelector<HTMLInputElement>(`[data-state-input="${key}"]`)!
         // ============================================================================

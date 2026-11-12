@@ -14,6 +14,38 @@ import { renderHtmlTemplate } from './template'
 import { serialize, deserialize } from 'v8'
 
 describe('standalone stream publisher', () => {
+    it('publishes global events from the durable game-log module after restart', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const values: Record<string, any> = {}
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = JSON.parse(JSON.stringify(value)) }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        let published: any = {}
+        const makeStream = () => new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { published = applyDelta(published, delta) }, new GameLogStorage(area))
+        try {
+            const first = makeStream()
+            await first.initialize()
+            first.setUsedLayouts(['entropiaflow.globals'])
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await first.onGameLog('2025-01-11 12:38:08 [Globals] [] Lucho MUCHO Ireton killed a creature (Merry Annihilation Daikiba 08) with a value of 57 PED!')
+            const restored = makeStream()
+            await restored.initialize()
+            restored.setUsedLayouts(['entropiaflow.globals'])
+            await restored.tick()
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(published.layoutData['entropiaflow.globals'].list).toEqual(expect.arrayContaining([expect.objectContaining({ player: 'Lucho MUCHO Ireton', value: 57 })]))
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    }, 30000)
     it('prepares a Definition from the matching published overlay and rejects newer unrendered state', async () => {
         // ============================================================================
         // ARRANGE
@@ -113,7 +145,7 @@ describe('standalone stream publisher', () => {
         api.loadItemsMock.mockResolvedValue({ map: {} })
         api.loadStreamMock.mockResolvedValue({ layouts: { loot: { name: 'Loot', author: '', lastModified: 0, backgroundType: 0, htmlTemplate: '{{loot}}' } } })
         let published: any = {}
-        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { published = applyDelta(published, delta) })
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { published = applyDelta(published, delta) }, new GameLogStorage(area))
         await stream.initialize()
         stream.setUsedLayouts(['loot'])
         await stream.tick(0)
@@ -122,7 +154,9 @@ describe('standalone stream publisher', () => {
         const calculated = await stream.tick(1)
         // ASSERT
         expect(calculated).toBe(true)
-        expect(published.commonData.loot).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Shrapnel', quantity: 10 })]))
+        expect(published.layoutData.loot.loot).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Shrapnel', quantity: 10 })]))
+        expect(published.commonData.loot).toBeUndefined()
+        expect(stream.overviewVariables('loot')).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'loot', source: 'compatibility', description: expect.stringContaining('gameLogSummary.lootTotals') })]))
     })
     it('publishes live account status and clears the avatar on sign-out', async () => {
         // ARRANGE
@@ -132,7 +166,7 @@ describe('standalone stream publisher', () => {
         api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
         api.loadItemsMock.mockResolvedValue({ map: {} })
         const initial = createInitialStreamState()
-        initial.layouts['entropiaflow.default'].htmlTemplate += '<span>{{avatar}}</span>'
+        initial.layouts['entropiaflow.default'].htmlTemplate += '<span>{{avatar}}</span><span>{{accountStatus.statusMessage}}</span>'
         api.loadStreamMock.mockResolvedValue(initial)
         let data: any = {}
         const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { data = applyDelta(data, delta) })
@@ -142,6 +176,7 @@ describe('standalone stream publisher', () => {
         stream.setAccountState({ status: 'waiting', monitoring: true, avatar: 'Full Avatar', nextRefreshAt: 65000 })
         await stream.tick(5000)
         const first = data.commonData
+        const firstLayout = data.layoutData['entropiaflow.default']
         const html = renderHtmlTemplate(initial.layouts['entropiaflow.default'].htmlTemplate!, first)
         now.mockReturnValue(6000)
         await stream.tick(6000)
@@ -149,11 +184,14 @@ describe('standalone stream publisher', () => {
         stream.setAccountState({ status: 'signed-out', monitoring: true })
         await stream.tick(6200)
         // ASSERT
-        expect(first.avatar).toBe('Full Avatar')
+        expect(firstLayout.avatar).toBe('Full Avatar')
+        expect(first.avatar).toBeUndefined()
+        expect(first.accountStatus.statusMessage).toBe('Next refresh in 1:00')
         expect(html).toContain('Next refresh in 1:00')
-        expect(next.message).toBe('Next refresh in 0:59')
-        expect(data.commonData.avatar).toBe('')
-        expect(data.commonData.message).toContain('Sign in')
+        expect(next.accountStatus.statusMessage).toBe('Next refresh in 0:59')
+        expect(data.layoutData['entropiaflow.default'].avatar).toBe('')
+        expect(data.commonData.avatar).toBeUndefined()
+        expect(data.commonData.accountStatus.statusMessage).toContain('Sign in')
         now.mockRestore()
     })
     it('records stage durations without including game data or changing persisted results', async () => {
@@ -361,7 +399,7 @@ describe('standalone stream publisher', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(sent.some(delta => delta.commonData?.loot?.some((item: any) => item.name === 'Shrapnel'))).toBe(true)
+        expect(sent.some(delta => delta.layoutData?.log?.loot?.some((item: any) => item.name === 'Shrapnel'))).toBe(true)
     })
 
     it('publishes game-log data through the shared parser and builder', async () => {
@@ -378,7 +416,7 @@ describe('standalone stream publisher', () => {
         } } })
         const sent: any[] = []
         const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)),
-            new ViewSettings(area), () => '/logo.svg', async delta => { sent.push(delta) })
+            new ViewSettings(area), () => '/logo.svg', async delta => { sent.push(delta) }, new GameLogStorage(area))
         await stream.initialize()
         stream.setUsedLayouts(['log'])
         await stream.tick(0)
@@ -393,7 +431,7 @@ describe('standalone stream publisher', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(sent.some(delta => delta.commonData?.loot?.some((item: any) => item.name === 'Shrapnel'))).toBe(true)
+        expect(sent.some(delta => delta.layoutData?.log?.loot?.some((item: any) => item.name === 'Shrapnel'))).toBe(true)
     })
 
     it('publishes the existing default layouts and persists favorites', async () => {
@@ -531,7 +569,7 @@ describe('standalone stream publisher', () => {
         expect(first.some(v => v.name === 'beta')).toBe(false)
         expect(second).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'local', name: 'beta', value: 9 })]))
         expect(second.some(v => v.name === 'alpha')).toBe(false)
-        expect(first).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'background', name: 'backDark', description: expect.any(String) })]))
+        expect(first).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'module:overlayAppearance', name: 'overlayAppearance.backDark' })]))
     })
 
     it('shows referenced image namespaces as roots in an independently opened overview', async () => {
@@ -615,4 +653,88 @@ it('persists an overlay-only search without recalculating or publishing the stre
     expect(save).toHaveBeenCalledWith('first', expect.objectContaining({ state: { inventorySearch: 'iron' } }))
     expect(stream.overviewState('inventory', 'first')).toEqual({ inventorySearch: 'iron' })
     expect(send).not.toHaveBeenCalled()
+})
+
+it.each([false, true])('preserves legacy game-log references in a user module with direct evaluation %s', async direct => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const values = new Map<string, any>()
+    const area: IStorageArea = { get: async key => values.get(key), set: async (key, value) => { values.set(key, value) }, remove: async key => { values.delete(key) }, clear: async () => { values.clear() } }
+    const api = new MockApiStorage()
+    api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    const state = createInitialStreamState()
+    state.modules!.push({ id: 'customLoot', name: 'Custom loot', dependencies: [], source: 'var quantity = loot.reduce(function(total, row) { return total + row.quantity; }, 0);' })
+    state.layouts.custom = { name: 'Custom', author: '', lastModified: 0, dependencies: ['customLoot'], htmlTemplate: '{{customLoot.quantity}}' }
+    api.loadStreamMock.mockResolvedValue(state)
+    let published: any = {}
+    const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { published = applyDelta(published, delta) }, new GameLogStorage(area), undefined, undefined, undefined, direct)
+    await stream.initialize()
+    stream.setUsedLayouts(['custom'])
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Shrapnel x (10) Value: 2.33 PED')
+    // A debounced log notification may supersede the first refresh.
+    if (!await stream.tick(0)) await stream.tick(0)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(published.commonData.customLoot.quantity).toBe(10)
+    expect(published.commonData.loot).toBeUndefined()
+})
+
+it('identifies raw layout source records in an inspected layout', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+    const api = new MockApiStorage()
+    api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { example: { name: 'Example', author: '', lastModified: 0, formulaJavaScript: 'return { title: layoutSources.definitions.example.name };', htmlTemplate: '{{title}}' } }, modules: [] } as any)
+    const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+    await stream.initialize()
+    stream.setUsedLayouts(['example'])
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await stream.tick(0)
+    const variables = stream.overviewVariables('example')
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(variables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'layoutSources', source: 'layouts' })]))
+    expect(stream.overviewData('example')?.title).toBe('Example')
+})
+
+it('shows the selected overlay appearance in its Variables inspection', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+    const api = new MockApiStorage()
+    api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    const state = createInitialStreamState()
+    state.modules!.find(module => module.id === 'overlayAppearance')!.source = 'var output = { backDark: true, logoUrl: String(overlayBackgroundType) };'
+    state.layouts.example = { name: 'Example', author: '', lastModified: 0, dependencies: ['overlayAppearance'], formulaJavaScript: 'return { logo: overlayAppearance.logoUrl };', htmlTemplate: '{{logo}}' }
+    api.loadStreamMock.mockResolvedValue(state)
+    ;(api as any).saveOverlay = jest.fn().mockResolvedValue(undefined)
+    const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+    await stream.initialize()
+    stream.setUsedLayouts(['example'])
+    await stream.registerOverlay('one', 'example')
+    await stream.setOverlayBackground('one', 2)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await stream.tick(0)
+    const variables = stream.overviewVariables('example', 'one')
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(variables).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'module:overlayAppearance', name: 'overlayAppearance.logoUrl', value: '2' })]))
+    expect(stream.overviewData('example', 'one')?.logo).toBe('2')
 })

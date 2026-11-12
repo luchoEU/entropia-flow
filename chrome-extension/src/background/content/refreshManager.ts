@@ -162,6 +162,12 @@ class RefreshManager {
         }
     }
 
+    public async getStatusSource() {
+        return { monitoring: await this.alarmSettings?.isMonitoringOn() ?? false,
+            stickyMessage: this.stickyStatus?.message ?? null,
+            nextRefreshAt: await this.ajaxAlarm?.getScheduledTime() ?? null };
+    }
+
     public async getStatus(): Promise<Status> {
         const isMonitoring = await this.alarmSettings?.isMonitoringOn()
         if (this.stickyStatus) {

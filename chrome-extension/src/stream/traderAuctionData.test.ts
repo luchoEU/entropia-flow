@@ -92,7 +92,8 @@ it('builds the editable auction layout from raw inventory and favorites', () => 
     // ASSERT
     // ============================================================================
     expect(modules.errors).toEqual({})
-    expect(element.textContent).toContain('ON AUCTION + FAVORITES')
+    expect(element.textContent).toContain('Trader Auction')
+    expect(element.querySelector('[aria-label="Show auction items and favorites"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(element.textContent).toContain('6.00 PED')
     expect(element.querySelectorAll('tbody tr')).toHaveLength(4)
     expect(element.textContent).toContain('Missing')

@@ -9,7 +9,7 @@ The Variables layout and its editable clones receive source inputs as `streamVar
 
 ## Account and refresh status
 
-In both client modes, expose primitive account and refresh inputs, including status, monitoring state, next-refresh deadline and actionable errors. Layouts or shared modules construct status messages. Preserve supported legacy layouts. `avatar` is the verified full name for the active session and is empty while signed out or signing in. Keep inputs current across account and monitoring changes, clear stale values, and discard events from earlier sessions.
+In both client modes, expose primitive account and refresh inputs, including status, monitoring state, next-refresh deadline and actionable errors. Layouts or shared modules construct status messages. Preserve supported legacy layouts. `accountStatus.accountAvatar` is the applicable avatar name, and legacy layouts receive the corresponding compatibility value. Keep inputs current across account and monitoring changes, clear stale values, and discard events from earlier sessions.
 
 The hunting layout uses RefreshManager's wording: `updates in MM:SS` while monitoring, `safe to refresh in MM:SS` when monitoring is paused, and `updates now` or `safe to refresh now` when due. Update scheduled countdowns at least once per second. A persistent loading or error status takes precedence over the countdown. Never expose credentials or session secrets.
 
@@ -21,7 +21,7 @@ Verify the rendered countdown with a deliberately slow full stream calculation, 
 
 ## Raw inventory history
 
-The stream exposes `inventoryHistory`, `inventorySessionBoundary`, `inventorySessionSettings`, `inventoryMarkups`, and `inventoryAvatarName`. The default module defines its inventory comparison logic in editable JavaScript.
+The stream exposes `inventoryHistory`, `inventorySessionBoundary`, `inventorySessionSettings`, and saved item metadata as source facts. The `currentInventory` and `inventorySettings` modules select the current snapshot and project markup settings; the `inventoryChanges` module defines inventory comparison logic in editable JavaScript.
 
 Expose `inventoryHistory` in common stream data. It must contain the session baseline and each valid inventory snapshot through the latest, with enough original item and snapshot information to apply the same comparison rules as the legacy History page. Preserve the following:
 
@@ -29,7 +29,7 @@ Expose `inventoryHistory` in common stream data. It must contain the session bas
 - Snapshot timestamps and deterministic ordering even when timestamps match
  Preserve the original value representation needed for accurate differences. Distinguish inventory snapshots from log-only entries; do not compare an invalid or missing item list as an empty inventory.
 
-Expose the selected session boundary and the exclusion and markup inputs needed to reproduce Hunter calculations. The module must be able to determine whether a valid baseline and latest snapshot exist. Existing `items`, `inventoryTime`, game-log variables, and layout-local formulas retain their documented meanings. Reuse existing variables when they supply the required raw data; expose avatar identity if necessary to filter the existing `global` data.
+Expose the selected session boundary and the exclusion and markup inputs needed to reproduce Hunter calculations. The module must be able to determine whether a valid baseline and latest snapshot exist. The current inventory and game-log formula modules provide the documented item, inventory timestamp and game-log outputs; layout-local formulas retain their documented meanings. Expose avatar identity as a source fact where needed to filter global events.
 
 The baseline-to-latest comparison produces the session difference using the existing legacy comparison semantics. A separate comparison of consecutive valid snapshots is required to attribute auction activity to the update in which it occurred. Repeated timestamps must not collapse distinct snapshots. Reset selects the current inventory as baseline; undo restores the prior boundary and inputs.
 

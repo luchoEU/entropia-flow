@@ -759,3 +759,483 @@ describe('kill grouping', () => {
         expect(rifle!.count).toBe(1)
     })
 })
+
+describe('durable game-log source', () => {
+    const createArea = () => {
+        const values = new Map<string, any>()
+        return { values, area: { get: async (key: string) => values.get(key), set: async (key: string, value: any) => { values.set(key, JSON.parse(JSON.stringify(value))) }, remove: async (key: string) => { values.delete(key) }, clear: async () => { values.clear() } } }
+    }
+    const line = (serial: number) => ({ serial, time: serial * 2000, channel: 'System', player: '', message: 'Loot', data: { loot: { name: 'Ore', quantity: 1, value: 1 } } })
+
+    it.each([false, true])('automatically retries a failed batch without another line, uncertain commit %s', async uncertain => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0, unreadable = false
+        const history = new GameLogHistory(undefined, 10)
+        await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+        const set = area.set, get = area.get
+        area.set = async (key, value) => {
+            if (key !== 'game-log-source-head-v1') return set(key, value)
+            if (uncertain) { await set(key, value); unreadable = true }
+            throw new Error('write failed')
+        }
+        area.get = async key => { if (unreadable && key === 'game-log-source-head-v1') throw new Error('read failed'); return get(key) }
+        await expect(history.onLines([line(1)])).rejects.toThrow()
+        area.set = set; area.get = get
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await new Promise<void>((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error('Retry did not complete')), 2000)
+            history.subscribeOnChanged(async () => {
+                if (!history.getSourceError() && history.getSourceSnapshot()?.events.length === 1) { clearTimeout(timeout); resolve() }
+            })
+        })
+        const restored = await new GameLogJournal(area).load()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored!.events.map(event => event.serial)).toEqual([1])
+        expect(history.getGameLog().loot[0].quantity).toBe(1)
+        expect(history.getSourceError()).toBe('')
+    })
+
+    it('copies a consistent committed snapshot while later events arrive', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+        await history.onLines(Array.from({ length: 600 }, (_, index) => line(index + 1)))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = history.getSourceSnapshotAsync()
+        await history.onLines([line(601)])
+        const snapshot = await pending
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(snapshot!.events).toHaveLength(600)
+        expect(snapshot!.current.loot.find(item => item.name === 'Ore')?.quantity).toBe(600)
+        expect(history.getSourceSnapshot()!.events).toHaveLength(601)
+    })
+
+    it('preserves shared event references across snapshot batches', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const { area } = createArea()
+        let nextId = 0
+        const history = new GameLogHistory()
+        try {
+            await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+            const shared = { name: 'Ore', quantity: 1, value: 1 }
+            await history.onLines(Array.from({ length: 600 }, (_, index) => ({ ...line(index + 1), data: { loot: shared } })))
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const snapshot = await history.getSourceSnapshotAsync()
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(snapshot!.events[0].data.loot).toBe(snapshot!.events[599].data.loot)
+            expect(snapshot!.events[0].data.loot).not.toBe(shared)
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
+    it('cancels a long source snapshot between batches', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+        await history.onLines(Array.from({ length: 600 }, (_, index) => line(index + 1)))
+        const controller = new AbortController()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = history.getSourceSnapshotAsync(controller.signal)
+        controller.abort()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+        expect(history.getSourceSnapshot()!.events).toHaveLength(600)
+    })
+
+    it('reuses only verified journal snapshots and isolates edited modules', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { GameLogVariablesBuilder, isTrustedGameLogSource } = require('./gameLogVariablesBuilder')
+        const { evaluateSharedModulesAsync } = require('./sharedFormulaModules')
+        const { initialSharedModules } = require('../../stream/defaultFormulaModules')
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const { area } = createArea()
+        let nextId = 0
+        const history = new GameLogHistory()
+        try {
+            await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+            await history.onLines(Array.from({ length: 600 }, (_, index) => line(index + 1)))
+            const entries = await new GameLogVariablesBuilder(history).getVariables({})
+            const source = entries.find((entry: any) => entry.name === 'gameLogSource')!.value as any
+            const module = initialSharedModules().find((item: any) => item.id === 'gameLogEvents')!
+            const edited = { id: 'edited', name: 'Edited', dependencies: [], source: 'gameLogSource.events[0].data.loot.name = "changed"; var done = true;' }
+            const stages: string[] = []
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await evaluateSharedModulesAsync([edited, module], { gameLogSource: source }, undefined, undefined, { directEvaluation: true, timing: (stage: string) => stages.push(stage) })
+            ;(result.outputs.gameLogEvents as any).recentLines[0].data.loot.name = 'output edit'
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(isTrustedGameLogSource(source)).toBe(true)
+            expect(isTrustedGameLogSource(structuredClone(source))).toBe(false)
+            expect(source.events[0].data.loot.name).toBe('Ore')
+            expect(source.events[599].data.loot.name).toBe('Ore')
+            expect(stages).toContain('module.game-log.native')
+            expect(stages).not.toContain('module.game-log.validate')
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    }, 30000)
+
+    it('does not trust a journal snapshot containing non-finite data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { GameLogVariablesBuilder, isTrustedGameLogSource } = require('./gameLogVariablesBuilder')
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const { area } = createArea()
+        const history = new GameLogHistory()
+        try {
+            await history.attachJournal(new GameLogJournal(area, () => 'page'), emptyGameLogData())
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await history.onLines([{ ...line(1), extra: NaN } as any])
+            const entries = await new GameLogVariablesBuilder(history).getVariables({})
+            const source = entries.find((entry: any) => entry.name === 'gameLogSource')!.value
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(isTrustedGameLogSource(source)).toBe(false)
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
+    it('preserves unusual snapshot values through the conservative fallback', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { GameLogVariablesBuilder, isTrustedGameLogSource } = require('./gameLogVariablesBuilder')
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const { area } = createArea()
+        const history = new GameLogHistory()
+        try {
+            await history.attachJournal(new GameLogJournal(area, () => 'page'), emptyGameLogData())
+            await history.onLines([{ ...line(1), extra: new Date('2020-01-01T00:00:00Z') } as any])
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const entries = await new GameLogVariablesBuilder(history).getVariables({})
+            const source = entries.find((entry: any) => entry.name === 'gameLogSource')!.value as any
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(isTrustedGameLogSource(source)).toBe(false)
+            expect(Object.prototype.toString.call(source.events[0].extra)).toBe('[object Date]')
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
+    it('keeps the original committed version when a late batch needs full cloning', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const { area } = createArea()
+        let nextId = 0
+        const history = new GameLogHistory()
+        try {
+            await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+            const events: any[] = Array.from({ length: 1500 }, (_, index) => line(index + 1))
+            events[300].extra = new Date('2020-01-01T00:00:00Z')
+            await history.onLines(events)
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = history.getSourceSnapshotAsync()
+            await history.onLines([line(1501)])
+            const snapshot = await pending
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(snapshot!.events).toHaveLength(1500)
+            expect(snapshot!.current.loot.find(item => item.name === 'Ore')?.quantity).toBe(1500)
+            expect(Object.prototype.toString.call((snapshot!.events[300] as any).extra)).toBe('[object Date]')
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    }, 30000)
+
+    it('keeps a snapshot consistent when a session is reset during copying', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+        await history.onLines(Array.from({ length: 600 }, (_, index) => line(index + 1)))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = history.getSourceSnapshotAsync()
+        await history.clearSession()
+        const snapshot = await pending
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(snapshot!.events).toHaveLength(600)
+        expect(snapshot!.current.loot.find(item => item.name === 'Ore')?.quantity).toBe(600)
+        expect(history.getSourceSnapshot()!.events).toEqual([])
+    })
+
+    it('retains all source events and restores the committed aggregate after restart', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0; const id = () => String(++nextId)
+        const legacy = emptyGameLogData()
+        legacy.loot = [{ name: 'Old', quantity: 4, value: 2 }]
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, id), legacy)
+        const events = Array.from({ length: 1001 }, (_, index) => line(index + 1))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await history.onLines(events)
+        const restored = new GameLogHistory()
+        await restored.attachJournal(new GameLogJournal(area, id), emptyGameLogData())
+        const source = restored.getSourceSnapshot()!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(source.checkpoint.loot).toEqual(legacy.loot)
+        expect(source.events).toHaveLength(1001)
+        expect(source.resetPositions).toEqual([1001])
+        expect(source.events[0].data.loot?.quantity).toBe(1)
+        expect(restored.getGameLog().loot.find(item => item.name === 'Ore')?.quantity).toBe(1001)
+        expect(restored.getGameLog().raw).toHaveLength(1000)
+    })
+
+    it('restores source events when an interrupted session reset is undone', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0; const id = () => String(++nextId)
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, id), emptyGameLogData())
+        await history.onLines([line(1)])
+        const prior = JSON.parse(JSON.stringify(history.getGameLog()))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await history.clearSession()
+        await history.onLines([line(2)])
+        await history.setGameLog(prior)
+        const restored = new GameLogHistory()
+        await restored.attachJournal(new GameLogJournal(area, id))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored.getGameLog()).toEqual(prior)
+        expect(restored.getSourceSnapshot()?.events.map(event => event.serial)).toEqual([1])
+    })
+
+    it('does not change the live aggregate when the journal commit fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0; const id = () => String(++nextId)
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, id), emptyGameLogData())
+        const set = area.set
+        area.set = async (key, value) => { if (key === 'game-log-source-head-v1') throw new Error('disk full'); await set(key, value) }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await expect(history.onLines([line(1)])).rejects.toThrow('disk full')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(history.getGameLog()).toEqual(emptyGameLogData())
+        expect(history.getSourceSnapshot()?.events).toEqual([])
+        expect(history.getSourceError()).toContain('could not be saved')
+        // Retry with a later event after the storage failure clears.
+        area.set = set
+        await history.onLines([line(2)])
+        expect(history.getSourceSnapshot()?.events.map(event => event.serial)).toEqual([1, 2])
+        expect(history.getGameLog().loot[0].quantity).toBe(2)
+        expect(history.getSourceError()).toBe('')
+    })
+
+    it('keeps the legacy aggregate available if the source journal cannot be loaded', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        const legacy = emptyGameLogData()
+        legacy.loot = [{ name: 'Old', quantity: 4, value: 2 }]
+        const get = area.get
+        area.get = async () => { throw new Error('unavailable') }
+        const history = new GameLogHistory()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await history.attachJournal(new GameLogJournal(area, () => 'page'), legacy)
+        const error = history.getSourceError()
+        area.get = get
+        await history.onLines([line(1)])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(error).toContain('could not be loaded')
+        expect(history.getSourceError()).toBe('')
+        expect(history.getSourceSnapshot()?.checkpoint.loot).toEqual(legacy.loot)
+        expect(history.getSourceSnapshot()?.events).toHaveLength(1)
+    })
+
+    it('reconciles an uncertain committed batch before appending later events', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0; const id = () => String(++nextId)
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, id), emptyGameLogData())
+        const set = area.set, get = area.get
+        let unreadable = false
+        area.set = async (key, value) => { await set(key, value); if (key === 'game-log-source-head-v1') { unreadable = true; throw new Error('late failure') } }
+        area.get = async key => { if (unreadable && key === 'game-log-source-head-v1') throw new Error('read failed'); return get(key) }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await expect(history.onLines([line(1)])).rejects.toThrow('outcome is unknown')
+        area.set = set; area.get = get
+        await history.onLines([line(2)])
+        const restored = new GameLogHistory()
+        await restored.attachJournal(new GameLogJournal(area, id))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored.getSourceSnapshot()?.events.map(event => event.serial)).toEqual([1, 2])
+        expect(restored.getGameLog().loot[0].quantity).toBe(2)
+        expect(history.getSourceError()).toBe('')
+    })
+
+    it('exposes the checkpoint and parsed events as source inputs to formula modules', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { GameLogVariablesBuilder } = require('./gameLogVariablesBuilder')
+        const { area } = createArea()
+        let nextId = 0; const id = () => String(++nextId)
+        const history = new GameLogHistory()
+        const checkpoint = emptyGameLogData()
+        checkpoint.loot = [{ name: 'Old', quantity: 1, value: 1 }]
+        await history.attachJournal(new GameLogJournal(area, id), checkpoint)
+        await history.onLines([line(1)])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const entries = await new GameLogVariablesBuilder(history).getVariables({})
+        const source = entries.find((entry: any) => entry.name === 'gameLogSource')!.value
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(source.checkpoint.loot).toEqual(checkpoint.loot)
+        expect(source.events.map((event: any) => event.serial)).toEqual([1])
+        expect(source.current).toBeUndefined()
+        expect(entries.some((entry: any) => entry.name === 'raw')).toBe(false)
+    })
+
+    it('coalesces a burst into one durable batch without losing order', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0; const id = () => String(++nextId)
+        const set = area.set; let headWrites = 0
+        area.set = async (key, value) => { if (key === 'game-log-source-head-v1') headWrites++; await set(key, value) }
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, id), emptyGameLogData())
+        headWrites = 0
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await Promise.all(Array.from({ length: 100 }, (_, index) => history.onLines([line(index + 1)])))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(headWrites).toBe(1)
+        expect(history.getSourceSnapshot()?.events.map(event => event.serial)).toEqual(Array.from({ length: 100 }, (_, index) => index + 1))
+        expect(history.getGameLog().loot[0].quantity).toBe(100)
+    })
+
+    it('orders a session reset between batches submitted before and after it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0; const id = () => String(++nextId)
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, id), emptyGameLogData())
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = history.onLines([line(1)])
+        const reset = history.clearSession()
+        const after = history.onLines([line(2)])
+        await Promise.all([before, reset, after])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(history.getSourceSnapshot()?.events.map(event => event.serial)).toEqual([2])
+        expect(history.getGameLog().loot[0].quantity).toBe(1)
+    })
+})

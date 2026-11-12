@@ -190,3 +190,14 @@ body {
 #entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-nav .entropia-flow-client-control { display: none !important; }
 #entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-nav #entropia-flow-client-minimize { display: block !important; width: 20px; height: 20px; }
 #entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-palette-notice { display: none; }
+#entropia-flow-client-hover-area.entropia-flow-client-minimized::after,
+#entropia-flow-client-hover-area.entropia-flow-client-minimized > #stream,
+#entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-nav > div:nth-child(2),
+#entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-nav > div:first-child > :not(#entropia-flow-client-minimize) { display: none !important; }
+#entropia-flow-client-hover-area.entropia-flow-client-minimized #entropia-flow-client-nav > div:first-child {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    align-items: center;
+    justify-content: center;
+}

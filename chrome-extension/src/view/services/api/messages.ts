@@ -71,10 +71,10 @@ function restoreGameLog(gameLog: GameLogData): boolean {
 }
 
 
-function requestConfirmed<T = void>(name: string, data: object): Promise<T> {
+function requestConfirmed<T = void>(name: string, data: object, timeoutMs = 10000): Promise<T> {
     return new Promise((resolve, reject) => {
         const requestId = ++nextActionRequestId
-        const timer = setTimeout(() => { pendingActions.delete(requestId); reject(new Error('The background did not confirm the action')) }, 10000)
+        const timer = setTimeout(() => { pendingActions.delete(requestId); reject(new Error('The background did not confirm the action')) }, timeoutMs)
         pendingActions.set(requestId, (error, hidden) => {
             clearTimeout(timer)
             pendingActions.delete(requestId)
@@ -96,8 +96,9 @@ function saveTraderFavoriteConfirmed(name: string, favorite: boolean): Promise<v
     return requestConfirmed(MSG_NAME_TRADER_FAVORITE, { name, favorite })
 }
 
-function saveTraderActionConfirmed(action: { type: string, name: string, value?: string }): Promise<{ hidden?: boolean } | undefined> {
-    return requestConfirmed(MSG_NAME_TRADER_ACTION, { action })
+function saveTraderActionConfirmed(action: { type: string, name: string, value?: string, unit?: string }): Promise<{ hidden?: boolean } | undefined> {
+    const networkLoad = ['crafter-catalog-refresh', 'crafter-recipe-load', 'crafter-recipe-ensure', 'crafter-material-load'].includes(action.type)
+    return requestConfirmed(MSG_NAME_TRADER_ACTION, { action }, networkLoad ? 120000 : 10000)
 }
 
 function restoreGameLogConfirmed(gameLog: GameLogData): Promise<void> {

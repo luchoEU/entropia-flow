@@ -7,7 +7,7 @@ describe('Chat Trade layout', () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const calculate = new Function('trade', 'chatTradeFilter', 'chatTradeSort', 'chatTradeAscending', layout.formulaJavaScript)
+    const calculate = new Function('gameLogEvents', 'chatTradeFilter', 'chatTradeSort', 'chatTradeAscending', layout.formulaJavaScript)
     const messages = [
       { time: 10, channel: 'Trade', player: 'Zed', message: 'Selling oil' },
       { time: 20, channel: 'Trade', player: 'Amy', message: 'Buying oil' },
@@ -16,8 +16,8 @@ describe('Chat Trade layout', () => {
     // ============================================================================
     // ACT
     // ============================================================================
-    const result = calculate(messages, 'oil', 'player', 'true')
-    const sandboxed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript, { trade: messages, chatTradeFilter: 'oil', chatTradeSort: 'player', chatTradeAscending: 'true' }).map(value => [value.name, value.value]))
+    const result = calculate({ tradeEvents: messages }, 'oil', 'player', 'true')
+    const sandboxed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript, { gameLogEvents: { tradeEvents: messages }, chatTradeFilter: 'oil', chatTradeSort: 'player', chatTradeAscending: 'true' }).map(value => [value.name, value.value]))
     // ============================================================================
     // ASSERT
     // ============================================================================

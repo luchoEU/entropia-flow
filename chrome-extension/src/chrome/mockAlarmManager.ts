@@ -12,6 +12,9 @@ class MockAlarmManager implements IAlarmManager {
         return this.endMock()
     }
 
+    getScheduledTimeMock = jest.fn()
+    async getScheduledTime(): Promise<number | undefined> { return this.getScheduledTimeMock() }
+
     getTimeLeftMock = jest.fn()
     async getTimeLeft(): Promise<TimeLeft> {
         return this.getTimeLeftMock()

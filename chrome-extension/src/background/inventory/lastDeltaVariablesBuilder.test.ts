@@ -2,21 +2,24 @@ import { LastDeltaVariablesBuilder } from './lastDeltaVariablesBuilder'
 import InventoryManager from './inventory'
 import ViewSettings from '../settings/viewSettings'
 
-it('keeps the existing scalar deltas without exposing the removed deltaItems variable', async () => {
+it('signals source changes without exposing calculated inventory deltas', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
-    const inventory = { meta: { date: 1 }, itemlist: [] }
-    const manager = { getList: async () => [inventory], subscribeOnChanged: () => {} } as unknown as InventoryManager
-    const settings = { getLast: async () => 1 } as unknown as ViewSettings
+    let inventoryChanged!: () => Promise<void>
+    const manager = { subscribeOnChanged: (callback: () => Promise<void>) => { inventoryChanged = callback } } as unknown as InventoryManager
+    const settings = {} as ViewSettings
     const builder = new LastDeltaVariablesBuilder(settings, manager)
+    builder.onChanged = jest.fn().mockResolvedValue(undefined)
     // ============================================================================
     // ACT
     // ============================================================================
     const variables = await builder.getVariables({})
+    await inventoryChanged()
+    await settings.onChanged?.()
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(variables.find(variable => variable.name === 'deltaItems')).toBeUndefined()
-    expect(variables.find(variable => variable.name === 'delta')?.value).toBe('0.00')
+    expect(variables).toEqual([])
+    expect(builder.onChanged).toHaveBeenCalledTimes(2)
 })

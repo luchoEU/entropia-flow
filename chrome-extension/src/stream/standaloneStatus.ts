@@ -1,6 +1,6 @@
 import type { StreamBuilderState, StreamVariablesBuilder } from '../background/client/streamVariablesBuilder'
 import type { StreamStateVariable } from './data'
-import { standaloneStatusMessage, type StandaloneAccountStatus } from './accountRefreshCountdown'
+import { type StandaloneAccountStatus } from './accountRefreshCountdown'
 
 /** Standalone-only source; the extension retains its existing status builder. */
 class StandaloneStatusVariablesBuilder implements StreamVariablesBuilder {
@@ -18,8 +18,7 @@ class StandaloneStatusVariablesBuilder implements StreamVariablesBuilder {
 
     async getVariables(_state: StreamBuilderState): Promise<StreamStateVariable[]> {
         const account = this.account
-        const avatar = account.avatar ?? ''
-        const message = standaloneStatusMessage(account, this.now())
+        const now = this.now()
         const host = globalThis as any
         let desktopPaths: { storage: string; diagnostics: string } | null = null
         if (host.NL_OS === 'Darwin' && typeof host.NL_PATH === 'string' && host.NL_PATH) {
@@ -32,8 +31,8 @@ class StandaloneStatusVariablesBuilder implements StreamVariablesBuilder {
             } catch { /* The location is unavailable until the OS supplies it. */ }
         }
         return [
-            { name: 'message', value: message, description: 'status message' },
-            { name: 'avatar', value: avatar, description: 'avatar name' },
+            { name: 'accountStatusSource', value: { status: account.status, monitoring: account.monitoring, avatar: account.avatar ?? '', nextRefreshAt: account.nextRefreshAt ?? null, message: account.message ?? '' }, description: 'Raw account refresh state and source message' },
+            { name: 'currentTime', value: now, description: 'Current time in milliseconds since the Unix epoch' },
             { name: 'desktopPaths', value: desktopPaths, description: 'Desktop storage and diagnostics directories, or null when unavailable' },
         ]
     }

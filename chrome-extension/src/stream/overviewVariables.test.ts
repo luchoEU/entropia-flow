@@ -22,6 +22,24 @@ describe('overview variables', () => {
         expect(rows.every(row => !!row.source)).toBe(true)
     })
 
+    it('offers migration guidance only when a legacy input is actually missing', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = { formulaJavaScript: 'return { rows: deltaItems, total: loot };' } as any
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const missing = overviewRows(layout, {}, [])
+        const userValue = overviewRows(layout, { loot: 'mine' }, [{ source: 'local', name: 'loot', value: 'mine' }])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(missing.find(row => row.name === 'deltaItems')?.description).toContain('inventoryChanges.deltaItems.filter')
+        expect(missing.find(row => row.name === 'loot')?.description).toContain('gameLogSummary.lootTotals')
+        expect(userValue.find(row => row.name === 'loot')).toMatchObject({ source: 'local', value: 'mine', description: '' })
+    })
+
     it('identifies state keys declared by ordinary layout controls', () => {
         // ============================================================================
         // ARRANGE
