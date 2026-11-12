@@ -210,7 +210,7 @@ async function wiring(
                         await apiStorage.saveHunterMarkup(action.name, action.value.trim(), action.unit)
                         await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
                     } else if (action?.type === 'crafter-material-load') {
-                        if (!apiStorage.loadCrafterMaterial || (action.unit !== 'item' && action.unit !== 'rawMaterials')) throw new Error('Material loading is unavailable')
+                        if (!apiStorage.loadCrafterMaterial || (action.unit !== 'item' && action.unit !== 'rawMaterials' && action.unit !== 'usage')) throw new Error('Material loading is unavailable')
                         try { await apiStorage.loadCrafterMaterial(action.name, action.unit) } finally { await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS) }
                     } else if (action?.type === 'crafter-item-override' || action?.type === 'crafter-item-reset') {
                         if (!apiStorage.saveCrafterItemAction) throw new Error('Item editing is unavailable')
@@ -452,7 +452,7 @@ async function wiring(
                         await apiStorage.saveCrafterItemAction({ ...action, name })
                         await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
                     } else if (action.type === 'crafter-material-load') {
-                        if (!apiStorage.loadCrafterMaterial || (action.unit !== 'item' && action.unit !== 'rawMaterials')) throw new Error('Material loading is unavailable')
+                        if (!apiStorage.loadCrafterMaterial || (action.unit !== 'item' && action.unit !== 'rawMaterials' && action.unit !== 'usage')) throw new Error('Material loading is unavailable')
                         try { await apiStorage.loadCrafterMaterial(name, action.unit) } finally { await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS) }
                     } else {
                         if (!apiStorage.saveCrafterAction) throw new Error('Crafter actions are unavailable')

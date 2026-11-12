@@ -251,6 +251,8 @@ const JotaiSortableTableComponent = function<TItem>(
           style={style}
           className={`table-row img-hover-container ${currentConfig.getRowClass?.(item, index) ?? ''}`}
           onClick={(e) => currentConfig.onRowClick?.(item, index, e)}
+          tabIndex={currentConfig.onRowClick ? 0 : undefined}
+          onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click() } }}
         >
           {renderRowRef.current(item, index)}
         </div>
@@ -317,6 +319,8 @@ const JotaiSortableTableComponent = function<TItem>(
                       key={config.getRowKey ? config.getRowKey(item, index) : index}
                       className={`table-row img-hover-container ${config.getRowClass?.(item, index) ?? ''}`}
                       onClick={(e) => config.onRowClick?.(item, index, e)}
+                      tabIndex={config.onRowClick ? 0 : undefined}
+                      onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click() } }}
                     >
                       {renderRow(item, index)}
                     </div>,

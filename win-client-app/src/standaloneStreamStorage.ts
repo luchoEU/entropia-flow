@@ -72,7 +72,7 @@ class StandaloneStreamStorage {
 
     async loadCrafterState() { return loadCrafterState(this.area); }
 
-    async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials'): Promise<void> {
+    async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<void> {
         await this.mutate(async () => {
             const result = await loadCrafterMaterial(await this.loadItems(), name, kind);
             await this.area.set(STORAGE_VIEW_ITEMS, result.state);

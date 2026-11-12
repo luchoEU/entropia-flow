@@ -95,6 +95,7 @@ In `Content.tsx`, routes are conditionally rendered based on the active role:
 
 - **Non-Legacy roles**: `"/"` redirects to `"/dashboard"`, which renders a role-specific dashboard via `DashboardRouter`.
 - **Legacy role**: `"/dashboard"` redirects to `"/"` (Monitor page). All tab routes are rendered, filtered by `tabShowForRole()`.
+- **Trader role**: Item Usage blueprint links open the Legacy blueprint detail route at `/craft/:bpName` while retaining the Trader role. Other Legacy tab routes remain gated.
 
 `DashboardRouter` maps:
 

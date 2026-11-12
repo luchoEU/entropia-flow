@@ -114,10 +114,6 @@ const TradeItemDetails = ({ tradeItemData, chainIndex, chainNext }:
     const setReserveAmount = useSetAtom(setItemReserveAmountAtom)
     const mat = useAtomValue(itemsStateAtom)
     const { reserve } = useAtomValue(filterOptionsAtom)
-    const navigate = useNavigate()
-    const setBlueprintStared = useSetAtom(setBlueprintStaredAtom)
-    const blueprints = useAtomValue(blueprintsAtom)
-    const stared = useAtomValue(staredAtom)
 
     const name = tradeItemData.name
     if (!name) return <></> // Guard against undefined name
@@ -132,33 +128,6 @@ const TradeItemDetails = ({ tradeItemData, chainIndex, chainNext }:
     const item = useAtomValue(itemAtom)
     const showTTService = useAtomValue(featureEnabledAtom)
 
-    // Create atoms for lazy-loaded blueprint tables
-    const favoriteAtom = useMemo(() => getFavoriteBlueprintsAtom(baseName), [baseName])
-    const ownedAtom = useMemo(() => getOwnedBlueprintsAtom(baseName), [baseName])
-    const otherAtom = useMemo(() => getOtherBlueprintsAtom(baseName), [baseName])
-
-    // Read blueprint data to check if empty
-    const favoriteBlueprints = useAtomValue(favoriteAtom)
-    const ownedBlueprints = useAtomValue(ownedAtom)
-    const otherBlueprints = useAtomValue(otherAtom)
-
-    // Blueprint table callbacks
-    const blueprintCallbacks = useMemo(() => ({
-        toggleStar: (bpName: string) => {
-            const isStarred = stared.list.includes(bpName)
-            setBlueprintStared(bpName, !isStarred)
-        },
-        navigateToBlueprint: (bpName: string) => {
-            navigate(`${TabId.CRAFT}/${formatToUrl(bpName)}`)
-        },
-        getBlueprintQuantity: (bpName: string) => {
-            const bp = blueprints[bpName]
-            const webBp = bp?.web?.blueprint?.data?.value
-            const loading = !webBp?.materials
-            const quantity = webBp?.materials?.find((m: any) => m.name === baseName)?.quantity
-            return { loading, quantity }
-        }
-    }), [blueprints, baseName, setBlueprintStared, navigate, stared])
 
     return <>
         <CollapsibleTradeItemDetailsWebDataControl
@@ -228,6 +197,45 @@ const TradeItemDetails = ({ tradeItemData, chainIndex, chainNext }:
                 }}
             />
         }
+        <TraderItemUsage baseName={baseName} chainIndex={chainIndex} chainNext={chainNext} />
+        <ItemInventory materialItems={[baseName, ...(sources ?? [])]} />
+    </>
+}
+
+export const TraderItemUsage = ({ baseName, chainIndex, chainNext }: { baseName: string, chainIndex: number, chainNext: string | undefined }) => {
+    const navigate = useNavigate()
+    const setBlueprintStared = useSetAtom(setBlueprintStaredAtom)
+    const blueprints = useAtomValue(blueprintsAtom)
+    const stared = useAtomValue(staredAtom)
+    // Create atoms for lazy-loaded blueprint tables
+    const favoriteAtom = useMemo(() => getFavoriteBlueprintsAtom(baseName), [baseName])
+    const ownedAtom = useMemo(() => getOwnedBlueprintsAtom(baseName), [baseName])
+    const otherAtom = useMemo(() => getOtherBlueprintsAtom(baseName), [baseName])
+
+    // Read blueprint data to check if empty
+    const favoriteBlueprints = useAtomValue(favoriteAtom)
+    const ownedBlueprints = useAtomValue(ownedAtom)
+    const otherBlueprints = useAtomValue(otherAtom)
+
+    // Blueprint table callbacks
+    const blueprintCallbacks = useMemo(() => ({
+        toggleStar: (bpName: string) => {
+            const isStarred = stared.list.includes(bpName)
+            setBlueprintStared(bpName, !isStarred)
+        },
+        navigateToBlueprint: (bpName: string) => {
+            navigate(`${TabId.CRAFT}/${encodeURIComponent(formatToUrl(bpName) ?? bpName)}`)
+        },
+        getBlueprintQuantity: (bpName: string) => {
+            const bp = blueprints[bpName]
+            const webBp = bp?.web?.blueprint?.data?.value
+            const loading = !webBp?.materials
+            const quantity = webBp?.materials?.find((m: any) => m.name === baseName)?.quantity
+            return { loading, quantity }
+        }
+    }), [blueprints, baseName, setBlueprintStared, navigate, stared])
+
+    return (
         <CollapsibleTradeItemDetailsWebDataControl
             title='Item Usage'
             sectionKey='itemUsage'
@@ -275,8 +283,7 @@ const TradeItemDetails = ({ tradeItemData, chainIndex, chainNext }:
                 </div>
             }}
         />
-        <ItemInventory materialItems={[baseName, ...(sources ?? [])]} />
-    </>
+    )
 }
 
 export const InventoryOwnedList = () => {

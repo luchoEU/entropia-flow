@@ -152,3 +152,25 @@ test('moves keyboard focus to the next virtual window', () => {
     expect(key.defaultPrevented).toBe(true); expect(document.activeElement).not.toBe(button); expect(scroller.scrollTop).toBeGreaterThan(0)
     cleanup(); raf.mockRestore(); root.remove()
 })
+
+test('keeps the bottom spacer in the owned table when item details contain tables', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const single = makeSingle(500)
+    single.data.ownedView.rows[0].selected = true
+    single.data.usageView = { loaded: true, favorite: [{ name: 'Blueprint', quantity: 2 }], refinings: [] }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const prepared = prepareOwnedVirtual('nested-usage', single)
+    const root = document.createElement('div')
+    root.innerHTML = renderHtmlTemplate(prepared.layout.htmlTemplate!, prepared.data)
+    const body = root.querySelector('[data-owned-virtual-body]')!
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(body.querySelector('section[aria-label="Item Usage"] table')).not.toBeNull()
+    expect(body.lastElementChild?.classList.contains('owned-virtual-spacer')).toBe(true)
+    expect(body.querySelector('section[aria-label="Item Usage"] .owned-virtual-spacer')).toBeNull()
+})

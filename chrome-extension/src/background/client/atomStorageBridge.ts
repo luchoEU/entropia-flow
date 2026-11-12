@@ -45,7 +45,7 @@ class AtomStorageBridge implements IApiStorage {
 
   async loadTradeNotifications() { return (await LOCAL_STORAGE.get('jotai-v1-trade'))?.notifications ?? [] }
 
-  async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials'): Promise<void> {
+  async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<void> {
     const write = this.markupWrites.then(async () => {
       const current = await this.loadItems()
       const result = await loadCrafterMaterial(current, name, kind)

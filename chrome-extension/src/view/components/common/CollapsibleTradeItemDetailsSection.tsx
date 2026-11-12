@@ -31,6 +31,10 @@ export const CollapsibleTradeItemDetailsSection = ({ title, sectionKey, children
                     borderBottom: '1px solid #ddd'
                 }}
                 onClick={() => setSections({ ...sections, [sectionKey]: !isExpanded })}
+                role='button'
+                tabIndex={0}
+                aria-expanded={isExpanded}
+                onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setSections({ ...sections, [sectionKey]: !isExpanded }) } }}
             >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span style={{ fontSize: '1.2em', transform: isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)', transition: 'transform 0.2s' }}>▼</span>

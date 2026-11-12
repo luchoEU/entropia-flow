@@ -1,5 +1,5 @@
 # Client Trader Owned Items Layout Specification
-**Status:** Final contract for the client Trader Owned Items layout. | **Version:** 1.3.0 | **Last modified:** 2026-11-12
+**Status:** Final contract for the client Trader Owned Items layout. | **Version:** 1.4.0 | **Last modified:** 2026-11-12
 
 ## Contract
 
@@ -18,6 +18,14 @@ Provide a selectable, reflowing client layout associated with the Trader role th
 | Details | Selecting an item name toggles its inline detail panel. Show Type, Value, Markup, Reserve and Notes, with a dash for unavailable values. Use the base item for aggregated names. Allow editing markup, reserve in PED, and notes, with save and cancel; markup supports unit cycling and initializes missing values to `100` percent. |
 
 Match the extension's compact card, controls, table, badges, selected row and detail panel. Keep the layout usable at narrow sizes with readable overflow, keyboard access and visible focus. List view, expanded section and MU off are the initial presentation defaults. Refresh on inventory, settings, favorites and item metadata updates. An empty inventory and empty favorites are valid. Show an actionable error when required data is unavailable or processing fails; report failed changes without claiming success and retain edits for retry.
+
+## Item usage
+
+The Trader dashboard and the client Trader Owned Items layout provide Item Usage in the selected item's detail panel, using the base item name for aggregated rows. Keep the existing detail fields and editing available. Load usage from the same sources and shared item metadata as Legacy; display loading, empty and error states and a reload action. A failed or unavailable lookup must not prevent the rest of the owned list or item details from working.
+
+Show the blueprints that use the item in Favorite, Owned and Not Owned groups using the same categorization and shared blueprint favorites and ownership data as Legacy. Show each blueprint's name and quantity per click, including an indication when the quantity is unavailable or loading. Support the Legacy favorite actions and blueprint navigation, with changes reflected across Trader and Legacy. Show the Legacy empty message when there are no matching favorite or owned blueprints.
+
+Show refining outputs with the refined material and quantity of the selected ingredient required. Selecting an output opens its item details and usage, allowing traversal of refining chains and return to earlier items. Preserve the selected owned row and its list context while navigating. Provide sortable and filterable usage tables consistent with Legacy, keyboard access, and usable narrow layouts. Share loaded data and saved favorites across views; overlay-specific navigation and presentation state remain independent.
 
 ## Table rendering
 
@@ -60,6 +68,7 @@ Reuse the inventory-change result when its inputs are unchanged, including after
 - Verify both client modes with populated, empty, unavailable and updating inputs; expanded and collapsed sections; filtering and sorting; and independent overlays.
 - Verify favorites and unowned placeholders, hidden criteria and actions, R/A/G enrichment, markup calculations and editing, and persisted shared changes including failure handling.
 - Verify list and tree groups, totals, group expansion, auction badges, item details and edits, aggregated names, narrow sizes and keyboard access.
+- Verify Item Usage in the Trader dashboard and both client modes: loading, reload, empty and error states; favorite, owned and other blueprint categories and quantities; shared favorite updates and blueprint navigation; refining output traversal and return; aggregated names; sorting, filtering and independent overlays.
 - Test scrolling, filtering, sorting, hiding and editing with thousands of items in both views. Compare render and click-to-visible-change timings with the baseline.
 - Exercise the client-styled built-in layout through the rendering path and verify that list and tree views retain styling and render a bounded set of rows.
 - Verify pending hide and show actions, failures, unknown outcomes, repeated actions, stale updates and multiple overlays in both views and client modes.

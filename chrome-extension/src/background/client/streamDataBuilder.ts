@@ -62,7 +62,7 @@ interface IApiStorage {
     processTradeNotifications?(rows: import('./gameLogData').GameLogTrade[]): Promise<void>
     loadTradeNotifications?(): Promise<Array<{ time: string, filter: string }>>
     loadTraderState?(): Promise<{ favorites: string[], options: any, hidden: any } | undefined>
-    loadCrafterMaterial?(name: string, kind: 'item' | 'rawMaterials'): Promise<void>
+    loadCrafterMaterial?(name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<void>
     saveCrafterItemAction?(action: { type: string; name: string; value?: string; unit?: string }): Promise<void>
     saveCrafterAction?(action: { type: string; name: string; value?: string }): Promise<void>
     loadCrafterState?(): Promise<{ catalog: string[], refreshedAt?: number, blueprints: Record<string, any>, favorites: string[] } | undefined>

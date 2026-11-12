@@ -105,12 +105,12 @@ export function updateCrafterItem<T extends { map: Record<string, any> }>(state:
 }
 
 /** Load an item's web data while preserving cached results on failure. */
-export async function loadCrafterMaterial<T extends { map: Record<string, any> }>(state: T, name: string, kind: 'item' | 'rawMaterials'): Promise<{ state: T; failed: boolean }> {
+export async function loadCrafterMaterial<T extends { map: Record<string, any> }>(state: T, name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<{ state: T; failed: boolean }> {
     if (typeof name !== 'string' || !name.trim()) throw new Error('Item name is required.')
     const { loadFromWeb } = await import('../web/loader')
     let result: any = {}
     try {
-        for await (const response of loadFromWeb<any>(source => kind === 'item' ? source.loadItem(name) : source.loadRawMaterials(name))) {
+        for await (const response of loadFromWeb<any>(source => kind === 'item' ? source.loadItem(name) : kind === 'usage' ? source.loadUsage(name) : source.loadRawMaterials(name))) {
             if (response.data || response.errors) result = response
         }
     } catch (error) { result = { errors: [{ message: error instanceof Error ? error.message : 'Material unavailable.', href: '' }] } }

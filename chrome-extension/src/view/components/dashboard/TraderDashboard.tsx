@@ -1,3 +1,4 @@
+import { TraderItemUsage } from '../trade/InventoryOwnedList'
 import ClientConnectionRetry from '../client/ClientConnectionRetry'
 import React, { useMemo, useRef, useState } from 'react'
 import DashboardSection from './DashboardSection'
@@ -204,6 +205,8 @@ const OwnedItemRow = React.memo(({ item, showMarkup, showContainer, showFavorite
 
 const ItemDetailPanel = ({ itemName }: { itemName: string }) => {
     const itemsMap = useAtomValue(itemsMapAtom)
+    const chain = useAtomValue(tradeItemChainAtom) ?? []
+    const setChain = useSetAtom(setTradeItemChainAtom)
     const details = useMemo(() => getItemDetails(itemName, itemsMap), [itemName, itemsMap])
     const material = itemsMap[details.baseName]
 
@@ -307,6 +310,12 @@ const ItemDetailPanel = ({ itemName }: { itemName: string }) => {
                     </span>
                 )}
             </div>
+            {chain.map((entry, index) => entry.name && <div key={`${entry.name}-${index}`}>
+                {index > 0 && <button type='button' onClick={() => setChain(entry.name, index)}>{entry.name}</button>}
+                {index > 0 && index === chain.length - 1 && <p>Type: {getItemDetails(entry.name, itemsMap).type ?? '—'} · Value: {getItemDetails(entry.name, itemsMap).value ?? '—'}</p>}
+                {index === chain.length - 1 && <TraderItemUsage baseName={index === 0 ? details.baseName : entry.name} chainIndex={index} chainNext={undefined} />}
+            </div>)}
+            {chain.length > 1 && <button type='button' onClick={() => setChain(chain[0].name, 0)}>Back to {chain[0].name}</button>}
         </div>
     )
 }

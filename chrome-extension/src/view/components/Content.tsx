@@ -77,6 +77,7 @@ function ContentPage() {
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<DashboardRouter role={role} />} />
             </>}
+            {role === Role.TRADER && <Route path={`${TabId.CRAFT}/:bpName`} element={<CraftPage />} />}
             {role === Role.CRAFTER && <Route path="/dashboard/blueprints/:bpName" element={<DashboardRouter role={role} />} />}
             {isAdvanced && <Route path="/dashboard/blueprints/:bpName" element={<Navigate to="/" replace />} />}
             {isAdvanced && <Route path="/dashboard" element={<Navigate to="/" replace />} />}

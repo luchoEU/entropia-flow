@@ -194,6 +194,12 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
             }, error => { if (intent !== undefined) { const unknown = /did not confirm|timed out|timeout/i.test(itemActionError(error)); if (!ownedPending.finish(action.name, intent, false, unknown)) return; redrawOwned(); if (unknown && hunterAction) void hunterAction({ type: 'trader-refresh', name: action.name }).then(result => { const hidden = (result as unknown as { hidden?: unknown })?.hidden; if (typeof hidden === 'boolean') { ownedPending.resolve(action.name, intent, hidden); redrawOwned(); } }).catch(() => {}); } if (viewGeneration === actionGeneration) report(itemActionError(error)); }).finally(() => { if (actionQueues.get(queueKey) === pending) actionQueues.delete(queueKey); if (crafterLoad) { const count = (crafterPendingLoads.get(String(view)) ?? 1) - 1; if (count) crafterPendingLoads.set(String(view), count); else crafterPendingLoads.delete(String(view)); if (viewGeneration === actionGeneration) showCrafterLoading(); } });
         });
 
+        const usageTrigger = streamElement.querySelector<HTMLButtonElement>('[data-trader-usage-autoload]');
+        if (usageTrigger && !actionQueues.has(`crafter-material-load:${usageTrigger.dataset.actionName ?? ''}`)) usageTrigger.click();
+
+        const recipeTrigger = streamElement.querySelector<HTMLButtonElement>('[data-trader-recipe-autoload]');
+        if (recipeTrigger && !actionQueues.has(`crafter-recipe-ensure:${recipeTrigger.dataset.actionName ?? ''}`)) recipeTrigger.click();
+
         const catalogTrigger = streamElement.querySelector<HTMLButtonElement>('[data-crafter-autoload]');
         if (catalogTrigger && !crafterCatalogRequested.has(String(view))) {
             crafterCatalogRequested.add(String(view));

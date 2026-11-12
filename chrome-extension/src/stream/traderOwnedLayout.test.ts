@@ -120,3 +120,90 @@ test('binds group state and preserves special names and prefilled markup on save
     expect(actions).toContainEqual({ type: 'markup', name, value: '135', unit: '%' })
     expect(actions).toContainEqual({ type: 'trader-hide-name', name, value: 'true' })
 })
+
+test('shows usage categories, quantities and refining navigation for the selected base item', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const bp = (name: string, quantity: number) => ({ name, materials: [{ name: 'Ore', quantity }] })
+    const state = {
+        ownedSelected: 'Ore',
+        crafterSource: { favorites: ['Favorite Blueprint'], blueprints: { 'Favorite Blueprint': {}, 'Owned Blueprint': {} } },
+        traderItemMetadata: { Ore: { web: { usage: { data: { value: { blueprints: [bp('Favorite Blueprint', 2), bp('Owned Blueprint', 3), bp('Other Blueprint', 4)], refinings: [{ product: { name: 'Ingot' }, ingredients: [{ name: 'Ore', quantity: 5 }] }] } } } } } },
+    }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const data = calculate(state)
+    const html = renderHtmlTemplate(layout.htmlTemplate!, data)
+    const usage = data.usageView as any
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(usage.favorite).toMatchObject([{ name: 'Favorite Blueprint', quantity: 2 }])
+    expect(usage.owned).toMatchObject([{ name: 'Owned Blueprint', quantity: 3 }])
+    expect(usage.other).toMatchObject([{ name: 'Other Blueprint', quantity: 4 }])
+    expect(usage.refinings).toMatchObject([{ name: 'Ingot', quantity: 5, trail: '["Ore","Ingot"]' }])
+    expect(html).toContain('crafter-unfavorite')
+    expect(html).toContain('Open blueprint')
+})
+
+test('requests missing usage and displays errors without hiding item details', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const selected = { ownedSelected: 'Ore' }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const pending = calculate(selected)
+    const failed = calculate({ ...selected, traderItemMetadata: { Ore: { web: { usage: { errors: [{ message: 'Unavailable' }] } } } } })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderHtmlTemplate(layout.htmlTemplate!, pending)).toContain('data-trader-usage-autoload')
+    expect((failed.usageView as any).error).toBe('Unavailable')
+    expect(renderHtmlTemplate(layout.htmlTemplate!, failed)).toContain('Error loading Item Usage: Unavailable')
+    expect((failed.ownedView as any).rows[0].selected).toBe(true)
+})
+
+test('dispatches shared usage and favorite actions and retains refining breadcrumbs', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { ownedSelected: 'Ore', ownedUsageTrail: '["Ore","Ingot"]', crafterSource: { favorites: [], blueprints: { 'Ingot Blueprint': {} } }, traderItemMetadata: { Ingot: { web: { usage: { data: { value: { blueprints: [{ name: 'Ingot Blueprint', materials: [{ name: 'Ingot', quantity: 2 }] }], refinings: [] } } } } } } }
+    const root = document.createElement('div')
+    root.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, calculate(state))
+    const actions: any[] = []
+    const commands: string[] = []
+    bindLayoutClick(root, command => commands.push(command), action => actions.push(action))
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    root.querySelector<HTMLButtonElement>('[data-action-unit="usage"]')!.click()
+    root.querySelector<HTMLButtonElement>('[data-stream-action="crafter-favorite"]')!.click()
+    root.querySelector<HTMLButtonElement>('[data-state-key="ownedUsageTrail"]')!.click()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(actions).toContainEqual({ type: 'crafter-material-load', name: 'Ingot', unit: 'usage' })
+    expect(actions).toContainEqual({ type: 'crafter-favorite', name: 'Ingot Blueprint' })
+    expect(commands.some(command => command.includes('ownedUsageTrail') && command.includes('Ore'))).toBe(true)
+})
+
+test('filters and sorts item usage without changing owned inventory rows', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { ownedSelected: 'Ore', ownedUsageFilter: 'blueprint', ownedUsageSort: 'quantity', ownedUsageDescending: '1', traderItemMetadata: { Ore: { web: { usage: { data: { value: { blueprints: [{ name: 'A Blueprint', materials: [{ name: 'Ore', quantity: 1 }] }, { name: 'B Blueprint', materials: [{ name: 'Ore', quantity: 4 }] }], refinings: [{ product: { name: 'Ingot' }, ingredients: [{ name: 'Ore', quantity: 3 }] }] } } } } } } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const data = calculate(state)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect((data.usageView as any).other.map((row: any) => row.name)).toEqual(['B Blueprint', 'A Blueprint'])
+    expect((data.usageView as any).refinings).toEqual([])
+    expect((data.ownedView as any).rows).toHaveLength(2)
+})

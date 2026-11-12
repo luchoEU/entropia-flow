@@ -21,7 +21,10 @@ export function ownedVirtualTemplate(template: string | undefined): string | und
         .replace(groupStart, '{{#ownedView.groups}}{{#_virtualHeader}}' + gap + '<tr data-owned-virtual-key="{{_virtualKey}}" class="group">')
         .replace(groupEnd, '</button></td></tr>{{/_virtualHeader}}{{^closed}}{{#rows}}' + gap)
         .replace('{{^closed}}{{#rows}}' + gap + '<tr ', '{{^closed}}{{#rows}}' + gap + '<tr data-owned-virtual-key="{{_virtualKey}}" ')
-        .replace('</tbody>', '{{#ownedView._virtualBottom}}<tr aria-hidden="true" class="owned-virtual-spacer"><td colspan="9" style="height:{{ownedView._virtualBottom}}px;padding:0;border:0"></td></tr>{{/ownedView._virtualBottom}}</tbody>')
+
+    const bodyEnd = result.lastIndexOf('</tbody>')
+    if (bodyEnd < 0) return undefined
+    result = result.slice(0, bodyEnd) + '{{#ownedView._virtualBottom}}<tr aria-hidden="true" class="owned-virtual-spacer"><td colspan="9" style="height:{{ownedView._virtualBottom}}px;padding:0;border:0"></td></tr>{{/ownedView._virtualBottom}}' + result.slice(bodyEnd)
     return result
 }
 
