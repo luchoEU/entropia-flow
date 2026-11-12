@@ -22,10 +22,19 @@ export async function requestOverlayResult<T>(type: string, prefix: string, payl
     const isClose = type === 'overlay-geometry-request' && (payload as { action?: string }).action === 'remember';
     let deliveryUnknown = false;
     try {
-        try { await transport.send(type, { ...payload, requestId }); }
-        catch (error) {
-            if (!isClose || !(error instanceof Error) || error.message !== 'The direct command outcome is unknown.') throw error;
-            deliveryUnknown = true;
+        const reconnectDeadline = transport.now() + 20000;
+        while (true) {
+            try { await transport.send(type, { ...payload, requestId }); break; }
+            catch (error) {
+                if (isClose && error instanceof Error && error.message === 'A previous direct command has an unknown outcome. Reconnect before making another change.') {
+                    if (transport.now() >= reconnectDeadline) throw new Error('Could not reconnect to save this layout before closing. Please try again.');
+                    await transport.sleep(Math.min(100, reconnectDeadline - transport.now()));
+                    continue;
+                }
+                if (!isClose || !(error instanceof Error) || error.message !== 'The direct command outcome is unknown.') throw error;
+                deliveryUnknown = true;
+                break;
+            }
         }
         let deadline = transport.now() + 20000;
         const hardDeadline = transport.now() + 120000;

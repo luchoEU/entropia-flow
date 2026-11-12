@@ -105,6 +105,47 @@ it('orders initialization after its source while leaving unrelated overlays unbl
 });
 
 describe('overlay request acknowledgement', () => {
+    it('waits for reconciliation before sending a close blocked by an earlier unknown outcome', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let time = 0, attempts = 0, delivered = 0;
+        const transport: OverlayRequestTransport = {
+            send: async () => { attempts++; if (time < 300) throw new Error('A previous direct command has an unknown outcome. Reconnect before making another change.'); delivered++; },
+            read: async () => JSON.stringify({ ok: true }), remove: async () => {},
+            sleep: async ms => { time += ms; }, now: () => time, uuid: () => 'id',
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await requestOverlayResult('overlay-geometry-request', 'og-r', { action: 'remember' }, transport);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(attempts).toBe(4);
+        expect(delivered).toBe(1);
+    });
+    it('keeps the close unsent if reconciliation does not complete', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let time = 0, reads = 0;
+        const transport: OverlayRequestTransport = {
+            send: async () => { throw new Error('A previous direct command has an unknown outcome. Reconnect before making another change.'); },
+            read: async () => { reads++; return ''; }, remove: async () => {},
+            sleep: async ms => { time += ms; }, now: () => time, uuid: () => 'id',
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = requestOverlayResult('overlay-geometry-request', 'og-r', { action: 'remember' }, transport);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('Could not reconnect');
+        expect(reads).toBe(0);
+        expect(time).toBe(20000);
+    });
     it('accepts the original close result after direct delivery becomes uncertain', async () => {
         // ============================================================================
         // ARRANGE
