@@ -13,7 +13,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, stopPreparedDefinitionWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
+import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, stopPreparedDefinitionWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, captureOpenOverlay, inspectOpenOverlay, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -274,7 +274,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
             if (!model) throw new Error('Select a chat and editing model in client settings.');
             const types = '';
             const designs = await designSystems.load();
-            return createLayoutGenerator(apiKey, model, types, designs.systems[designs.selectedId], { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId) }, provider)(layout, conversation, input, signal, layoutId, requestId);
+            return createLayoutGenerator(apiKey, model, types, designs.systems[designs.selectedId], { stream: () => streamStorage.loadStream(), designs: () => designSystems.load(), variables: () => stream.describeVariables(layoutId), capture: captureOpenOverlay, rendered: inspectOpenOverlay }, provider)(layout, conversation, input, signal, layoutId, requestId);
         },
         designSystems,
         async (system, messages, input, signal) => {

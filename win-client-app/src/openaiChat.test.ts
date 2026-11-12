@@ -213,3 +213,57 @@ describe('Responses API regression', () => {
         expect(exchanges).not.toHaveBeenCalled();
     });
 });
+
+it('passes a captured overlay as an image without recording its bytes', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const image = { type: 'overlay_screenshot', mimeType: 'image/png', data: 'c2VjcmV0', layoutId: 'hunt', overlayId: 'one' };
+    const requests: any[] = [], exchanges: any[] = [], rounds: any[] = [];
+    globalThis.fetch = mock(async (_url: unknown, options: any) => {
+        requests.push(JSON.parse(options.body));
+        return Response.json(requests.length === 1
+            ? { status: 'completed', output: [{ type: 'function_call', call_id: 'capture', name: 'capture_overlay', arguments: '{"layoutId":"hunt"}' }] }
+            : { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }] });
+    }) as unknown as typeof fetch;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await callOpenAI('key', 'system', [], 'Inspect', 'model', undefined, async () => image, undefined,
+        async event => { exchanges.push(event); }, async event => { rounds.push(event); }, true);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(requests[0].tools.map((tool: any) => tool.name)).toContain('capture_overlay');
+    expect(requests[1].input.at(-1).output).toEqual([
+        { type: 'input_text', text: '{"layoutId":"hunt","overlayId":"one","note":"Window-only capture; other windows or the desktop visible through transparency may be absent."}' },
+        { type: 'input_image', image_url: 'data:image/png;base64,c2VjcmV0' },
+    ]);
+    expect(JSON.stringify({ exchanges, rounds })).not.toContain(image.data);
+});
+
+it('sends requested rendered HTML while omitting live markup from diagnostics', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const requests: any[] = [], rounds: any[] = [], exchanges: any[] = [];
+    globalThis.fetch = mock(async (_url: unknown, options: any) => {
+        requests.push(JSON.parse(options.body));
+        return Response.json(requests.length === 1
+            ? { status: 'completed', output: [{ type: 'function_call', call_id: 'dom', name: 'get_rendered_overlay', arguments: '{"layoutId":"hunt"}' }] }
+            : { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }] });
+    }) as unknown as typeof fetch;
+    const result = { type: 'rendered_overlay', layoutId: 'hunt', overlayId: 'one', html: '<div>private-value</div>', css: '.private-style{}' };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await callOpenAI('key', 'system', [], 'Rendered HTML', 'model', undefined, async () => result, undefined,
+        async event => { exchanges.push(event); }, async event => { rounds.push(event); }, false, true);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(requests[0].tools.map((tool: any) => tool.name)).toContain('get_rendered_overlay');
+    expect(requests[1].input.at(-1).output).toContain('private-value');
+    expect(JSON.stringify({ rounds, exchanges })).not.toContain('private-value');
+    expect(JSON.stringify({ rounds, exchanges })).not.toContain('private-style');
+});

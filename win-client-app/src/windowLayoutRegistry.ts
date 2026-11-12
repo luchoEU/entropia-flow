@@ -41,6 +41,11 @@ class WindowLayoutRegistry {
     }
     overlayFor(pid: number, layoutId: string): string | undefined { return this.layouts[pid] === layoutId ? this.overlayIds[pid] : undefined; }
     overlayAt(pid: number): string | undefined { return this.overlayIds[pid]; }
+    instances(layoutId: string): { pid: number; overlayId: string }[] {
+        return Object.keys(this.layouts).map(Number)
+            .filter(pid => this.layouts[pid] === layoutId && !!this.overlayIds[pid])
+            .map(pid => ({ pid, overlayId: this.overlayIds[pid] }));
+    }
     mostRecentlyOpened(layoutId: string, excludedPid?: number): { pid: number; overlayId: string } | undefined {
         const pid = Object.keys(this.layouts).map(Number)
             .filter(id => id !== excludedPid && this.layouts[id] === layoutId && !!this.overlayIds[id])

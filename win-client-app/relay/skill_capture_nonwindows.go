@@ -2,6 +2,12 @@
 
 package main
 
+import "fmt"
+
+func captureOverlayWindow(pid int) ([]byte, error) {
+	return nil, fmt.Errorf("native overlay capture is unavailable")
+}
+
 type unsupportedSkillCapture struct{}
 
 func newSkillCaptureEnvironment() skillCaptureEnvironment { return unsupportedSkillCapture{} }

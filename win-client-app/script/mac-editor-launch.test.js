@@ -308,6 +308,61 @@ describe('Mac editor launcher', () => {
 
 
 describe.skipIf(process.platform !== 'darwin')('Mac native window supervisor', () => {
+    it('returns a targeted web-view snapshot through the capture bridge', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-snapshot-bridge-'));
+        const source = path.join(root, 'test.m'), executable = path.join(root, 'test');
+        fs.writeFileSync(source, `#import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
+#import <objc/message.h>
+static NSString *reply;
+@interface TestFrame : NSObject @end
+@implementation TestFrame
+-(BOOL)isMainFrame { return YES; }
+@end
+@interface TestWindow : NSObject @end
+@implementation TestWindow
+-(BOOL)isVisible { return YES; }
+-(BOOL)isMiniaturized { return NO; }
+@end
+@interface TestView : NSObject @end
+@implementation TestView
+-(id)window { return [TestWindow new]; }
+-(NSURL *)URL { return [NSURL URLWithString:@"http://localhost/streamView.html"]; }
+-(void)takeSnapshotWithConfiguration:(id)config completionHandler:(void (^)(NSImage *, NSError *))done {
+ NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:2 pixelsHigh:2 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+ NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(2,2)]; [image addRepresentation:bitmap]; done(image, nil);
+}
+-(void)evaluateJavaScript:(NSString *)script completionHandler:(id)handler { reply = script; }
+@end
+@interface TestMessage : NSObject @end
+@implementation TestMessage
+-(id)frameInfo { return [TestFrame new]; }
+-(id)webView { return [TestView new]; }
+-(NSString *)name { return @"flowCaptureOverlay"; }
+-(id)body { return @"11111111-1111-4111-8111-111111111111"; }
+@end
+int main(void) { @autoreleasepool {
+ id handler = [NSClassFromString(@"FlowResizeModeHandler") new];
+ ((void (*)(id, SEL, id, id))objc_msgSend)(handler, @selector(userContentController:didReceiveScriptMessage:), nil, [TestMessage new]);
+ return [reply containsString:@"flow-overlay-snapshot"] && [reply containsString:@"iVBOR"] ? 0 : 1;
+} }
+`);
+        try {
+            const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', path.join(__dirname, 'mac-window.m'), source, '-o', executable], { encoding: 'utf8' });
+            expect(compile.status).toBe(0);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = spawnSync(executable, [], { encoding: 'utf8', timeout: 10000 });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.status).toBe(0);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }, 20000);
     it('keeps a reservation when the application launch fails', () => {
         // ============================================================================
         // ARRANGE

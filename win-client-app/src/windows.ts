@@ -4,11 +4,14 @@ import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { PreparedDefinitionWindow, definitionWindowData, conversationWindowData } from './editorOpen';
 import { designSystemWindowOptions, designSystemWindowUrl } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
+import { SKILL_SCANNER_LAYOUT_ID } from './menuLayout';
+import { unattendedScannerLaunch } from './overlayLifecycle';
 import { sendInitMessageToWindow } from "./messages";
 import { sendMessageToRelay, wakeOverlayStorage, requestDirectOverlaySaves, hasReadyOverlay, currentDefinitionPreview } from "./socket";
 import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
+import { captureOverlayScreenshot, inspectRenderedOverlay, requestMacSnapshot, requestRenderedOverlay } from './overlayScreenshot';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
 import { removeClosedOverlayRecords, ActiveOverlayRole, readAcknowledgedOverlayRecords, chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, launchRestoredOverlaysWithSettings, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, snapshotRoleOverlays, switchRoleOverlays, planRoleWindowReuse, requestRoleReuse, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
 
@@ -53,6 +56,23 @@ function layoutClosed(pid: number) { usedLayouts.remove(pid); }
 function overlayFocused(pid: number) { usedLayouts.markFocused(pid); }
 function findOverlayForLayout(id: string, preferred?: number): number | undefined { return usedLayouts.find(id, preferred); }
 function overlayForOrigin(pid: number, layoutId: string): string | undefined { return usedLayouts.overlayFor(pid, layoutId); }
+const captureQueue = new Map<number, Promise<unknown>>();
+function requestOpenOverlayData(target: { pid: number; overlayId: string }, selectedLayout: string, kind: 'screenshot' | 'html') {
+        const previous = captureQueue.get(target.pid) ?? Promise.resolve();
+        const pending = previous.catch(() => {}).then(() => (kind === 'html' ? requestRenderedOverlay : requestMacSnapshot)(target, selectedLayout, {
+            read: async key => { try { return await Neutralino.storage.getData(key); } catch (error) { if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return undefined; throw error; } },
+            write: (key, value) => Neutralino.storage.setData(key, value as string),
+        }, wakeOverlayStorage));
+        captureQueue.set(target.pid, pending);
+        void pending.finally(() => { if (captureQueue.get(target.pid) === pending) captureQueue.delete(target.pid); }).catch(() => {});
+        return pending;
+}
+function captureOpenOverlay(layoutId: string, overlayId?: string) {
+    return captureOverlayScreenshot(layoutId, overlayId, id => usedLayouts.instances(id), NL_OS, NL_PATH, command => Neutralino.os.execCommand(command), (target, selectedLayout) => requestOpenOverlayData(target, selectedLayout, 'screenshot'));
+}
+function inspectOpenOverlay(layoutId: string, overlayId?: string) {
+    return inspectRenderedOverlay(layoutId, overlayId, id => usedLayouts.instances(id), (target, selectedLayout) => requestOpenOverlayData(target, selectedLayout, 'html'));
+}
 
 /** Select a live source or the last closed geometry before initializing a chooser. */
 function prepareOverlayOpening(layoutId: string, chooserPid: number, chooserPosition: { x: number; y: number }): Promise<{ source: 'open' | 'remembered' | 'new'; sourceOverlayId?: string; snapshotId?: string; geometry?: OverlayGeometry }> {
@@ -441,9 +461,14 @@ async function openLastGameWindows() {
         if (!group.some(row => row.overlayId && row.overlayId === window.overlayId)) group.push(window);
     }
     await Neutralino.storage.setData(roleGroupsKey, JSON.stringify(groups));
-    const activeWindows = windows.filter(window => (window.role || 'all') === activeRole);
+    const isUnattendedWindows = typeof NL_OS !== 'undefined' && NL_OS === 'Windows';
+    const activeWindows = windows.filter(window => (window.role || 'all') === activeRole)
+        .map(window => isUnattendedWindows && window.layoutId === SKILL_SCANNER_LAYOUT_ID ? { ...window, minimized: false } : window);
     await launchRestoredOverlays(activeWindows, window => openGameWindow(clientSettings, undefined, window));
     if (!activeWindows.length) await openGameWindow(clientSettings);
+    if (unattendedScannerLaunch(isUnattendedWindows ? 'Windows' : '', activeWindows, SKILL_SCANNER_LAYOUT_ID)) {
+        await openGameWindow(clientSettings, undefined, { layoutId: SKILL_SCANNER_LAYOUT_ID, role: activeRole, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 });
+    }
 
     // garbage collect old windows every 60 seconds
     _gcIntervalId = window.setInterval(async () => {
@@ -505,6 +530,8 @@ export {
     isInitializedOverlayLaunch,
     overlayFocused,
     findOverlayForLayout,
+    captureOpenOverlay,
+    inspectOpenOverlay,
     overlayForOrigin,
     prepareOverlayOpening,
     rememberOverlayGeometry,

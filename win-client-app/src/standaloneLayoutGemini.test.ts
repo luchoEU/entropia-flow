@@ -397,3 +397,155 @@ describe('definition lookup', () => {
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
     });
 });
+
+it('passes a captured overlay to Gemini as image data and omits it from diagnostics', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const original = globalThis.fetch;
+    const requests: any[] = [], rounds: any[] = [], exchanges: any[] = [];
+    const image = { type: 'overlay_screenshot', mimeType: 'image/png', data: 'c2VjcmV0', layoutId: 'hunt', overlayId: 'one' };
+    globalThis.fetch = (async (_url: unknown, options: any) => {
+        requests.push(JSON.parse(options.body));
+        return Response.json({ candidates: [{ content: { parts: requests.length === 1
+            ? [{ functionCall: { name: 'capture_overlay', args: { layoutId: 'hunt' } } }]
+            : [{ text: 'Done' }] } }] });
+    }) as typeof fetch;
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await callGeminiWithTools('key', 'system', [], 'Inspect', 'model', new AbortController().signal,
+            async () => image, undefined, async event => { exchanges.push(event); }, async event => { rounds.push(event); }, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(requests[0].tools[0].functionDeclarations.map((tool: any) => tool.name)).toContain('capture_overlay');
+        expect(requests[1].contents.at(-1).parts[1]).toEqual({ inlineData: { mimeType: 'image/png', data: image.data } });
+        expect(JSON.stringify({ rounds, exchanges })).not.toContain(image.data);
+    } finally { globalThis.fetch = original; }
+});
+
+it('enables capture only for screenshot requests and only for identified layouts', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalFetch = globalThis.fetch;
+    const originalNeutralino = (globalThis as any).Neutralino;
+    const captures: string[] = [], requests: any[] = [];
+    (globalThis as any).Neutralino = { storage: { setData: async () => {}, getData: async () => { throw { code: 'NE_ST_NOSTKEX' }; } } };
+    let round = 0;
+    globalThis.fetch = (async (_url: unknown, options: any) => {
+        requests.push(JSON.parse(options.body));
+        round++;
+        return Response.json({ candidates: [{ content: { parts: round % 2
+            ? [{ functionCall: { name: 'capture_overlay', args: { layoutId: 'other' } } }]
+            : [{ text: '{"explanation":"done"}' }] } }] });
+    }) as typeof fetch;
+    const sources: any = { stream: async () => ({ layouts: { other: { name: 'Other Layout' } } }), designs: async () => ({ systems: {}, histories: {} }), variables: async () => '', capture: async (id: string) => { captures.push(id); return { ok: true }; } };
+    const generator = createLayoutGenerator('key', 'model', '', undefined, sources);
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await generator({ name: 'Current', author: '', lastModified: 0 }, [], 'Explain the layout', new AbortController().signal, 'current');
+        await generator({ name: 'Current', author: '', lastModified: 0 }, [], 'Screenshot the current overlay', new AbortController().signal, 'current');
+        await generator({ name: 'Current', author: '', lastModified: 0 }, [], 'Screenshot Other Layout', new AbortController().signal, 'current');
+        await generator({ name: 'Current', author: '', lastModified: 0 }, [{ role: 'assistant', text: 'May I capture a screenshot of Other Layout?' }, { role: 'user', text: 'yes' }], 'yes', new AbortController().signal, 'current');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(requests[0].tools[0].functionDeclarations.map((tool: any) => tool.name)).toContain('capture_overlay');
+        expect(requests[2].tools[0].functionDeclarations.map((tool: any) => tool.name)).toContain('capture_overlay');
+        expect(captures).toEqual(['other', 'other']);
+        expect(requests[1].contents.at(-1).parts[0].functionResponse.response.result.error).toContain('Ask the user');
+        expect(requests[3].contents.at(-1).parts[0].functionResponse.response.result.error).toContain('not identified');
+    } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+});
+
+it('returns Gemini 3 screenshot data inside the matching function response', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const original = globalThis.fetch;
+    const requests: any[] = [], rounds: any[] = [];
+    const image = { type: 'overlay_screenshot', mimeType: 'image/png', data: 'c2VjcmV0', layoutId: 'hunt', overlayId: 'one' };
+    globalThis.fetch = (async (_url: unknown, options: any) => {
+        requests.push(JSON.parse(options.body));
+        return Response.json({ candidates: [{ content: { parts: requests.length === 1
+            ? [{ functionCall: { id: 'call-id', name: 'capture_overlay', args: { layoutId: 'hunt' } } }]
+            : [{ text: 'Done' }] } }] });
+    }) as typeof fetch;
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await callGeminiWithTools('key', 'system', [], 'Inspect', 'gemini-3.1-pro', new AbortController().signal,
+            async () => image, undefined, undefined, async event => { rounds.push(event); }, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const response = requests[1].contents.at(-1).parts[0].functionResponse;
+        expect(response.id).toBe('call-id');
+        expect(response.response.result.image).toEqual({ $ref: 'overlay.png' });
+        expect(response.parts[0].inlineData).toEqual({ mimeType: 'image/png', data: image.data, displayName: 'overlay.png' });
+        expect(JSON.stringify(rounds)).not.toContain(image.data);
+    } finally { globalThis.fetch = original; }
+});
+
+it('only inspects live rendered HTML when the conversation requests it', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+    const requests: any[] = [], inspections: string[] = [];
+    (globalThis as any).Neutralino = { storage: { setData: async () => {}, getData: async () => { throw { code: 'NE_ST_NOSTKEX' }; } } };
+    globalThis.fetch = (async (_url: unknown, options: any) => {
+        requests.push(JSON.parse(options.body));
+        return Response.json({ candidates: [{ content: { parts: requests.length % 2
+            ? [{ functionCall: { name: 'get_rendered_overlay', args: { layoutId: 'current' } } }]
+            : [{ text: '{"explanation":"done"}' }] } }] });
+    }) as typeof fetch;
+    const sources: any = { stream: async () => ({ layouts: {} }), designs: async () => ({ systems: {}, histories: {} }), variables: async () => '', rendered: async (id: string) => { inspections.push(id); return { type: 'rendered_overlay', layoutId: id, overlayId: 'one', html: '<div>live-value</div>', css: '' }; } };
+    const generator = createLayoutGenerator('key', 'model', '', undefined, sources);
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await generator({ name: 'Current', author: '', lastModified: 0 }, [], 'Explain this layout', new AbortController().signal, 'current');
+        await generator({ name: 'Current', author: '', lastModified: 0 }, [], 'Show the rendered HTML', new AbortController().signal, 'current');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(inspections).toEqual(['current']);
+        expect(requests[0].tools[0].functionDeclarations.map((tool: any) => tool.name)).toContain('get_rendered_overlay');
+        expect(requests[1].contents.at(-1).parts[0].functionResponse.response.result.error).toContain('request rendered HTML');
+        expect(requests[3].contents.at(-1).parts[0].functionResponse.response.result.html).toContain('live-value');
+    } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+});
+
+it('omits rendered HTML from Gemini diagnostic records while sending it to the model', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const original = globalThis.fetch, rounds: any[] = [], exchanges: any[] = [], requests: any[] = [];
+    globalThis.fetch = (async (_url: unknown, options: any) => {
+        requests.push(JSON.parse(options.body));
+        return Response.json({ candidates: [{ content: { parts: requests.length === 1
+            ? [{ functionCall: { name: 'get_rendered_overlay', args: { layoutId: 'hunt' } } }]
+            : [{ text: 'Done' }] } }] });
+    }) as typeof fetch;
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await callGeminiWithTools('key', 'system', [], 'Rendered HTML', 'model', new AbortController().signal,
+            async () => ({ type: 'rendered_overlay', layoutId: 'hunt', overlayId: 'one', html: '<div>live-secret</div>', css: '' }), undefined,
+            async event => { exchanges.push(event); }, async event => { rounds.push(event); }, false, true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(requests[1].contents.at(-1).parts[0].functionResponse.response.result.html).toContain('live-secret');
+        expect(JSON.stringify({ rounds, exchanges })).not.toContain('live-secret');
+    } finally { globalThis.fetch = original; }
+});

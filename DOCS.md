@@ -170,8 +170,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_visibility_test.go](win-client-app/relay/skill_visibility_test.go) | Relay overlay visibility coordination tests |
 | [win-client-app/relay/skill_capture.go](win-client-app/relay/skill_capture.go) | Automatic game capture and overlay restoration coordination |
 | [win-client-app/relay/skill_capture_test.go](win-client-app/relay/skill_capture_test.go) | Game focus and overlay restoration tests |
-| [win-client-app/relay/skill_capture_windows.go](win-client-app/relay/skill_capture_windows.go) | Windows game window capture adapter |
-| [win-client-app/relay/skill_capture_nonwindows.go](win-client-app/relay/skill_capture_nonwindows.go) | Unsupported-platform game capture adapter |
+| [win-client-app/relay/skill_capture_windows.go](win-client-app/relay/skill_capture_windows.go) | Windows game and targeted overlay window capture |
+| [win-client-app/relay/skill_capture_nonwindows.go](win-client-app/relay/skill_capture_nonwindows.go) | Unsupported-platform game and relay overlay capture adapters |
 | [win-client-app/relay/skill_diagnostic.go](win-client-app/relay/skill_diagnostic.go) | Local automatic calibration diagnostics |
 | [win-client-app/relay/skill_diagnostic_test.go](win-client-app/relay/skill_diagnostic_test.go) | Calibration diagnostic storage and replacement tests |
 | [win-client-app/relay/skill_traversal.go](win-client-app/relay/skill_traversal.go) | Skill scanner page and row traversal |
@@ -211,7 +211,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/mac-editor-launch.js](win-client-app/script/mac-editor-launch.js) | Individually addressable macOS editor and overlay window launcher |
 | [win-client-app/script/mac-editor-launch.test.js](win-client-app/script/mac-editor-launch.test.js) | macOS window identity and launch argument coverage |
 | [win-client-app/script/mac-menu.m](win-client-app/script/mac-menu.m) | Native macOS application menu integration |
-| [win-client-app/script/mac-window.m](win-client-app/script/mac-window.m) | Native macOS window screen bounds and resize toggle |
+| [win-client-app/script/mac-window.m](win-client-app/script/mac-window.m) | Native macOS window sizing, resize controls, and overlay snapshots |
 | [win-client-app/script/mac-window-tests.m](win-client-app/script/mac-window-tests.m) | Native macOS window geometry tests |
 | [win-client-app/src/macMenu.ts](win-client-app/src/macMenu.ts) | Mac menu state and main-client command routing |
 | [win-client-app/src/macMenu.test.ts](win-client-app/src/macMenu.test.ts) | Mac menu availability coverage |
@@ -377,6 +377,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/geminiModels.ts](win-client-app/src/geminiModels.ts) | Gemini model discovery and Settings selection state |
 | [win-client-app/src/geminiModels.test.ts](win-client-app/src/geminiModels.test.ts) | Model pagination, filtering, selection, and error recovery coverage |
 | [win-client-app/src/standaloneLayoutGemini.ts](win-client-app/src/standaloneLayoutGemini.ts) | Standalone layout agent model transport |
+| [win-client-app/src/overlayScreenshot.ts](win-client-app/src/overlayScreenshot.ts) | Targeted overlay screenshot and rendered-HTML inspection |
+| [win-client-app/src/overlayScreenshot.test.ts](win-client-app/src/overlayScreenshot.test.ts) | Overlay capture, inspection, targeting, and error tests |
 | [win-client-app/src/standaloneLayoutPrompt.ts](win-client-app/src/standaloneLayoutPrompt.ts) | Standalone layout editing-model prompt |
 | [chrome-extension/src/view/services/streamLayoutPrompt.ts](chrome-extension/src/view/services/streamLayoutPrompt.ts) | Extension layout editing-model prompt |
 | [win-client-app/src/standaloneLayoutGemini.test.ts](win-client-app/src/standaloneLayoutGemini.test.ts) | Standalone model prompt and history action coverage |

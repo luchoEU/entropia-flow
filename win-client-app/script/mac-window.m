@@ -71,6 +71,29 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     if (!message.frameInfo.mainFrame) return;
     NSWindow *window = message.webView.window;
     if (!window) return;
+    if ([message.name isEqualToString:@"flowCaptureOverlay"]) {
+        NSString *token = [message.body isKindOfClass:NSString.class] ? message.body : nil;
+        NSUUID *uuid = token ? [[NSUUID alloc] initWithUUIDString:token] : nil;
+        if (!uuid || ![message.webView.URL.path hasSuffix:@"/streamView.html"]) return;
+        WKWebView *webView = message.webView;
+        void (^reply)(NSString *, NSString *) = ^(NSString *data, NSString *error) {
+            NSDictionary *detail = @{ @"token": token, @"data": data ?: @"", @"error": error ?: @"" };
+            NSData *json = [NSJSONSerialization dataWithJSONObject:detail options:0 error:nil];
+            if (!json) return;
+            NSString *value = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+            [webView evaluateJavaScript:[NSString stringWithFormat:@"window.dispatchEvent(new CustomEvent('flow-overlay-snapshot',{detail:%@}))", value] completionHandler:nil];
+        };
+        if (!window.visible || window.miniaturized) { reply(nil, @"Overlay window is not visible."); return; }
+        WKSnapshotConfiguration *config = [WKSnapshotConfiguration new];
+        [webView takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image, NSError *error) {
+            if (!image || error) { reply(nil, @"Overlay capture failed."); return; }
+            NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithData:image.TIFFRepresentation];
+            NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+            if (!png.length || png.length > 8 * 1024 * 1024) { reply(nil, @"Overlay image is unavailable or too large."); return; }
+            reply([png base64EncodedStringWithOptions:0], nil);
+        }];
+        return;
+    }
     if ([message.name isEqualToString:@"flowResizeFromTopLeft"] && [message.body isKindOfClass:NSDictionary.class]) {
         NSDictionary *body = message.body;
         if (![body[@"width"] isKindOfClass:NSNumber.class] || ![body[@"height"] isKindOfClass:NSNumber.class]) return;
@@ -108,6 +131,8 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowOriginalSize"];
     [configuration.userContentController removeScriptMessageHandlerForName:@"flowResizeFromTopLeft"];
     [configuration.userContentController addScriptMessageHandler:handler name:@"flowResizeFromTopLeft"];
+    [configuration.userContentController removeScriptMessageHandlerForName:@"flowCaptureOverlay"];
+    [configuration.userContentController addScriptMessageHandler:handler name:@"flowCaptureOverlay"];
     return [self flow_initWithFrame:frame configuration:configuration];
 }
 @end

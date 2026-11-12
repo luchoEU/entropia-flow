@@ -1007,6 +1007,7 @@ let _lastActionLayoutId: string | undefined;
 let _overlayId: string = crypto.randomUUID();
 const _desiredBackgrounds = new Map<string, number>();
 let _layoutId = UNAVAILABLE_LAYOUT_ID;
+function currentCaptureIdentity(): { layoutId: string; overlayId: string } { return { layoutId: _layoutId, overlayId: _overlayId }; }
 //let _scale = 1;
 let _minimized = false;
 const _availability = new StreamAvailability();
@@ -1337,6 +1338,7 @@ export {
     completeEmptyOverlayInitialization,
     standaloneAccountChanged,
     updateLiveStatus,
+    currentCaptureIdentity,
     setStandaloneMenu,
     streamChanged,
     settingsChanged,

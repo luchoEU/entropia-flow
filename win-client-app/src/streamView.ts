@@ -5,7 +5,8 @@ import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverla
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
 import { editorOpenResultKey } from './editorOpen';
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, standaloneAccountChanged, updateLiveStatus } from "./render";
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity } from "./render";
+import { captureMacWebView, clearExpiredSnapshots, renderedOverlayHtml, respondToMacSnapshot } from './overlayScreenshot';
 import { DirectOverlaySaveReceiver, respondToOverlaySave, respondToRoleReuse, scheduleIdentificationFallback } from './overlayLifecycle';
 import { AdaptiveStoragePoll, WindowMessagePoll } from './directOverlayCommands';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming, summarizePageStartup } from './layoutTiming';
@@ -35,6 +36,14 @@ const saveRequestPoll = new WindowMessagePoll(async () => {
         }, saveOverlayPosition);
     } catch (error) { console.warn('Could not save overlay position', error); }
 });
+const screenshotPoll = new WindowMessagePoll(async () => {
+    try {
+        await respondToMacSnapshot(Number(NL_PID), currentCaptureIdentity, {
+            read: async key => { try { return await Neutralino.storage.getData(key); } catch (error) { if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return undefined; throw error; } },
+            write: (key, value) => Neutralino.storage.setData(key, value as string),
+        }, token => captureMacWebView(token, window), Date.now, () => renderedOverlayHtml(document));
+    } catch { console.warn('Could not process overlay screenshot request.'); }
+});
 let closingForRole = false;
 async function respondToRoleClose(): Promise<void> {
     if (closingForRole) return;
@@ -63,10 +72,14 @@ const roleReusePoll = new WindowMessagePoll(async () => {
     } catch (error) { console.warn('Could not reload overlay for role switch', error); }
 });
 const storageFallback = new AdaptiveStoragePoll();
-directChannel.onStorageWake(() => { void saveRequestPoll.request(); void roleClosePoll.request(); void roleReusePoll.request(); if (!initComplete) void initPoll.request(); });
+directChannel.onStorageWake(() => { void saveRequestPoll.request(); void screenshotPoll.request(); void roleClosePoll.request(); void roleReusePoll.request(); if (!initComplete) void initPoll.request(); });
 Neutralino.events.on('ready', () => {
     try { void Neutralino.debug.log(`Overlay page startup: ${JSON.stringify({ windowId: windowDiagnosticId, origin: Math.round(performance.timeOrigin), marks: summarizePageStartup((window as any).__flowPageStartup, pageClientStarted, performance.now()) })}`).catch(() => {}); } catch { /* Optional diagnostics. */ }
     setOverlayDirectChannel(directChannel);
+    void Neutralino.storage.getKeys().then(keys => clearExpiredSnapshots(keys, {
+        read: async key => { try { return await Neutralino.storage.getData(key); } catch { return undefined; } },
+        write: (key, value) => Neutralino.storage.setData(key, value as string),
+    }, Date.now())).catch(() => {});
     directChannel.start();
     if (launchId && !identificationFinished) cancelIdentifyFallback = scheduleIdentificationFallback(true, sendIdentify, setTimeout, clearTimeout);
     void readClientSettings().then(settings => {
@@ -84,6 +97,7 @@ Neutralino.events.on('ready', () => {
     _intervalIds.push(receiveUpdates(STORE_OCR, 200, ocrResult));
     _intervalIds.push(receiveUpdates('standalone-account', 100, standaloneAccountChanged));
     _intervalIds.push(setInterval(updateLiveStatus, 200));
+    _intervalIds.push(setInterval(() => { void screenshotPoll.periodic(); }, 1000));
     _intervalIds.push(setInterval(() => {
         if (storageFallback.due(performance.now(), !!directChannel.visibilityId)) { void saveRequestPoll.periodic(); void roleClosePoll.periodic(); void roleReusePoll.periodic(); }
     }, 250));
