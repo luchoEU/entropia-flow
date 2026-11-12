@@ -101,11 +101,11 @@ export async function callGeminiWithTools(
 ): Promise<string> {
     const contents: any[] = [...history, { role: 'user', parts: [{ text: input }] }];
     const declarations = [{
-        name: 'find_definitions', description: 'Find variables, layouts, formula modules or design systems by name or description.',
-        parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['variable', 'layout', 'module', 'design'] }, query: { type: 'STRING' } }, required: ['kind', 'query'] }
+        name: 'find_definitions', description: 'Find definitions or runtime authoring references by query terms, including layout source.',
+        parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['variable', 'layout', 'module', 'design', 'reference'] }, query: { type: 'STRING' } }, required: ['kind', 'query'] }
     }, {
         name: 'get_definition', description: 'Get a definition by ID. Version is latest or a numbered available history version. Use current for unsaved state.',
-        parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['layout', 'module', 'design'] }, id: { type: 'STRING' }, version: { type: 'STRING' } }, required: ['kind', 'id'] }
+        parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['layout', 'module', 'design', 'reference'] }, id: { type: 'STRING' }, version: { type: 'STRING' } }, required: ['kind', 'id'] }
     }];
     for (let round = 0; round < 12; round++) {
         const body = { system_instruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: declarations }], generationConfig: { temperature: 0.4 } };

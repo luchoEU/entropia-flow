@@ -25,8 +25,8 @@ export async function callOpenAI(key: string, system: string, history: GeminiMes
     onRound?: (event: Round) => Promise<void>): Promise<string> {
     const items: any[] = [...history.map(message => ({ role: message.role === 'model' ? 'assistant' : 'user', content: message.parts.map(part => part.text).join('') })), { role: 'user', content: input }];
     const tools = ['find_definitions', 'get_definition'].map(name => ({ type: 'function', strict: false,
-        name, description: name === 'find_definitions' ? 'Find definitions by name or description.' : 'Get a saved definition by ID and optional version.',
-        parameters: { type: 'object', properties: { kind: { type: 'string', enum: name === 'find_definitions' ? ['variable', 'layout', 'module', 'design'] : ['layout', 'module', 'design'] }, ...(name === 'find_definitions' ? { query: { type: 'string' } } : { id: { type: 'string' }, version: { type: 'string' } }) }, required: name === 'find_definitions' ? ['kind', 'query'] : ['kind', 'id'] }
+        name, description: name === 'find_definitions' ? 'Find definitions or runtime authoring references by query terms, including layout source.' : 'Get a saved definition by ID and optional version.',
+        parameters: { type: 'object', properties: { kind: { type: 'string', enum: name === 'find_definitions' ? ['variable', 'layout', 'module', 'design', 'reference'] : ['layout', 'module', 'design', 'reference'] }, ...(name === 'find_definitions' ? { query: { type: 'string' } } : { id: { type: 'string' }, version: { type: 'string' } }) }, required: name === 'find_definitions' ? ['kind', 'query'] : ['kind', 'id'] }
     }));
     for (let round = 1; round <= 12; round++) {
         const body = { model, instructions: system, input: items, store: false, include: ['reasoning.encrypted_content'], ...(execute ? { tools } : {}) };

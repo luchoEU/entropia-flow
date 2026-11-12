@@ -334,6 +334,29 @@ describe('definition lookup', () => {
         expect(unavailable).toMatchObject({ error: expect.stringContaining('unavailable') });
         expect(variables).toEqual(['- inventoryTime (number) - last update']);
     });
+    it('discovers the runtime search contract and source-based examples without exposing state', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { definitionLookup } = await import('./standaloneLayoutGemini');
+        const lookup = definitionLookup({ stream: async () => ({ layouts: { inventory: { name: 'Inventory', htmlTemplate: '<div data-search-scope><input data-search-input><tr data-search-row></tr></div>', state: { secret: 'private-live-value' } }, unrelated: { name: 'Other' } } } as any), designs: async () => ({ systems: {}, histories: {}, selectedId: '' } as any), variables: async () => '' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const references = await lookup('find_definitions', { kind: 'reference', query: 'immediate local filter input' });
+        const reference = await lookup('get_definition', { kind: 'reference', id: 'overlay-interactions' });
+        const examples = await lookup('find_definitions', { kind: 'layout', query: 'local data-search-input' });
+        const missing = await lookup('find_definitions', { kind: 'reference', query: 'unfindablexyz' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(references).toEqual([expect.objectContaining({ id: 'overlay-interactions' })]);
+        expect(JSON.stringify(reference)).toContain('entire textContent');
+        expect(JSON.stringify(reference)).toContain('no name-only selector');
+        expect(examples).toEqual([expect.objectContaining({ id: 'inventory' })]);
+        expect(JSON.stringify(examples)).not.toContain('private-live-value');
+        expect(missing).toEqual([]);
+    });
     it('sends a tool result to Gemini and records it', async () => {
         // ============================================================================
         // ARRANGE
