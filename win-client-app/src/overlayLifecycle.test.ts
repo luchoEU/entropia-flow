@@ -1113,3 +1113,20 @@ it('requires the normal save for displayed or changed windows', async () => {
     // ============================================================================
     expect(calls).toEqual(['save', 'remember', 'save', 'remember']);
 });
+
+it('queues a close without waiting for main-client processing', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { queueOverlayClose } = await import('./overlayLifecycle');
+    const messages: unknown[] = [];
+    const payload = { pid: 42, overlayId: 'overlay-a', layoutId: 'layout-a', geometry: { x: 1, y: 2, width: 100, height: 100 } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await queueOverlayClose(payload, async message => { messages.push(message); });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(messages).toEqual([{ type: 'overlay-close-request', payload, to: 'entropia-flow-client' }]);
+});

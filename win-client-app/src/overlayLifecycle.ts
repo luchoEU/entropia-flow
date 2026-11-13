@@ -11,6 +11,10 @@ export async function prepareOverlayClose(state: { remove: boolean; internal: bo
     return true;
 }
 
+export async function queueOverlayClose(payload: { pid: number; overlayId: string; layoutId: string; geometry?: OverlayGeometry }, write: (message: { type: string; payload: typeof payload; to: string }) => Promise<void>): Promise<void> {
+    await write({ type: 'overlay-close-request', payload, to: 'entropia-flow-client' });
+}
+
 export function validOverlayGeometry(x: number, y: number, width: number, height: number): boolean {
     return [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0;
 }

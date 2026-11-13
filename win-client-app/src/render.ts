@@ -13,7 +13,7 @@ import type { StandaloneAccountStatus } from '../../chrome-extension/src/stream/
 import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
 import { StreamRenderObject } from "../resources/stream/stream/data";
-import { sendMessageToMain, sendComparisonOpen, windowDiagnosticId } from "./messages";
+import { sendStoredOverlayClose, sendMessageToMain, sendComparisonOpen, windowDiagnosticId } from "./messages";
 import { setContentSize, selectionScreenSize, getUserContentSize, restoreUserContentSize, isProgrammaticResize, isNativeUserResize, acceptNativeSizeChoice, keepWindowOnScreen } from "./position";
 import { initialReflowViewport, type ViewportSize } from './windowSizePreference';
 import { copyTextToClipboard, interpolate } from "./utils";
@@ -28,7 +28,7 @@ import { LayoutOpeningTiming, openingContentStatus, recordLayoutTiming } from '.
 import { ConversationOpenHandshake, definitionOpenReady, definitionRenderData, definitionSwitchPreview, invalidatesOpeningPreview, openingRenderAcknowledged, editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow, createOverlayTitleUpdater } from './clientPlatform';
-import { readOverlayGeometry, OverlayWrites, overlayClosedKey, overlayIdentity, prepareOverlayClose, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
+import { readOverlayGeometry, queueOverlayClose, OverlayWrites, overlayClosedKey, overlayIdentity, prepareOverlayClose, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
 import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
@@ -1106,17 +1106,18 @@ async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise
     if (_closing) return;
     _closing = true;
     try {
-        const uninitialized = removeSavedData && !_layoutId.startsWith(PREFIX_LAYOUT_ID) && !overlayDisplayed && !overlayChanged;
+        let closeGeometry: WindowData | undefined;
         await prepareOverlayClose({ remove: removeSavedData, internal: _layoutId.startsWith(PREFIX_LAYOUT_ID), displayed: overlayDisplayed, changed: overlayChanged }, () => overlayWrites.save(), async () => {
-            const geometry = JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, NL_PID))) as WindowData;
-            await requestOverlayGeometry('remember', { layoutId: _layoutId, pid: Number(NL_PID), overlayId: _overlayId, geometry });
+            closeGeometry = JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, NL_PID))) as WindowData;
         });
+        if (removeSavedData) {
+            await queueOverlayClose({ pid: Number(NL_PID), overlayId: _overlayId, layoutId: _layoutId, geometry: closeGeometry }, sendStoredOverlayClose);
+        }
         stopGenericVoice();
         _skillScannerUi.dispose();
         conversationController.dispose();
         if (NL_OS !== 'Darwin') {
             await overlayWrites.close(removeSavedData);
-            if (removeSavedData) { const notification = sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId }); if (!uninitialized) await notification; else void notification.catch(console.error); }
             await beforeExit?.();
             await Neutralino.app.exit();
             return;
@@ -1127,10 +1128,7 @@ async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise
             if (_resizeSaveTimer) clearTimeout(_resizeSaveTimer);
             await overlayWrites.close(removeSavedData);
             await beforeExit?.();
-            if (removeSavedData) {
-                const notification = sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
-                if (!uninitialized) await notification; else void notification.catch(console.error);
-            }
+
         }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
     } catch (error) {
         _closing = false;

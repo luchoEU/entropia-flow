@@ -127,6 +127,13 @@ function sendMessageToMain(type: string, payload: any, to: string = 'entropia-fl
     return write;
 }
 
+/** Persist a close for the main client without waiting for its response. */
+async function sendStoredOverlayClose(message: unknown): Promise<void> {
+    const key = `message-${Date.now().toString().padStart(13, '0')}-${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    await Neutralino.storage.setData(key, JSON.stringify(message));
+    if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') void windowWake.notify().catch(() => {});
+}
+
 function sendOverviewRequest(id: string, pid: number, session?: string, originPid?: number): Promise<void> {
     if (typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return sendMessageToMain('overview-data', { id, pid, originPid });
     return Neutralino.storage.setData(`overview-request-${pid}`, JSON.stringify({ type: 'overview-data', payload: { id, pid, session, originPid, time: Date.now() }, to: 'entropia-flow-client' }));
@@ -150,6 +157,7 @@ export {
     receiveUpdates,
     setOverlayDirectChannel,
     sendMessageToMain,
+    sendStoredOverlayClose,
     sendComparisonOpen,
     sendOverviewRequest,
     sendInitMessageToWindow,

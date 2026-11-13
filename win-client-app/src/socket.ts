@@ -1008,6 +1008,18 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         }
                         layoutChanged(message.payload.pid, message.payload.layoutId, message.payload.overlayId);
                         break;
+                    case 'overlay-close-request': {
+                        const { pid, overlayId, layoutId, geometry } = message.payload ?? {};
+                        if (!Number.isSafeInteger(pid) || pid <= 0 || typeof overlayId !== 'string' || !overlayId || typeof layoutId !== 'string' || !layoutId) break;
+                        const recognized = overlayForOrigin(pid, layoutId) === overlayId;
+                        const save = recognized && geometry ? rememberOverlayGeometry(layoutId, geometry, snapshotId =>
+                            requestOverlayBackend('remember-overlay', { overlayId, layoutId, snapshotId })) : Promise.resolve();
+                        layoutClosed(pid);
+                        void save.catch(error => console.error('Could not remember closed overlay', error)).finally(() => {
+                            sendMessageToRelay('unregister-overlay', { overlayId });
+                        });
+                        break;
+                    }
                     case 'layout-closed':
                         if (Number.isSafeInteger(message.payload?.pid) && message.payload.pid > 0) layoutClosed(message.payload.pid);
                         if (typeof message.payload?.overlayId === 'string') sendMessageToRelay('unregister-overlay', { overlayId: message.payload.overlayId });
