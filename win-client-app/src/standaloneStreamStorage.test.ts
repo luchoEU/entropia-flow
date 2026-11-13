@@ -416,6 +416,29 @@ describe('standalone stream storage', () => {
         // ============================================================================
         expect(restored.layouts[DEFINITION_LAYOUT_ID].builtinDataSources).toBeUndefined();
     });
+    it('uses the current copy control for the read-only Definition without overwriting an edited copy', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const layout = stream.layouts[DEFINITION_LAYOUT_ID];
+        const current = layout.htmlTemplate!;
+        const previous = current.replace(' data-action-unit="{{#copyCompressed}}gzip{{/copyCompressed}}"', '');
+        layout.htmlTemplate = previous;
+        stream.layouts.edited = { ...layout, htmlTemplate: previous + '<!-- edited -->' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored.layouts[DEFINITION_LAYOUT_ID].htmlTemplate).toBe(current);
+        expect(restored.layouts.edited.htmlTemplate).toBe(previous + '<!-- edited -->');
+    });
     it('loads old frame-only Definition copies using the ordinary layout content', async () => {
         // ============================================================================
         // ARRANGE

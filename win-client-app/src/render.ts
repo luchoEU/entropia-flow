@@ -25,10 +25,10 @@ import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOr
 import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
 import { deferLayoutSizing, nextBackgroundType, overlayDataForLayout } from "./windowBackgroundState";
 import { LayoutOpeningTiming, openingContentStatus, recordLayoutTiming } from './layoutTiming';
-import { ConversationOpenHandshake, definitionOpenReady, definitionRenderData, invalidatesOpeningPreview, openingRenderAcknowledged, editorOpenResultKey, requestEditorOpen } from './editorOpen';
+import { ConversationOpenHandshake, definitionOpenReady, definitionRenderData, definitionSwitchPreview, invalidatesOpeningPreview, openingRenderAcknowledged, editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow, createOverlayTitleUpdater } from './clientPlatform';
-import { readOverlayGeometry, OverlayWrites, overlayClosedKey, overlayIdentity, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
+import { readOverlayGeometry, OverlayWrites, overlayClosedKey, overlayIdentity, prepareOverlayClose, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
 import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
@@ -630,11 +630,28 @@ function nextLayout() {
     render({ layoutId: nextLayoutId });
 }
 
+let overlayDisplayed = false;
+let overlayChanged = false;
 function changeState(keyOrUpdates: string | Record<string, any>, value?: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming, localOnly = false) {
+    overlayChanged = true;
+    const started = performance.now();
+    const updates = typeof keyOrUpdates === 'string' ? { [keyOrUpdates]: value } : keyOrUpdates;
+    const current = definitionPreview?.overlayId === _overlayId && definitionPreview.layoutId === _layoutId ? definitionPreview.data : overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId);
+    if (!current && typeof updates.layoutSnapshotIds === 'string') void Neutralino.debug.log('Definition switch preview unavailable: instance').catch(() => {});
+    const preview = current && definitionSwitchPreview(_lastData.layouts[_layoutId] ?? {}, current, updates, reason => {
+        if (typeof updates.layoutSnapshotIds === 'string') void Neutralino.debug.log(`Definition switch preview unavailable: ${reason}`).catch(() => {});
+    }, _lastData.commonData?.__definitionPreviewCatalog);
     if (definitionPreview && invalidatesOpeningPreview(definitionPreview.state, keyOrUpdates)) definitionPreview = undefined;
+    if (preview) {
+        definitionPreview = { layoutId: _layoutId, overlayId: _overlayId, state: { layoutSnapshotIds: updates.layoutSnapshotIds }, data: preview };
+        void render({ layoutId: _layoutId, minimized: _minimized }).then(() => requestAnimationFrame(() => {
+            const selected = document.querySelector<HTMLSelectElement>('select[data-state-input="layoutSnapshotIds"]')?.value;
+            if (selected === updates.layoutSnapshotIds) void Neutralino.debug.log(`Definition switch frame: ${Math.round(performance.now() - started)} ms`).catch(() => {});
+        }));
+    }
     _lastActionLayoutId = undefined;
     void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value, ...(timing ? { timing } : {}), ...(localOnly ? { localOnly: true } : {}) }, 'chrome-extension')
-        .catch(error => { void showPopupError('Layout action failed', String(error), 'overlay'); });
+        .catch(error => { if (preview && definitionPreview?.data === preview) { definitionPreview = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); } void showPopupError('Layout action failed', String(error), 'overlay'); });
 }
 
 function dispatchOnClick(action: string) {
@@ -985,6 +1002,7 @@ async function renderNow(s: RenderRequest) {
         _lastActionLayoutId = s.layoutId;
         layout.action();
     }
+    if (!s.minimized && size && !_availability.waiting && s.layoutId === _layoutId && d.layouts[s.layoutId]) overlayDisplayed = true;
     if (!s.minimized && size && !_availability.waiting && d.layouts[s.layoutId] && openingTiming.matches(s.layoutId)) {
         const openingId = openingTiming.current();
         const contentStatus = openingContentStatus(instanceData, s.layoutId);
@@ -1088,17 +1106,17 @@ async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise
     if (_closing) return;
     _closing = true;
     try {
-        if (removeSavedData && !_layoutId.startsWith(PREFIX_LAYOUT_ID)) {
-            await overlayWrites.save();
+        const uninitialized = removeSavedData && !_layoutId.startsWith(PREFIX_LAYOUT_ID) && !overlayDisplayed && !overlayChanged;
+        await prepareOverlayClose({ remove: removeSavedData, internal: _layoutId.startsWith(PREFIX_LAYOUT_ID), displayed: overlayDisplayed, changed: overlayChanged }, () => overlayWrites.save(), async () => {
             const geometry = JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, NL_PID))) as WindowData;
             await requestOverlayGeometry('remember', { layoutId: _layoutId, pid: Number(NL_PID), overlayId: _overlayId, geometry });
-        }
+        });
         stopGenericVoice();
         _skillScannerUi.dispose();
         conversationController.dispose();
         if (NL_OS !== 'Darwin') {
             await overlayWrites.close(removeSavedData);
-            if (removeSavedData) await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
+            if (removeSavedData) { const notification = sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId }); if (!uninitialized) await notification; else void notification.catch(console.error); }
             await beforeExit?.();
             await Neutralino.app.exit();
             return;
@@ -1110,7 +1128,8 @@ async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise
             await overlayWrites.close(removeSavedData);
             await beforeExit?.();
             if (removeSavedData) {
-                await sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
+                const notification = sendMessageToMain('layout-closed', { pid: Number(NL_PID), overlayId: _overlayId });
+                if (!uninitialized) await notification; else void notification.catch(console.error);
             }
         }, async command => { await Neutralino.os.execCommand(command); }, () => Neutralino.app.exit());
     } catch (error) {

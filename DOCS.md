@@ -502,6 +502,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json) | Built-in Crafter blueprint and recipe layout |
 | [chrome-extension/src/stream/crafterStorage.ts](chrome-extension/src/stream/crafterStorage.ts) | Shared Crafter layout data, recipe loading, and mutations |
 | [chrome-extension/src/background/client/streamDataBuilder.ts](chrome-extension/src/background/client/streamDataBuilder.ts) | Shared stream computation, standalone design styles, and layout result validation |
+| [chrome-extension/src/stream/compactCopy.ts](chrome-extension/src/stream/compactCopy.ts) | Compact transport and lossless restoration of large Definition copy values |
+| [chrome-extension/src/stream/compactCopy.test.ts](chrome-extension/src/stream/compactCopy.test.ts) | Large Definition copy value round-trip coverage |
 | [chrome-extension/src/background/client/streamDataBuilder.test.ts](chrome-extension/src/background/client/streamDataBuilder.test.ts) | Stream builder refresh, formula validation, background, shared-module, and hunting unavailable-state coverage |
 | [chrome-extension/src/stream/defaultInventoryFormula.ts](chrome-extension/src/stream/defaultInventoryFormula.ts) | Editable default inventory comparison formula source |
 | [chrome-extension/src/stream/defaultFormulaModules.ts](chrome-extension/src/stream/defaultFormulaModules.ts) | Default shared inventory, Trader, account-status, current-inventory, inventory-settings and game-log-event formulas and initialization |

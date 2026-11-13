@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementApi } from './layoutManagementActions';
+import { compactCopy } from '../../chrome-extension/src/stream/compactCopy';
 
 function fixture(readonly = false) {
     const calls: Array<[string, unknown]> = [];
@@ -29,6 +30,23 @@ function fixture(readonly = false) {
 }
 
 describe('generic layout management actions', () => {
+    it('restores the complete compressed value before copying', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { api, calls } = fixture();
+        const value = 'owned item \u2603 '.repeat(10000);
+        const compact = await compactCopy(value);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await createLayoutManagementActions(api).execute({ type: 'copy', name: 'inventory', value: compact.value, unit: 'gzip' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(compact.compressed).toBe(true);
+        expect(calls).toContainEqual(['copy', value]);
+    });
     it('opens chat for the requested read-only target with its associated overlay and reports failure', async () => {
         // ============================================================================
         // ARRANGE

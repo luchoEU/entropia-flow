@@ -23,7 +23,7 @@ import { OverlayDesignSystems } from './overlayDesignSystems';
 import { createDesignGenerator } from './standaloneDesignGemini';
 import { createLayoutGenerator, answerLayoutQuestion } from './standaloneLayoutGemini';
 import { clientDataPaths } from './clientDataPaths';
-import { StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic } from './standaloneStreamRuntime';
+import { StandaloneRuntimeGate, StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic } from './standaloneStreamRuntime';
 import { StandaloneAccountController, StandaloneAccountWorker, StandaloneBackend } from './standaloneAccountController';
 import { Tray } from './tray';
 import { dispatchMacMenuCommand, macSession, selectWindowMessages, validMenuSession, validOverviewRequest } from './macMenu';
@@ -52,6 +52,7 @@ let operatingMode: OperatingMode = 'extension';
 let extensionDirectCapable = false;
 let extensionNeedsReconnect = false;
 let standaloneStream: StandaloneStreamRuntime | undefined;
+const standaloneRuntimeGate = new StandaloneRuntimeGate<StandaloneStreamRuntime>();
 const pendingOverlayBackend = new Map<string, { resolve(): void; reject(error: Error): void }>();
 const pendingDirectState = new StatePublicationGate(() => {
     // A late extension write must not be overtaken by a speculative resync.
@@ -80,7 +81,8 @@ function targetDispatchTrace(type: unknown, payload: any, transport: 'direct' | 
 async function requestOverlayBackend(action: 'initialize-overlay' | 'remember-overlay', payload: { overlayId: string; layoutId: string; sourceOverlayId?: string; snapshotId?: string }): Promise<void> {
     if (operatingMode === 'standalone') {
         await standaloneOverlayCommands.run(action, async () => {
-            if (!standaloneStream || !await standaloneStream.command(action, payload)) throw new Error('Overlay backend is unavailable.');
+            const stream = await standaloneRuntimeGate.wait();
+            if (!stream || !await stream.command(action, payload)) throw new Error('Overlay backend is unavailable.');
         }, payload.overlayId, payload.sourceOverlayId ? [payload.sourceOverlayId] : []);
         return;
     }
@@ -167,7 +169,8 @@ const directRelay = new DirectRelayMain(async () => {
             const execute = () => standaloneOverlayCommands.run(type, async () => {
                 if (type === 'layout-agent-message') recordConversationDelivery(payload, 'main-backend-start', { path: 'direct' });
                 phase = 'backend-executing';
-                if (!standaloneStream || !await standaloneStream.command(type, payload)) throw new Error('Standalone stream is unavailable');
+                const stream = await standaloneRuntimeGate.wait();
+                if (!stream || !await stream.command(type, payload)) throw new Error('Standalone stream is unavailable');
             }, typeof overlayId === 'string' ? overlayId : undefined);
             if (type === 'change-state' && typeof overlayId === 'string') deferred = execute();
             else await execute();
@@ -204,6 +207,7 @@ const streamStartup = new StreamStartup((stage, failed) => {
     _settingsData.streamError = failed ? `${stage} is taking too long. Retry the stream or restart the client.` : undefined;
     void sendDataToWindow('settings', ++_settingsVer, _settingsData);
     if (failed) {
+        standaloneRuntimeGate.fail();
         flushStreamOperations();
         console.error(`Standalone stream stalled: ${stage}`);
         ++streamGeneration;
@@ -214,6 +218,7 @@ const streamStartup = new StreamStartup((stage, failed) => {
 });
 
 function streamFailed(stage: string, diagnostic?: string): void {
+    standaloneRuntimeGate.fail();
     if (diagnostic) void Neutralino.debug.log(`Standalone stream failure cause: ${diagnostic}`).catch(() => {});
     flushStreamOperations();
     streamStartup.dispose();
@@ -228,6 +233,7 @@ function streamFailed(stage: string, diagnostic?: string): void {
 }
 
 async function setStandaloneStream(avatar?: string, manager?: unknown, viewSettings?: unknown): Promise<void> {
+    standaloneRuntimeGate.begin();
     streamArguments = [avatar, manager, viewSettings];
     const generation = ++streamGeneration;
     const attempt = streamStartup.begin('Stopping previous stream');
@@ -326,6 +332,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
         },
     );
     standaloneStream = stream;
+    standaloneRuntimeGate.available(stream);
     if (_settingsData.account) stream.setAccountState(_settingsData.account);
     try { await stream.start(); }
     catch (error) {
@@ -342,6 +349,7 @@ async function setStandaloneStream(avatar?: string, manager?: unknown, viewSetti
 }
 
 async function retryStandaloneStream(): Promise<void> {
+    standaloneRuntimeGate.begin();
     if (!accountInitialized) {
         const generation = ++streamGeneration;
         const attempt = streamStartup.begin('Loading account settings');
@@ -605,7 +613,8 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
         void standaloneOverlayCommands.run(type, async () => {
             if (type === 'layout-agent-message') recordConversationDelivery(payload, 'main-backend-start', { path: 'storage' });
             if (trace) openingTraceLog(trace.traceId, 'registration-started', performance.now() - trace.started);
-            const handled = await standaloneStream?.command(type, payload);
+            const stream = await standaloneRuntimeGate.wait();
+            const handled = await stream?.command(type, payload);
             if (trace) openingTraceLog(trace.traceId, 'registration-finished', performance.now() - trace.started);
             if ((type === 'dispatch' || type === 'change-state' || type === 'set-background') && !handled) throw new Error('Standalone stream is unavailable');
         }, typeof payload?.overlayId === 'string' ? payload.overlayId : undefined).catch(error => {
@@ -613,7 +622,10 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
             const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
             if (type.includes('design')) void new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems')).setNotice(message);
             else if (type.includes('layout')) void new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')).setLayoutManagerNotice(message);
-            else if (type === 'dispatch' || type === 'change-state' || type === 'set-background') void showPopupError('Layout action failed', message, 'main', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon);
+            else if (type === 'dispatch' || type === 'change-state' || type === 'set-background') {
+                if (NL_OS === 'Darwin') void Neutralino.os.showNotification('Layout action failed', message).catch(() => {});
+                else void showPopupError('Layout action failed', message, 'main', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon);
+            }
         });
         return;
     }
@@ -1200,6 +1212,7 @@ const Socket = {
         _screenRefreshIntervalId = setInterval(requestScreens, SCREEN_REFRESH_INTERVAL);
     },
     exit: async () => {
+        standaloneRuntimeGate.fail();
         await stopPreparedDefinitionWindow();
         await snapshotOverlayWindows();
         stopLayoutTiming();

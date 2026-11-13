@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.0.1 | **Last modified:** 2026-11-11
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.0.2 | **Last modified:** 2026-11-11
 
 ## Scope
 
@@ -34,6 +34,7 @@ This specification defines behavior common to both desktop clients. The [Windows
 - Keep updates ordered and commands from being applied twice. On reconnect or a missed update, restore the overlay from a complete current snapshot. Fall back to storage safely if the direct connection is unavailable, and report failures or unknown outcomes. Keep credentials and account secrets out of relay traffic and diagnostics.
 - In standalone mode, apply overlay state in memory promptly and schedule its calculation independently of persistence. Save changes in order and keep overlays independent. An acknowledgement that a state change is complete confirms its required durable save; the user interface may display the in-memory change while that save is pending. Send the current state when an overlay reconnects.
 - Report failed saves and retain or retry unsaved state. On close or normal exit, finish or invalidate pending saves so an old save cannot restore a closed overlay or overwrite newer state. Diagnostics distinguish an in-memory update from a completed save.
+- Allow a user to close a window that has never displayed its requested layout and has no unsaved user changes without waiting for the main client to acknowledge a remembered-layout save. Remove or invalidate its restoration record locally so it does not reopen, and preserve any previously saved layout and overlay state. A window that has displayed its layout or has unsaved user changes continues to require the normal save confirmation.
 - Use a stream instance identifier and sequence number to reject stale or missing updates. Deduplicate command IDs within the main-client session; after a restart, reconcile unknown outcomes instead of repeating commands blindly. Maintain recovery snapshots outside the connected overlay's response path.
 - Report a useful, sanitized reason when an overlay command fails. Distinguish a rejected change from an unknown outcome, and keep credentials and user-entered values out of messages and diagnostics. Test Refined value entry and connection failures.
 - Register only the overlay whose identity or selected layout changed; replay the complete active overlay set when a new stream or connection requires recovery. Repeated unchanged registration does not create duplicate registration work. Preserve the ordering of changes, registration, and closure for each overlay.

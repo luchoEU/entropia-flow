@@ -85,6 +85,22 @@ function loadStreamLibrary(): Promise<StreamLibrary> {
     });
 }
 
+/** Hold restored commands even before the first runtime has been constructed. */
+class StandaloneRuntimeGate<T> {
+    private pending = false;
+    private promise!: Promise<T | undefined>;
+    private resolve!: (value: T | undefined) => void;
+    constructor() { this.begin(); }
+    begin(): void {
+        if (this.pending) return;
+        this.pending = true;
+        this.promise = new Promise(resolve => { this.resolve = resolve; });
+    }
+    wait(): Promise<T | undefined> { return this.promise; }
+    available(value: T): void { if (this.pending) { this.pending = false; this.resolve(value); } }
+    fail(): void { if (this.pending) { this.pending = false; this.resolve(undefined); } }
+}
+
 class StandaloneStreamRuntime {
     private publisher?: StreamPublisher;
     private timer?: ReturnType<typeof setInterval>;
@@ -107,6 +123,7 @@ class StandaloneStreamRuntime {
     private accountState: StandaloneAccountStatus = { status: 'signed-out', monitoring: true };
     private statusReady = false;
     private initialization?: Promise<void>;
+    private releaseInitialization?: () => void;
     private initialized = false;
     private readonly layoutAgents = new Map<string, StandaloneLayoutAgent>();
     private readonly conversationTiming = new Map<string, any>();
@@ -138,6 +155,7 @@ class StandaloneStreamRuntime {
         let release!: () => void;
         this.initialized = false;
         this.initialization = new Promise<void>(resolve => { release = resolve; });
+        this.releaseInitialization = release;
         try { await this.startStream(release); } finally { release(); }
     }
 
@@ -225,9 +243,10 @@ class StandaloneStreamRuntime {
     }
 
     async command(type: string, payload: any, receivedAt = Date.now()): Promise<boolean> {
-        if (type === 'change-state' && payload?.key === 'activeOverlayRole' && this.initialization) {
-            await this.initialization;
-            if (!this.initialized) return false;
+        if (['change-state', 'register-overlay', 'initialize-overlay', 'remember-overlay', 'set-background', 'used-layouts'].includes(type) && this.initialization) {
+            const initialization = this.initialization;
+            await initialization;
+            if (!this.initialized || this.initialization !== initialization) return false;
         }
         if (!this.active || !this.publisher) return false;
         const commandStarted = performance.now();
@@ -610,6 +629,9 @@ class StandaloneStreamRuntime {
     async stop(): Promise<void> {
         const publisher = this.publisher;
         this.active = false;
+        this.initialized = false;
+        this.releaseInitialization?.();
+        this.releaseInitialization = undefined;
         this.statusReady = false;
         this.abort?.abort();
         for (const controller of this.voiceQuestions.values()) controller.abort();
@@ -630,4 +652,4 @@ class StandaloneStreamRuntime {
     }
 }
 
-export { StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic };
+export { StandaloneRuntimeGate, StandaloneStreamRuntime, loadStreamLibrary, streamFailureDiagnostic };

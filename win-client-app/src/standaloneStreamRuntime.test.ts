@@ -5,6 +5,50 @@ import { StandaloneStorage } from './standaloneStorage';
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneBackend } from './standaloneBackend';
 import { URL_MY_ITEMS_DATA } from '../../chrome-extension/src/common/const';
+
+it('waits for a runtime that has not yet been constructed and resumes queued commands', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { StandaloneRuntimeGate } = await import('./standaloneStreamRuntime');
+    const gate = new StandaloneRuntimeGate<{ command(): Promise<void> }>();
+    const events: string[] = [];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const pending = gate.wait().then(runtime => runtime?.command());
+    await Promise.resolve();
+    const before = [...events];
+    gate.available({ command: async () => { events.push('command'); } });
+    await pending;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(before).toEqual([]);
+    expect(events).toEqual(['command']);
+});
+
+it('releases waiters on startup failure and accepts a later retry', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { StandaloneRuntimeGate } = await import('./standaloneStreamRuntime');
+    const gate = new StandaloneRuntimeGate<string>();
+    const first = gate.wait();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    gate.fail();
+    const failed = await first;
+    gate.begin();
+    const retry = gate.wait();
+    gate.available('ready');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(failed).toBeUndefined();
+    expect(await retry).toBe('ready');
+});
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
@@ -36,6 +80,62 @@ it('correlates state persistence and refresh to the initiating editor click', as
 });
 
 describe('standalone stream runtime', () => {
+    it('defers restored overlay registration and state until initialization completes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, entered!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const ready = new Promise<void>(resolve => { entered = resolve; });
+        const events: string[] = [];
+        const publisher = { initialize: async () => { entered(); await gate; events.push('initialized'); }, tick: async () => true, registerOverlay: async () => { events.push('register'); }, changeOverlayState: async () => { events.push('state'); } };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {});
+        const startup = runtime.start();
+        await ready;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const registration = runtime.command('register-overlay', { overlayId: 'overlay', layoutId: 'layout' });
+        const update = runtime.command('change-state', { overlayId: 'overlay', layoutId: 'layout', key: { layoutSnapshotIds: 'target' } });
+        await Promise.resolve();
+        const before = [...events];
+        release();
+        await Promise.all([startup, registration, update]);
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toEqual([]);
+        expect(events[0]).toBe('initialized');
+        expect(events).toContain('register');
+        expect(events).toContain('state');
+    });
+    it('does not apply a queued overlay update after initialization fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let fail!: (error: Error) => void, entered!: () => void;
+        const gate = new Promise<void>((_, reject) => { fail = reject; });
+        const ready = new Promise<void>(resolve => { entered = resolve; });
+        const register = mock(async () => {});
+        const publisher = { initialize: async () => { entered(); await gate; }, registerOverlay: register };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), {} as any, {} as any, async () => {});
+        const startup = runtime.start();
+        await ready;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const command = runtime.command('register-overlay', { overlayId: 'overlay', layoutId: 'layout' });
+        fail(new Error('storage unavailable'));
+        const results = await Promise.allSettled([startup, command]);
+        await runtime.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(results[0].status).toBe('rejected');
+        expect(results[1]).toEqual({ status: 'fulfilled', value: false });
+        expect(register).not.toHaveBeenCalled();
+    });
     it('waits for stream initialization before synchronizing an overlay role', async () => {
         // ============================================================================
         // ARRANGE

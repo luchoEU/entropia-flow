@@ -147,11 +147,18 @@ export class DirectRelayMain {
                 catch { this.socket.close(); break; }
             }
         }
-        if (this.usable(snapshot)) for (const [id, { subscriptionId, started }] of this.pendingSubscriptions) {
-            this.pendingSubscriptions.delete(id); this.subscribers.add(id);
-            this.subscriptionTiming(subscriptionId, started, 'snapshot-available');
-            this.send(id, 'stream-snapshot', { ...data, subscriptionId });
-            this.subscriptionTiming(subscriptionId, started, 'snapshot-sent');
+        if (this.usable(snapshot) && this.pendingSubscriptions.size && this.authenticated && this.socket?.readyState === 1) {
+            try {
+                // All pending subscribers receive the same snapshot. Avoid repeatedly
+                // serializing a potentially large graph on the main WebKit thread.
+                const shared = JSON.stringify(data).slice(0, -1);
+                for (const [id, { subscriptionId, started }] of this.pendingSubscriptions) {
+                    this.pendingSubscriptions.delete(id); this.subscribers.add(id);
+                    this.subscriptionTiming(subscriptionId, started, 'snapshot-available');
+                    this.socket.send(`{"type":"stream-snapshot","to":${JSON.stringify(id)},"data":${shared},"subscriptionId":${JSON.stringify(subscriptionId)}}}`);
+                    this.subscriptionTiming(subscriptionId, started, 'snapshot-sent');
+                }
+            } catch { this.socket.close(); }
         }
         return data;
     }

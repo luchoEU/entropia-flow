@@ -3,6 +3,7 @@ import { JSDOM } from '../../chrome-extension/node_modules/jsdom';
 import Mustache from '../../chrome-extension/node_modules/mustache';
 import { executeDirectJavaScript, executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
 import { definitionSystemLayout } from './definitionLayout';
+import { DEFINITION_LAYOUT_ID, definitionSwitchPreview } from './editorOpen';
 
 function calculate(context: Record<string, unknown>) {
     return Object.fromEntries(executeLayoutJavaScript(definitionSystemLayout().formulaJavaScript, context).map(item => [item.name, item.value])) as any;
@@ -182,6 +183,43 @@ describe('Layout Definition', () => {
             expect(buttons.some(button => button.dataset.streamAction === 'layout-chat')).toBe(true);
         } finally {
             for (const [name, value] of previous) (globalThis as any)[name] = value;
+            globalThis.requestAnimationFrame = oldFrame;
+            dom.window.close();
+        }
+    });
+    it('renders both fast target switches with the matching actions', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div id="stream"></div>', { pretendToBeVisual: true });
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const oldFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = (dom.window as any)[name];
+        globalThis.requestAnimationFrame = () => 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const layout = definitionSystemLayout();
+            const inputs = { __definitionId: DEFINITION_LAYOUT_ID, layoutCatalog: [{ id: DEFINITION_LAYOUT_ID, formulaJavaScript: layout.formulaJavaScript }, { id: 'a', name: 'Original', readonly: true }, { id: 'b', name: 'Copy', clonedFrom: 'a' }], layoutSnapshots: {}, definitionFixedTarget: '1', layoutSnapshotIds: 'a' };
+            const initial = { ...inputs, ...calculate(inputs) };
+            const draw = async (data: any) => (render as any)({ viewId: 'definition-fast-switch', data, layout }, () => {}, 1);
+            await draw(initial);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const copy = definitionSwitchPreview(layout, initial, { layoutSnapshotIds: 'b' })!;
+            await draw(copy);
+            const copyTarget = dom.window.document.querySelector<HTMLButtonElement>('[data-stream-action="layout-chat"]')?.dataset.actionName;
+            const original = definitionSwitchPreview(layout, copy, { layoutSnapshotIds: 'a' })!;
+            await draw(original);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(copyTarget).toBe('b');
+            expect(dom.window.document.querySelector('[data-stream-action="layout-chat"]')).toBeNull();
+            expect(dom.window.document.querySelector<HTMLButtonElement>('[data-stream-action="layout-open"]')?.dataset.actionName).toBe('a');
+        } finally {
+            for (const name of names) (globalThis as any)[name] = previous.get(name);
             globalThis.requestAnimationFrame = oldFrame;
             dom.window.close();
         }

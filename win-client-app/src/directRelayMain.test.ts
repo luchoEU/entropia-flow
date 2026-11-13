@@ -4,6 +4,31 @@ import { DirectOverlayChannel } from './directOverlayChannel';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
 describe('direct relay main client', () => {
+    it('serializes one shared snapshot for simultaneous pending subscriptions', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sent: any[] = [];
+        let serializations = 0;
+        const socket: any = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value)), close: () => {} };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence: 0, snapshot: {} }), async () => {});
+        const subscriptions = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        for (const id of subscriptions) socket.onmessage({ data: JSON.stringify({ type: 'stream-subscribe', from: `overlay-${id}`, data: { subscriptionId: id } }) });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        endpoint.publish(1, { layouts: {}, marker: { toJSON: () => { serializations++; return 'ready'; } } });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const messages = sent.filter(value => value.type === 'stream-snapshot');
+        expect(serializations).toBe(1);
+        expect(messages.map(value => [value.to, value.data.subscriptionId, value.data.snapshot.marker])).toEqual(subscriptions.map(id => [`overlay-${id}`, id, 'ready']));
+        endpoint.stop();
+    });
     it('dispatches an independent comparison before the overlay subscription completes', async () => {
         // ============================================================================
         // ARRANGE

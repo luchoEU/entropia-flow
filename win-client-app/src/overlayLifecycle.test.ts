@@ -1070,3 +1070,46 @@ describe('overlay restoration', () => {
         expect(restored).toEqual([{ restorePid: '11', layoutId: 'open' }]);
     });
 });
+
+it('does not create an extra scanner during startup', async () => {
+    // ARRANGE
+    const source = await Bun.file(new URL('./windows.ts', import.meta.url)).text();
+    // ACT
+    const opensExtraScanner = source.includes('unattendedScannerLaunch(');
+    // ASSERT
+    expect(opensExtraScanner).toBe(false);
+});
+it('closes a never-displayed unchanged window without asking the stalled backend to remember it', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { prepareOverlayClose } = await import('./overlayLifecycle');
+    const calls: string[] = [];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const remembered = await prepareOverlayClose({ remove: true, internal: false, displayed: false, changed: false }, async () => { calls.push('save'); }, async () => { calls.push('remember'); });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(remembered).toBe(false);
+    expect(calls).toEqual([]);
+});
+
+it('requires the normal save for displayed or changed windows', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { prepareOverlayClose } = await import('./overlayLifecycle');
+    const calls: string[] = [];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    for (const state of [{ displayed: true, changed: false }, { displayed: false, changed: true }]) {
+        await prepareOverlayClose({ remove: true, internal: false, ...state }, async () => { calls.push('save'); }, async () => { calls.push('remember'); });
+    }
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(calls).toEqual(['save', 'remember', 'save', 'remember']);
+});

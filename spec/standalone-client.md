@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.6.1 | **Last modified:** 2026-11-11
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.7.3 | **Last modified:** 2026-11-11
 
 ## Purpose and scope
 
@@ -76,6 +76,13 @@ On macOS, Settings runs with the native close handling needed to avoid Neutralin
 - Settings groups the **Layout Chooser**, **Customization chat**, and **Layout Definition** selectors in one section. Arrange them in a grid with normally styled labels beside their selectors and show each selector's status with its row. List compatible layouts as `name - author`, including built-ins and compatible user-created copies. Persist each selection independently.
 - Resolve each selection by its explicit purpose. Settings selects and persists the first available matching layout when a choice is empty or unavailable; when no matching layout exists, report the unavailable state without claiming a view opened.
 - Every action that opens chat or a Definition uses the corresponding selected layout. Preserve the requested target, associated overlay, readiness and error behavior, and independent overlay state. Changing a setting affects subsequent openings.
+- Switching targets in an open Definition displays the selected target's content and controls within 500 ms in either direction under normal local operation. Keep the displayed target and its controls consistent while the selection changes; preserve overlay-specific state and surface failures.
+- Publish the shared catalog used for Definition switch previews once per stream snapshot, while preserving each overlay's own state and any catalog data explicitly referenced by its template.
+- When several overlays await the same first stream snapshot, serialize that snapshot once and send each overlay its own subscription acknowledgement.
+- For a fixed-target Definition, prepare variable snapshots for the target's clone family so changing between family members can display their current variables immediately.
+- The bundled Definition's switch-preview snapshots carry the prepared variable rows and target identity without duplicating the target's full calculation inputs; layouts that inspect snapshot inputs retain the full snapshot contract.
+- Large variable copy values in the bundled Definition use a compact transport representation and are restored in full when copied. The displayed value and the value copied for an ordinary variable remain accurate.
+- During standalone stream startup and replacement, defer overlay commands until the runtime exists and the stream has initialized. If initialization fails, report the failure and allow recovery without applying commands to an uninitialized stream. A restored overlay must not trigger a blocking main-window error dialog merely because it arrived before runtime construction.
 - Compatible copies retain their respective capabilities through cloning, export, import, and restoration. Test both selectors, defaults, copies, restart, unavailable choices, failures, and all opening actions.
 
 ### Layout chooser roles

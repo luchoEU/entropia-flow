@@ -1,5 +1,6 @@
 import { requestEditorOpen } from './editorOpen';
 import { overlayCloneSwitchKey } from './overviewClone';
+import { restoreCopy } from '../../chrome-extension/src/stream/compactCopy';
 
 /** Actions are available to every layout through data-stream-action. */
 export type LayoutManagementAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean };
@@ -57,7 +58,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
                 return;
             }
             api.setBusy(true);
-            if (action.type === 'copy') { await api.copy(action.value ?? ''); if (action.closeOnSuccess && api.isActive()) await api.close(); return; }
+            if (action.type === 'copy') { await api.copy(await restoreCopy(action.value ?? '', action.unit === 'gzip')); if (action.closeOnSuccess && api.isActive()) await api.close(); return; }
             if (action.type === 'conversation-select') { await api.selectConversation(action.value ?? action.name); return; }
             if (action.type === 'conversation-send') { const input = (action.value ?? '').trim(); if (input) await api.conversationAction('layout-agent-message', { id: action.name, input, timing: { requestId: crypto.randomUUID(), submittedAt: Date.now() } }); return; }
             if (action.type === 'conversation-clear') { await api.conversationAction('clear-layout-conversation', { id: action.name }); return; }

@@ -1,3 +1,5 @@
+import { definitionSystemLayout } from './definitionLayout';
+
 interface EditorOpenApi {
     send(id: string, requestId: string): Promise<void>;
     read(key: string): Promise<string>;
@@ -6,6 +8,38 @@ interface EditorOpenApi {
 }
 
 const DEFINITION_LAYOUT_ID = 'entropiaflow.layout-definition';
+
+/** The TypeScript compiler can escape these characters in raw template literals. */
+function normalizeDefinitionSource(source: string): string {
+    return source.replace(/\\u(?:2026|00a0|2514)/gi, escape => String.fromCharCode(parseInt(escape.slice(2), 16)));
+}
+
+/** Recalculate only the unchanged bundled Definition using its last published inputs. */
+function definitionSwitchPreview(layout: { htmlTemplate?: string; cssTemplate?: string }, data: Record<string, any>, updates: Record<string, unknown>, onSkip?: (reason: string) => void, sharedCatalog?: unknown): Record<string, any> | undefined {
+    const builtin = definitionSystemLayout();
+    const catalog = data.layoutCatalog ?? sharedCatalog;
+    const target = updates.layoutSnapshotIds;
+    const skip = (reason: string): undefined => { onSkip?.(reason); return undefined; };
+    if (data.__definitionId !== DEFINITION_LAYOUT_ID) return skip('definition-id');
+    const css = layout.cssTemplate ?? '';
+    if (layout.htmlTemplate !== builtin.htmlTemplate || (css !== builtin.cssTemplate && !css.endsWith(`\n${builtin.cssTemplate}`))) return skip('template');
+    if (!Array.isArray(catalog)) return skip('catalog');
+    if (!catalog.some(item => item.id === DEFINITION_LAYOUT_ID && typeof item.formulaJavaScript === 'string' && normalizeDefinitionSource(item.formulaJavaScript) === normalizeDefinitionSource(builtin.formulaJavaScript))) return skip('formula');
+    if (typeof target !== 'string' || !catalog.some(item => item.id === target)) return skip('target');
+    const context: Record<string, any> = { ...data, ...updates, layoutCatalog: catalog };
+    try {
+        const calculate = new Function('scope', `with (scope) { return (function () { ${builtin.formulaJavaScript} }).call(null); }`);
+        const result = calculate(context);
+        if (!result || result.targetId !== target || !result.hasTarget) return skip('result');
+        const associated = context.layoutSnapshots?.[context.layoutSnapshotKey];
+        const snapshot = associated && (context.layoutSnapshotKey === target || associated.definitionId === target) ? associated : context.layoutSnapshots?.[target];
+        if (!snapshot || (snapshot.definitionId && snapshot.definitionId !== target)) {
+            const variables = result.sections?.find((section: any) => section.key === 'variables')?.variables;
+            if (variables) { variables.rows = []; variables.rowStatus = 'Loading variables…'; variables.overlayContext = ''; }
+        }
+        return { ...context, ...result };
+    } catch { return skip('calculation'); }
+}
 
 /** Build an independent overlay request with caller-supplied target state. */
 function layoutWindowData(viewId: string, initialState: Record<string, string>, requestId?: string, originPid?: number, width = 800) {
@@ -126,4 +160,4 @@ async function openEditorForSelection(id: string, handlers: {
     catch (error) { if (handlers.isCurrent()) handlers.error(error); }
 }
 
-export { PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, invalidatesOpeningPreview, openingRenderAcknowledged, ConversationOpenHandshake, DEFINITION_LAYOUT_ID, layoutWindowData, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };
+export { PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, definitionSwitchPreview, invalidatesOpeningPreview, openingRenderAcknowledged, ConversationOpenHandshake, DEFINITION_LAYOUT_ID, layoutWindowData, definitionWindowData, conversationWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen };

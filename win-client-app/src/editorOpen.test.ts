@@ -1,7 +1,85 @@
 import { describe, expect, it } from 'bun:test';
-import { ConversationOpenHandshake, PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, openingRenderAcknowledged, invalidatesOpeningPreview, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { ConversationOpenHandshake, PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, definitionSwitchPreview, openingRenderAcknowledged, invalidatesOpeningPreview, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { definitionSystemLayout } from './definitionLayout';
 
 describe('opening a layout overview from management', () => {
+    it('immediately derives the selected built-in Definition without using stale target controls', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = definitionSystemLayout();
+        const live = { __definitionId: DEFINITION_LAYOUT_ID, layoutSnapshotIds: 'a', definitionFixedTarget: '1', layoutCatalog: [{ id: DEFINITION_LAYOUT_ID, formulaJavaScript: layout.formulaJavaScript }, { id: 'a', name: 'Original', readonly: true }, { id: 'b', name: 'Copy', clonedFrom: 'a' }], layoutSnapshots: {}, targetId: 'a', readonly: true };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const copy = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'b', definitionEditing: null });
+        const original = copy && definitionSwitchPreview(layout, copy, { layoutSnapshotIds: 'a' });
+        const custom = definitionSwitchPreview({ ...layout, htmlTemplate: 'custom' }, live, { layoutSnapshotIds: 'b' });
+        const styled = definitionSwitchPreview({ ...layout, cssTemplate: ':root{color:red}\n' + layout.cssTemplate }, live, { layoutSnapshotIds: 'b' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(copy?.targetId).toBe('b');
+        expect(copy?.readonly).toBe(false);
+        expect(original?.targetId).toBe('a');
+        expect(original?.readonly).toBe(true);
+        expect(custom).toBeUndefined();
+        expect(styled?.targetId).toBe('b');
+    });
+    it('accepts the equivalent saved built-in formula with literal Unicode characters', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = definitionSystemLayout();
+        const savedFormula = layout.formulaJavaScript.replaceAll('\\u2026', '…').replaceAll('\\u00A0', ' ').replaceAll('\\u2514', '└');
+        const compiledFormula = savedFormula.replaceAll('…', '\\u2026').replaceAll(' ', '\\u00A0').replaceAll('└', '\\u2514');
+        const equivalent = layout.formulaJavaScript === savedFormula ? compiledFormula : savedFormula;
+        const live = { __definitionId: DEFINITION_LAYOUT_ID, layoutCatalog: [{ id: DEFINITION_LAYOUT_ID, formulaJavaScript: equivalent }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }], layoutSnapshots: {}, layoutSnapshotIds: 'a' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'b' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(equivalent).not.toBe(layout.formulaJavaScript);
+        expect(result?.targetId).toBe('b');
+    });
+    it('does not present the previous target variables as those of the newly selected target', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = definitionSystemLayout();
+        const live = { __definitionId: DEFINITION_LAYOUT_ID, layoutSnapshotIds: 'a', definitionSection_variables: '1', layoutSnapshotKey: 'overlay:origin', layoutCatalog: [{ id: DEFINITION_LAYOUT_ID, formulaJavaScript: layout.formulaJavaScript }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }], layoutSnapshots: { 'overlay:origin': { definitionId: 'a', referencedVariables: [{ name: 'secret', source: 'local', value: 'old' }] } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const preview = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'b' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const variables = preview?.sections.find((section: any) => section.key === 'variables').variables;
+        expect(variables.rows).toEqual([]);
+        expect(variables.rowStatus).toBe('Loading variables…');
+        expect(preview?.targetId).toBe('b');
+    });
+    it('uses a matching target snapshot when the associated overlay shows another target', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = definitionSystemLayout();
+        const live = { __definitionId: DEFINITION_LAYOUT_ID, layoutSnapshotIds: 'a', definitionSection_variables: '1', layoutSnapshotKey: 'overlay:origin', layoutCatalog: [{ id: DEFINITION_LAYOUT_ID, formulaJavaScript: layout.formulaJavaScript }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }], layoutSnapshots: { 'overlay:origin': { definitionId: 'a', referencedVariables: [] }, b: { definitionId: 'b', referencedVariables: [{ name: 'count', source: 'local', value: '42', description: '' }] } } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const preview = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'b' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const variables = preview?.sections.find((section: any) => section.key === 'variables').variables;
+        expect(variables.rows).toEqual([expect.objectContaining({ name: 'count', value: '42' })]);
+        expect(variables.rowStatus).not.toBe('Loading variables…');
+    });
     it('acknowledges a displayed preview only after initialization succeeds', () => {
         // ============================================================================
         // ARRANGE

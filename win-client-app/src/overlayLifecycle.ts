@@ -2,6 +2,15 @@ export const overlayIdentity = (existing: unknown, create: () => string): string
 export interface RestorableOverlay { time: number; layoutId: string }
 export type OverlaySnapshot<T> = { state: 'clean'; windows: T[] } | { state: 'running'; windows: T[] };
 export const overlayClosedKey = (pid: string) => `overlay-closed-${pid}`;
+
+/** A window that never displayed content or accepted changes has nothing new to remember. */
+export async function prepareOverlayClose(state: { remove: boolean; internal: boolean; displayed: boolean; changed: boolean }, save: () => Promise<void>, remember: () => Promise<void>): Promise<boolean> {
+    if (!state.remove || state.internal || (!state.displayed && !state.changed)) return false;
+    await save();
+    await remember();
+    return true;
+}
+
 export function validOverlayGeometry(x: number, y: number, width: number, height: number): boolean {
     return [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0;
 }
