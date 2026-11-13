@@ -1,8 +1,9 @@
 # Windows Build Server Specification
-**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.3.0 | **Last modified:** 2026-11-09
+**Status:** Final contract for remote Windows builds and cancellation. | **Version:** 1.7.0 | **Last modified:** 2026-11-12
 
 ## Contract
 
+- Show timestamped build state changes and a periodic heartbeat identifying the active build, its state, and its latest output. Keep the full output in the build log.
 - Start the build server without creating or checking `.build-server.lock`. Remove any existing file with that name; only one server should be run at a time. Keep the publication safeguards for update artifacts.
 
 - The macOS trigger starts one identified Windows build and waits for that build's result. A separate explicit cancel command requests cancellation of that identified build without relying on interrupting the waiting trigger process.
@@ -13,7 +14,9 @@
 - A new update uses one client version across the package metadata, lockfile, Neutralino configuration, client version constant, and generated update manifest. The manifest's binary URL identifies the package for that same version. Start serving a new update only after the Windows build reports success and those values match; the executable/relay binary version is independent.
 - Build-server packages are release clients, with development-only capabilities disabled even if the server environment requests a development build.
 - Normal Windows builds use the locally available Neutralino binary and client library pinned to the configured version. Verify both against recorded hashes before packaging; fail with an actionable error if either is missing or mismatched. Updating the pinned Neutralino files is an explicit separate step, not part of each build.
-- The isolated build snapshot must provide the Chrome extension dependencies to the Windows client compilation when it imports extension source files, as well as to the separate stream build. Dependency installation must remain isolated from the shared checkout.
+- Install Chrome extension dependencies once in the isolated build snapshot. Reuse them for the client and stream builds without modifying the shared checkout.
+- Replace an incomplete cached CMake installation before building the OCR worker.
+- After the build worker exits, stop any lingering processes in its job and verify they exit before publishing. Never stop unrelated processes.
 - Cancellation must not stop the Windows VM, the game, the installed client, unrelated processes, or delete source files, account data, or prior successful packages.
 
 ## Acceptance and validation

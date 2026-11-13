@@ -80,9 +80,12 @@ export class DirectOverlayChannel {
     private visibilitySession?: { id: string; wasVisible: boolean };
     private visibilityWork: Promise<void> = Promise.resolve();
     private visibilityTimer?: ReturnType<typeof setTimeout>;
+    private visibilityReleaseTimer?: ReturnType<typeof setTimeout>;
     get visibilityId(): string | undefined { return this.authenticated && this.socket?.readyState === 1 ? this.clientId : undefined; }
     private async restoreVisibility(): Promise<void> {
         const session = this.visibilitySession;
+        if (this.visibilityReleaseTimer) clearTimeout(this.visibilityReleaseTimer);
+        this.visibilityReleaseTimer = undefined;
         if (this.visibilityTimer) clearTimeout(this.visibilityTimer);
         this.visibilityTimer = undefined;
         if (session?.wasVisible) await Neutralino.window.show();
@@ -93,20 +96,43 @@ export class DirectOverlayChannel {
             let ok = true;
             try {
                 if (phase === 'hide' || phase === 'guard') {
-                    if (this.visibilitySession) throw new Error('Overlay already hidden for capture');
-                    const wasVisible = await Neutralino.window.isVisible();
-                    let shouldHide = wasVisible;
-                    if (phase === 'guard' && wasVisible) {
-                        if (!region || ![region.left, region.top, region.right, region.bottom].every(Number.isFinite) || region.right <= region.left || region.bottom <= region.top) throw new Error('Invalid guarded region');
-                        const position = await Neutralino.window.getPosition(), size = await Neutralino.window.getSize();
-                        const width = size.width, height = size.height;
-                        if (typeof width !== 'number' || typeof height !== 'number' || ![position.x, position.y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new Error('Overlay bounds unavailable');
-                        shouldHide = visibilityRegionsOverlap({ left: position.x, top: position.y, right: position.x + width, bottom: position.y + height }, region);
+                    if (phase === 'guard' && (!region || ![region.left, region.top, region.right, region.bottom].every(Number.isFinite) || region.right <= region.left || region.bottom <= region.top)) throw new Error('Invalid guarded region');
+                    if (phase === 'guard' && this.visibilityReleaseTimer && this.visibilitySession?.id === id) {
+                        clearTimeout(this.visibilityReleaseTimer); this.visibilityReleaseTimer = undefined;
+                        if (await Neutralino.window.isVisible()) throw new Error('Overlay became visible during the guard');
+                        if (this.visibilityTimer) clearTimeout(this.visibilityTimer);
+                        this.visibilityTimer = setTimeout(() => { socket.close(); }, this.visibilityLeaseMs);
+                    } else {
+                        if (this.visibilitySession) throw new Error('Overlay already hidden for capture');
+                        const wasVisible = await Neutralino.window.isVisible();
+                        let shouldHide = wasVisible;
+                        if (phase === 'guard' && wasVisible) {
+                            if (!region || ![region.left, region.top, region.right, region.bottom].every(Number.isFinite) || region.right <= region.left || region.bottom <= region.top) throw new Error('Invalid guarded region');
+                            const position = await Neutralino.window.getPosition(), size = await Neutralino.window.getSize();
+                            const width = size.width, height = size.height;
+                            if (typeof width !== 'number' || typeof height !== 'number' || ![position.x, position.y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new Error('Overlay bounds unavailable');
+                            shouldHide = visibilityRegionsOverlap({ left: position.x, top: position.y, right: position.x + width, bottom: position.y + height }, region);
+                        }
+                        this.visibilitySession = { id, wasVisible: shouldHide };
+                        if (shouldHide) await Neutralino.window.hide();
+                        if (shouldHide && await Neutralino.window.isVisible()) throw new Error('Overlay is still visible');
+                        this.visibilityTimer = setTimeout(() => { socket.close(); }, this.visibilityLeaseMs);
                     }
-                    this.visibilitySession = { id, wasVisible: shouldHide };
-                    if (shouldHide) await Neutralino.window.hide();
-                    if (shouldHide && await Neutralino.window.isVisible()) throw new Error('Overlay is still visible');
-                    this.visibilityTimer = setTimeout(() => { socket.close(); }, this.visibilityLeaseMs);
+                } else if (phase === 'guard-release') {
+                    if (this.visibilitySession && this.visibilitySession.id !== id) throw new Error('Unknown visibility session');
+                    if (!this.visibilitySession || !this.visibilitySession.wasVisible) await this.restoreVisibility();
+                    else {
+                        if (this.visibilityTimer) clearTimeout(this.visibilityTimer);
+                        this.visibilityTimer = undefined;
+                        const timer = setTimeout(() => {
+                            this.visibilityWork = this.visibilityWork.catch(() => {}).then(async () => {
+                                if (this.visibilityReleaseTimer !== timer || this.visibilitySession?.id !== id) return;
+                                this.visibilityReleaseTimer = undefined;
+                                try { await this.restoreVisibility(); } catch { socket.close(); }
+                            });
+                        }, 200);
+                        this.visibilityReleaseTimer = timer;
+                    }
                 } else if (phase === 'renew') {
                     if (this.visibilitySession?.id !== id) throw new Error('Unknown visibility session');
                     if (await Neutralino.window.isVisible()) throw new Error('Overlay became visible during the session');
@@ -119,7 +145,7 @@ export class DirectOverlayChannel {
             } catch { ok = false; }
             if (this.socket === socket && socket.readyState === 1) {
                 try { socket.send(JSON.stringify({ type: 'visibility-ack', to: 'relay', data: { id, phase, ok } })); } catch { /* Disconnect restores visibility. */ }
-                if (!ok && phase === 'restore') socket.close();
+                if (!ok && (phase === 'restore' || phase === 'guard-release')) socket.close();
             } else if (phase === 'hide' || phase === 'guard') await this.restoreVisibility();
         });
     }
@@ -245,7 +271,7 @@ export class DirectOverlayChannel {
             this.subscribe(socket);
             return;
         }
-        if (message?.from === 'relay' && ['visibility-hide', 'visibility-guard', 'visibility-renew', 'visibility-restore'].includes(message.type) && typeof message.data?.id === 'string') {
+        if (message?.from === 'relay' && ['visibility-hide', 'visibility-guard', 'visibility-guard-release', 'visibility-renew', 'visibility-restore'].includes(message.type) && typeof message.data?.id === 'string') {
             this.visibilityMessage(socket, message.type.slice('visibility-'.length), message.data.id, message.data.region); return;
         }
         if (message?.from === 'relay' && message.type === 'direct-update-timing') {

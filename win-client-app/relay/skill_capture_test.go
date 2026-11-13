@@ -255,3 +255,45 @@ func (e *cancelCaptureEnv) prepare() (skillWindow, func() error, error) {
 	e.cancel()
 	return window, restore, err
 }
+
+func TestGuardedClickReportsPointerMovementSeparately(t *testing.T) {
+	// ARRANGE
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	mouse := &fakeSkillMouse{window: game}
+	mouse.afterMove = func() { mouse.pos = skillPoint{40, 40} }
+	env := &fakeCaptureEnv{game: game, current: game}
+	// ACT
+	err := guardedSkillDetectionClick(context.Background(), env, game, mouse, skillPoint{50, 50})
+	// ASSERT
+	if !errors.Is(err, errSkillPointerMoved) || mouse.clicks != 0 {
+		t.Fatalf("err=%v clicks=%d", err, mouse.clicks)
+	}
+}
+
+type interruptingBatchMouse struct {
+	*fakeSkillMouse
+	interruptAfter int
+}
+
+func (m *interruptingBatchMouse) click() error {
+	if err := m.fakeSkillMouse.click(); err != nil {
+		return err
+	}
+	if m.clicks == m.interruptAfter {
+		m.pos = skillPoint{40, 40}
+	}
+	return nil
+}
+
+func TestGuardedClickBatchStopsAndReportsPartialPointerInterruption(t *testing.T) {
+	// ARRANGE
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	mouse := &interruptingBatchMouse{fakeSkillMouse: &fakeSkillMouse{window: game}, interruptAfter: 3}
+	env := &fakeCaptureEnv{game: game, current: game}
+	// ACT
+	completed, err := guardedSkillDetectionClicks(context.Background(), env, game, mouse, skillPoint{50, 50}, 10)
+	// ASSERT
+	if !errors.Is(err, errSkillPointerMoved) || completed != 3 || mouse.clicks != 3 {
+		t.Fatalf("completed=%d clicks=%d err=%v", completed, mouse.clicks, err)
+	}
+}

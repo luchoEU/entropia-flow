@@ -10,6 +10,30 @@ import (
 	"testing"
 )
 
+func TestSkillOCRTimingPartsSeparateWorkerAndFallback(t *testing.T) {
+	// ARRANGE
+	load, recognition, detection, text := 25.0, 10.0, 6.0, 2.0
+	result := &skillOCRTiming{Processes: []skillOCRProcessTiming{{Engine: "rapidocr-worker", EncodeMs: 2, ModelLoadMs: &load, RecognitionMs: &recognition, DetectionMs: &detection, TextRecognitionMs: &text, NativeDetector: true}, {Engine: "rapidocr", EncodeMs: 3}, {Engine: "tesseract", EncodeMs: 4}}}
+	// ACT
+	parts := skillOCRTimingParts(result)
+	// ASSERT
+	if parts["ocrWorkerCalls"] != 1 || parts["ocrCommandCalls"] != 1 || parts["ocrTesseractCalls"] != 1 || parts["ocrEncodeMs"] != 9 || parts["ocrModelLoadMs"] != 25 || parts["ocrRecognitionMs"] != 10 || parts["ocrDetectionMs"] != 6 || parts["ocrTextRecognitionMs"] != 2 || parts["ocrNativeDetectorCalls"] != 1 {
+		t.Fatalf("parts=%v", parts)
+	}
+}
+
+func TestSkillOCRTimingPartsNativeDetector(t *testing.T) {
+	// ARRANGE
+	total, input := 21.5, 2.25
+	timing := &skillOCRTiming{Processes: []skillOCRProcessTiming{{Engine: "rapidocr-worker", NativeDetector: true, NativeDetectorMs: &total, NativeDetectorInputMs: &input}}}
+	// ACT
+	parts := skillOCRTimingParts(timing)
+	// ASSERT
+	if parts["ocrNativeDetectorMs"] != total || parts["ocrNativeDetectorInputMs"] != input {
+		t.Fatalf("parts=%v", parts)
+	}
+}
+
 func TestSkillDiagnosticRecordsAndReplacesOnlyItsOwnFiles(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -206,7 +230,7 @@ func TestScanDiagnosticKeepsCalibrationAndRecordsPageRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	img := image.NewRGBA(image.Rect(0, 0, 12, 8))
-	report := skillScanDiagnostic{Outcome: "could not read page indicator", Stage: "page indicator", Page: 1, OCR: "114", SelectionAttempts: []skillSelectionAttempt{{Position: skillPoint{10, 20}, ReceivingWindow: 42, ForegroundBefore: 12, ForegroundAfter: 42}}}
+	report := skillScanDiagnostic{Outcome: "could not read page indicator", Stage: "page indicator", Page: 1, OCR: "114", PanelSearchError: "borders unclear", panelSearchImage: img, SafetyReference: &skillRect{1, 2, 10, 7}, SafetyObserved: &skillRect{1, 2, 9, 7}, safetyImage: img, SelectionAttempts: []skillSelectionAttempt{{Position: skillPoint{10, 20}, ReceivingWindow: 42, ForegroundBefore: 12, ForegroundAfter: 42}}}
 	// ACT
 	dir, err := saveSkillScanDiagnostic(documents, img, img, report)
 	// ASSERT
@@ -221,13 +245,13 @@ func TestScanDiagnosticKeepsCalibrationAndRecordsPageRead(t *testing.T) {
 	if err := json.Unmarshal(data, &actual); err != nil {
 		t.Fatal(err)
 	}
-	if actual.OCR != "114" || actual.Stage != "page indicator" || actual.Page != 1 {
+	if actual.OCR != "114" || actual.Stage != "page indicator" || actual.Page != 1 || actual.PanelSearchError != "borders unclear" || actual.SafetyReference == nil || actual.SafetyObserved == nil || actual.SafetyReference.Right != 10 || actual.SafetyObserved.Right != 9 {
 		t.Fatalf("unexpected report: %+v", actual)
 	}
 	if len(actual.SelectionAttempts) != 1 || actual.SelectionAttempts[0].ForegroundBefore != 12 || actual.SelectionAttempts[0].ForegroundAfter != 42 || actual.SelectionAttempts[0].ReceivingWindow != 42 {
 		t.Fatalf("missing selection focus diagnostic: %+v", actual.SelectionAttempts)
 	}
-	for _, path := range []string{filepath.Join(dir, "read.png"), filepath.Join(dir, "ocr-input.png"), filepath.Join(calibration, "detection.json")} {
+	for _, path := range []string{filepath.Join(dir, "read.png"), filepath.Join(dir, "safety.png"), filepath.Join(dir, "panel-search.png"), filepath.Join(dir, "ocr-input.png"), filepath.Join(calibration, "detection.json")} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)
 		}

@@ -105,6 +105,33 @@ it('lets scanner and window controls receive clicks while keeping the surroundin
     }
 });
 
+it('does not start a native window drag on a minimized icon press', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM('<div id="entropia-flow-client-hover-area" class="entropia-flow-client-minimized"><img id="entropia-flow-client-minimize" role="button"></div>');
+    const previous = { window: globalThis.window, document: globalThis.document, neutralino: (globalThis as any).Neutralino };
+    (globalThis as any).window = dom.window; (globalThis as any).document = dom.window.document;
+    const hover = dom.window.document.getElementById('entropia-flow-client-hover-area'), icon = dom.window.document.getElementById('entropia-flow-client-minimize');
+    let nativeStarts = 0, restores = 0;
+    (globalThis as any).Neutralino = { window: { unsetDraggableRegion: async () => {}, setDraggableRegion: async () => hover.addEventListener('pointerdown', () => nativeStarts++), beginDrag: async () => { nativeStarts++; } } };
+    icon.addEventListener('click', () => restores++);
+    try {
+        await Mouse.init(); await Promise.resolve(); await Promise.resolve();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        icon.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 12, clientY: 12, screenX: 12, screenY: 12 }));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(nativeStarts).toBe(0);
+        dom.window.document.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 12, clientY: 12, screenX: 12, screenY: 12 }));
+        expect(restores).toBe(1);
+    } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
+});
+
 it('drags the minimized icon without restoring it, and restores on a click', async () => {
     // ARRANGE
     const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
@@ -115,7 +142,7 @@ it('drags the minimized icon without restoring it, and restores on a click', asy
     const hover = dom.window.document.getElementById('entropia-flow-client-hover-area');
     const icon = dom.window.document.getElementById('entropia-flow-client-minimize');
     let drags = 0, restores = 0;
-    (globalThis as any).Neutralino = { window: { unsetDraggableRegion: async () => {}, setDraggableRegion: async () => hover.addEventListener('pointerdown', () => drags++) } };
+    (globalThis as any).Neutralino = { window: { unsetDraggableRegion: async () => {}, setDraggableRegion: async () => hover.addEventListener('pointerdown', () => drags++), beginDrag: async () => { drags++; } } };
     icon.addEventListener('click', () => restores++);
     try {
         Mouse.init(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
@@ -125,7 +152,7 @@ it('drags the minimized icon without restoring it, and restores on a click', asy
         const restoredAfterDrag = restores;
         emit(icon, 'pointerdown', 10); emit(dom.window.document, 'pointerup', 10); emit(icon, 'click', 10);
         // ASSERT
-        expect(drags).toBe(2); expect(restoredAfterDrag).toBe(0); expect(restores).toBe(1);
+        expect(drags).toBe(1); expect(restoredAfterDrag).toBe(0); expect(restores).toBe(1);
     } finally { (globalThis as any).window = previous.window; (globalThis as any).document = previous.document; (globalThis as any).Neutralino = previous.neutralino; dom.window.close(); }
 });
 

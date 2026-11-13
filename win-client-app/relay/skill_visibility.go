@@ -52,7 +52,11 @@ func (s *skillVisibilitySession) waitPeers(ctx context.Context, phase string, wa
 	for peer := range peers {
 		pending[peer] = true
 	}
-	timer := time.NewTimer(5 * time.Second)
+	timeout := 5 * time.Second
+	if phase == "guard" {
+		timeout = 15 * time.Second
+	}
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	changed := s.changed
 	for len(pending) > 0 {
@@ -179,11 +183,11 @@ func (c *relaySkillCapture) guard(ctx context.Context, region skillRect, action 
 	d.mu.Unlock()
 	defer func() {
 		d.mu.Lock()
-		send("restore")
+		send("guard-release")
 		d.mu.Unlock()
 		restoreCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if restoreErr := s.waitPeers(restoreCtx, "restore", false, peers); restoreErr != nil {
+		if restoreErr := s.waitPeers(restoreCtx, "guard-release", false, peers); restoreErr != nil {
 			if err != nil {
 				err = fmt.Errorf("%v; could not restore scanner overlay: %w", err, restoreErr)
 			} else {

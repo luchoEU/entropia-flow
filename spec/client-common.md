@@ -1,5 +1,5 @@
 # Common Desktop Client Specification
-**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.0.2 | **Last modified:** 2026-11-11
+**Status:** Shared behavior contract for the Windows client and macOS development client. | **Version:** 3.0.3 | **Last modified:** 2026-11-11
 
 ## Scope
 
@@ -62,9 +62,9 @@ This specification defines behavior common to both desktop clients. The [Windows
 
 - Selecting a layout in the chooser responds promptly, shows progress while initialization is pending, and presents the selected layout without unnecessary waits. Preserve the selected overlay's state and remembered geometry; report initialization failures and allow retry. Test and measure chooser selection in the desktop client.
 
-- A minimized overlay is an icon-sized square with equal margins and no extra transparent window area. Dragging the icon moves the overlay without restoring it; a single mouse click or keyboard activation restores its previous size for every layout. Hover leaves the logo unchanged and shows **Restore**. Other controls are available after restoration.
+- A minimized overlay shows only the restore icon in a square window with equal margins. Hover shows **Restore** without changing the icon or displaying other controls or a border. Dragging moves it; a click or keyboard activation restores its previous size.
 - On Windows, minimizing must resize the native overlay window as well as its content to the icon-sized square, including when a previous resize is still settling. Restoring returns the native window and content to the remembered size without recording the minimized size as a user resize.
-- Restore on a single click even when native dragging captures or retargets pointer events. A drag must not restore the overlay or prevent the next click from restoring it.
+- Restore on a single click even when native dragging captures or retargets pointer events. Start native dragging only after the pointer moves; a drag must not restore the overlay or prevent the next click from restoring it.
 - Cover captured and retargeted pointer events, dragging, a subsequent click, and keyboard activation with regression tests. Verify window bounds, equal margins, tooltip, and size restoration on Windows and macOS.
 
 - When hovering over the top-left control expands the overlay controls, show a visible border around the overlay. Remove the border when the pointer leaves the overlay and the controls collapse. The border must not change the overlay's size or content layout.

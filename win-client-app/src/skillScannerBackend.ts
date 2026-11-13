@@ -24,7 +24,7 @@ type ScannerPreflight = { waitMs?: number; intervalMs?: number; connectionDiagno
 const SAVED_DETECTION_KEY = 'skill-scanner-last-detection';
 
 /** Keep relay-owned overlay visibility active for an entire layout workflow. */
-export async function withScannerPrimitives<T>(channel: SkillScannerChannel, overlayId: string, signal: AbortSignal, run: (window: unknown, primitives: Readonly<Record<string, (args: unknown, signal: AbortSignal) => Promise<unknown>>>) => Promise<T>, onDiagnostic: (message: string) => void = () => {}, pause?: () => Promise<void>, resumed?: () => void): Promise<T> {
+export async function withScannerPrimitives<T>(channel: SkillScannerChannel, overlayId: string, signal: AbortSignal, run: (window: unknown, primitives: Readonly<Record<string, (args: unknown, signal: AbortSignal) => Promise<unknown>>>) => Promise<T>, onDiagnostic: (message: string) => void = () => {}, pause?: () => Promise<void>, resumed?: () => void, stepFrame?: () => number): Promise<T> {
     let begun = false, panelOpen = false, outcome = 'Scan completed', lastAction = '', failedStage = '';
     const abort = () => channel.close();
     signal.addEventListener('abort', abort, { once: true });
@@ -34,7 +34,10 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
             operationSignal.throwIfAborted();
             lastAction = action;
             for (;;) {
-                try { const value = await channel.request(action, data); operationSignal.throwIfAborted(); return value; }
+                try {
+                    const framed = stepFrame && ['primitive-capture', 'primitive-sample', 'primitive-components', 'primitive-edges', 'primitive-rectangle', 'primitive-ocr', 'primitive-click', 'primitive-scroll-at', 'primitive-save-diagnostic'].includes(action) ? { ...data, frameId: stepFrame() } : data;
+                    const value = await channel.request(action, framed); operationSignal.throwIfAborted(); return value;
+                }
                 catch (error) {
                     if ((action === 'primitive-click' || action === 'primitive-scroll-at') && error instanceof Error && /pointer moved during scan/i.test(error.message)) throw error;
                     if (!pause || operationSignal.aborted || !(error instanceof Error) || !/pointer moved during scan/i.test(error.message)) throw error;
@@ -79,10 +82,15 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
             const { region, axis, threshold, coverage, offset } = args as Record<string, unknown>;
             return request('primitive-edges', { region, axis, threshold, coverage, offset }, operationSignal);
         };
+        const rectangle = async (args: unknown, operationSignal: AbortSignal) => {
+            if (!args || typeof args !== 'object') throw new Error('Invalid rectangle request');
+            const { region, anchor, reference, rectangleMode } = args as Record<string, unknown>;
+            return request('primitive-rectangle', { region, anchor, reference, rectangleMode }, operationSignal);
+        };
         const ocr = async (args: unknown, operationSignal: AbortSignal) => {
             if (!args || typeof args !== 'object') throw new Error('Invalid OCR request');
-            const value = args as { region?: unknown; numeric?: unknown; engine?: unknown };
-            return request('primitive-ocr', { region: value.region ?? args, numeric: value.numeric === true, engine: value.engine }, operationSignal);
+            const value = args as { region?: unknown; numeric?: unknown; engine?: unknown; singleCharacter?: unknown };
+            return request('primitive-ocr', { region: value.region ?? args, numeric: value.numeric === true, engine: value.engine, ...(value.singleCharacter === true ? { singleCharacter: true } : {}) }, operationSignal);
         };
         const bindRegions = async (args: unknown, operationSignal: AbortSignal) => {
             if (!args || typeof args !== 'object') throw new Error('Invalid scanner region request');
@@ -93,9 +101,14 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
         let pointerInterrupted = false;
         const input = (action: string) => async (args: unknown, operationSignal: AbortSignal) => {
             if (!args || typeof args !== 'object') throw new Error('Invalid input request');
-            const { point, proofRegion, proof, forbidden, safetyRegion, delta, park, resumePointer } = args as Record<string, unknown>;
+            const { point, proofRegion, proof, forbidden, safetyRegion, reference, anchor, delta, park, resumePointer, clickCount } = args as Record<string, unknown>;
             if (resumePointer === true && !pointerResumePermitted) throw new Error('Continue is required before resuming pointer input');
-            try { const result = await request(action, { point, proofRegion, proof, forbidden, safetyRegion, delta, park, resumePointer }, operationSignal); if (resumePointer === true) { pointerResumePermitted = false; pointerInterrupted = false; resumed?.(); } return result; }
+            try {
+                const result = await request(action, { point, proofRegion, proof, forbidden, safetyRegion, reference, anchor, delta, park, resumePointer, ...(clickCount === undefined ? {} : { clickCount }) }, operationSignal);
+                if ((result as { ok?: boolean; reason?: string })?.ok === false && (result as { reason?: string }).reason === 'pointer-moved') { pointerInterrupted = true; pointerResumePermitted = false; return result; }
+                if (resumePointer === true) { pointerResumePermitted = false; pointerInterrupted = false; resumed?.(); }
+                return result;
+            }
             catch (error) {
                 if (!operationSignal.aborted && error instanceof Error && /pointer moved during scan/i.test(error.message)) { pointerInterrupted = true; pointerResumePermitted = false; return { ok: false, reason: 'pointer-moved' }; }
                 throw error;
@@ -135,7 +148,7 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
             panelOpen = false;
             return result;
         };
-        return await run(undefined, { hideOverlays, restoreOverlays, capture: call('primitive-capture'), sample, components, edges, ocr, click: input('primitive-click'), scroll: input('primitive-scroll-at'), saveDiagnostic, wait, waitForContinue, bindRegions, referenceButton: call('primitive-reference-button'), findGrid: call('primitive-find-grid'), findPanel: call('primitive-find-panel'), openPanel, closePanel, readValue: call('primitive-read-value'), increment: call('primitive-increment'), readRows: call('primitive-read-rows'), selectSkill, verifySelected: call('primitive-verify-selected'), legacyScroll: call('primitive-scroll'), nextPage: call('primitive-next-page') });
+        return await run(undefined, { hideOverlays, restoreOverlays, capture: call('primitive-capture'), sample, components, edges, rectangle, ocr, click: input('primitive-click'), scroll: input('primitive-scroll-at'), saveDiagnostic, wait, waitForContinue, bindRegions, referenceButton: call('primitive-reference-button'), findGrid: call('primitive-find-grid'), findPanel: call('primitive-find-panel'), openPanel, closePanel, readValue: call('primitive-read-value'), increment: call('primitive-increment'), readRows: call('primitive-read-rows'), selectSkill, verifySelected: call('primitive-verify-selected'), legacyScroll: call('primitive-scroll'), nextPage: call('primitive-next-page') });
     } catch (error) {
         outcome = error instanceof Error ? error.message : String(error);
         failedStage = lastAction;
@@ -156,9 +169,45 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
     }
 }
 
-export async function runWindowsSkillWorkflow(channel: SkillScannerChannel, overlayId: string, source: string, signal: AbortSignal, evaluate: (source: string, context: Record<string, unknown>, maxSteps: number) => Array<{ name: string; value: unknown }>, onRow: (row: SkillScanRow) => void = () => {}, onPage: (page: number) => void = () => {}, onStep: (step: string) => void = () => {}, onDiagnostic: (message: string) => void = () => {}, pause?: () => Promise<void>, resumed?: () => void, genericOnly = true): Promise<unknown> {
+type ScannerOperationTiming = { action: string; startedAt: string; frameId?: number; durationMs?: number; outcome?: 'ok' | 'error'; parts?: Record<string, number>; observation?: Record<string, unknown> };
+
+/** Keep bounded observations needed to diagnose scanner decisions. */
+export function scannerTimingObservation(action: string, args: unknown, result: unknown): Record<string, unknown> | undefined {
+    if (!args || typeof args !== 'object') return undefined;
+    const input = args as { region?: unknown; colorFilter?: { maxSpread?: unknown }; point?: unknown; delta?: unknown; diagnostic?: unknown; expected?: unknown };
+    if (action === 'ocr' && input.diagnostic === 'selected-skill' && input.region && result && typeof result === 'object') {
+        const lines = (result as { lines?: Array<{ text?: unknown; bounds?: unknown }> }).lines;
+        return { region: input.region, expected: typeof input.expected === 'string' ? input.expected.slice(0, 160) : '', lines: Array.isArray(lines) ? lines.slice(0, 8).filter(line => line && typeof line.text === 'string').map(line => ({ text: (line.text as string).slice(0, 160), bounds: line.bounds })) : [] };
+    }
+    if (action === 'scroll' && input.point && typeof input.delta === 'number') return { point: input.point, delta: input.delta };
+    if (action !== 'components' || input.colorFilter?.maxSpread !== 35 || !input.region || !result || typeof result !== 'object') return undefined;
+    const components = (result as { components?: Array<{ bounds?: { left: number; top: number; right: number; bottom: number }; pixels?: number }> }).components;
+    if (!Array.isArray(components)) return undefined;
+    const scrollbarCandidates = components.filter(item => {
+        if (!item || typeof item !== 'object') return false;
+        const b = item.bounds; if (!b || !Number.isFinite(item.pixels)) return false;
+        const width = b.right - b.left, height = b.bottom - b.top;
+        return width >= 5 && width <= 30 && height >= 3 * width && item.pixels! >= 3 * width * width;
+    }).slice(0, 10).map(item => ({ bounds: item.bounds, pixels: item.pixels }));
+    return { region: input.region, scrollbarCandidates };
+}
+export async function runWindowsSkillWorkflow(channel: SkillScannerChannel, overlayId: string, source: string, signal: AbortSignal, evaluate: (source: string, context: Record<string, unknown>, maxSteps: number) => Array<{ name: string; value: unknown }>, onRow: (row: SkillScanRow) => void = () => {}, onPage: (page: number) => void = () => {}, onStep: (step: string) => void = () => {}, onDiagnostic: (message: string) => void = () => {}, pause?: () => Promise<void>, resumed?: () => void, genericOnly = true, onTiming: (event: ScannerOperationTiming) => void = () => {}): Promise<unknown> {
+    let frameId = 0, activeStep = 'Preparing scan';
+    const currentFrame = () => frameId || ++frameId;
+    const showStep = (label: string, keepBase = false) => { if (!keepBase) activeStep = label; onStep(label); };
+    const nextFrame = (label: string) => { frameId++; showStep(label); };
     return withScannerPrimitives(channel, overlayId, signal, (window, primitives) => runSkillLayoutWorkflow(source, {
-        ...(genericOnly ? Object.fromEntries(['hideOverlays', 'restoreOverlays', 'capture', 'sample', 'components', 'edges', 'ocr', 'click', 'scroll', 'saveDiagnostic', 'wait', 'waitForContinue'].map(name => [name, primitives[name]])) : primitives),
+        ...Object.fromEntries(Object.entries(genericOnly ? Object.fromEntries(['hideOverlays', 'restoreOverlays', 'capture', 'sample', 'components', 'edges', 'rectangle', 'ocr', 'click', 'scroll', 'saveDiagnostic', 'wait', 'waitForContinue'].map(name => [name, primitives[name]])) : primitives).map(([name, operation]) => [name, async (args: unknown, operationSignal: AbortSignal) => {
+            const usesFrame = genericOnly && ['capture', 'sample', 'components', 'edges', 'rectangle', 'ocr', 'click', 'scroll', 'saveDiagnostic'].includes(name);
+            const started = Date.now(), event: ScannerOperationTiming = { action: name, startedAt: new Date(started).toISOString(), ...(usesFrame ? { frameId: currentFrame() } : {}) };
+            onTiming(event);
+            try { const result = await operation(args, operationSignal); const parts = (result as { timings?: Record<string, number> } | null)?.timings; const observation = scannerTimingObservation(name, args, result); onTiming({ ...event, durationMs: Date.now() - started, outcome: 'ok', ...(parts ? { parts } : {}), ...(observation ? { observation } : {}) });
+                if (genericOnly && (name === 'click' || name === 'scroll')) nextFrame('Waiting for game response');
+                else if (genericOnly && name === 'wait' && typeof args === 'number' && args > 0) showStep(`${activeStep} — waiting`, true);
+                else if (genericOnly && name === 'waitForContinue') nextFrame('Checking game after continuing');
+                return result; }
+            catch (error) { const observation = scannerTimingObservation(name, args, undefined); onTiming({ ...event, durationMs: Date.now() - started, outcome: 'error', ...(observation ? { observation } : {}) }); throw error; }
+        }])),
         record: async (value, operationSignal) => {
             operationSignal.throwIfAborted();
             const row = value as SkillScanRow;
@@ -172,19 +221,22 @@ export async function runWindowsSkillWorkflow(channel: SkillScannerChannel, over
         },
         step: async (value, operationSignal) => {
             operationSignal.throwIfAborted();
-            if (typeof value !== 'string' || !value.trim() || value.length > 160 || /[\r\n]/.test(value)) throw new Error('Invalid scanner step');
-            onStep(value); return null;
+            const detail = value && typeof value === 'object' ? value as { label?: unknown; reuseFrame?: unknown } : undefined;
+            const label = detail ? detail.label : value;
+            if (typeof label !== 'string' || !label.trim() || label.length > 160 || /[\r\n]/.test(label) || (detail && detail.reuseFrame !== true)) throw new Error('Invalid scanner step');
+            showStep(label);
+            return null;
         },
-    }, signal, evaluate, { window }, action => { const label = ({ findGrid: 'Detecting skill grid', readRows: 'Reading page and rows', selectSkill: 'Selecting skill', verifySelected: 'Verifying selected skill', openPanel: 'Opening extraction panel', findPanel: 'Waiting for extraction panel', readValue: 'Reading extraction value', increment: 'Increasing extraction value', closePanel: 'Closing extraction panel', scroll: 'Scrolling', nextPage: 'Changing page' } as Record<string, string>)[action]; if (label) onStep(label); }), onDiagnostic, pause, resumed);
+    }, signal, evaluate, { window }, action => { const label = ({ findGrid: 'Detecting skill grid', readRows: 'Reading page and rows', selectSkill: 'Selecting skill', verifySelected: 'Verifying selected skill', openPanel: 'Opening extraction panel', findPanel: 'Waiting for extraction panel', readValue: 'Reading extraction value', increment: 'Increasing extraction value', closePanel: 'Closing extraction panel', scroll: 'Scrolling', nextPage: 'Changing page' } as Record<string, string>)[action]; if (label) onStep(label); }), onDiagnostic, pause, resumed, genericOnly ? currentFrame : undefined);
 }
 
 let scannerStageWrite: Promise<void> = Promise.resolve();
-function saveScannerClientStage(stage: string, detail?: string): Promise<void> {
-    scannerStageWrite = scannerStageWrite.then(() => writeScannerClientStage(stage, detail));
+function saveScannerClientStage(stage: string, detail?: string, extra?: { page: number; step: string; csvPath?: string }): Promise<void> {
+    scannerStageWrite = scannerStageWrite.then(() => writeScannerClientStage(stage, detail, extra));
     return scannerStageWrite;
 }
 
-async function writeScannerClientStage(stage: string, detail?: string): Promise<void> {
+async function writeScannerClientStage(stage: string, detail?: string, extra?: { page: number; step: string; csvPath?: string }): Promise<void> {
     try {
         const paths = await clientDataPaths();
         const sep = paths.base.includes('\\') ? '\\' : '/';
@@ -192,8 +244,30 @@ async function writeScannerClientStage(stage: string, detail?: string): Promise<
         const dir = `${paths.diagnostics}${sep}skill-calibration`;
         try { await fs.createDirectory(dir); }
         catch (error) { const stat = await fs.getStats(dir).catch(() => null); if (!stat || stat.isDirectory !== true) throw error; }
-        await fs.writeFile(`${dir}${sep}client-stage.json`, JSON.stringify({ timestamp: new Date().toISOString(), stage, ...(detail ? { detail: detail.slice(0, 500) } : {}) }));
+        await fs.writeFile(`${dir}${sep}client-stage.json`, JSON.stringify({ timestamp: new Date().toISOString(), stage, ...(detail ? { detail: detail.slice(0, 500) } : {}), ...(extra ? { page: extra.page, step: extra.step.slice(0, 500), ...(extra.csvPath ? { csvPath: extra.csvPath } : {}) } : {}) }));
     } catch { /* Diagnostics must not interrupt scanning. */ }
+}
+
+function scannerTimingRecorder(context: () => { page: number; step: string }): (event: ScannerOperationTiming) => void {
+    const events: Array<ScannerOperationTiming & { page: number; step: string }> = [];
+    let active: (ScannerOperationTiming & { page: number; step: string }) | undefined, pending = '', writing = false;
+    const write = async () => {
+        writing = true;
+        try {
+            const paths = await clientDataPaths(), sep = paths.base.includes('\\') ? '\\' : '/';
+            const fs = Neutralino.filesystem as any, dir = `${paths.diagnostics}${sep}skill-scan`;
+            try { await fs.createDirectory(dir); } catch (error) { const stat = await fs.getStats(dir).catch(() => null); if (!stat || stat.isDirectory !== true) throw error; }
+            while (pending) { const snapshot = pending; pending = ''; await fs.writeFile(`${dir}${sep}timings.json`, snapshot); }
+        } catch { pending = ''; /* Diagnostics must not interrupt scanning. */ }
+        finally { writing = false; if (pending) void write(); }
+    };
+    return event => {
+        const item = { ...event, ...context() };
+        if (event.durationMs === undefined) active = item;
+        else { active = undefined; events.push(item); if (events.length > 200) events.shift(); }
+        pending = JSON.stringify({ active, events });
+        if (!writing) void write();
+    };
 }
 
 /** Save failures that occur before the relay can write its own diagnostic. */
@@ -343,7 +417,8 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
             const channel = this.makeChannel();
             this.channel = channel;
             try {
-                let page = 0;
+                let page = 0, currentStep = '';
+                const recordTiming = scannerTimingRecorder(() => ({ page, step: currentStep }));
                 const pause = () => new Promise<void>((resolve, reject) => {
                     onState?.('paused');
                     const cleanup = () => { signal.removeEventListener('abort', abort); this.workflowContinue = undefined; };
@@ -355,8 +430,8 @@ export class WindowsSkillScannerBackend implements SkillScannerBackend {
                 await runWindowsSkillWorkflow(channel, overlayId, workflow.source, signal, workflow.evaluate,
                     row => { onRow(row); void saveScannerClientStage('scan-running', `Page ${page}: recorded ${row.name}`); },
                     value => { page = value; onPage(value); void saveScannerClientStage('scan-running', `Page ${value}`); },
-                    step => { onStep?.(step); void saveScannerClientStage('scan-running', `Page ${page}: ${step}`); },
-                    onDiagnostic, pause, () => onState?.('running'), true);
+                    step => { currentStep = step; onStep?.(step); void saveScannerClientStage('scan-running', `Page ${page}: ${step}`); },
+                    onDiagnostic, pause, () => onState?.('running'), true, recordTiming);
                 void saveScannerClientStage('scan-completed');
             } catch (error) {
                 void saveScannerClientStage('scan-failed', error instanceof Error ? error.message : String(error));

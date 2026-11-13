@@ -23,7 +23,7 @@ test('a verified package is published with matching immutable URLs', async () =>
     fs.writeFileSync(path.join(client, 'src', 'const.ts'), "const clientVersion = '1.2.3'; const clientBinaryVersion = '2';");
     fs.writeFileSync(path.join(client, 'dist', 'resources.neu'), 'resources');
     const zip = new AdmZip();
-    for (const name of ['EntropiaFlowClient.exe', 'resources.neu', 'relay/EntropiaFlowClient-relay.exe', 'relay/login/AccountLogin.exe']) zip.addFile(name, Buffer.from(name === 'resources.neu' ? 'resources' : 'binary'));
+    for (const name of ['EntropiaFlowClient.exe', 'resources.neu', 'relay/EntropiaFlowClient-relay.exe', 'relay/login/AccountLogin.exe', 'relay/rapidocr/RapidOcrWorker.exe']) zip.addFile(name, Buffer.from(name === 'resources.neu' ? 'resources' : 'binary'));
     zip.writeZip(path.join(client, 'dist', 'EntropiaFlowClient_v1.2.3.zip'));
     // ============================================================================
     // ACT

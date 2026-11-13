@@ -128,6 +128,17 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_pause.go](win-client-app/relay/skill_pause.go) | Safe pause and resume of interrupted scan actions |
 | [win-client-app/relay/skill_pause_test.go](win-client-app/relay/skill_pause_test.go) | Scan pause, resume, and revalidation coverage |
 | [win-client-app/relay/skill_rapidocr.go](win-client-app/relay/skill_rapidocr.go) | RapidOCR process and coordinate parsing |
+| [win-client-app/relay/rapidocr/worker.cpp](win-client-app/relay/rapidocr/worker.cpp) | Persistent RapidOCR worker and response protocol |
+| [win-client-app/relay/rapidocr/native_detector_bridge.h](win-client-app/relay/rapidocr/native_detector_bridge.h) | Guarded native detector bridge |
+| [win-client-app/relay/rapidocr/ONNXRUNTIME-LICENSE.txt](win-client-app/relay/rapidocr/ONNXRUNTIME-LICENSE.txt) | ONNX Runtime license |
+| [win-client-app/relay/rapidocr/ONNXRUNTIME-THIRD-PARTY.txt](win-client-app/relay/rapidocr/ONNXRUNTIME-THIRD-PARTY.txt) | ONNX Runtime third-party notices |
+| [win-client-app/script/prepare-rapidocr-arm.js](win-client-app/script/prepare-rapidocr-arm.js) | Pinned native ARM detector preparation |
+| [win-client-app/script/prepare-rapidocr-arm.test.js](win-client-app/script/prepare-rapidocr-arm.test.js) | ARM detector preparation validation |
+| [win-client-app/relay/rapidocr/armdetector/main_windows_arm64.go](win-client-app/relay/rapidocr/armdetector/main_windows_arm64.go) | Windows ARM64 text detector helper |
+| [win-client-app/relay/rapidocr/armdetector/protocol.go](win-client-app/relay/rapidocr/armdetector/protocol.go) | Bounded native detector tensor protocol |
+| [win-client-app/relay/rapidocr/armdetector/protocol_test.go](win-client-app/relay/rapidocr/armdetector/protocol_test.go) | Native detector tensor protocol validation |
+| [win-client-app/script/prepare-rapidocr-worker.js](win-client-app/script/prepare-rapidocr-worker.js) | Reproducible Windows OCR worker build |
+| [win-client-app/script/prepare-rapidocr-worker.test.js](win-client-app/script/prepare-rapidocr-worker.test.js) | OCR worker source integrity and build cache coverage |
 | [win-client-app/relay/skill_rapidocr_test.go](win-client-app/relay/skill_rapidocr_test.go) | RapidOCR output validation coverage |
 | [win-client-app/relay/skill_tesseract.go](win-client-app/relay/skill_tesseract.go) | Tesseract fallback for uncertain skill OCR |
 | [win-client-app/relay/skill_tesseract_test.go](win-client-app/relay/skill_tesseract_test.go) | Skill OCR fallback and ambiguity coverage |
@@ -144,6 +155,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/skill_names_test.go](win-client-app/relay/skill_names_test.go) | Skill name and numeric consensus coverage |
 | [win-client-app/relay/skill_names.txt](win-client-app/relay/skill_names.txt) | Offline skill and attribute name catalog |
 | [win-client-app/relay/testdata/skill-points-one.png](win-client-app/relay/testdata/skill-points-one.png) | Small skill-points OCR regression capture |
+| [win-client-app/relay/testdata/skill-extraction-zero.png](win-client-app/relay/testdata/skill-extraction-zero.png) | Extraction digit OCR regression capture |
 | [win-client-app/relay/testdata/skill-points-agility.png](win-client-app/relay/testdata/skill-points-agility.png) | Decimal skill-points OCR regression capture |
 | [win-client-app/relay/testdata/skill-name-blank.png](win-client-app/relay/testdata/skill-name-blank.png) | Blank skill-name OCR regression capture |
 | [win-client-app/relay/testdata/skill-name-line.png](win-client-app/relay/testdata/skill-name-line.png) | Blank skill-name capture with a horizontal line |

@@ -153,10 +153,17 @@ const Mouse = {
             const minimizedIcon = hoverArea.classList.contains('entropia-flow-client-minimized') && !!target?.closest?.('#entropia-flow-client-minimize');
             _suppressRestore = false;
             _minimizedStart = minimizedIcon ? { x: e.screenX, y: e.screenY } : undefined;
+            if (minimizedIcon) {
+                // Native dragging starts a modal move on Windows and can consume
+                // the release. Wait for movement before starting that operation.
+                _capturedPointerId = e.pointerId;
+                e.stopImmediatePropagation();
+                return;
+            }
             const hasDragHandle = !!hoverArea.querySelector('[data-flow-drag-handle]');
             const dragHandle = !!target?.closest?.('[data-flow-drag-handle]');
             const selectableText = !dragHandle && Array.from(target?.childNodes || []).some(node => node.nodeType === 3 && !!node.textContent?.trim()) && window.getComputedStyle(target!).userSelect !== 'none';
-            if (isInEdgeMargin(e) || (!minimizedIcon && ((hasDragHandle && !dragHandle) || target?.closest?.(INTERACTIVE_TARGET) || selectableText)) || isScrollbarGutter(e, target)) {
+            if (isInEdgeMargin(e) || (hasDragHandle && !dragHandle) || (!minimizedIcon && (target?.closest?.(INTERACTIVE_TARGET) || selectableText)) || isScrollbarGutter(e, target)) {
                 e.stopImmediatePropagation();
                 return;
             }
@@ -168,6 +175,16 @@ const Mouse = {
         setDraggableRegion();
 
         document.addEventListener('pointermove', (e) => {
+            if (_minimizedStart && !_isDragging && Math.hypot(e.screenX - _minimizedStart.x, e.screenY - _minimizedStart.y) >= 4) {
+                _suppressRestore = true;
+                _isDragging = true;
+                setOverlayDragging(true);
+                const beginDrag = (Neutralino.window as typeof Neutralino.window & { beginDrag(x: number, y: number): Promise<unknown> }).beginDrag;
+                void beginDrag(e.screenX, e.screenY).catch(error => console.warn('Could not move minimized overlay', error)).finally(() => {
+                    if (_isDragging) { _minimizedStart = undefined; _handledPointerClick = true; endDrag(); }
+                });
+                return;
+            }
             if (!_isDragging) return;
             if (_minimizedStart && Math.hypot(e.screenX - _minimizedStart.x, e.screenY - _minimizedStart.y) >= 4) _suppressRestore = true;
             if (isInEdgeMargin(e)) {
@@ -184,7 +201,7 @@ const Mouse = {
             saveFinishedMove();
         };
         document.addEventListener('pointerup', (e) => {
-            if (_isDragging && _minimizedStart && e.pointerId === _capturedPointerId) {
+            if (_minimizedStart && e.pointerId === _capturedPointerId) {
                 const moved = _suppressRestore || Math.hypot(e.screenX - _minimizedStart.x, e.screenY - _minimizedStart.y) >= 4;
                 _minimizedStart = undefined;
                 _suppressRestore = false;

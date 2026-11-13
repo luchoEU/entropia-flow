@@ -22,17 +22,67 @@ import (
 
 type skillDiagnosticKey struct{}
 type skillOCRProcessTiming struct {
-	Engine        string   `json:"engine"`
-	EncodeMs      float64  `json:"encodeMs,omitempty"`
-	ProcessMs     float64  `json:"processMs,omitempty"`
-	ModelLoadMs   *float64 `json:"modelLoadMs"`
-	RecognitionMs *float64 `json:"recognitionMs"`
+	Engine                string   `json:"engine"`
+	EncodeMs              float64  `json:"encodeMs,omitempty"`
+	ProcessMs             float64  `json:"processMs,omitempty"`
+	ModelLoadMs           *float64 `json:"modelLoadMs"`
+	RecognitionMs         *float64 `json:"recognitionMs"`
+	DetectionMs           *float64 `json:"detectionMs"`
+	TextRecognitionMs     *float64 `json:"textRecognitionMs"`
+	NativeDetector        bool     `json:"nativeDetector,omitempty"`
+	NativeDetectorMs      *float64 `json:"nativeDetectorMs"`
+	NativeDetectorInputMs *float64 `json:"nativeDetectorInputMs"`
 }
 type skillOCRTiming struct {
 	ResizeMs         float64                 `json:"resizeMs,omitempty"`
 	FallbackResizeMs float64                 `json:"fallbackResizeMs,omitempty"`
 	Processes        []skillOCRProcessTiming `json:"processes,omitempty"`
 }
+
+func skillOCRTimingParts(timing *skillOCRTiming) map[string]float64 {
+	parts := map[string]float64{"ocrWorkerCalls": 0, "ocrCommandCalls": 0, "ocrWorkerFallbacks": 0, "ocrTesseractCalls": 0, "ocrEncodeMs": 0, "ocrProcessMs": 0}
+	if timing == nil {
+		return parts
+	}
+	for _, process := range timing.Processes {
+		switch process.Engine {
+		case "rapidocr-worker":
+			parts["ocrWorkerCalls"]++
+		case "rapidocr":
+			parts["ocrCommandCalls"]++
+		case "rapidocr-command-after-worker":
+			parts["ocrCommandCalls"]++
+			parts["ocrWorkerFallbacks"]++
+		case "tesseract":
+			parts["ocrTesseractCalls"]++
+		}
+		parts["ocrEncodeMs"] += process.EncodeMs
+		parts["ocrProcessMs"] += process.ProcessMs
+		if process.NativeDetector {
+			parts["ocrNativeDetectorCalls"]++
+		}
+		if process.NativeDetectorMs != nil {
+			parts["ocrNativeDetectorMs"] += *process.NativeDetectorMs
+		}
+		if process.NativeDetectorInputMs != nil {
+			parts["ocrNativeDetectorInputMs"] += *process.NativeDetectorInputMs
+		}
+		if process.ModelLoadMs != nil {
+			parts["ocrModelLoadMs"] += *process.ModelLoadMs
+		}
+		if process.RecognitionMs != nil {
+			parts["ocrRecognitionMs"] += *process.RecognitionMs
+		}
+		if process.DetectionMs != nil {
+			parts["ocrDetectionMs"] += *process.DetectionMs
+		}
+		if process.TextRecognitionMs != nil {
+			parts["ocrTextRecognitionMs"] += *process.TextRecognitionMs
+		}
+	}
+	return parts
+}
+
 type skillDiagnostic struct {
 	Window            skillWindow
 	OCR               string
@@ -272,11 +322,19 @@ type skillScanDiagnostic struct {
 	Region             skillRect               `json:"region,omitempty"`
 	OCR                string                  `json:"ocr,omitempty"`
 	ClickPosition      *skillPoint             `json:"clickPosition,omitempty"`
+	SafetyReference    *skillRect              `json:"safetyReference,omitempty"`
+	SafetyCrop         *skillRect              `json:"safetyCrop,omitempty"`
+	SafetyAnchor       *skillRect              `json:"safetyAnchor,omitempty"`
+	SafetyObserved     *skillRect              `json:"safetyObserved,omitempty"`
+	SafetyError        string                  `json:"safetyError,omitempty"`
+	PanelSearchError   string                  `json:"panelSearchError,omitempty"`
 	ReceivingWindow    uintptr                 `json:"receivingWindow,omitempty"`
 	SelectionAttempts  []skillSelectionAttempt `json:"selectionAttempts,omitempty"`
 	ExtractionAttempts []skillSelectionAttempt `json:"extractionAttempts,omitempty"`
 	CaptureErrors      map[string]string       `json:"captureErrors,omitempty"`
 	image              image.Image
+	safetyImage        image.Image
+	panelSearchImage   image.Image
 	processed          image.Image
 	afterRow           image.Image
 	afterExtract       image.Image
@@ -293,7 +351,7 @@ func saveSkillScanDiagnostic(documents string, img, processed image.Image, repor
 	items := []struct {
 		name string
 		img  image.Image
-	}{{"read.png", img}, {"ocr-input.png", processed}, {"after-row.png", report.afterRow}, {"after-extract.png", report.afterExtract}}
+	}{{"read.png", img}, {"safety.png", report.safetyImage}, {"panel-search.png", report.panelSearchImage}, {"ocr-input.png", processed}, {"after-row.png", report.afterRow}, {"after-extract.png", report.afterExtract}}
 	for i := 0; i < 2; i++ {
 		var capture image.Image
 		if i < len(report.afterExtractions) {

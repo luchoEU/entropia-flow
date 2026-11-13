@@ -1,4 +1,4 @@
-import { showPopupError } from './popupDiagnostics';
+import { recordPopupError, showPopupError } from './popupDiagnostics';
 import { installResourceUpdate } from './resourceUpdater';
 import { bounded, prepareBinaryUpdate } from './binaryUpdate';
 import { clientVersion, clientBinaryVersion, UPDATE_CHECK_INTERVAL, UPDATE_CHECK_INTERVAL_DEV, STORE_WINDOW, STORE_STREAM, STORE_SETTINGS, STORE_VER, STORE_UPDATE_PROGRESS } from './const';
@@ -23,6 +23,25 @@ type UpdateStatus =
 
 // Dev mode: when running via `neu run` (NL_PORT is set), use local server
 const isDevMode = typeof NL_PORT !== 'undefined' && NL_PORT !== 0;
+
+// Temporary unattended Windows scanner testing; restore prompts afterward.
+export async function confirmUpdateForTesting(platform: string, prompt: () => Promise<string>): Promise<string> {
+    return platform === 'Windows' ? 'YES' : prompt();
+}
+
+function unattendedWindowsUpdate(): boolean {
+    return typeof NL_OS !== 'undefined' && NL_OS === 'Windows';
+}
+
+export async function reportUpdateFailureForTesting(platform: string, log: () => Promise<unknown>, show: () => Promise<unknown>): Promise<void> {
+    if (platform === 'Windows') await log(); else await show();
+}
+
+async function reportUpdateFailure(message: string): Promise<void> {
+    await reportUpdateFailureForTesting(unattendedWindowsUpdate() ? 'Windows' : '',
+        () => bounded(recordPopupError('Update Failed', message, 'updater'), 1000, 'Could not record update failure'),
+        () => showPopupError('Update Failed', message, 'updater', 'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon));
+}
 
 let _devManifestUrlOverride: string | undefined;
 
@@ -99,11 +118,32 @@ async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise
             `$ErrorActionPreference = 'Stop'`,
             `$extract = ${quote(prepared.extractDir)}`, `$app = ${quote(appDir)}`,
             `$work = ${quote(workDir)}`, `$ready = ${quote(ready)}`,
-            `[System.IO.File]::WriteAllText($ready, 'READY')`,
-            `while (Get-Process -Name 'EntropiaFlowClient' -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 1 }`,
-            `Copy-Item -Path (Join-Path $extract '*') -Destination $app -Recurse -Force`,
-            `Start-Process (Join-Path $app 'EntropiaFlowClient.exe') -WorkingDirectory $app`,
-            `Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue`,
+            `$diagnostics = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Entropia Flow\\diagnostics'`,
+            `$log = Join-Path $diagnostics 'update-installer.log'`,
+            `function Write-UpdateLog([string]$message) { try { New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null; Add-Content -LiteralPath $log -Value ((Get-Date).ToUniversalTime().ToString('o') + ' ' + $message) } catch {} }`,
+            `try {`,
+            `  Write-UpdateLog 'Installer ready; waiting for clients to exit'`,
+            `  [System.IO.File]::WriteAllText($ready, 'READY')`,
+            `  $deadline = (Get-Date).AddSeconds(30)`,
+            `  $exe = Join-Path $app 'EntropiaFlowClient.exe'`,
+            `  do { $remaining = @(Get-Process -Name 'EntropiaFlowClient' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }); if ($remaining.Count -eq 0 -or (Get-Date) -ge $deadline) { break }; Start-Sleep -Seconds 1 } while ($true)`,
+            `  foreach ($candidate in $remaining) {`,
+            `    $client = Get-Process -Id $candidate.Id -ErrorAction SilentlyContinue`,
+            `    if ($null -ne $client -and $client.Path -eq $exe) { Write-UpdateLog ('Stopping unresponsive client process ' + $client.Id); Stop-Process -Id $client.Id -Force -ErrorAction Stop }`,
+            `  }`,
+            `  $deadline = (Get-Date).AddSeconds(30)`,
+            `  while (@(Get-Process -Name 'EntropiaFlowClient' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count -gt 0) { if ((Get-Date) -ge $deadline) { throw 'Timed out waiting for client processes' }; Start-Sleep -Seconds 1 }`,
+            `  Write-UpdateLog 'Copying update files'`,
+            `  Copy-Item -Path (Join-Path $extract '*') -Destination $app -Recurse -Force`,
+            `  Write-UpdateLog 'Starting updated client'`,
+            `  Start-Process (Join-Path $app 'EntropiaFlowClient.exe') -WorkingDirectory $app -ErrorAction Stop`,
+            `  Write-UpdateLog 'Installation complete'`,
+            `  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue`,
+            `} catch {`,
+            `  Write-UpdateLog ('Installation failed: ' + $_.Exception.Message)`,
+            `  try { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('The update could not finish. Check Documents\\Entropia Flow\\diagnostics\\update-installer.log and restart the client to retry.', 'Entropia Flow Update') | Out-Null } catch {}`,
+            `  exit 1`,
+            `}`,
         ].join('\n');
         await bounded(Neutralino.filesystem.writeFile(installer, script), operationMs, 'Could not prepare installation');
         const launching = Neutralino.os.spawnProcess(`powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${installer}"`);
@@ -144,8 +184,7 @@ async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise
             'Could not open update progress', 'Could not read update settings', 'Could not save update settings']);
         const message = error instanceof Error && allowed.has(error.message) ? error.message : 'The update could not be prepared. Check the update server and retry.';
         await safeProgress(0, `Failed: ${message}`).catch(() => {});
-        await showPopupError('Update Failed', `${message}\n\n${handoffStarted ? 'Restart the client and retry.' : 'The current application remains available.'}`, 'updater',
-            'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
+        await reportUpdateFailure(`${message}\n\n${handoffStarted ? 'Restart the client and retry.' : 'The current application remains available.'}`).catch(() => {});
         try { if ((await bounded(readClientSettings(), operationMs, 'Could not read update settings')).autoUpdateEnabled) startPeriodicChecks(); } catch { /* A manual retry remains available. */ }
         throw new Error(message);
     }
@@ -161,9 +200,7 @@ async function installResourcesUpdate(manifest: UpdateManifest): Promise<void> {
         const settings = await readClientSettings();
         if (settings.autoUpdateEnabled) startPeriodicChecks();
         const reason = err?.message || err?.code || String(err);
-        await showPopupError('Update Failed',
-            `The update could not be installed. The current application is still running.\n\n${reason}`, 'updater',
-            'OK' as Neutralino.os.MessageBoxChoice, 'ERROR' as Neutralino.os.Icon).catch(() => {});
+        await reportUpdateFailure(`The update could not be installed. The current application is still running.\n\n${reason}`).catch(() => {});
         throw err;
     }
 
@@ -226,7 +263,7 @@ async function checkAndNotify(): Promise<void> {
     switch (status.type) {
         case 'resources': {
             const settings = await readClientSettings();
-            if (isDismissedAndInCooldown(settings, status.manifest.version)) return;
+            if (!unattendedWindowsUpdate() && isDismissedAndInCooldown(settings, status.manifest.version)) return;
 
             const lockOwner = await tryAcquireUpdateDialogLock();
             if (!lockOwner) return;
@@ -239,11 +276,11 @@ async function checkAndNotify(): Promise<void> {
                 if (dismissCount >= 3) {
                     message += '\n\n(You can disable auto-update checks in Settings.)';
                 }
-                const result = await Neutralino.os.showMessageBox(
+                const result = await confirmUpdateForTesting(unattendedWindowsUpdate() ? 'Windows' : '', () => Neutralino.os.showMessageBox(
                     'Update Available', message,
                     'YES_NO' as Neutralino.os.MessageBoxChoice,
                     'QUESTION' as Neutralino.os.Icon
-                );
+                ));
                 if (result === 'YES') {
                     await releaseUpdateDialogLock(lockOwner);
                     _updateInProgress = true;
@@ -266,7 +303,7 @@ async function checkAndNotify(): Promise<void> {
         }
         case 'binary': {
             const settings = await readClientSettings();
-            if (isDismissedAndInCooldown(settings, status.manifest.version)) return;
+            if (!unattendedWindowsUpdate() && isDismissedAndInCooldown(settings, status.manifest.version)) return;
 
             const lockOwner = await tryAcquireUpdateDialogLock();
             if (!lockOwner) return;
@@ -279,11 +316,11 @@ async function checkAndNotify(): Promise<void> {
                 if (dismissCount >= 3) {
                     message += '\n\n(You can disable auto-update checks in Settings.)';
                 }
-                const result = await Neutralino.os.showMessageBox(
+                const result = await confirmUpdateForTesting(unattendedWindowsUpdate() ? 'Windows' : '', () => Neutralino.os.showMessageBox(
                     'Update Available', message,
                     'YES_NO' as Neutralino.os.MessageBoxChoice,
                     'QUESTION' as Neutralino.os.Icon
-                );
+                ));
                 if (result === 'YES') {
                     await releaseUpdateDialogLock(lockOwner);
                     _updateInProgress = true;

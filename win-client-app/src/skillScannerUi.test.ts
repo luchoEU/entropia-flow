@@ -443,3 +443,42 @@ it('starts the layout-controlled workflow and saves its results', async () => {
     expect(saved).toContain('"Aim","12","3"');
     expect(document.querySelector('[role=status]').textContent).toContain('saved.csv');
 });
+
+it('starts the layout-controlled workflow without a click in unattended mode', async () => {
+    // ARRANGE
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    let scans = 0;
+    const ui = new SkillScannerUi(() => {}, true);
+    ui.setBackend({ calibrate: async () => '', autoCalibrate: async () => { throw new Error('legacy detection'); }, usesLayoutWorkflow: () => true, scan: async () => { scans++; } });
+    // ACT
+    ui.mount(document.getElementById('root'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // ASSERT
+    expect(scans).toBe(1);
+});
+
+it('does not impose a one-minute scan limit', async () => {
+    // ARRANGE
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    let limitInstalled = false, aborted = false;
+    const original = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: (...args: any[]) => void, ms?: number, ...args: any[]) => {
+        if (ms === 60000) { limitInstalled = true; return 0 as any; }
+        return original(fn, ms, ...args);
+    }) as typeof setTimeout;
+    try {
+        const ui = new SkillScannerUi(() => 'saved.csv');
+        ui.setBackend({ calibrate: async () => '', autoCalibrate: async () => { throw new Error('unexpected'); }, usesLayoutWorkflow: () => true,
+            scan: signal => new Promise<void>((_resolve, reject) => { signal.addEventListener('abort', () => { aborted = true; reject(signal.reason); }, { once: true }); }) });
+        ui.mount(document.getElementById('root'));
+        // ACT
+        (Array.from(document.querySelectorAll('button')).find((button: any) => button.textContent === 'Detect and scan') as any).click();
+        // ASSERT
+        expect(limitInstalled).toBe(false);
+        expect(aborted).toBe(false);
+        ui.stop();
+        await new Promise(resolve => original(resolve, 0));
+    } finally { globalThis.setTimeout = original; }
+});

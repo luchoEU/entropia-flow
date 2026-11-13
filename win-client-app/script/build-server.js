@@ -22,6 +22,9 @@ class BuildServer {
         this.repository = path.resolve(root, '..');
         this.workRoot = options.workRoot || path.join(os.tmpdir(), 'entropia-build-jobs');
         this.known = new Set(); this.pending = new Set(); this.cleaned = new Set();
+        this.report = options.report || (message => console.log(message));
+        this.now = options.now || (() => new Date());
+        this.lastHeartbeat = 0;
         fs.mkdirSync(this.jobs, { recursive: true }); fs.mkdirSync(this.workRoot, { recursive: true });
         const start = options.start || (id => {
             const log = fs.openSync(path.join(this.jobs, id, 'build.log'), 'w');
@@ -45,6 +48,19 @@ class BuildServer {
         }, publish, stop);
     }
     state(id) { return path.join(this.jobs, id, 'state.json'); }
+    log(message) { this.report(`[${this.now().toISOString()}] ${message}`); }
+    latestOutput(id) {
+        let fd;
+        try {
+            fd = fs.openSync(path.join(this.jobs, id, 'build.log'), 'r');
+            const size = fs.fstatSync(fd).size;
+            const length = Math.min(size, 8192);
+            const buffer = Buffer.alloc(length);
+            fs.readSync(fd, buffer, 0, length, size - length);
+            return buffer.toString('utf8').split(/\r?\n/).map(line => line.trim()).filter(Boolean).at(-1) || 'Waiting for build output';
+        } catch { return 'Waiting for build output'; }
+        finally { if (fd !== undefined) fs.closeSync(fd); }
+    }
     async initialize() {
         if (fs.existsSync(path.join(this.root, '.build-publishing'))) {
             const manifest = read(path.join(this.root, 'update-manifest.json'));
@@ -85,11 +101,19 @@ class BuildServer {
             const status = this.controller.status(id);
             if (status === 'UNKNOWN') continue;
             const previous = read(this.state(id));
-            if (previous?.status !== status) writeAtomic(this.state(id), { id, status });
+            if (previous?.status !== status) {
+                writeAtomic(this.state(id), { id, status });
+                this.log(`Build ${id}: ${status}`);
+            }
             if (['SUCCESS', 'FAILURE', 'CANCELLED'].includes(status) && !this.cleaned.has(id)) {
                 this.cleaned.add(id);
                 void fs.promises.rm(path.join(this.workRoot, id), { recursive: true, force: true }).catch(error => console.error('Snapshot cleanup failed:', error.message));
             }
+        }
+        const active = this.controller.active;
+        if (active && this.now().getTime() - this.lastHeartbeat >= 30000) {
+            this.lastHeartbeat = this.now().getTime();
+            this.log(`Build ${active.id}: ${this.controller.status(active.id)} — latest output: ${this.latestOutput(active.id)}`);
         }
     }
 }
@@ -101,7 +125,7 @@ if (require.main === module) {
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
     const server = new BuildServer(root);
     server.initialize().then(() => {
-        console.log(`Build server watching ${server.jobs}`);
+        server.log(`Build server watching ${server.jobs}`);
         let busy = false;
         setInterval(async () => {
             if (busy) return;

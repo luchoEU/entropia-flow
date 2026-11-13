@@ -11,7 +11,7 @@ export function skillScannerLayout() {
         name: 'Skill Scanner', author: 'Entropia Flow', lastModified: 0, readonly: true,
         roles: ['tools'], resizeMode: 'reflow' as const, scannerWorkflow: BUNDLED_SKILL_SCANNER_WORKFLOW,
         htmlTemplate: '<div class="skill-scanner flow-text" data-skill-scanner></div>',
-        cssTemplate: '.layout-root { min-width: 300px; min-height: 220px; } .skill-scanner { width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box; overflow: auto; padding: 28px 8px 8px; background: rgba(0,0,0,.85); color: white; font-size: 12px; } .skill-scanner p { margin: 4px 0; } .skill-scanner button { margin: 2px; }',
+        cssTemplate: '.layout-root { min-width: 300px; min-height: 220px; } .skill-scanner { width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box; overflow: auto; padding: 28px 8px 8px; font-size: 12px; } .skill-scanner p { margin: 4px 0; } .skill-scanner button { margin: 2px; }',
     };
 }
 
@@ -170,47 +170,76 @@ export const SKILL_GRID_DETECTION_WORKFLOW = String.raw`
 var s = workflowState || {}, r = workflowResult;
 function act(name, next, args) { s.step = next; return { action: name, args: args, state: s }; }
 function clean(value) { value = String(value).toLowerCase(); var out = ''; for (var i = 0; i < value.length; i++) { var c = value.charAt(i); if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out += c; } return out; }
-function skill(value) { return value.length >= 4 && value.length <= 7 && value.charAt(0) === 's' && value.slice(-2) === 'll'; }
+function skill(value) { if(value.length >= 4 && value.length <= 7 && value.charAt(0) === 's' && value.slice(-2) === 'll')return true;if(value.length===6)for(var i=1;i<value.length;i++)if(value.slice(0,i)+value.slice(i+1)==='skill')return true;return false; }
 function digits(value) { if (!value) return false; for (var i = 0; i < value.length; i++) if (value.charAt(i) < '0' || value.charAt(i) > '9') return false; return true; }
 function middle(rect) { return (rect.top + rect.bottom) / 2; }
 if (!s.step) return act('hideOverlays', 'hidden');
-if (s.step === 'hidden') { if (!r || !r.window || !r.window.bounds) throw new Error('Game window is unavailable'); s.window = r.window.bounds; return act('ocr', 'headers', { region: s.window }); }
-if (s.step === 'headers' || s.step === 'headersFallback') {
+if (s.step === 'hidden') { if (!r || !r.window || !r.window.bounds) throw new Error('Game window is unavailable'); s.window = r.window.bounds; return act('components', 'visualComponents', { region:s.window,colorFilter:{minRed:35,minBlue:24,redGreenPercent:105,blueAtLeastGreen:true} }); }
+if(s.step==='visualComponents'){if(!r||!r.components)throw new Error('Could not inspect window controls');s.rawComponents=r.components;s.visualItems=[];s.visualIndex=0;return act('wait','visualFilter',0);}
+if(s.step==='visualFilter'){
+ var end=Math.min(s.rawComponents.length,s.visualIndex+80);for(var i=s.visualIndex;i<end;i++){var item=s.rawComponents[i],b=item.bounds,w=b.right-b.left,h=b.bottom-b.top;if(w>=8&&h>=8&&w<=120&&h<=120&&w*4>=h*3&&h*4>=w*3&&item.pixels>=w*h/4)s.visualItems.push(b);}
+ s.visualIndex=end;if(end<s.rawComponents.length)return act('wait','visualFilter',0);s.rawComponents=null;if(s.visualItems.length>150)throw new Error('Window controls are ambiguous');s.visualPairs=[];s.pairI=0;s.pairJ=0;return act('wait','visualPairs',0);
+}
+if(s.step==='visualPairs'){
+ var work=0;while(s.pairI<s.visualItems.length&&work<30){var a=s.visualItems[s.pairI],b=s.visualItems[s.pairJ],aw=a.right-a.left,ah=a.bottom-a.top,bw=b.right-b.left,bh=b.bottom-b.top;if(b.left>a.right&&b.left-a.right<=3*aw&&Math.abs(aw-bw)<=aw/2&&Math.abs(ah-bh)<=ah/2&&Math.abs(middle(a)-middle(b))<=ah/2)s.visualPairs.push({left:a,right:b});s.pairJ++;if(s.pairJ>=s.visualItems.length){s.pairJ=0;s.pairI++;}work++;}
+ if(s.pairI<s.visualItems.length&&s.visualItems.length)return act('wait','visualPairs',0);if(!s.visualPairs.length||s.visualPairs.length>30)throw new Error('Could not uniquely identify window controls');s.pairIndex=0;s.visualMatches=[];s.step='visualNext';
+}
+if(s.step==='visualNext'){if(s.pairIndex>=s.visualPairs.length){if(s.visualMatches.length!==1)throw new Error('Could not uniquely identify the grid rectangle');var match=s.visualMatches[0];s.gridRect=match.rectangle;s.visualButtons=match.buttons;var height=s.gridRect.bottom-s.gridRect.top,bh=match.buttons.right.bottom-match.buttons.right.top;s.headerWideRegion={left:s.gridRect.left,top:s.gridRect.top,right:s.gridRect.right,bottom:Math.min(s.gridRect.bottom,s.gridRect.top+Math.max(1,Math.ceil(height*0.45)))};s.headerRegion={left:s.gridRect.left,top:s.gridRect.top,right:s.gridRect.right,bottom:Math.min(s.headerWideRegion.bottom,s.gridRect.top+Math.max(Math.ceil(height*0.30),9*bh))};s.pageRegion={left:s.gridRect.left+Math.floor((s.gridRect.right-s.gridRect.left)*0.70),top:s.gridRect.top,right:s.gridRect.right,bottom:Math.min(s.headerRegion.bottom,s.gridRect.top+Math.max(Math.ceil(height*0.25),7*bh))};return act('ocr','headers',{region:s.headerRegion});}var pair=s.visualPairs[s.pairIndex];s.step='visualRectangle';return {action:'rectangle',state:s,args:{region:s.window,anchor:pair.right,rectangleMode:'enclosing'},recover:true};}
+if(s.step==='visualRectangle'){if(r&&r.rectangle){var rect=r.rectangle,pair=s.visualPairs[s.pairIndex],buttonHeight=pair.right.bottom-pair.right.top;if(rect.bottom-rect.top>=9*buttonHeight&&rect.left<=pair.left.left&&rect.right>=pair.right.right&&rect.top<=pair.left.top&&rect.bottom>=pair.right.bottom&&(rect.left!==s.window.left||rect.top!==s.window.top||rect.right!==s.window.right||rect.bottom!==s.window.bottom))s.visualMatches.push({rectangle:rect,buttons:pair});}s.pairIndex++;s.step='visualNext';return act('wait','visualNext',0);}
+if(s.step==='headersPage'){r={lines:(s.lines||[]).concat(r&&r.lines||[])};s.step='headers';}
+if (s.step === 'headers' || s.step === 'headersWide' || s.step === 'headersFallback') {
     if (!r || !r.lines) throw new Error('Could not read grid headers');
-    var names = [], points = [], pages = [], ranks = [], categories = [], lines = r.lines;
-    for (var i = 0; i < lines.length; i++) {
+    s.headerFallback=s.step==='headersFallback';s.lines=r.lines;s.names=[];s.skillParts=[];s.nameParts=[];s.pointsFound=[];s.pages=[];s.ranks=[];s.categories=[];s.scanIndex=0;return act('wait','headersScan',0);
+}
+if(s.step==='headersScan'){
+    var names=s.names,points=s.pointsFound,pages=s.pages,ranks=s.ranks,categories=s.categories,lines=s.lines,end=Math.min(lines.length,s.scanIndex+8);
+    for (var i = s.scanIndex; i < end; i++) {
         var text = clean(lines[i].text), box = lines[i].bounds;
         if (text.slice(-4) === 'name' && skill(text.slice(0, -4))) names.push(box);
-        if (skill(text)) for (var j = 0; j < lines.length; j++) if (clean(lines[j].text) === 'name' && Math.abs(middle(box) - middle(lines[j].bounds)) < 8 && lines[j].bounds.left >= box.right && lines[j].bounds.left - box.right < 30) names.push({ left: box.left, top: box.top, right: lines[j].bounds.right, bottom: Math.max(box.bottom, lines[j].bounds.bottom) });
+        if (skill(text)) s.skillParts.push(box);if(text==='name')s.nameParts.push(box);
         if (text.slice(0, 6) === 'points' && text.length <= 7) points.push(box);
         if (text === 'rank') ranks.push(box);
         if (text === 'allcategories') categories.push(box);
         var parts = String(lines[i].text).split('/');
         if (parts.length === 2 && digits(clean(parts[0])) && Number(clean(parts[0])) >= 1 && digits(clean(parts[1])) && Number(clean(parts[1])) >= 7 && Number(clean(parts[0])) <= Number(clean(parts[1]))) pages.push(box);
     }
-    if (s.step === 'headersFallback' && names.length === 0 && categories.length === 1 && ranks.length === 1 && points.length === 1 && pages.length === 1) {
+    s.scanIndex=end;if(end<lines.length)return act('wait','headersScan',0);s.pairI=0;s.pairJ=0;return act('wait','headersPairs',0);
+}
+if(s.step==='headersPairs'){
+    var names=s.names,points=s.pointsFound,pages=s.pages,ranks=s.ranks,categories=s.categories,lines=s.lines,processed=0;
+    while(s.pairI<s.skillParts.length&&s.nameParts.length&&processed<20){var a=s.skillParts[s.pairI],b=s.nameParts[s.pairJ];if(Math.abs(middle(a)-middle(b))<8&&b.left>=a.right&&b.left-a.right<30)names.push({left:a.left,top:a.top,right:b.right,bottom:Math.max(a.bottom,b.bottom)});s.pairJ++;if(s.pairJ>=s.nameParts.length){s.pairJ=0;s.pairI++;}processed++;}
+    if(s.pairI<s.skillParts.length&&s.nameParts.length)return act('wait','headersPairs',0);
+    if (s.headerFallback && names.length === 0 && categories.length === 1 && ranks.length === 1 && points.length === 1 && pages.length === 1) {
         var category=categories[0],rank=ranks[0],page=pages[0];
         if(category.left<rank.left && category.bottom<rank.top && Math.abs(middle(category)-middle(page))<=15 && Math.abs(middle(rank)-middle(points[0]))<=15) names.push({left:category.left,top:rank.top,right:Math.min(category.right,rank.left-1),bottom:rank.bottom});
     }
     if (names.length !== 1 || points.length !== 1 || pages.length !== 1 || names[0].left >= points[0].left || Math.abs(middle(names[0]) - middle(points[0])) > 15 || pages[0].bottom >= points[0].top) {
-        if (s.step === 'headers') return act('ocr', 'headersFallback', { region: s.window, engine: 'tesseract' });
+        if(!s.headerFallback&&!s.headerWide&&!s.pageProbe&&pages.length===0&&names.length===1&&points.length===1){s.pageProbe=true;s.step='headersPage';return {action:'ocr',state:s,args:{region:s.pageRegion},recover:true};}
+        if(!s.headerFallback&&!s.headerWide){s.headerWide=true;return act('ocr','headersWide',{region:s.headerWideRegion});}
+        if (!s.headerFallback) return act('ocr', 'headersFallback', { region: s.headerWideRegion, engine: 'tesseract' });
         throw new Error('Could not uniquely identify grid headers and page');
     }
-    s.name = names[0]; s.points = points[0]; s.page = pages[0];
+    s.name = names[0]; s.points = points[0]; s.page = pages[0];s.rowPoints=[];s.scanIndex=0;
     s.rank = ranks.length === 1 && ranks[0].left > s.name.right && ranks[0].right < s.points.left && Math.abs(middle(ranks[0]) - middle(s.name)) <= 15 ? ranks[0] : null;
-    var width = s.window.right - s.window.left;
-    var region = { left: Math.max(s.window.left, Math.floor(s.points.left - width * 0.15)), top: s.points.bottom, right: Math.min(s.window.right, Math.ceil(s.points.right + width * 0.08)), bottom: s.window.bottom };
-    return act('components', 'buttons', { region: region, colorFilter: { minRed: 35, minBlue: 24, redGreenPercent: 105, blueAtLeastGreen: true } });
+    return act('wait','pointRowsScan',0);
+}
+if(s.step==='pointRowsScan'){
+    var lines=s.lines,ph=s.points.bottom-s.points.top,end=Math.min(lines.length,s.scanIndex+12);
+    for(var i=s.scanIndex;i<end;i++){var b=lines[i].bounds;if(b.top<=s.points.bottom||b.left<s.points.left-5*ph||b.right>s.points.right+6*ph)continue;var t=String(lines[i].text).trim(),numeric=true,count=0;for(var j=0;j<t.length;j++){var c=t.charAt(j);if(c>='0'&&c<='9')count++;else if(c!=='.'&&c!==','&&c!==' ')numeric=false;}if(numeric&&count>=2)s.rowPoints.push(b);}
+    s.scanIndex=end;if(end<lines.length)return act('wait','pointRowsScan',0);s.lines=null;
+    return {done:true,result:{window:s.window,rectangle:s.gridRect,nameHeader:s.name,rankHeader:s.rank,pointsHeader:s.points,pageIndicator:s.page,buttons:s.visualButtons}};
 }
 if (s.step === 'buttons') {
     if (!r || !r.components) throw new Error('Could not read extraction controls');
-    var candidates = [], items = r.components;
-    for (var i = 0; i < items.length; i++) { var a = items[i].bounds, aw = a.right-a.left, ah = a.bottom-a.top; if (aw < 8 || ah < 8 || aw > 60 || ah > 60 || items[i].pixels < 30) continue;
-        for (var j = 0; j < items.length; j++) { var b = items[j].bounds, bw = b.right-b.left, bh = b.bottom-b.top; if (b.left <= a.right || bw < 8 || bh < 8 || bw > 60 || bh > 60 || items[j].pixels < 30) continue;
+    var candidates = [], items = [], raw = r.components;
+    for (var i = 0; i < raw.length; i++) { var box=raw[i].bounds,w=box.right-box.left,h=box.bottom-box.top;if(w>=8&&h>=8&&w<=60&&h<=60&&raw[i].pixels>=30)items.push(raw[i]); }
+    for (var i = 0; i < items.length; i++) { var a = items[i].bounds, aw = a.right-a.left, ah = a.bottom-a.top;
+        for (var j = 0; j < items.length; j++) { var b = items[j].bounds, bw = b.right-b.left, bh = b.bottom-b.top; if (b.left <= a.right) continue;
             if (b.left-a.right > 30 || Math.abs(middle(a)-middle(b)) > 6 || Math.abs(aw-bw) > 8 || Math.abs(ah-bh) > 8) continue;
             candidates.push({ left: a, right: b });
         }
     }
+    if(candidates.length>1&&s.rowPoints&&s.rowPoints.length>=2){var near=[];for(var i=0;i<candidates.length;i++){var c=candidates[i],h=c.right.bottom-c.right.top;for(var j=0;j<s.rowPoints.length;j++){var gap=c.right.top-s.rowPoints[j].bottom;if(gap>=0&&gap<=6*h){near.push(c);break;}}}candidates=near;}
     if (candidates.length !== 1) throw new Error('Could not uniquely identify extraction controls');
     return { done: true, result: { window: s.window, nameHeader: s.name, rankHeader: s.rank, pointsHeader: s.points, pageIndicator: s.page, buttons: candidates[0] } };
 }
@@ -229,7 +258,6 @@ function validPoints(value) {
     for (var i = 1; i < groups.length; i++) if (groups[i].length !== 3 || !digits(groups[i])) return false;
     return true;
 }
-function normalized(value) { value = String(value); while (value.length > 1 && value.charAt(0) === '0') value = value.slice(1); return value; }
 function record(value) {
     var row = s.view.rows[s.index];
     var result = { name: row.name, points: row.points, maximum: value, page: s.page };
@@ -286,17 +314,12 @@ if (s.step === 'opened') {
 if (s.step === 'panel') {
     if (!r || typeof r.found !== 'boolean') throw new Error('Extraction panel is unclear');
     if (!r.found) { if (s.openAttempts >= 2) throw new Error('Extraction panel did not open'); return act('openPanel', 'opened'); }
-    return act('readValue', 'initialValue');
+    s.clicks = 0; return act('increment', 'incremented');
 }
-if (s.step === 'initialValue') {
-    if (!r || !digits(String(r.value))) throw new Error('Extraction value is unreadable');
-    s.previousValue = r.value; s.clicks = 0; return act('increment', 'incremented');
-}
-if (s.step === 'incremented') { s.clicks++; return act('readValue', 'value'); }
+if (s.step === 'incremented') { s.clicks++; return s.clicks < 10 ? act('increment', 'incremented') : act('readValue', 'value'); }
 if (s.step === 'value') {
     if (!r || !digits(String(r.value))) throw new Error('Extraction value is unreadable');
-    if (normalized(r.value) === normalized(s.previousValue) || s.clicks >= 10) { s.maximum = r.value; return act('closePanel', 'closed'); }
-    s.previousValue = r.value; return act('increment', 'incremented');
+    s.maximum = r.value; return act('closePanel', 'closed');
 }
 if (s.step === 'closed') return record(s.maximum);
 if (s.step === 'scrolled') return act('readRows', 'view');
@@ -322,19 +345,20 @@ function clean(value) { value = String(value).toLowerCase(); var out = ''; for (
 function cx(b){return (b.left+b.right)/2;}
 function cy(b){return (b.top+b.bottom)/2;}
 if(!s.step) return act('hideOverlays','hidden');
-if(s.step==='hidden'){ s.window=r.window.bounds; return act('ocr','labels',{region:s.window}); }
+if(s.step==='hidden'){ s.window=r.window.bounds;if(!s.grid||!s.button)throw new Error('Grid rectangle is unavailable');s.step='panelRectangle';return {action:'rectangle',state:s,args:{region:s.window,anchor:s.button,reference:s.grid,rectangleMode:'overlapping'},recover:true}; }
+if(s.step==='panelRectangle'){if(!r||!r.rectangle)throw new Error('Extraction panel rectangle is unclear');s.panelRegion=r.rectangle;if(s.panelRegion.left===s.window.left&&s.panelRegion.top===s.window.top&&s.panelRegion.right===s.window.right&&s.panelRegion.bottom===s.window.bottom)throw new Error('Extraction panel rectangle is unclear');return act('ocr','labels',{region:s.panelRegion});}
 if(s.step==='labels'||s.step==='labelsFallback') {
   var headings=[], confirms=[], crosses=[], lines=r.lines;
   for(var i=0;i<lines.length;i++){ var x=clean(lines[i].text), b=lines[i].bounds; if(x==='extractskill') headings.push(b); if(x==='confirm') confirms.push(b); if(x==='x') crosses.push(b); }
-  if(confirms.length!==1) { if(s.step==='labels')return act('ocr','labelsFallback',{region:s.window,engine:'tesseract'});throw new Error('Confirm label is unclear'); }
+  if(confirms.length!==1) { if(s.step==='labels')return act('ocr','labelsFallback',{region:s.panelRegion,engine:'tesseract'});throw new Error('Confirm label is unclear'); }
   var pairs=[];
   for(var i=0;i<headings.length;i++) for(var j=0;j<crosses.length;j++) if(crosses[j].left>headings[i].right && Math.abs(cy(crosses[j])-cy(headings[i]))<15 && headings[i].bottom<confirms[0].top && crosses[j].right>confirms[0].right) pairs.push({heading:headings[i],cross:crosses[j]});
   if(!pairs.length) {
-   if(s.step==='labels')return act('ocr','labelsFallback',{region:s.window,engine:'tesseract'});
+   if(s.step==='labels')return act('ocr','labelsFallback',{region:s.panelRegion,engine:'tesseract'});
    var heading=null;for(var k=0;k<headings.length;k++)if(headings[k].bottom<confirms[0].top&&(!heading||headings[k].top>heading.top))heading=headings[k];
    if(!heading)throw new Error('Panel heading and close control are unclear');
    s.heading=heading;s.confirm=confirms[0];var h=s.heading.bottom-s.heading.top;
-   return act('components','closeComponents',{region:{left:Math.max(s.window.left,s.confirm.right-2),top:Math.max(s.window.top,s.heading.top-3),right:s.window.right,bottom:Math.min(s.window.bottom,s.heading.bottom+3)},colorFilter:{minRed:90,minGreen:90,minBlue:90}});
+   return act('components','closeComponents',{region:{left:Math.max(s.window.left,s.confirm.right-2),top:Math.max(s.window.top,s.heading.top-3),right:s.panelRegion.right,bottom:Math.min(s.window.bottom,s.heading.bottom+3)},colorFilter:{minRed:90,minGreen:90,minBlue:90}});
   }
   var best=pairs[0];for(var i=1;i<pairs.length;i++)if(pairs[i].heading.top>best.heading.top)best=pairs[i];
   s.heading=best.heading;s.close=best.cross;s.confirm=confirms[0];return panelEdges();
@@ -350,23 +374,23 @@ function panelEdges(){
  s.edgeTop=Math.max(s.window.top,s.heading.bottom+3*h);
  return act('edges','leftEdge',{region:{left:Math.max(s.window.left,s.heading.left-8*h),top:s.edgeTop,right:s.heading.left+3,bottom:s.confirm.bottom},axis:'vertical',threshold:15,coverage:90,offset:2});
 }
-if(s.step==='leftEdge'){
- if(!r.edges || !r.edges.length) throw new Error('Panel left border is unclear');
+if(s.step==='leftEdge'||s.step==='leftEdgeWeak'){
+ if(!r.edges || !r.edges.length){if(s.step==='leftEdge'){var h=s.confirm.bottom-s.confirm.top;return act('edges','leftEdgeWeak',{region:{left:Math.max(s.window.left,s.heading.left-8*h),top:s.edgeTop,right:s.heading.left+3,bottom:s.confirm.bottom},axis:'vertical',threshold:6,coverage:90,offset:2});}throw new Error('Panel left border is unclear');}
  s.left=r.edges[0].position;for(var i=1;i<r.edges.length;i++)if(r.edges[i].position<s.left)s.left=r.edges[i].position; s.left+=2;
  var h=s.confirm.bottom-s.confirm.top;
  return act('edges','rightEdge',{region:{left:s.confirm.right-3,top:s.edgeTop,right:Math.min(s.window.right,s.confirm.right+8*h),bottom:s.confirm.bottom},axis:'vertical',threshold:15,coverage:90,offset:2});
 }
-if(s.step==='rightEdge'){
- if(!r.edges||!r.edges.length)throw new Error('Panel right border is unclear');
+if(s.step==='rightEdge'||s.step==='rightEdgeWeak'){
+ if(!r.edges||!r.edges.length){if(s.step==='rightEdge'){var h=s.confirm.bottom-s.confirm.top;return act('edges','rightEdgeWeak',{region:{left:s.confirm.right-3,top:s.edgeTop,right:Math.min(s.window.right,s.confirm.right+8*h),bottom:s.confirm.bottom},axis:'vertical',threshold:6,coverage:90,offset:2});}throw new Error('Panel right border is unclear');}
  s.right=r.edges[0].position;for(var i=1;i<r.edges.length;i++)if(r.edges[i].position>s.right)s.right=r.edges[i].position; s.right-=1;
  var h=s.confirm.bottom-s.confirm.top;
  return act('edges','bottomEdge',{region:{left:s.left,top:s.confirm.bottom,right:s.right,bottom:Math.min(s.window.bottom,s.confirm.bottom+8*h)},axis:'horizontal',threshold:15,coverage:90,offset:2});
 }
-if(s.step==='bottomEdge'){
- if(!r.edges||!r.edges.length)throw new Error('Panel bottom border is unclear');
+if(s.step==='bottomEdge'||s.step==='bottomEdgeWeak'){
+ if(!r.edges||!r.edges.length){if(s.step==='bottomEdge'){var h=s.confirm.bottom-s.confirm.top;return act('edges','bottomEdgeWeak',{region:{left:s.left,top:s.confirm.bottom,right:s.right,bottom:Math.min(s.window.bottom,s.confirm.bottom+8*h)},axis:'horizontal',threshold:6,coverage:90,offset:2});}throw new Error('Panel bottom border is unclear');}
  s.bottom=r.edges[0].position;for(var i=1;i<r.edges.length;i++)if(r.edges[i].position>s.bottom)s.bottom=r.edges[i].position; s.bottom-=1;
  var h=s.confirm.bottom-s.confirm.top;
- s.forbidden={left:s.left,top:s.confirm.top-3*h,right:s.right,bottom:s.bottom};
+ var margin=Math.max(4,Math.ceil(h*0.8));s.forbidden={left:Math.max(s.window.left,s.left-margin),top:Math.max(s.window.top,s.confirm.top-3*h-margin),right:Math.min(s.window.right,s.right+margin),bottom:Math.min(s.window.bottom,s.bottom+margin)};
  if(s.left>=s.confirm.left||s.right<=s.confirm.right||s.bottom<=s.confirm.bottom||s.forbidden.top<=s.heading.bottom)throw new Error('Confirm protection is unclear');
  return act('components','white',{region:s.search,colorFilter:{minRed:90,minGreen:90,minBlue:90}});
 }
@@ -400,7 +424,7 @@ if(s.step==='green') {
  for(var i=1;i<pairs.length;i++)if(Math.abs(cy(pairs[i].up)-cy(pairs[0].up))>5||Math.abs(cy(pairs[i].down)-cy(pairs[0].down))>5||pairs[i].up.left-pairs[i-1].up.right>30)throw new Error('Digit controls are ambiguous');
  var value={left:pairs[0].digit.left-3,top:pairs[0].digit.top-2,right:pairs[pairs.length-1].digit.right+3,bottom:pairs[0].digit.bottom+2};
  if(pairs[0].up.bottom>=s.forbidden.top)throw new Error('Increment overlaps confirmation area');
- return {done:true,result:{heading:s.heading,close:s.close,confirm:s.confirm,forbidden:s.forbidden,increment:{x:Math.floor(cx(pairs[0].up)),y:Math.floor(cy(pairs[0].up))},value:value,pairs:pairs}};
+ return {done:true,result:{rectangle:s.panelRegion,heading:s.heading,close:s.close,confirm:s.confirm,forbidden:s.forbidden,search:s.search,increment:{x:Math.floor(cx(pairs[0].up)),y:Math.floor(cy(pairs[0].up))},value:value,pairs:pairs}};
 }
 throw new Error('Unknown panel detection step');
 `;
@@ -411,9 +435,10 @@ var s=workflowState||{}, r=workflowResult;
 function act(name,next,args){s.step=next;return {action:name,args:args,state:s};}
 function center(b){return (b.top+b.bottom)/2;}
 function numberText(value){value=String(value).trim(); if(!value)return false;var dot=0, digits=0;for(var i=0;i<value.length;i++){var c=value.charAt(i);if(c>='0'&&c<='9'){digits++;continue;}if(c===','||c===' ')continue;if(c==='.'&&dot++===0)continue;return false;}return digits>0;}
-if(!s.step){if(!s.grid||!s.grid.window)throw new Error('Grid is unavailable');var g=s.grid;var bh=g.buttons.right.bottom-g.buttons.right.top;return act('ocr','rows',{region:{left:g.nameHeader.left,top:g.nameHeader.bottom,right:Math.min(g.window.right,g.pointsHeader.right+bh),bottom:g.buttons.right.top-2*bh}});}
+if(!s.step){if(!s.grid||!s.grid.window)throw new Error('Grid is unavailable');var g=s.grid;var bh=g.buttons.right.bottom-g.buttons.right.top;return act('ocr','rows',{region:{left:Math.max(g.window.left,g.pointsHeader.left-3*bh),top:g.nameHeader.bottom,right:Math.min(g.window.right,g.pointsHeader.right+bh),bottom:g.buttons.right.top-2*bh}});}
 if(s.step==='rows'||s.step==='fallback'){
  var g=s.grid, points=[], lines=r.lines||[],bh=g.buttons.right.bottom-g.buttons.right.top,footer=g.buttons.right.top-2*bh;
+ for(var j=0;j<lines.length;j++){var dialog=lines[j],db=dialog.bounds;if(String(dialog.text).trim().toLowerCase()==='ok'&&db.left>=g.pointsHeader.left-3*bh&&db.right<=g.pointsHeader.right+bh&&db.top>=g.nameHeader.bottom&&db.bottom<footer)throw new Error('A dialog covers the skill grid. Dismiss it and try again');}
  for(var i=0;i<lines.length;i++){var b=lines[i].bounds;if(b.left>=g.pointsHeader.left-3*bh&&b.right<=g.pointsHeader.right+bh&&b.top>=g.nameHeader.bottom&&b.bottom<footer&&numberText(lines[i].text))points.push(center(b));}
  points.sort(function(a,b){return a-b;});
  var gaps=[];for(var i=1;i<points.length;i++){var gap=points[i]-points[i-1];if(gap>=20&&gap<=100)gaps.push(gap);}
@@ -422,13 +447,13 @@ if(s.step==='rows'||s.step==='fallback'){
  for(var i=0;i<gaps.length;i++)if(Math.abs(gaps[i]-height)>height*0.2)throw new Error('Ambiguous skill row spacing');
  var top=g.nameHeader.bottom+Math.round(height*0.2), first=points[0];
  while(first-height>=top-height/2)first-=height;
- while(first-height/2<top-2)first+=height;
+ while(first-height/2<top-height*0.2)first+=height;
  var left=Math.round(g.nameHeader.left+height*0.9),right=g.rankHeader?g.rankHeader.left-4:Math.round(g.nameHeader.left+(g.pointsHeader.left-g.nameHeader.left)*0.235);
  if(right<=left||footer<=top)throw new Error('Invalid skill row columns');
  var rows=[];
  for(var y=first;y+height/2<=footer+2;y+=height){var t=Math.round(y-height/2)+2, b=Math.round(y+height/2)-2;rows.push({position:{x:Math.round((left+right)/2),y:Math.round(y)},nameRegion:{left:left,top:t,right:right,bottom:b},pointsRegion:{left:g.pointsHeader.left-3*bh,top:t,right:Math.min(g.window.right,g.pointsHeader.right+bh),bottom:b}});}
  if(rows.length<2||rows.length>50)throw new Error('Invalid number of skill rows');
- return {done:true,result:{rows:rows,rowHeight:height,top:top,bottom:footer}};
+ return {done:true,result:{rows:rows,rowHeight:height,top:top,bottom:footer,pointLines:lines}};
 }
 throw new Error('Unknown row detection step');
 `;
@@ -470,10 +495,10 @@ if(s.step==='check'){
 }
 if(s.step==='batch'){
  var end=Math.min(s.i+200,s.reference.length);
- for(;s.i<end;s.i+=4){var at=s.i;if(s.scaled){var pixel=s.i/4,x=pixel%s.referenceWidth,y=Math.floor(pixel/s.referenceWidth);at=4*(Math.floor((y+0.5)*s.height/s.referenceWidth)*s.width+Math.floor((x+0.5)*s.width/s.referenceWidth));}var a=brightness(s.reference,s.i),b=brightness(s.current,at);s.sa+=a;s.sb+=b;s.aa+=a*a;s.bb+=b*b;s.ab+=a*b;s.n++;}
+ for(;s.i<end;s.i+=4){var at=s.i,pixel=s.i/4,x=pixel%s.referenceWidth,y=Math.floor(pixel/s.referenceWidth),b;if(s.inset){var fx=1+(x+0.5)*(s.width-2)/s.referenceWidth-0.5,fy=1+(y+0.5)*(s.height-2)/s.referenceWidth-0.5,x0=Math.floor(fx),y0=Math.floor(fy),dx=fx-x0,dy=fy-y0;var p00=brightness(s.current,4*(y0*s.width+x0)),p10=brightness(s.current,4*(y0*s.width+x0+1)),p01=brightness(s.current,4*((y0+1)*s.width+x0)),p11=brightness(s.current,4*((y0+1)*s.width+x0+1));b=p00*(1-dx)*(1-dy)+p10*dx*(1-dy)+p01*(1-dx)*dy+p11*dx*dy;}else{if(s.scaled)at=4*(Math.floor((y+0.5)*s.height/s.referenceWidth)*s.width+Math.floor((x+0.5)*s.width/s.referenceWidth));b=brightness(s.current,at);}var a=brightness(s.reference,s.i);s.sa+=a;s.sb+=b;s.aa+=a*a;s.bb+=b*b;s.ab+=a*b;s.n++;}
  if(s.i<s.reference.length)return act('wait','batch',0);
- var n=s.n,va=n*s.aa-s.sa*s.sa,vb=n*s.bb-s.sb*s.sb;if(s.sa/n<70||va<=0||vb<=0||(n*s.ab-s.sa*s.sb)/Math.sqrt(va*vb)<0.90)throw new Error('Extraction button state is unclear');
- var ratio=s.sb/s.sa;if(ratio>0.70&&(ratio<0.85||ratio>1.20))throw new Error('Extraction button state is unclear');
+ var n=s.n,va=n*s.aa-s.sa*s.sa,vb=n*s.bb-s.sb*s.sb,ratio=s.sb/s.sa,unclear=s.sa/n<70||va<=0||vb<=0||(n*s.ab-s.sa*s.sb)/Math.sqrt(va*vb)<0.90||(ratio>0.70&&(ratio<0.85||ratio>1.20));
+ if(unclear&&s.scaled&&!s.inset&&s.width>=10&&s.height>=10){s.inset=true;s.i=0;s.sa=0;s.sb=0;s.aa=0;s.bb=0;s.ab=0;s.n=0;return act('wait','batch',0);}if(unclear)throw new Error('Extraction button state is unclear');
  return {done:true,result:{available:ratio>=0.85,ratio:ratio}};
 }
 throw new Error('Unknown button detection step');
@@ -554,10 +579,21 @@ var s=workflowState||{},r=workflowResult;
 function act(name,next,args){s.step=next;return {action:name,args:args,state:s};}
 function textLines(lines){var v=(lines||[]).slice();v.sort(function(a,b){return a.bounds.left-b.bounds.left;});var out=[];for(var i=0;i<v.length;i++)if(v[i].text)out.push(String(v[i].text));return out.join(' ').trim();}
 function digits(x){if(!x)return false;for(var i=0;i<x.length;i++)if(x.charAt(i)<'0'||x.charAt(i)>'9')return false;return true;}
+function cleanBatch(value){value=String(value).toLowerCase();var out='';for(var i=0;i<value.length;i++){var c=value.charAt(i);if((c>='a'&&c<='z')||(c>='0'&&c<='9'))out+=c;}return out;}
+function batchName(row,lines,catalog){var area=row.nameRegion,items=[];for(var i=0;i<(lines||[]).length;i++){var b=lines[i].bounds;if(!b||b.left<area.left||b.right>area.right||b.top<area.top||b.bottom>area.bottom||b.right<=b.left||b.bottom<=b.top)continue;items.push(lines[i]);}items.sort(function(a,b){return a.bounds.left-b.bounds.left;});for(var i=1;i<items.length;i++)if(items[i].bounds.left<items[i-1].bounds.right)return '';var text=cleanBatch(textLines(items)),name='';if(!text)return '';for(var i=0;i<catalog.length;i++)if(catalog[i].normalized===text){if(name)return '';name=catalog[i].name;}return name;}
 function validPoints(x){var p=String(x).split('.');if(p.length>2||(p.length===2&&!digits(p[1])))return false;var g=p[0].split(',');if(!digits(g[0])||(g.length>1&&g[0].length>3))return false;for(var i=1;i<g.length;i++)if(g[i].length!==3||!digits(g[i]))return false;return true;}
+function columnPoint(row,lines){
+ var area=row.pointsRegion,found='';for(var i=0;i<(lines||[]).length;i++){var item=lines[i],b=item.bounds;if(!b||b.right<=area.left||b.left>=area.right||b.bottom<=area.top||b.top>=area.bottom)continue;
+  if(b.left<area.left||b.right>area.right||b.top<area.top||b.bottom>area.bottom||found)return '';
+  var value=String(item.text||'').split(' ').join('').trim();if(!validPoints(value))return '';
+  var parts=value.split('.'),whole=parts[0].split(',').join('');if((whole.length>1&&whole.charAt(0)==='0')||parts.length!==2||parts[1].length!==2)return '';found=value;
+ }return found;
+}
+function readPoints(){if((s.seen||[]).indexOf(s.name)>=0){s.result.push({name:s.name,position:s.rows[s.index].position});s.index++;return act('wait','next',0);}var row=s.rows[s.index],prior=columnPoint(row,s.previousPoints);if(prior){s.result.push({name:s.name,points:prior,position:row.position});s.index++;return act('wait','next',0);}return act('ocr','points',{region:row.pointsRegion,numeric:true});}
 if(!s.step){if(!s.rows||!s.catalog)throw new Error('Row geometry or name catalog is unavailable');s.index=0;s.result=[];s.step='next';}
 if(s.step==='next'){
  if(s.index>=s.rows.length)return {done:true,result:s.result};
+ var cached=batchName(s.rows[s.index],s.batch,s.catalog);if(cached){s.name=cached;return readPoints();}
  var area=s.rows[s.index].nameRegion;return act('components','blankRed',{region:area,colorFilter:{minRed:65}});
 }
 if(s.step==='blankRed'||s.step==='blankGreen'||s.step==='blankBlue'){
@@ -570,7 +606,7 @@ if(s.step==='name'||s.step==='nameFallback'){
  var text=textLines(r.lines);s.nameState={text:text,catalog:s.catalog};s.nameFallback=s.step==='nameFallback';s.step='match';
 }
 if(s.step==='match'){
- try{var result=nameMachine(s.nameState);if(!result.done){s.nameState=result.state;return {action:result.action,args:result.args,state:s};}s.name=result.result.name;return act('ocr','points',{region:s.rows[s.index].pointsRegion,numeric:true});}
+ try{var result=nameMachine(s.nameState);if(!result.done){s.nameState=result.state;return {action:result.action,args:result.args,state:s};}s.name=result.result.name;return readPoints();}
  catch(e){if(!s.nameFallback){s.nameFallback=true;return act('ocr','nameFallback',{region:s.rows[s.index].nameRegion,engine:'tesseract'});}throw new Error('Skill name is unreadable on row '+(s.index+1));}
 }
 if(s.step==='points'){
@@ -584,8 +620,8 @@ throw new Error('Unknown row reading step');
 export const SKILL_PAGE_ARROW_WORKFLOW = String.raw`
 var s=workflowState||{},r=workflowResult;
 function act(name,next,args){s.step=next;return {action:name,args:args,state:s};}
-if(!s.step){if(!s.grid)throw new Error('Grid geometry is unavailable');var g=s.grid,h=g.buttons.right.bottom-g.buttons.right.top;s.area={left:g.pageIndicator.right+4,top:Math.max(g.window.top,g.pageIndicator.top-5),right:Math.min(g.window.right,g.pageIndicator.right+3*h),bottom:Math.min(g.window.bottom,g.pageIndicator.bottom+5)};return act('components','arrow',{region:s.area,colorFilter:{minRed:60,minGreen:60,minBlue:60}});}
-if(s.step==='arrow'){var items=r.components||[],matches=[];for(var i=0;i<items.length;i++){var b=items[i].bounds,w=b.right-b.left,h=b.bottom-b.top;if(w>=3&&w<=12&&h>=4&&h<=16&&h>=w&&items[i].pixels>=5&&b.left>s.area.left&&b.right<s.area.right)matches.push(b);}if(matches.length!==1)throw new Error('Next-page arrow is unclear');var b=matches[0];return {done:true,result:{point:{x:Math.floor((b.left+b.right)/2),y:Math.floor((b.top+b.bottom)/2)},bounds:b}};}
+if(!s.step){if(!s.grid)throw new Error('Grid geometry is unavailable');var g=s.grid,h=g.buttons.right.bottom-g.buttons.right.top,prev=s.direction==='previous';s.area={left:prev?Math.max(g.window.left,g.pageIndicator.left-3*h):g.pageIndicator.right+4,top:Math.max(g.window.top,g.pageIndicator.top-5),right:prev?g.pageIndicator.left-4:Math.min(g.window.right,g.pageIndicator.right+3*h),bottom:Math.min(g.window.bottom,g.pageIndicator.bottom+5)};return act('components','arrow',{region:s.area,colorFilter:{minRed:60,minGreen:60,minBlue:60}});}
+if(s.step==='arrow'){var items=r.components||[],matches=[];for(var i=0;i<items.length;i++){var b=items[i].bounds,w=b.right-b.left,h=b.bottom-b.top;if(w>=3&&w<=12&&h>=4&&h<=16&&h>=w&&items[i].pixels>=5&&b.left>s.area.left&&b.right<s.area.right)matches.push(b);}if(matches.length!==1)throw new Error((s.direction==='previous'?'Previous':'Next')+'-page arrow is unclear');var b=matches[0];return {done:true,result:{point:{x:Math.floor((b.left+b.right)/2),y:Math.floor((b.top+b.bottom)/2)},bounds:b}};}
 throw new Error('Unknown pagination step');
 `;
 
@@ -594,66 +630,86 @@ export const GENERIC_SKILL_SCAN_BODY = String.raw`
 var s=workflowState||{},r=workflowResult;
 function act(name,next,args){s.phase=next;return {action:name,args:args,state:s};}
 function clean(value){value=String(value).toLowerCase();var out='';for(var i=0;i<value.length;i++){var c=value.charAt(i);if((c>='a'&&c<='z')||(c>='0'&&c<='9'))out+=c;}return out;}
-function dummy(){var w=s.window.bounds;return {left:w.right-3,top:w.bottom-3,right:w.right-1,bottom:w.bottom-1};}
-function proof(point,forbidden,next,kind){s.target=point;s.forbidden=forbidden;s.afterInput=next;s.inputKind=kind||'click';s.resume=false;var label=next==='selected'?'Selecting '+s.row.name:next==='verifyClosed'?'Closing extraction panel':next==='pageAdvanced'?'Changing page':next==='scrolled'?'Scrolling page '+s.page:next==='pageTopScrolled'?'Returning to top of page '+s.page:s.clicks?'Increasing extraction value':'Opening extraction panel';return act('step','proofStart',label);}
+function dummy(){var w=s.grid.rectangle||s.window.bounds;return {left:w.left+1,top:w.top+1,right:w.left+3,bottom:w.top+3};}
+function proof(point,forbidden,next,kind){s.target=point;s.forbidden=forbidden;s.afterInput=next;s.inputKind=kind||'click';s.resume=false;var label=next==='selected'?'Selecting '+s.row.name:next==='verifyClosed'||next==='recoverClosed'?'Closing extraction panel':next==='pageAdvanced'?'Changing page':next==='pageBackClicked'?'Returning to page 1':next==='scrolled'?'Scrolling page '+s.page:next==='pageTopScrolled'?'Returning to top of page '+s.page:s.clicks?'Increasing extraction value':'Opening extraction panel';s.currentLabel=label;return act('step','proofStart',label);}
 function containsName(lines,name){var all='';for(var i=0;i<(lines||[]).length;i++)all+=clean(lines[i].text);return all.indexOf(clean(name))>=0;}
+function exactDetailName(lines,name){var expected=clean(name);if(!expected)return false;for(var i=0;i<(lines||[]).length;i++)if(clean(lines[i].text)===expected)return true;return false;}
+function otherKnownDetail(lines,name){var expected=clean(name),catalog=CATALOG,found='';for(var i=0;i<(lines||[]).length;i++){var value=clean(lines[i].text);for(var j=0;j<catalog.length;j++)if(value===catalog[j].normalized&&value!==expected){if(found&&found!==value)return false;found=value;}}return !!found;}
+function detailRegions(){s.detail={left:s.rows.rows[0].nameRegion.left,top:s.rows.bottom,right:s.grid.buttons.left.left-8,bottom:Math.min(s.window.bounds.bottom,s.grid.buttons.right.bottom+20)};var bh=s.grid.buttons.right.bottom-s.grid.buttons.right.top;s.detailQuick={left:s.detail.left,top:s.detail.top,right:Math.min(s.detail.right,s.detail.left+30*bh),bottom:Math.min(s.detail.bottom,s.detail.top+Math.ceil(2.5*bh))};}
 function numeric(value){value=String(value).trim();if(!value)return false;for(var i=0;i<value.length;i++)if(value.charAt(i)<'0'||value.charAt(i)>'9')return false;return true;}
-function norm(value){value=String(value);while(value.length>1&&value.charAt(0)==='0')value=value.slice(1);return value;}
 function pageNumber(value){var parts=String(value).split(' ').join('').split('/');if(parts.length!==2||!numeric(parts[0])||!numeric(parts[1]))return 0;var page=Number(parts[0]),total=Number(parts[1]);return page>=1&&total>=7&&page<=total?page:0;}
 function pageRead(result){if(result.text){var direct=pageNumber(result.text);if(direct)return direct;}var items=(result.lines||[]).slice();items.sort(function(a,b){return a.bounds.left-b.bounds.left;});var found=0;for(var i=0;i<items.length;i++){var text='';for(var j=i;j<items.length&&j<i+3;j++){if(j>i){var previous=items[j-1].bounds,current=items[j].bounds;if(current.left-previous.right>Math.max(12,2*(previous.bottom-previous.top))||Math.abs((current.top+current.bottom)-(previous.top+previous.bottom))>20)break;}text+=String(items[j].text).split(' ').join('');var value=pageNumber(text);if(value){if(found&&found!==value)return -1;found=value;}}}return found;}
 
 function record(maximum){s.seen.push(s.row.name);s.seenPages.push(s.page);s.cursor++;return act('record','nextRow',{name:s.row.name,points:s.row.points,maximum:maximum,page:s.page});}
 if(!s.phase){s.page=1;s.seen=[];s.seenPages=[];s.pageStart=true;return act('hideOverlays','hidden');}
 if(s.phase==='hidden'){s.window=r.window;s.sub={step:'hidden'};s.pending={window:s.window};s.phase='grid';}
-if(s.phase==='grid'||s.phase==='rows'||s.phase==='scrollInfo'||s.phase==='read'||s.phase==='button'||s.phase==='panel'||s.phase==='closedButton'||s.phase==='pageArrow'){
- var out=s.phase==='grid'?gridMachine(s.sub,s.pending||r):s.phase==='rows'?rowMachine(s.sub,s.pending||r):s.phase==='scrollInfo'?scrollMachine(s.sub,s.pending||r):s.phase==='read'?readMachine(s.sub,s.pending||r):s.phase==='panel'?panelMachine(s.sub,s.pending||r):s.phase==='pageArrow'?pageMachine(s.sub,s.pending||r):buttonMachine(s.sub,s.pending||r);s.pending=null;
- if(!out.done){s.sub=out.state;var label='';if(s.phase==='grid')label='Detecting skill grid';else if(s.phase==='rows')label='Detecting visible rows';else if(s.phase==='scrollInfo')label='Checking scrollbar';else if(s.phase==='panel')label='Locating extraction controls';else if(s.phase==='read'&&out.state.step==='name')label='Reading row '+(out.state.index+1)+' name';else if(s.phase==='read'&&out.state.step==='points')label='Reading row '+(out.state.index+1)+' points';if(label&&label!==s.currentLabel){s.currentLabel=label;s.queued={phase:s.phase,action:out.action,args:out.args};return act('step','performQueued',label);}return {action:out.action,args:out.args,state:s};}
+if(s.phase==='grid'||s.phase==='rows'||s.phase==='scrollInfo'||s.phase==='read'||s.phase==='button'||s.phase==='retryOpenButton'||s.phase==='panel'||s.phase==='recoverPanel'||s.phase==='closedButton'||s.phase==='pageArrow'||s.phase==='pageBackArrow'){
+ var out;try{out=s.phase==='grid'?gridMachine(s.sub,s.pending||r):s.phase==='rows'?rowMachine(s.sub,s.pending||r):s.phase==='scrollInfo'?scrollMachine(s.sub,s.pending||r):s.phase==='read'?readMachine(s.sub,s.pending||r):(s.phase==='panel'||s.phase==='recoverPanel')?panelMachine(s.sub,s.pending||r):(s.phase==='pageArrow'||s.phase==='pageBackArrow')?pageMachine(s.sub,s.pending||r):buttonMachine(s.sub,s.pending||r);}catch(e){var message=String(e.message||e);if(s.phase==='grid'&&!s.recoveryAttempted&&(message.indexOf('window controls')>=0||message.indexOf('grid rectangle')>=0)){s.recoveryAttempted=true;s.gridError=message;return act('components','recoverCandidates',{region:s.window.bounds,colorFilter:{minRed:90,minGreen:90,minBlue:90}});}if(s.phase==='panel'&&!s.closing&&!s.clicks&&!s.panelOpenRetried&&s.sub&&s.sub.step==='panelRectangle'&&message.indexOf('Extraction panel rectangle is unclear')>=0){s.panelOpenRetried=true;s.sub={region:s.grid.buttons.right,reference:REFERENCE};s.pending=null;return act('wait','retryOpenButton',0);}if(s.phase==='recoverPanel'){s.recoveryError=message;s.recoveryIndex++;s.pending=null;return act('wait','recoverNext',0);}throw e;}s.pending=null;
+ if(!out.done){s.sub=out.state;var label='';if(s.phase==='grid')label='Detecting skill grid';else if(s.phase==='rows')label='Detecting visible rows';else if(s.phase==='scrollInfo')label='Checking scrollbar';else if(s.phase==='panel')label='Locating extraction controls';else if(s.phase==='read'&&out.state.step==='name')label='Reading row '+(out.state.index+1)+' name';else if(s.phase==='read'&&out.state.step==='points')label='Reading row '+(out.state.index+1)+' points';if(label&&label!==s.currentLabel){s.currentLabel=label;s.queued={phase:s.phase,action:out.action,args:out.args,recover:out.recover};return act('step','performQueued',s.phase==='read'?{label:label,reuseFrame:true}:label);}return {action:out.action,args:out.args,state:s,recover:out.recover===true};}
  if(s.phase==='grid'){s.grid=out.result;return act('page','beginPage',s.page);}
+ if(s.phase==='recoverPanel'){var p=out.result,a=s.recoveryAnchor;if(Math.abs((p.close.left+p.close.right)-(a.left+a.right))>20||Math.abs((p.close.top+p.close.bottom)-(a.top+a.bottom))>20){s.recoveryIndex++;return act('wait','recoverNext',0);}s.panel=p;s.grid={rectangle:s.recoveryReference,buttons:{right:a}};var close={x:Math.floor((p.close.left+p.close.right)/2),y:Math.floor((p.close.top+p.close.bottom)/2)};return proof(close,p.forbidden,'recoverClosed');}
  if(s.phase==='rows'){s.rows=out.result;s.sub={grid:s.grid,rows:s.rows};return act('wait','scrollInfo',0);}
  if(s.phase==='scrollInfo'){s.scroll=out.result;s.pageRegion={left:s.grid.pageIndicator.left-5,top:s.grid.pageIndicator.top-5,right:s.grid.pageIndicator.right+5,bottom:s.grid.pageIndicator.bottom+5};return act('ocr','verifyPage',{region:s.pageRegion,numeric:true});}
  if(s.phase==='read'){
   s.visible=out.result;var names=[];for(var i=0;i<s.visible.length;i++)if(s.visible[i].name){if(names.indexOf(s.visible[i].name)>=0)throw new Error('Duplicate skill in viewport');names.push(s.visible[i].name);var old=s.seen.indexOf(s.visible[i].name);if(old>=0&&s.seenPages[old]!==s.page)throw new Error('Skill appeared on multiple pages');}
   if(!names.length)throw new Error('No readable skill rows');
   if(s.previous){var overlap=0;for(var n=1;n<=Math.min(s.previous.length,names.length);n++){var same=true;for(var j=0;j<n;j++)if(s.previous[s.previous.length-n+j]!==names[j])same=false;if(same)overlap=n;}if(!overlap){if((s.rollback||0)>=3)throw new Error('Cannot verify scroll overlap');s.rollback=(s.rollback||0)+1;s.scrollDelta=120;return proof(s.scroll.point,dummy(),'scrolledBack','scroll');}s.previous=null;s.rollback=0;s.scrollDelta=-120;}
+  if(s.selectionRecoveryName){var next='';for(var k=0;k<names.length;k++)if(s.seen.indexOf(names[k])<0){next=names[k];break;}if(next!==s.selectionRecoveryName)throw new Error('Could not safely remap selected skill '+s.selectionRecoveryName);}
   s.visibleNames=names;s.cursor=0;return act('wait','nextRow',0);
  }
- if(s.phase==='button'){if(!out.result.available)return record('');s.button=s.grid.buttons.right;var p={x:Math.floor((s.button.left+s.button.right)/2),y:Math.floor((s.button.top+s.button.bottom)/2)};s.openAttempts=1;return proof(p,dummy(),'preparePanel');}
- if(s.phase==='panel'){s.panel=out.result;var title={left:Math.max(s.window.bounds.left,s.panel.heading.left-70),top:s.panel.heading.bottom,right:s.panel.close.right,bottom:Math.min(s.panel.confirm.top,s.panel.heading.bottom+70)};return act('ocr','panelTitle',{region:title});}
+ if(s.phase==='retryOpenButton'){if(!out.result.available)throw new Error('Extraction panel did not open and its button is unavailable');s.button=s.grid.buttons.right;var retryPoint={x:Math.floor((s.button.left+s.button.right)/2),y:Math.floor((s.button.top+s.button.bottom)/2)};return proof(retryPoint,dummy(),'preparePanel');}
+ if(s.phase==='button'){if(!out.result.available)return record('');s.button=s.grid.buttons.right;var p={x:Math.floor((s.button.left+s.button.right)/2),y:Math.floor((s.button.top+s.button.bottom)/2)};return proof(p,dummy(),'preparePanel');}
+ if(s.phase==='panel'){s.panel=out.result;if(s.quickPanel&&s.clicks>0){s.quickPanel=false;return panelReady();}s.quickPanel=false;var title={left:Math.max(s.window.bounds.left,s.panel.heading.left-70),top:s.panel.heading.bottom,right:s.panel.close.right,bottom:Math.min(s.panel.confirm.top,s.panel.heading.bottom+70)};return act('ocr','panelTitle',{region:title});}
  if(s.phase==='closedButton'){if(!out.result.available)throw new Error('Could not verify the extraction panel closed');return record(s.maximum);}
  if(s.phase==='pageArrow')return proof(out.result.point,dummy(),'pageAdvanced');
+ if(s.phase==='pageBackArrow')return proof(out.result.point,dummy(),'pageBackClicked');
 }
-if(s.phase==='performQueued'){var queued=s.queued;s.queued=null;s.phase=queued.phase;return {action:queued.action,args:queued.args,state:s};}
+if(s.phase==='recoverCandidates'){s.recoveryRaw=r.components||[];s.recoveryItems=[];s.recoveryBins=[];for(var i=0;i<16;i++)s.recoveryBins.push([]);s.recoveryCount=0;s.recoveryFilterIndex=0;return act('wait','recoverFilter',0);}
+if(s.phase==='recoverFilter'){var items=s.recoveryRaw,w=s.window.bounds,end=Math.min(items.length,s.recoveryFilterIndex+40);for(var i=s.recoveryFilterIndex;i<end;i++){var b=items[i].bounds,bw=b.right-b.left,bh=b.bottom-b.top,n=items[i].pixels;if(b.left>=w.left+(w.right-w.left)/3&&bw>=6&&bw<=14&&bh>=8&&bh<=17&&bw*2>=bh&&bw<=bh+2&&n>=20&&n*4>=bw*bh&&n*4<=3*bw*bh){var score=Math.abs(bh/bw-1.45)+Math.abs(n/(bw*bh)-0.5),bin=Math.min(15,Math.floor(score*10));s.recoveryBins[bin].push({left:Math.max(w.left,b.left-6),top:Math.max(w.top,b.top-4),right:Math.min(w.right,b.right+6),bottom:Math.min(w.bottom,b.bottom+4)});s.recoveryCount++;}}s.recoveryFilterIndex=end;if(end<items.length)return act('wait','recoverFilter',0);s.recoveryRaw=null;if(s.recoveryCount>500)throw new Error('Panel close candidates are ambiguous');s.recoveryBin=0;s.recoveryBinItem=0;return act('wait','recoverOrder',0);}
+if(s.phase==='recoverOrder'){var work=0;while(s.recoveryBin<s.recoveryBins.length&&work<40){var bin=s.recoveryBins[s.recoveryBin];if(s.recoveryBinItem<bin.length){s.recoveryItems.push(bin[s.recoveryBinItem]);s.recoveryBinItem++;}else{s.recoveryBin++;s.recoveryBinItem=0;}work++;}if(s.recoveryBin<s.recoveryBins.length)return act('wait','recoverOrder',0);s.recoveryBins=null;s.recoveryIndex=0;return act('wait','recoverNext',0);}
+if(s.phase==='recoverNext'){if(s.recoveryIndex>=s.recoveryItems.length)throw new Error(s.gridError+(s.recoveryError?'; panel recovery: '+s.recoveryError:''));var a=s.recoveryItems[s.recoveryIndex],w=s.window.bounds;s.recoveryAnchor=a;s.recoveryReference={left:w.left,top:w.top,right:Math.min(w.right,a.right+4),bottom:w.bottom};return {action:'rectangle',state:(s.phase='recoverRectangle',s),args:{region:w,anchor:a,reference:s.recoveryReference,rectangleMode:'overlapping'},recover:true};}
+if(s.phase==='recoverRectangle'){var p=r&&r.rectangle,a=s.recoveryAnchor;if(!p||Math.abs(p.right-a.right)>40||a.top-p.top<0||a.top-p.top>40){s.recoveryIndex++;return act('wait','recoverNext',0);}s.sub={step:'hidden',grid:s.recoveryReference,button:a};s.pending={window:s.window};return act('wait','recoverPanel',0);}
+if(s.phase==='performQueued'){var queued=s.queued;s.queued=null;s.phase=queued.phase;return {action:queued.action,args:queued.args,state:s,recover:queued.recover===true};}
 if(s.phase==='proofStart')return act('sample','proof',{region:{left:s.target.x-2,top:s.target.y-2,right:s.target.x+3,bottom:s.target.y+3},stride:1});
 if(s.phase==='beginPage'){s.sub={grid:s.grid};return act('wait','rows',0);}
 if(s.phase==='verifyPage'||s.phase==='verifyPageFallback'){
- var observedPage=pageRead(r);if(!observedPage){if(s.phase==='verifyPage')return act('ocr','verifyPageFallback',{region:s.pageRegion,engine:'tesseract'});throw new Error('Could not verify page '+s.page);}if(observedPage!==s.page)throw new Error('Unexpected page while scanning page '+s.page);
+ var observedPage=pageRead(r);if(!observedPage){if(s.phase==='verifyPage')return act('ocr','verifyPageFallback',{region:s.pageRegion,engine:'tesseract'});throw new Error('Could not verify page '+s.page);}if(observedPage!==s.page){if(!s.started&&s.page===1&&observedPage>1){s.backPage=observedPage;s.backRetries=0;s.sub={grid:s.grid,direction:'previous'};return act('wait','pageBackArrow',0);}throw new Error('Unexpected page while scanning page '+s.page);}s.started=true;
  if(s.pageStart&&!s.scroll.atTop){s.topScrolls=(s.topScrolls||0)+1;if(s.topScrolls>100)throw new Error('Could not return to the top of page '+s.page);s.scrollDelta=120;return proof(s.scroll.point,dummy(),'pageTopScrolled','scroll');}s.pageStart=false;s.topScrolls=0;
- s.stableRegion={left:s.grid.nameHeader.left,top:s.rows.top,right:s.grid.pointsHeader.right,bottom:s.rows.bottom};s.stableTries=0;return act('sample','stableFirst',{region:s.stableRegion,stride:8});
+ var rr=s.rows.rows,first=rr[0].nameRegion,last=rr[rr.length-1].nameRegion;s.phase='batchNames';return {action:'ocr',state:s,args:{region:{left:first.left,top:first.top,right:first.right,bottom:last.bottom}},recover:true};
 }
-if(s.phase==='stableFirst'){s.stable=r.rgb;return act('wait','stableDelay',500);}
-if(s.phase==='stableDelay')return act('sample','stableCheck',{region:s.stableRegion,stride:8});
-if(s.phase==='stableCheck'){if(r.rgb!==s.stable){s.stable=r.rgb;s.stableTries++;if(s.stableTries>=8)throw new Error('Skill rows did not settle');return act('wait','stableDelay',500);}s.sub={rows:s.rows.rows,catalog:CATALOG};return act('wait','read',0);}
+if(s.phase==='batchNames'){var recorded=[];for(var i=0;i<s.seen.length;i++)if(s.seenPages[i]===s.page)recorded.push(s.seen[i]);s.sub={rows:s.rows.rows,catalog:CATALOG,batch:(r&&r.lines)||[],previousPoints:s.rows.pointLines||[],seen:recorded};return act('wait','read',0);}
 if(s.phase==='nextRow'){
  while(s.cursor<s.visible.length&&(!s.visible[s.cursor].name||s.seen.indexOf(s.visible[s.cursor].name)>=0))s.cursor++;
- if(s.cursor<s.visible.length){s.row=s.visible[s.cursor];s.selectionAttempts=1;return proof(s.row.position,dummy(),'selected');}
+ if(s.cursor<s.visible.length){s.row=s.visible[s.cursor];s.panelOpenRetried=false;s.selectionAttempts=1;if(!s.selectionProbeDone){s.selectionProbeDone=true;detailRegions();s.currentLabel='Checking selected skill';return act('step','preselectRead',s.currentLabel);}return proof(s.row.position,dummy(),'selected');}
  if(s.scroll.atBottom){if(s.page===7)return act('restoreOverlays','restored');s.sub={grid:s.grid};return act('wait','pageArrow',0);}
  s.previous=s.visibleNames;s.pendingScrolls=3;s.rollback=0;s.scrollDelta=-120;return proof(s.scroll.point,dummy(),'scrolled','scroll');
 }
-if(s.phase==='selected'){
- s.detail={left:s.rows.rows[0].nameRegion.left,top:s.rows.bottom,right:s.grid.buttons.left.left-8,bottom:Math.min(s.window.bounds.bottom,s.grid.buttons.right.bottom+20)};return act('ocr','detail',{region:s.detail});
-}
-if(s.phase==='detail'||s.phase==='detailFallback'){
- if(!containsName(r.lines,s.row.name)){if(s.phase==='detail')return act('ocr','detailFallback',{region:s.detail,engine:'tesseract'});if(s.selectionAttempts<2){s.selectionAttempts++;return proof(s.row.position,dummy(),'selected');}throw new Error('Selected skill does not match '+s.row.name);}
+if(s.phase==='preselectRead'){s.phase='preselected';return {action:'ocr',state:s,args:{region:s.detailQuick,diagnostic:'selected-skill',expected:s.row.name},recover:true};}
+if(s.phase==='preselected'){if(exactDetailName(r&&r.lines,s.row.name)){s.sub={region:s.grid.buttons.right,reference:REFERENCE};return act('wait','button',0);}return proof(s.row.position,dummy(),'selected');}
+if(s.phase==='selected'){detailRegions();return act('ocr','detailQuick',{region:s.detailQuick,diagnostic:'selected-skill',expected:s.row.name});}
+if(s.phase==='detailQuick'||s.phase==='detail'||s.phase==='detailFallback'){
+ if(!containsName(r.lines,s.row.name)){if(otherKnownDetail(r.lines,s.row.name)){if(s.selectionRecoveryName)throw new Error('Selected skill does not match '+s.row.name);s.selectionRecoveryName=s.row.name;s.previous=s.visibleNames;s.sub={grid:s.grid};return act('wait','rows',0);}if(s.phase==='detailQuick')return act('ocr','detail',{region:s.detail,diagnostic:'selected-skill',expected:s.row.name});if(s.phase==='detail')return act('ocr','detailFallback',{region:s.detail,engine:'tesseract',diagnostic:'selected-skill',expected:s.row.name});if(s.selectionAttempts<2){s.selectionAttempts++;return proof(s.row.position,dummy(),'selected');}throw new Error('Selected skill does not match '+s.row.name);}
+ s.selectionRecoveryName=null;
  s.sub={region:s.grid.buttons.right,reference:REFERENCE};return act('wait','button',0);
 }
 if(s.phase==='proof'){
  var data={point:s.target,proofRegion:{left:s.target.x-2,top:s.target.y-2,right:s.target.x+3,bottom:s.target.y+3},proof:r.rgb,forbidden:s.forbidden,resumePointer:s.resume};
- if(s.inputKind==='scroll')data.delta=s.scrollDelta||-120;else if(s.afterInput!=='verifyClosed')data.park={x:s.grid.nameHeader.left+4,y:s.grid.nameHeader.top-5};if(s.inputKind==='click'&&s.panel&&(s.afterInput==='verifyClosed'||s.clicks>0)){var f=s.panel.forbidden,w=s.window.bounds;data.safetyRegion={left:Math.max(w.left,f.left-2),top:Math.max(w.top,s.panel.heading.top-4),right:Math.min(w.right,f.right+2),bottom:Math.min(w.bottom,f.bottom+2)};}
+ if(s.inputKind==='click'&&s.afterInput==='preparePanel'&&s.batchRemaining>0)data.clickCount=s.batchRemaining;
+ if(s.inputKind==='scroll')data.delta=s.scrollDelta||-120;else if(s.afterInput!=='verifyClosed'&&s.afterInput!=='recoverClosed'){var title=s.grid.rectangle;if(!title)throw new Error('Grid rectangle is unavailable');data.park={x:Math.floor((title.left+title.right)/2),y:title.top+8};}if(s.inputKind==='click'){var w=s.window.bounds,g=s.grid.rectangle;if(!g)throw new Error('Grid rectangle is unavailable');data.reference=g;data.anchor=s.grid.buttons.right;data.safetyRegion={left:g.left,top:g.top,right:g.right,bottom:g.bottom};if(s.panel&&(s.afterInput==='verifyClosed'||s.afterInput==='recoverClosed'||s.clicks>0)){var f=s.panel.forbidden,p=s.panel.rectangle||{left:f.left,top:s.panel.heading.top-4,right:f.right,bottom:f.bottom};data.safetyRegion={left:Math.max(w.left,Math.min(f.left,p.left)-2),top:Math.max(w.top,Math.min(f.top,p.top)-2),right:Math.min(w.right,Math.max(f.right,p.right)+2),bottom:Math.min(w.bottom,Math.max(f.bottom,p.bottom)+2)};}}
  return act(s.inputKind,'inputDone',data);
 }
 if(s.phase==='inputDone'){
- if(!r.ok){if(r.reason==='pointer-moved')return act('waitForContinue','continued');throw new Error('Input was not accepted');}
- return act('wait',s.afterInput,800);
+ if(!r.ok){if(r.reason==='pointer-moved'&&s.afterInput==='recoverClosed')throw new Error('Pointer moved during panel recovery');if(r.reason==='pointer-moved'){if(s.batchRemaining>0){var completed=r.completed===undefined?0:r.completed;if(typeof completed!=='number'||Math.floor(completed)!==completed||completed<0||completed>=s.batchRemaining)throw new Error('Click batch progress is unclear');s.batchRemaining-=completed;}return act('waitForContinue','continued');}throw new Error('Input was not accepted');}
+ if(s.afterInput==='preparePanel'&&s.batchRemaining>0)s.batchRemaining=0;
+ if(!s.inputActivated){s.inputActivated=true;if(s.inputKind==='click'&&s.afterInput==='selected')return proof(s.target,dummy(),'selected');}
+ return act('wait',s.afterInput,s.afterInput==='preparePanel'&&!s.clicks?2500:800);
+}
+if(s.phase==='pageBackClicked')return act('ocr','verifyBack',{region:s.pageRegion,numeric:true});
+if(s.phase==='verifyBack'||s.phase==='verifyBackFallback'){
+ var previousPage=pageRead(r);if(!previousPage){if(s.phase==='verifyBack')return act('ocr','verifyBackFallback',{region:s.pageRegion,engine:'tesseract'});throw new Error('Could not verify previous page');}
+ if(previousPage===s.backPage&&s.backRetries<1){s.backRetries++;return proof(s.target,dummy(),'pageBackClicked');}
+ if(previousPage!==s.backPage-1)throw new Error('Previous page did not open');
+ s.backPage=previousPage;s.backRetries=0;if(previousPage>1){s.sub={grid:s.grid,direction:'previous'};return act('wait','pageBackArrow',0);}return act('page','beginPage',1);
 }
 if(s.phase==='continued')return act('ocr','continuePage',{region:s.pageRegion||{left:s.grid.pageIndicator.left-5,top:s.grid.pageIndicator.top-5,right:s.grid.pageIndicator.right+5,bottom:s.grid.pageIndicator.bottom+5},numeric:true});
 if(s.phase==='continuePage'){
@@ -669,39 +725,46 @@ if(s.phase==='continueName'){
  if(!containsName(r.lines,s.row.name))throw new Error('Selected skill changed while scan was paused');
  s.resume=true;return act('sample','proof',{region:{left:s.target.x-2,top:s.target.y-2,right:s.target.x+3,bottom:s.target.y+3},stride:1});
 }
-if(s.phase==='preparePanel'){s.sub={step:'hidden'};var panelWindow=s.window;if(s.panel&&s.clicks>0){var f=s.panel.forbidden,w=s.window.bounds;panelWindow={bounds:{left:Math.max(w.left,f.left-16),top:Math.max(w.top,s.panel.heading.top-4),right:Math.min(w.right,f.right+16),bottom:Math.min(w.bottom,f.bottom+16)}};}s.pending={window:panelWindow};return act('wait','panel',0);}
+if(s.phase==='preparePanel'){if(s.panel&&s.panel.search&&s.panelAnchor)return act('sample','checkPanelAnchor',{region:s.anchorRegion,stride:3});return detectPanel();}
+function detectPanel(){s.quickPanel=false;s.sub={step:'hidden',grid:s.grid.rectangle,button:s.grid.buttons.right};s.pending={window:s.window};return act('wait','panel',0);}
+if(s.phase==='checkPanelAnchor'){if(!r.rgb||r.rgb!==s.panelAnchor)return detectPanel();var p=s.panel;s.quickPanel=true;s.sub={step:'white',panelRegion:p.rectangle,heading:p.heading,close:p.close,confirm:p.confirm,forbidden:p.forbidden,search:p.search};return act('components','panel',{region:p.search,colorFilter:{minRed:90,minGreen:90,minBlue:90}});}
 if(s.phase==='panelTitle'||s.phase==='panelTitleFallback'){
  if(!containsName(r.lines,s.row.name)){if(s.phase==='panelTitle')return act('ocr','panelTitleFallback',{region:{left:Math.max(s.window.bounds.left,s.panel.heading.left-70),top:s.panel.heading.bottom,right:s.panel.close.right,bottom:Math.min(s.panel.confirm.top,s.panel.heading.bottom+70)},engine:'tesseract'});throw new Error('Extraction panel does not match '+s.row.name);}
  if(s.closing){s.closing=false;var close={x:Math.floor((s.panel.close.left+s.panel.close.right)/2),y:Math.floor((s.panel.close.top+s.panel.close.bottom)/2)};return proof(close,s.panel.forbidden,'verifyClosed');}
- s.digitIndex=0;s.digitText='';s.phase='readDigit';
+ s.anchorRegion={left:Math.max(s.window.bounds.left,s.panel.heading.left-10),top:Math.max(s.window.bounds.top,s.panel.heading.top-3),right:Math.min(s.window.bounds.right,s.panel.close.right+3),bottom:Math.min(s.panel.confirm.top,s.panel.heading.bottom+3)};return act('sample','rememberPanelAnchor',{region:s.anchorRegion,stride:3});
 }
+if(s.phase==='rememberPanelAnchor'){s.panelAnchor=r.rgb;return panelReady();}
+function panelReady(){s.digitIndex=0;s.digitText='';if(!s.batchStarted){s.batchStarted=true;s.initialDigitCount=s.panel.pairs.length;s.batchRemaining=10;s.clicks=10;return proof(s.panel.increment,s.panel.forbidden,'preparePanel');}if(s.panel.pairs.length!==s.initialDigitCount)throw new Error('Digit count changed during the click batch; maximum cannot be verified');return readFast();}
+function readFast(){var p=s.panel.value,w=s.window.bounds;s.phase='fastValue';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,p.left-4),top:Math.max(w.top,p.top-4),right:Math.min(w.right,p.right+4),bottom:Math.min(w.bottom,p.bottom+4)},numeric:true},recover:true};}
+if(s.phase==='fastValue'){var fast=String(r.text||'').trim();if(numeric(fast)&&fast.length===s.panel.pairs.length){s.digitText=fast;s.phase='value';}else s.phase='readDigit';}
 if(s.phase==='readDigit'){
- if(s.digitIndex>=s.panel.pairs.length){s.phase='value';}else{var d=s.panel.pairs[s.digitIndex].digit;s.digitRegion={left:d.left-2,top:d.top-2,right:d.right+2,bottom:d.bottom+2};return act('step','startDigit','Reading extraction digit '+(s.digitIndex+1)+' of '+s.panel.pairs.length);}
+ if(s.digitIndex>=s.panel.pairs.length){s.phase='value';}else{var d=s.panel.pairs[s.digitIndex].digit;s.digitRegion={left:d.left-2,top:d.top-2,right:d.right+2,bottom:d.bottom+2};return act('step','startDigit',{label:'Reading extraction digit '+(s.digitIndex+1)+' of '+s.panel.pairs.length,reuseFrame:true});}
 }
 if(s.phase==='startDigit'){s.phase='digitValue';return {action:'ocr',state:s,args:{region:s.digitRegion,numeric:true},recover:true};}
 if(s.phase==='digitValue'||s.phase==='digitFallback'||s.phase==='fullValue'){
- var value='';if(s.phase==='digitFallback'){for(var j=0;j<(r.lines||[]).length;j++)value+=String(r.lines[j].text).trim();}else value=String(r.text||'').trim();
+ var value=String(r.text||'').trim();
  if(s.phase==='fullValue'){
   if(numeric(value)&&value.length===s.panel.pairs.length&&value.slice(0,s.digitText.length)===s.digitText)value=value.charAt(s.digitIndex);
   else value='';
  }
  if(!numeric(value)||value.length!==1){
   if(s.phase==='digitValue'){var p=s.panel.value,w=s.window.bounds;s.phase='fullValue';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,p.left-4),top:Math.max(w.top,p.top-4),right:Math.min(w.right,p.right+4),bottom:Math.min(w.bottom,p.bottom+4)},numeric:true},recover:true};}
-  if(s.phase==='fullValue'){var d=s.digitRegion,w=s.window.bounds;s.phase='digitFallback';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,d.left-4),top:Math.max(w.top,d.top-4),right:Math.min(w.right,d.right+4),bottom:Math.min(w.bottom,d.bottom+4)},engine:'tesseract'},recover:true};}
+  if(s.phase==='fullValue'){var d=s.digitRegion,w=s.window.bounds;s.phase='digitFallback';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,d.left-4),top:Math.max(w.top,d.top-4),right:Math.min(w.right,d.right+4),bottom:Math.min(w.bottom,d.bottom+4)},engine:'tesseract',numeric:true,singleCharacter:true},recover:true};}
   throw new Error('Extraction digit is unreadable');
  }
  s.digitText+=value;s.digitIndex++;return act('wait','readDigit',0);
 }
 if(s.phase==='value'){
  var value=s.digitText;if(!numeric(value)||value.length!==s.panel.pairs.length)throw new Error('Extraction value is unreadable');
- if((s.previousValue!==undefined&&norm(value)===norm(s.previousValue))||s.clicks>=10){s.maximum=value;s.closeAttempts=1;var close={x:Math.floor((s.panel.close.left+s.panel.close.right)/2),y:Math.floor((s.panel.close.top+s.panel.close.bottom)/2)};return proof(close,s.panel.forbidden,'verifyClosed');}
- s.previousValue=value;s.clicks=(s.clicks||0)+1;return proof(s.panel.increment,s.panel.forbidden,'preparePanel');
+ if(s.clicks!==10)throw new Error('Extraction clicks are incomplete');s.maximum=value;s.closeAttempts=1;var close={x:Math.floor((s.panel.close.left+s.panel.close.right)/2),y:Math.floor((s.panel.close.top+s.panel.close.bottom)/2)};return proof(close,s.panel.forbidden,'verifyClosed');
 }
-if(s.phase==='verifyClosed')return act('ocr','closedText',{region:s.window.bounds});
+if(s.phase==='recoverClosed'){var c=s.panel.confirm,w=s.window.bounds;return act('ocr','recoverClosedText',{region:{left:Math.max(w.left,c.left-12),top:Math.max(w.top,c.top-12),right:Math.min(w.right,c.right+12),bottom:Math.min(w.bottom,c.bottom+12)}});}
+if(s.phase==='recoverClosedText'){for(var i=0;i<(r.lines||[]).length;i++)if(clean(r.lines[i].text)==='confirm')throw new Error('Extraction panel did not close');s.panel=null;s.sub={step:'hidden',recovered:true};s.pending={window:s.window};return act('wait','grid',0);}
+if(s.phase==='verifyClosed'){var c=s.panel.confirm,w=s.window.bounds;return act('ocr','closedText',{region:{left:Math.max(w.left,c.left-12),top:Math.max(w.top,c.top-12),right:Math.min(w.right,c.right+12),bottom:Math.min(w.bottom,c.bottom+12)}});}
 if(s.phase==='closedText'){
  var stillOpen=false;for(var i=0;i<(r.lines||[]).length;i++)if(clean(r.lines[i].text)==='confirm')stillOpen=true;
- if(stillOpen){if(s.closeAttempts>=2)throw new Error('Extraction panel did not close after retry');s.closeAttempts++;s.closing=true;s.sub={step:'hidden'};s.pending={window:s.window};return act('wait','panel',0);}
- s.previousValue=undefined;s.clicks=0;s.sub={region:s.grid.buttons.right,reference:REFERENCE};return act('wait','closedButton',0);
+ if(stillOpen){if(s.closeAttempts>=2)throw new Error('Extraction panel did not close after retry');s.closeAttempts++;s.closing=true;s.sub={step:'hidden',grid:s.grid.rectangle,button:s.grid.buttons.right};s.pending={window:s.window};return act('wait','panel',0);}
+ s.clicks=0;s.batchStarted=false;s.batchRemaining=0;s.initialDigitCount=0;s.sub={region:s.grid.buttons.right,reference:REFERENCE};return act('wait','closedButton',0);
 }
 if(s.phase==='pageTopScrolled'){s.sub={grid:s.grid};return act('wait','rows',0);}
 if(s.phase==='scrolled'){s.pendingScrolls--;if(s.pendingScrolls>0)return proof(s.scroll.point,dummy(),'scrolled','scroll');s.sub={grid:s.grid};return act('wait','rows',0);}

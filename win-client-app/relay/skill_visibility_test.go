@@ -5,7 +5,32 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestGuardAcceptsSlowOverlayAcknowledgement(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	peer := skillTestPeer()
+	session := &skillVisibilitySession{peers: map[*directPeer]bool{peer: true}, acks: make(chan skillVisibilityAck, 1), changed: make(chan struct{})}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	go func() {
+		time.Sleep(5100 * time.Millisecond)
+		session.acks <- skillVisibilityAck{peer, "guard", true}
+	}()
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := session.wait(ctx, "guard", true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatalf("a late guard acknowledgement was rejected: %v", err)
+	}
+}
 
 func TestPersistentVisibilityHidesOtherOverlaysUntilFinish(t *testing.T) {
 	// ============================================================================
@@ -51,7 +76,7 @@ func TestPersistentVisibilityHidesOtherOverlaysUntilFinish(t *testing.T) {
 	if got != window || first != nil || second != nil || finishErr != nil || beforeFinish != 1 || <-otherPhases != "hide" || <-otherPhases != "restore" {
 		t.Fatalf("window=%+v first=%v second=%v finish=%v phasesBefore=%d", got, first, second, finishErr, beforeFinish)
 	}
-	for _, want := range []string{"guard", "restore", "guard", "restore"} {
+	for _, want := range []string{"guard", "guard-release", "guard", "guard-release"} {
 		if got := <-scannerPhases; got != want {
 			t.Fatalf("scanner phase=%q want=%q", got, want)
 		}

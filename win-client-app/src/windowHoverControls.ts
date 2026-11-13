@@ -22,11 +22,11 @@ function setupWindowHoverControls(
     events: EventTarget | undefined = typeof window === 'undefined' ? undefined : window
 ) {
     const setHoverState = (expanded: boolean) => {
-        hoverArea?.classList.toggle('entropia-flow-client-close-visible', expanded);
+        hoverArea?.classList.toggle('entropia-flow-client-close-visible', expanded && !hoverArea.classList.contains('entropia-flow-client-minimized'));
     };
 
     minimizeButton?.addEventListener('mouseenter', () => {
-        hoverArea?.classList.add('entropia-flow-client-expanded');
+        if (!hoverArea?.classList.contains('entropia-flow-client-minimized')) hoverArea?.classList.add('entropia-flow-client-expanded');
     });
 
     hoverArea?.addEventListener('mouseenter', () => {

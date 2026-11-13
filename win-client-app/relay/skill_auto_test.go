@@ -23,6 +23,155 @@ type twoStageTestMouse struct {
 	closePoint skillPoint
 }
 
+func TestPanelEdgePrefixCountsOnlyStrongEdgesInRange(t *testing.T) {
+	// ARRANGE
+	gray := make([]uint8, 6*5)
+	copy(gray[4*6:], []uint8{0, 20, 16, 15, 255, 3})
+	// ACT
+	prefix := skillHorizontalEdgePrefix(gray, 6, 2)
+	// ASSERT
+	if skillHorizontalEdgeCount(prefix, 0, 5) != 3 || skillHorizontalEdgeCount(prefix, 1, 2) != 2 || skillHorizontalEdgeCount(prefix, 3, 5) != 1 || skillHorizontalEdgeCount(prefix, 3, 3) != 0 {
+		t.Fatalf("prefix=%v", prefix)
+	}
+}
+
+func TestPanelLoadingCaptureUsesOuterBorder(t *testing.T) {
+	// ARRANGE
+	path := os.Getenv("ENTROPIA_SKILL_LOADING_CAPTURE")
+	if path == "" {
+		t.Skip("loading capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, button := skillRect{0, 3, 1067, 638}, skillRect{1030, 577, 1049, 596}
+	// ACT
+	panel, err := findSkillOpenPanelRegion(img, skillPoint{}, grid, button)
+	// ASSERT
+	if err != nil || panel.Top > 365 || panel.Left > 745 || panel.Bottom < 650 {
+		t.Fatalf("panel=%+v error=%v", panel, err)
+	}
+}
+
+func TestMovedPanelWithFaintBorders(t *testing.T) {
+	// ARRANGE
+	path := os.Getenv("ENTROPIA_SKILL_MOVED_PANEL_CAPTURE")
+	if path == "" {
+		t.Skip("moved-panel capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor := skillRect{1175, 373, 1194, 392}
+	reference := skillRect{0, 0, 1198, 846}
+	// ACT
+	panel, err := findSkillPanelRegionWithFaintFallback(img, skillPoint{}, reference, anchor, nil)
+	protected, protectionErr := skillPanelProtection(img, skillPoint{}, skillRect{830, 419, 1180, 433}, skillRect{1117, 627, 1178, 637})
+	forbidden := skillRect{protected.Left - 4, protected.Top - 4, protected.Right + 4, protected.Bottom + 4}
+	point := skillPoint{1184, 382}
+	found, safetyErr := primitivePanelSafety(img, skillRect{0, 0, 1512, 846}, reference, anchor, forbidden, skillRect{810, 350, 1220, 680}, func(img image.Image, origin skillPoint, grid, button skillRect) (skillRect, error) {
+		return findSkillPanelRegionWithFaintFallback(img, origin, grid, button, &point)
+	})
+	// ASSERT
+	if err != nil || panel.Left < 810 || panel.Left > 825 || panel.Right < 1200 || panel.Right > 1215 || panel.Top > 365 || panel.Bottom < 650 || protectionErr != nil || !protected.contains(skillPoint{1150, 632}) || protected.contains(point) || safetyErr != nil || !found {
+		t.Fatalf("panel=%+v err=%v protected=%+v protectionErr=%v found=%v safetyErr=%v", panel, err, protected, protectionErr, found, safetyErr)
+	}
+}
+
+func TestFaintPanelDisambiguatesUnrelatedHud(t *testing.T) {
+	// ARRANGE
+	path := os.Getenv("ENTROPIA_SKILL_PANEL_HUD_CAPTURE")
+	if path == "" {
+		t.Skip("panel and HUD capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, anchor := skillRect{0, 3, 1067, 638}, skillRect{1030, 577, 1049, 596}
+	// ACT
+	panel, err := findSkillPanelRegionWithFaintFallback(img, skillPoint{}, grid, anchor, nil)
+	// ASSERT
+	if err != nil || !panel.contains(skillPoint{1039, 586}) || panel.Left < 800 || panel.Right < 1200 {
+		t.Fatalf("panel=%+v err=%v", panel, err)
+	}
+}
+
+func TestPanelBorderRejectsBackgroundExtensionOnSavedCapture(t *testing.T) {
+	// ARRANGE
+	path := os.Getenv("ENTROPIA_SKILL_PANEL_EXTENSION_CAPTURE")
+	if path == "" {
+		t.Skip("panel extension capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, anchor := skillRect{0, 0, 1360, 770}, skillRect{1307, 693, 1333, 717}
+	// ACT
+	panel, detectErr := findSkillPanelRegionWithFaintFallback(img, skillPoint{}, grid, anchor, nil)
+	// ASSERT
+	if detectErr != nil || panel.Left < 1030 || panel.Left > 1045 || panel.Right < 1525 || panel.Right > 1540 || panel.Top < 425 || panel.Top > 445 || panel.Bottom < 785 || panel.Bottom > 805 {
+		t.Fatalf("panel=%+v err=%v", panel, detectErr)
+	}
+}
+
+func TestPanelGrayscaleMatchesImagePixelsIncludingSubimages(t *testing.T) {
+	// ARRANGE
+	rgba := image.NewRGBA(image.Rect(10, 20, 18, 26))
+	nrgba := image.NewNRGBA(image.Rect(3, 7, 8, 11))
+	for y := rgba.Bounds().Min.Y; y < rgba.Bounds().Max.Y; y++ {
+		for x := rgba.Bounds().Min.X; x < rgba.Bounds().Max.X; x++ {
+			rgba.SetRGBA(x, y, color.RGBA{R: uint8(x * 11), G: uint8(y * 7), B: uint8(x + y), A: uint8(x * 9)})
+		}
+	}
+	for y := nrgba.Bounds().Min.Y; y < nrgba.Bounds().Max.Y; y++ {
+		for x := nrgba.Bounds().Min.X; x < nrgba.Bounds().Max.X; x++ {
+			nrgba.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 19), G: uint8(y * 17), B: uint8(x + y), A: uint8(y * 21)})
+		}
+	}
+	images := []image.Image{rgba, rgba.SubImage(image.Rect(12, 22, 17, 25)), nrgba}
+	// ACT AND ASSERT
+	for _, img := range images {
+		gray := skillPanelGrayscale(img)
+		b := img.Bounds()
+		if len(gray) != b.Dx()*b.Dy() {
+			t.Fatalf("length=%d bounds=%v", len(gray), b)
+		}
+		for y := 0; y < b.Dy(); y++ {
+			for x := 0; x < b.Dx(); x++ {
+				r, g, blue, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+				want := uint8((r + g + blue) / (3 * 257))
+				if got := gray[y*b.Dx()+x]; got != want {
+					t.Fatalf("bounds=%v x=%d y=%d got=%d want=%d", b, x, y, got, want)
+				}
+			}
+		}
+	}
+}
+
 func TestGenericOCRDoesNotInferPageAndRestoresCoordinates(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -49,6 +198,24 @@ func TestGenericOCRDoesNotInferPageAndRestoresCoordinates(t *testing.T) {
 	// ============================================================================
 	if err != nil || calls != 1 || len(lines) != 2 || lines[0].bounds != (skillRect{102, 203, 116, 209}) {
 		t.Fatalf("unexpected OCR result: %+v, calls %d, error %v", lines, calls, err)
+	}
+}
+
+func TestPanelSafetyOCRCanUseOriginalSize(t *testing.T) {
+	// ARRANGE
+	img := image.NewRGBA(image.Rect(0, 0, 100, 50))
+	rapid := func(_ context.Context, input image.Image) ([]skillOCRLine, error) {
+		if input.Bounds().Dx() != 100 || input.Bounds().Dy() != 50 {
+			t.Fatalf("unexpected input size %v", input.Bounds())
+		}
+		return []skillOCRLine{{text: "Confirm", bounds: skillRect{4, 6, 32, 18}}}, nil
+	}
+	ctx := context.WithValue(context.Background(), skillPanelSafetyOriginalSizeKey{}, true)
+	// ACT
+	lines, err := genericSkillOCRWithEngines(ctx, img, skillPoint{100, 200}, rapid, nil)
+	// ASSERT
+	if err != nil || len(lines) != 1 || lines[0].bounds != (skillRect{104, 206, 132, 218}) {
+		t.Fatalf("lines=%+v err=%v", lines, err)
 	}
 }
 
@@ -1798,5 +1965,29 @@ func TestDisabledCaptureFindsCandidateRows(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("Aim missing from candidates: %+v", rows)
+	}
+}
+
+func TestPanelBorderExtendsIntoBackgroundOnSavedCapture(t *testing.T) {
+	// ARRANGE
+	path := os.Getenv("ENTROPIA_SKILL_EXTENDED_EDGE_CAPTURE")
+	if path == "" {
+		t.Skip("extended edge capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, button, target := skillRect{0, 4, 1358, 772}, skillRect{1307, 693, 1333, 717}, skillPoint{1270, 650}
+	// ACT
+	panel, err := findSkillPanelRegionWithFaintFallback(img, skillPoint{}, grid, button, &target)
+	// ASSERT
+	if err != nil || panel.Left < 1030 || panel.Left > 1045 || panel.Right < 1525 || panel.Right > 1540 || panel.Top < 425 || panel.Top > 445 || panel.Bottom < 785 || panel.Bottom > 805 {
+		t.Fatalf("panel=%+v err=%v", panel, err)
 	}
 }

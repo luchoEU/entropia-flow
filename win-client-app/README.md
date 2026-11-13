@@ -146,6 +146,8 @@ Start the build server by double-clicking `script\build-server.bat` or running:
 powershell -ExecutionPolicy Bypass -File Y:\Documents\ME\dev\entropia-flow\win-client-app\script\build-server.ps1
 ```
 
+The server console shows timestamped build states and, every 30 seconds during a build, its latest output. The full output is in the job's `build.log`.
+
 Restart the server after updating its scripts. It watches for identified build and cancellation requests in the shared folder.
 
 ### Trigger a build from macOS

@@ -12,6 +12,34 @@ import (
 	"testing"
 )
 
+func TestOriginalSizeSingleDigitReadsSavedZero(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath("tesseract"); err != nil {
+		t.Skip("Tesseract is not available")
+	}
+	f, err := os.Open(filepath.Join("testdata", "skill-extraction-zero.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, err := tesseractSkillSingleDigit(context.Background(), img)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || value != "0" {
+		t.Fatalf("value=%q err=%v", value, err)
+	}
+}
+
 func TestSkillPageFallbackDoesNotGuess(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

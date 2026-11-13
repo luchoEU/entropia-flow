@@ -23,7 +23,7 @@ async function publishBuild(root, snapshot, checkServer = checkUpdateServer) {
     const AdmZip = require(path.join(client, 'node_modules', 'adm-zip'));
     const archive = new AdmZip(zip);
     if (!archive.test()) throw new Error('Package failed archive integrity test');
-    for (const name of ['EntropiaFlowClient.exe', 'resources.neu', 'relay/EntropiaFlowClient-relay.exe', 'relay/login/AccountLogin.exe']) {
+    for (const name of ['EntropiaFlowClient.exe', 'resources.neu', 'relay/EntropiaFlowClient-relay.exe', 'relay/login/AccountLogin.exe', 'relay/rapidocr/RapidOcrWorker.exe']) {
         if (!archive.getEntry(name)) throw new Error(`Package is missing ${name}`);
     }
     if (digest(archive.readFile('resources.neu')) !== digest(fs.readFileSync(resources))) throw new Error('Packaged resources do not match standalone resources');

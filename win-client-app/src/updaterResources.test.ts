@@ -5,6 +5,33 @@ describe('resource update installation', () => {
     const originalNeutralino = (globalThis as any).Neutralino;
     const originalPath = (globalThis as any).NL_PATH;
 
+    it('installs Windows updates without a prompt during unattended testing', async () => {
+        // ARRANGE
+        const { confirmUpdateForTesting } = await import('./updater');
+        let prompts = 0;
+        const prompt = async () => { prompts++; return 'NO'; };
+        // ACT
+        const windows = await confirmUpdateForTesting('Windows', prompt);
+        const mac = await confirmUpdateForTesting('Darwin', prompt);
+        // ASSERT
+        expect(windows).toBe('YES');
+        expect(mac).toBe('NO');
+        expect(prompts).toBe(1);
+    });
+
+    it('records unattended update failures without blocking retries on a dialog', async () => {
+        // ARRANGE
+        const { reportUpdateFailureForTesting } = await import('./updater');
+        const calls: string[] = [];
+        const log = async () => { calls.push('log'); };
+        const show = async () => { calls.push('show'); };
+        // ACT
+        await reportUpdateFailureForTesting('Windows', log, show);
+        await reportUpdateFailureForTesting('Darwin', log, show);
+        // ASSERT
+        expect(calls).toEqual(['log', 'show']);
+    });
+
     afterEach(() => {
         (globalThis as any).Neutralino = originalNeutralino;
         (globalThis as any).NL_PATH = originalPath;
@@ -196,5 +223,12 @@ describe('resource update installation', () => {
         expect(steps.indexOf('close-progress')).toBeLessThan(steps.indexOf('stop-client'));
         expect(steps.indexOf('stop-client')).toBeLessThan(steps.indexOf('exit'));
         expect(installerScript).toContain("-WorkingDirectory $app");
+        expect(installerScript).toContain("update-installer.log");
+        expect(installerScript).toContain("Timed out waiting for client processes");
+        expect(installerScript).toContain("$_.Path -eq $exe");
+        expect(installerScript).toContain("Stopping unresponsive client process");
+        expect(installerScript).toContain("Stop-Process -Id $client.Id -Force");
+        expect(installerScript).toContain("[System.Windows.Forms.MessageBox]::Show");
+        expect(installerScript).toContain("Installation complete");
     });
 });

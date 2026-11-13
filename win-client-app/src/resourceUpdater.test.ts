@@ -27,6 +27,8 @@ describe('streamed Windows resource update', () => {
         expect(script).toContain('[System.IO.File]::Replace');
         expect(script).toContain('resources.neu.previous-');
         expect(script).toContain('http://10.211.55.2:9147/dist/resources.neu');
+        expect(script).toContain('$httpStatus -notin @(502, 503, 504)');
+        expect(script).toContain('$attempt -eq 5');
         expect(command).toContain('powershell');
         expect(command).not.toContain('resources.neu');
     });
@@ -38,11 +40,11 @@ describe('streamed Windows resource update', () => {
         (globalThis as any).NL_PATH = 'C:/App';
         (globalThis as any).Neutralino = {
             os: { getEnv: async () => 'C:\\Temp', spawnProcess: async () => ({ id: 5 }) },
-            filesystem: { writeFile: async () => {}, readFile: async () => 'ERROR:download failed', remove: async () => {} },
+            filesystem: { writeFile: async () => {}, readFile: async () => 'ERROR:download:503', remove: async () => {} },
         };
         // ============================================================================
         // ACT / ASSERT
         // ============================================================================
-        await expect(installResourceUpdate('http://10.211.55.2/resources.neu', 1)).rejects.toThrow('download failed');
+        await expect(installResourceUpdate('http://10.211.55.2/resources.neu', 1)).rejects.toThrow('Update download failed (HTTP 503).');
     });
 });

@@ -5,7 +5,6 @@ import { PreparedDefinitionWindow, definitionWindowData, conversationWindowData 
 import { designSystemWindowOptions, designSystemWindowUrl } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
 import { SKILL_SCANNER_LAYOUT_ID } from './menuLayout';
-import { unattendedScannerLaunch } from './overlayLifecycle';
 import { sendInitMessageToWindow } from "./messages";
 import { sendMessageToRelay, wakeOverlayStorage, requestDirectOverlaySaves, hasReadyOverlay, currentDefinitionPreview } from "./socket";
 import { interpolate } from "./utils";
@@ -466,9 +465,6 @@ async function openLastGameWindows() {
         .map(window => isUnattendedWindows && window.layoutId === SKILL_SCANNER_LAYOUT_ID ? { ...window, minimized: false } : window);
     await launchRestoredOverlays(activeWindows, window => openGameWindow(clientSettings, undefined, window));
     if (!activeWindows.length) await openGameWindow(clientSettings);
-    if (unattendedScannerLaunch(isUnattendedWindows ? 'Windows' : '', activeWindows, SKILL_SCANNER_LAYOUT_ID)) {
-        await openGameWindow(clientSettings, undefined, { layoutId: SKILL_SCANNER_LAYOUT_ID, role: activeRole, minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 });
-    }
 
     // garbage collect old windows every 60 seconds
     _gcIntervalId = window.setInterval(async () => {

@@ -17,6 +17,11 @@ describe('layout scrolling', () => {
         const browser = await puppeteer.launch({ headless: true });
         try {
             const page = await browser.newPage();
+            // The test checks DOM updates, not frame painting. Headless Chrome can
+            // stop animation frames when the VM owns the foreground display.
+            await page.evaluateOnNewDocument(() => {
+                window.requestAnimationFrame = (callback: FrameRequestCallback) => window.setTimeout(() => callback(performance.now()), 16);
+            });
             await page.setRequestInterception(true);
             page.on('request', (request: any) => request.respond(request.url().endsWith('/clientStream.js')
                 ? { status: 200, contentType: 'application/javascript', body: readFileSync(bundle) }
@@ -35,8 +40,13 @@ describe('layout scrolling', () => {
             // ============================================================================
             // ACT
             // ============================================================================
-            await page.click('[data-stream-action="trader-hide-name"]');
-            await page.waitForFunction((target: string) => !Array.from(document.querySelectorAll<HTMLElement>('[data-stream-action="trader-hide-name"]')).some(button => button.dataset.actionName === target), { timeout: 3000 }, name);
+            // The target is already visible; use its coordinates to avoid a
+            // headless viewport observer waiting for a compositor frame.
+            const button = await page.$('[data-stream-action="trader-hide-name"]');
+            const point = await button.clickablePoint();
+            await page.mouse.move(point.x, point.y);
+            await page.mouse.click(point.x, point.y);
+            await page.waitForFunction((target: string) => !Array.from(document.querySelectorAll<HTMLElement>('[data-stream-action="trader-hide-name"]')).some(button => button.dataset.actionName === target), { timeout: 3000, polling: 100 }, name);
             // ============================================================================
             // ASSERT
             // ============================================================================

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { MINIMIZED_OVERLAY_SIZE } from './overlayLifecycle';
 
 function createMockElement() {
     const listeners = new Map<string, ((event?: any) => void)[]>();
@@ -40,6 +41,47 @@ function createMockElement() {
 }
 
 describe('window hover controls', () => {
+    it('centers only the restore icon in the minimized square', () => {
+        // ARRANGE
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const css = readFileSync(join(import.meta.dir, '../resources/css/streamView.css'), 'utf8');
+        const html = readFileSync(join(import.meta.dir, '../resources/streamView.html'), 'utf8');
+        const dom = new JSDOM(html);
+        const style = dom.window.document.createElement('style');
+        style.textContent = css;
+        dom.window.document.head.appendChild(style);
+        const area = dom.window.document.getElementById('entropia-flow-client-hover-area')!;
+        const icon = dom.window.document.getElementById('entropia-flow-client-minimize')!;
+        const close = dom.window.document.getElementById('entropia-flow-client-close')!;
+        const navRow = icon.parentElement!;
+        // ACT
+        area.classList.add('entropia-flow-client-minimized', 'entropia-flow-client-expanded', 'entropia-flow-client-close-visible');
+        const iconStyle = dom.window.getComputedStyle(icon);
+        const closeStyle = dom.window.getComputedStyle(close);
+        const rowStyle = dom.window.getComputedStyle(navRow);
+        // ASSERT
+        expect(closeStyle.display).toBe('none');
+        expect(iconStyle.display).toBe('block');
+        expect(iconStyle.width).toBe('20px');
+        expect(iconStyle.height).toBe('20px');
+        expect(rowStyle.justifyContent).toBe('center');
+        expect(rowStyle.alignItems).toBe('center');
+        expect((MINIMIZED_OVERLAY_SIZE - parseInt(iconStyle.width)) / 2).toBe(4);
+        dom.window.close();
+    });
+    it('does not expand controls or expose close on hover while minimized', () => {
+        // ARRANGE
+        const hoverArea = createMockElement();
+        const minimizeButton = createMockElement();
+        hoverArea.classList.add('entropia-flow-client-minimized');
+        setupWindowHoverControls(hoverArea as any, minimizeButton as any);
+        // ACT
+        hoverArea.dispatchEvent({ type: 'mouseenter' });
+        minimizeButton.dispatchEvent({ type: 'mouseenter' });
+        // ASSERT
+        expect(hoverArea.classList.contains('entropia-flow-client-expanded')).toBe(false);
+        expect(hoverArea.classList.contains('entropia-flow-client-close-visible')).toBe(false);
+    });
     it('shows a non-interactive inset border only while controls are expanded', () => {
         // ============================================================================
         // ARRANGE

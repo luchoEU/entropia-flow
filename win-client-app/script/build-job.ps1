@@ -25,8 +25,12 @@ public static class BuildJob {
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool QueryInformationJobObject(IntPtr job, int type, IntPtr info, uint length, IntPtr returned);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint id);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateProcess(IntPtr process, uint exitCode);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
     static IntPtr held;
     static Exception Error() { return new Win32Exception(Marshal.GetLastWin32Error()); }
     public static void Attach(string name) {
@@ -50,7 +54,40 @@ public static class BuildJob {
                 if (info.ActiveProcesses == 1) return;
                 Thread.Sleep(50);
             }
-            throw new TimeoutException("Build child processes did not all exit");
+            StopLingeringChildren();
+            for (int i=0; i<600; i++) {
+                if (!QueryInformationJobObject(held, 1, p, (uint)size, IntPtr.Zero)) throw Error();
+                ACCOUNTING info = (ACCOUNTING)Marshal.PtrToStructure(p, typeof(ACCOUNTING));
+                if (info.ActiveProcesses == 1) return;
+                Thread.Sleep(50);
+            }
+            throw new TimeoutException("Build child processes did not stop after cleanup");
+        } finally { Marshal.FreeHGlobal(p); }
+    }
+    static void StopLingeringChildren() {
+        const int capacity = 4096;
+        int bytes = 8 + capacity * IntPtr.Size;
+        IntPtr p = Marshal.AllocHGlobal(bytes);
+        try {
+            if (!QueryInformationJobObject(held, 3, p, (uint)bytes, IntPtr.Zero)) throw Error();
+            int assigned = Marshal.ReadInt32(p, 0), count = Marshal.ReadInt32(p, 4);
+            if (assigned != count || count < 1 || count > capacity) throw new InvalidOperationException("Incomplete build process list");
+            for (int i=0; i<count; i++) {
+                uint id = checked((uint)Marshal.ReadIntPtr(p, 8 + i * IntPtr.Size).ToInt64());
+                if (id == GetCurrentProcessId()) continue;
+                IntPtr process = OpenProcess(0x1001, false, id);
+                if (process == IntPtr.Zero) {
+                    if (Marshal.GetLastWin32Error() == 87) continue; // Already exited.
+                    throw Error();
+                }
+                try {
+                    bool inJob;
+                    if (!IsProcessInJob(process, held, out inJob)) throw Error();
+                    if (!inJob) throw new InvalidOperationException("Build process left its job before cleanup");
+                    Console.WriteLine("Stopping lingering build process " + id);
+                    if (!TerminateProcess(process, 125) && Marshal.GetLastWin32Error() != 5) throw Error();
+                } finally { CloseHandle(process); }
+            }
         } finally { Marshal.FreeHGlobal(p); }
     }
     public static void StopAndWait(string name) {

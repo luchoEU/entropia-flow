@@ -5,6 +5,34 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { BuildController } = require('./build-server-core');
+const { BuildServer } = require('./build-server');
+const { EventEmitter } = require('node:events');
+
+test('reports timestamped state changes and active build heartbeat with latest output', async () => {
+    // ARRANGE
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'build-progress-test-'));
+    const id = '11111111-1111-1111-1111-111111111111';
+    const dir = path.join(root, '.build-jobs', id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'request.json'), '{}');
+    const lines = [];
+    let now = new Date('2026-11-12T10:00:00.000Z');
+    const child = new EventEmitter();
+    const server = new BuildServer(root, { start: () => child, report: message => lines.push(message), now: () => now });
+    // ACT
+    await server.poll();
+    fs.writeFileSync(path.join(dir, 'build.log'), 'first line\ncompiling types\n');
+    now = new Date('2026-11-12T10:00:30.000Z');
+    await server.poll();
+    child.emit('close', 1);
+    await new Promise(resolve => setImmediate(resolve));
+    await server.poll();
+    // ASSERT
+    assert.ok(lines.some(line => line.includes('2026-11-12T10:00:00.000Z') && line.includes(id) && line.includes('RUNNING')));
+    assert.ok(lines.some(line => line.includes('2026-11-12T10:00:30.000Z') && line.includes(id) && line.includes('RUNNING') && line.includes('compiling types')));
+    assert.ok(lines.some(line => line.includes(id) && line.includes('FAILURE')));
+    fs.rmSync(root, { recursive: true, force: true });
+});
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(predicate) { for (let i = 0; i < 200; i++) { if (predicate()) return; await pause(10); } throw new Error('timed out'); }

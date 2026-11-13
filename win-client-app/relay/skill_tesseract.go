@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"image"
-	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +33,7 @@ func runSkillTesseract(ctx context.Context, img image.Image, mode string, numeri
 		return "", err
 	}
 	started := time.Now()
-	err = png.Encode(f, img)
+	err = encodeSkillImage(f, img)
 	timing.EncodeMs = float64(time.Since(started).Microseconds()) / 1000
 	closeErr := f.Close()
 	if err != nil {
@@ -70,6 +69,21 @@ func tesseractSkillText(ctx context.Context, img image.Image, numeric bool) (str
 		out = strings.Join(strings.Fields(out), "")
 	}
 	return out, err
+}
+
+func tesseractSkillSingleDigit(ctx context.Context, img image.Image) (string, error) {
+	if img == nil || img.Bounds().Dx() < 1 || img.Bounds().Dy() < 1 || img.Bounds().Dx() > 64 || img.Bounds().Dy() > 64 {
+		return "", fmt.Errorf("invalid single-digit crop")
+	}
+	value, err := runSkillTesseract(ctx, img, "10", true, false)
+	if err != nil {
+		return "", err
+	}
+	value = strings.TrimSpace(value)
+	if len(value) != 1 || value[0] < '0' || value[0] > '9' {
+		return "", fmt.Errorf("single digit could not be read")
+	}
+	return value, nil
 }
 
 func tesseractSkillPanelLines(ctx context.Context, img image.Image, origin skillPoint, anchors skillCalibrationAnchors) ([]skillOCRLine, error) {

@@ -117,6 +117,52 @@ describe('direct overlay channel', () => {
         } finally { channel.stop(); (globalThis as any).Neutralino = old; }
     });
 
+    it('keeps the scanner hidden across consecutive guards and restores it after a pause', async () => {
+        // ARRANGE
+        const old = (globalThis as any).Neutralino;
+        let visible = true, hides = 0, shows = 0;
+        (globalThis as any).Neutralino = { window: { isVisible: async () => visible, getPosition: async () => ({ x: 10, y: 20 }), getSize: async () => ({ width: 30, height: 30 }), hide: async () => { visible = false; hides++; }, show: async () => { visible = true; shows++; } } };
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'batch');
+        const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+        try {
+            channel.start(); await wait(0); socket.onopen?.({}); socket.receive({ type: 'authenticated', clientId: 'overlay-batch' });
+            const guard = () => socket.receive({ from: 'relay', type: 'visibility-guard', data: { id: 'a', region: { left: 10, top: 20, right: 30, bottom: 40 } } });
+            const release = () => socket.receive({ from: 'relay', type: 'visibility-guard-release', data: { id: 'a' } });
+            // ACT
+            guard(); await wait(0); release(); await wait(20);
+            const hiddenAfterRelease = !visible;
+            guard(); await wait(0); release(); await wait(250);
+            // ASSERT
+            expect(hiddenAfterRelease).toBe(true);
+            expect(visible).toBe(true);
+            expect(hides).toBe(1);
+            expect(shows).toBe(1);
+            expect(socket.sent.filter(item => item.type === 'visibility-ack').map(item => item.data.phase)).toEqual(['guard', 'guard-release', 'guard', 'guard-release']);
+        } finally { channel.stop(); (globalThis as any).Neutralino = old; }
+    });
+
+    it('restores a scanner immediately on disconnect while release is pending', async () => {
+        // ARRANGE
+        const old = (globalThis as any).Neutralino;
+        let visible = true;
+        (globalThis as any).Neutralino = { window: { isVisible: async () => visible, getPosition: async () => ({ x: 0, y: 0 }), getSize: async () => ({ width: 20, height: 20 }), hide: async () => { visible = false; }, show: async () => { visible = true; } } };
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'disconnect-pending');
+        const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+        try {
+            channel.start(); await tick(); socket.onopen?.({}); socket.receive({ type: 'authenticated', clientId: 'overlay-disconnect-pending' });
+            socket.receive({ from: 'relay', type: 'visibility-guard', data: { id: 'a', region: { left: 0, top: 0, right: 10, bottom: 10 } } }); await tick();
+            socket.receive({ from: 'relay', type: 'visibility-guard-release', data: { id: 'a' } }); await tick();
+            // ACT
+            const hidden = !visible;
+            socket.close(); await tick();
+            // ASSERT
+            expect(hidden).toBe(true);
+            expect(visible).toBe(true);
+        } finally { channel.stop(); (globalThis as any).Neutralino = old; }
+    });
+
     it('rejects a guarded action when overlay bounds are unavailable', async () => {
         // ============================================================================
         // ARRANGE

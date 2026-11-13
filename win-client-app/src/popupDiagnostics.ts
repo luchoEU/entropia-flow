@@ -57,3 +57,7 @@ export function showPopupError(title: string, message: string, component: string
     const record = popupDiagnostic(title, message, component);
     return showLoggedPopup(() => writePopupDiagnostic(record, files()), () => Neutralino.os.showMessageBox(title, message, choice, icon));
 }
+
+export function recordPopupError(title: string, message: string, component: string): Promise<void> {
+    return writePopupDiagnostic(popupDiagnostic(title, message, component), files());
+}

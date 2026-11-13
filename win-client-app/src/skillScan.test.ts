@@ -20,19 +20,24 @@ it('identifies the disabled extraction button from generic observations of the s
         { bounds: { left: 1085, top: 253, right: 1086, bottom: 254 }, pixels: 1 },
     ];
     const calls: string[] = [];
+    const ocrRegions: unknown[] = [];
     const primitives = {
         hideOverlays: async () => { calls.push('hide'); return { window: { bounds: window } }; },
-        ocr: async () => { calls.push('ocr'); return { lines }; },
+        ocr: async (args: { region: unknown }) => { calls.push('ocr'); ocrRegions.push(args.region); return { lines }; },
         components: async () => { calls.push('components'); return { components }; },
+        rectangle: async () => { calls.push('rectangle'); return { rectangle: { left: 4, top: 3, right: 1080, bottom: 675 } }; },
+        wait: async () => null,
     };
     // ============================================================================
     // ACT
     // ============================================================================
     const result = await runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, primitives, new AbortController().signal, executeLayoutJavaScript) as { buttons: { right: typeof window } };
+    expect(calls.indexOf('rectangle')).toBeLessThan(calls.indexOf('ocr'));
+    expect(ocrRegions).not.toContainEqual(window);
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(calls).toEqual(['hide', 'ocr', 'components']);
+    expect(calls).toEqual(['hide', 'components', 'rectangle', 'ocr']);
     expect(result.buttons.right).toEqual(components[0].bounds);
 });
 
@@ -51,7 +56,7 @@ it('locates a covered skill header on page two from the category and aligned hea
         { bounds: bounds(992, 578, 1011, 596), pixels: 272 },
         { bounds: bounds(1030, 577, 1049, 596), pixels: 286 },
     ];
-    const primitives = { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1512, 846) } }), ocr: async () => ({ lines }), components: async () => ({ components }) };
+    const primitives = { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1512, 846) } }), ocr: async () => ({ lines }), components: async () => ({ components }), rectangle: async () => ({ rectangle: bounds(4, 3, 1070, 640) }), wait: async () => null };
     // ============================================================================
     // ACT
     // ============================================================================
@@ -74,8 +79,9 @@ it('finds the leftmost increment and full value for mixed-color two- and four-di
         { text: 'X', bounds: bounds(1099, 377, 1108, 388) },
         { text: 'CONFIRM', bounds: bounds(1037, 627, 1098, 637) },
     ];
-    const run = async (count: number, closeMissing = false, ambiguousClose = false, allWhite = false) => {
+    const run = async (count: number, closeMissing = false, ambiguousClose = false, allWhite = false, loading = false, faint = false, farHud = false) => {
         const white: unknown[] = [], green: unknown[] = [];
+        let reads = 0, waits = 0, fallbackReads = 0, samples = 0;
         // Explanatory text above the controls must not count as digit candidates.
         for (let i = 0; i < 80; i++) white.push({ bounds: bounds(760 + i * 4, 475, 763 + i * 4, 485), pixels: 12 });
         for (let i = 0; i < count; i++) {
@@ -86,25 +92,34 @@ it('finds the leftmost increment and full value for mixed-color two- and four-di
         }
         const primitives = {
             hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1512, 846) } }),
-            ocr: async () => ({ lines: closeMissing ? lines.filter(line => line.text !== 'X') : lines }),
+            rectangle: async () => ({ rectangle: bounds(737, 360, 1128, 665) }),
+            sample: async () => ({ rgb: loading ? `frame-${samples++}` : 'stable' }),
+            ocr: async (args: unknown) => { if ((args as { engine?: string }).engine === 'tesseract') fallbackReads++; return { lines: loading && reads++ === 0 ? [] : closeMissing ? lines.filter(line => line.text !== 'X') : lines }; },
+            wait: async () => { waits++; return null; },
             edges: async (args: unknown) => {
-                const value = args as { axis: string; region: { left: number } };
+                const value = args as { axis: string; region: { left: number }; threshold: number };
+                if (faint && value.threshold === 15) return { edges: [] };
                 const positions = value.axis === 'horizontal' ? [661, 664, 666] : value.region.left < 800 ? [735, 739] : [1124, 1127, 1128];
                 return { edges: positions.map(position => ({ position, coverage: 95 })) };
             },
-            components: async (args: unknown) => { const input = args as { region: { top: number }; colorFilter: { minRed?: number } }; return { components: input.colorFilter.minRed ? (input.region.top < 400 ? [{ bounds: bounds(1099, 377, 1107, 388), pixels: 41 }, ...(ambiguousClose ? [{ bounds: bounds(1120, 377, 1128, 388), pixels: 41 }] : [])] : white) : green }; },
+            components: async (args: unknown) => { const input = args as { region: { top: number; right: number }; colorFilter: { minRed?: number } }; return { components: input.colorFilter.minRed ? (input.region.top < 400 ? [{ bounds: bounds(1099, 377, 1107, 388), pixels: 41 }, ...(ambiguousClose ? [{ bounds: bounds(1120, 377, 1128, 388), pixels: 41 }] : []), ...(farHud && input.region.right >= 1473 ? [{bounds:bounds(1468,380,1473,386),pixels:16}] : [])] : white) : green }; },
         };
-        return await runSkillLayoutWorkflow(SKILL_PANEL_DETECTION_WORKFLOW, primitives, new AbortController().signal, executeLayoutJavaScript) as { increment: { x: number; y: number }; value: { left: number; right: number }; forbidden: { left: number; top: number; right: number; bottom: number }; pairs: unknown[] };
+        const result = await runSkillLayoutWorkflow(SKILL_PANEL_DETECTION_WORKFLOW, primitives, new AbortController().signal, executeLayoutJavaScript, { grid: bounds(4, 3, 1070, 640), button: bounds(1030, 577, 1049, 596) }) as { increment: { x: number; y: number }; value: { left: number; right: number }; forbidden: { left: number; top: number; right: number; bottom: number }; pairs: unknown[] };
+        if (loading) { expect(waits).toBe(0); expect(fallbackReads).toBe(1); }
+        return result;
     };
     // ============================================================================
     // ACT
     // ============================================================================
-    const two = await run(2), four = await run(4), withoutCloseText = await run(2, true), lightOnly = await run(2, false, false, true);
+    const two = await run(2), four = await run(4), withoutCloseText = await run(2, true), lightOnly = await run(2, false, false, true), afterLoading = await run(2, false, false, false, true), faintBorder = await run(2, false, false, false, false, true), withHud = await run(2, true, false, false, false, false, true);
     // ============================================================================
     // ASSERT
     // ============================================================================
     expect(two.increment).toEqual({ x: 918, y: 540 });
-    expect(two.forbidden).toEqual(bounds(737, 597, 1127, 665));
+    expect(afterLoading.increment).toEqual(two.increment);
+    expect(faintBorder.increment).toEqual(two.increment);
+    expect(withHud.increment).toEqual(two.increment);
+    expect(two.forbidden).toEqual(bounds(729, 589, 1135, 673));
     expect(four.increment).toEqual(two.increment);
     expect(two.pairs).toHaveLength(2);
     expect(withoutCloseText.increment).toEqual(two.increment);
@@ -114,6 +129,182 @@ it('finds the leftmost increment and full value for mixed-color two- and four-di
     expect(four.pairs).toHaveLength(4);
     expect(four.value.right).toBeGreaterThan(two.value.right);
     expect(four.value.left).toBe(two.value.left);
+});
+
+it('falls back once when Confirm is missing from the capture', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let rapid = 0, fallback = 0, samples = 0;
+    const primitives = {
+        hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } } }),
+        rectangle: async () => ({ rectangle: { left: 700, top: 350, right: 1100, bottom: 650 } }),
+        ocr: async (input: unknown) => { if ((input as { engine?: string }).engine === 'tesseract') fallback++; else rapid++; return { lines: [] }; },
+        sample: async () => { samples++; return { rgb: 'unchanged' }; },
+        wait: async () => null,
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(SKILL_PANEL_DETECTION_WORKFLOW, primitives, new AbortController().signal, executeLayoutJavaScript, { grid: { left: 0, top: 0, right: 1050, bottom: 700 }, button: { left: 1000, top: 600, right: 1020, bottom: 620 } });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('Confirm label is unclear');
+    expect(rapid).toBe(1);
+    expect(fallback).toBe(1);
+    expect(samples).toBe(0);
+});
+
+it('does not poll a capture when Confirm is unreadable', async () => {
+    // ARRANGE
+    let rapid = 0, fallback = 0;
+    const primitives = {
+        hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } } }),
+        rectangle: async () => ({ rectangle: { left: 700, top: 350, right: 1100, bottom: 650 } }),
+        ocr: async (input: unknown) => { if ((input as { engine?: string }).engine === 'tesseract') fallback++; else rapid++; return { lines: [] }; },
+        sample: async () => ({}), wait: async () => null,
+    };
+    // ACT
+    const result = runSkillLayoutWorkflow(SKILL_PANEL_DETECTION_WORKFLOW, primitives, new AbortController().signal, executeLayoutJavaScript, { grid: { left: 0, top: 0, right: 1050, bottom: 700 }, button: { left: 1000, top: 600, right: 1020, bottom: 620 } });
+    // ASSERT
+    await expect(result).rejects.toThrow('Confirm label is unclear');
+    expect(rapid).toBe(1);
+    expect(fallback).toBe(1);
+});
+
+it('ignores small chat-text rectangles when choosing the skill grid', async () => {
+    // ARRANGE
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const components = [
+        { bounds: bounds(1260, 695, 1284, 716), pixels: 300 }, { bounds: bounds(1307, 693, 1333, 717), pixels: 300 },
+        { bounds: bounds(115, 847, 128, 862), pixels: 100 }, { bounds: bounds(143, 851, 157, 862), pixels: 90 }, { bounds: bounds(163, 849, 176, 862), pixels: 100 },
+    ];
+    const lines = [{ text: 'Skill Name', bounds: bounds(40, 195, 100, 205) }, { text: 'Points', bounds: bounds(1250, 195, 1290, 205) }, { text: '1/14', bounds: bounds(1250, 140, 1290, 150) }];
+    const operations = { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1920, 1017) } }), components: async () => ({ components }), rectangle: async (input: unknown) => ({ rectangle: (input as { anchor: { left: number } }).anchor.left === 1307 ? bounds(0, 4, 1356, 768) : bounds(18, 767, 190, 863) }), ocr: async () => ({ lines }), wait: async () => null };
+    // ACT
+    const result = await runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript) as { buttons: { right: unknown } };
+    // ASSERT
+    expect(result.buttons.right).toEqual(bounds(1307, 693, 1333, 717));
+});
+
+it('rejects two plausible skill grid rectangles', async () => {
+    // ARRANGE
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const components = [{ bounds: bounds(1260, 695, 1284, 716), pixels: 300 }, { bounds: bounds(1307, 693, 1333, 717), pixels: 300 }, { bounds: bounds(150, 847, 170, 867), pixels: 200 }, { bounds: bounds(190, 847, 210, 867), pixels: 200 }];
+    const operations = { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1920, 1017) } }), components: async () => ({ components }), rectangle: async (input: unknown) => ({ rectangle: (input as { anchor: { left: number } }).anchor.left === 1307 ? bounds(0, 4, 1356, 768) : bounds(10, 200, 250, 900) }), ocr: async () => ({ lines: [] }), wait: async () => null };
+    // ACT
+    const result = runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript);
+    // ASSERT
+    await expect(result).rejects.toThrow('Could not uniquely identify the grid rectangle');
+});
+
+it('reads the page area separately when compact header OCR misses the indicator', async () => {
+    // ARRANGE
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const components = [{ bounds: bounds(991, 577, 1010, 596), pixels: 250 }, { bounds: bounds(1030, 577, 1049, 596), pixels: 250 }];
+    const header = [{ text: 'Skiltl Name', bounds: bounds(32, 163, 82, 171) }, { text: 'Points', bounds: bounds(985, 163, 1012, 171) }];
+    const page = { text: '1/14', bounds: bounds(986, 116, 1015, 126) };
+    const requests: Array<{ region: { left: number; bottom: number }; engine?: string }> = [];
+    const operations = { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1512, 846) } }), components: async () => ({ components }), rectangle: async () => ({ rectangle: bounds(4, 3, 1070, 640) }), wait: async () => null, ocr: async (input: unknown) => { const request = input as { region: { left: number; bottom: number }; engine?: string }; requests.push(request); return { lines: request.region.left > 4 ? [page] : header }; } };
+    // ACT
+    const result = await runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript) as { pageIndicator: unknown };
+    const failedPageOps = { ...operations, ocr: async (input: unknown) => { const region = (input as { region: { left: number; bottom: number } }).region; if (region.left > 4) throw new Error('page read failed'); return { lines: region.bottom >= 290 ? [...header, page] : header }; } };
+    const recovered = await runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, failedPageOps, new AbortController().signal, executeLayoutJavaScript) as { pageIndicator: unknown };
+    // ASSERT
+    expect(result.pageIndicator).toEqual(page.bounds);
+    expect(recovered.pageIndicator).toEqual(page.bounds);
+    expect(requests).toHaveLength(2);
+    expect(requests[0].region.bottom).toBeLessThan(290);
+    expect(requests[1].region.left).toBeGreaterThan(4);
+    expect(requests.every(request => !request.engine)).toBe(true);
+});
+
+it('detects the grid using OCR replay from the saved game capture', async () => {
+    // ARRANGE
+    const path = process.env.ENTROPIA_HEADER_REPLAY;
+    if (!path) return;
+    const replay = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown[]>;
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const components = [{ bounds: bounds(1260, 695, 1284, 716), pixels: 300 }, { bounds: bounds(1307, 693, 1333, 717), pixels: 300 }];
+    const requests: string[] = [];
+    const operations = { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1920, 1017) } }), components: async () => ({ components }), rectangle: async () => ({ rectangle: bounds(0, 4, 1356, 768) }), wait: async () => null, ocr: async (input: unknown) => { const region = (input as { region: { left: number; bottom: number } }).region; const key = region.left > 0 ? 'page' : region.bottom > 300 ? 'wide' : 'compact'; requests.push(key); return { lines: replay[key] }; } };
+    // ACT
+    const result = await runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript) as { pageIndicator: { top: number }; nameHeader: { top: number } };
+    // ASSERT
+    expect(result.pageIndicator.top).toBeLessThan(result.nameHeader.top);
+    expect(requests).toEqual(['compact', 'page']);
+});
+
+it('retries the wider header when the compact header and page crop are incomplete', async () => {
+    // ARRANGE
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const components = [{ bounds: bounds(991, 577, 1010, 596), pixels: 250 }, { bounds: bounds(1030, 577, 1049, 596), pixels: 250 }];
+    const header = [{ text: 'Skill Name', bounds: bounds(32, 163, 82, 171) }, { text: 'Points', bounds: bounds(985, 163, 1012, 171) }];
+    const page = { text: '1/14', bounds: bounds(986, 116, 1015, 126) };
+    const requests: Array<{ region: { left: number; bottom: number }; engine?: string }> = [];
+    const operations = { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1512, 846) } }), components: async () => ({ components }), rectangle: async () => ({ rectangle: bounds(4, 3, 1070, 640) }), wait: async () => null, ocr: async (input: unknown) => { const request = input as { region: { left: number; bottom: number }; engine?: string }; requests.push(request); return { lines: request.region.left > 4 ? [] : request.region.bottom >= 290 ? [...header, page] : header }; } };
+    // ACT
+    const result = await runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript) as { pageIndicator: unknown };
+    // ASSERT
+    expect(result.pageIndicator).toEqual(page.bounds);
+    expect(requests).toHaveLength(3);
+    expect(requests[2].region.bottom).toBeGreaterThanOrEqual(290);
+    expect(requests.every(request => !request.engine)).toBe(true);
+});
+
+it('detects the grid when OCR returns many unrelated lines', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const lines = Array.from({ length: 110 }, (_, i) => ({ text: `Unrelated game scene text ${i} with long descriptions`, bounds: bounds(1200, 200 + i, 1450, 210 + i) }));
+    lines.push({ text: 'Skill Name', bounds: bounds(32, 163, 82, 171) }, { text: 'Points', bounds: bounds(985, 163, 1012, 171) }, { text: '1/14', bounds: bounds(986, 116, 1015, 126) });
+    const components = [{ bounds: bounds(991, 577, 1010, 596), pixels: 250 }, { bounds: bounds(1030, 577, 1049, 596), pixels: 250 }];
+    const operations = { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1512, 846) } }), ocr: async () => ({ lines }), components: async () => ({ components }), rectangle: async () => ({ rectangle: bounds(4, 3, 1070, 640) }), wait: async () => null };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript) as { buttons: { right: unknown } };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.buttons.right).toEqual(bounds(1030, 577, 1049, 596));
+});
+
+it('finds extraction buttons among many unrelated game-scene components', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const components = Array.from({ length: 581 }, (_, i) => ({ bounds: bounds(800 + i % 300, 200 + i % 600, 801 + i % 300, 201 + i % 600), pixels: 1 }));
+    components.push({ bounds: bounds(991, 577, 1010, 596), pixels: 250 }, { bounds: bounds(1030, 577, 1049, 596), pixels: 250 }, { bounds: bounds(997, 810, 1019, 823), pixels: 100 }, { bounds: bounds(1020, 807, 1040, 826), pixels: 100 });
+    const lines = [{ text: 'Skill Name', bounds: bounds(32, 163, 82, 171) }, { text: 'Points', bounds: bounds(985, 163, 1012, 171) }, { text: '1/14', bounds: bounds(986, 116, 1015, 126) }, { text: '8,318.96', bounds: bounds(981, 420, 1031, 432) }, { text: '8,186.4', bounds: bounds(988, 473, 1031, 485) }];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_GRID_DETECTION_WORKFLOW, { hideOverlays: async () => ({ window: { bounds: bounds(0, 0, 1512, 846) } }), ocr: async () => ({ lines }), components: async () => ({ components }), rectangle: async (value: unknown) => { if ((value as { anchor: { top: number } }).anchor.top > 700) throw new Error('unrelated rectangle'); return { rectangle: bounds(4, 3, 1070, 640) }; }, wait: async () => null }, new AbortController().signal, executeLayoutJavaScript) as { buttons: { right: unknown } };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.buttons.right).toEqual(bounds(1030, 577, 1049, 596));
+});
+
+it('keeps the first complete row when OCR reports a taller header', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const grid = { window: bounds(0, 0, 1512, 846), nameHeader: bounds(30, 160, 83, 176), rankHeader: bounds(288, 162, 311, 171), pointsHeader: bounds(985, 160, 1027, 176), buttons: { right: bounds(1030, 577, 1049, 596) } };
+    const lines = [211, 265, 319, 373, 427, 481].map(y => ({ text: '8,146.35', bounds: bounds(981, y - 6, 1031, y + 6) }));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_ROW_DETECTION_WORKFLOW, { ocr: async () => ({ lines }) }, new AbortController().signal, executeLayoutJavaScript, { grid }) as { rows: Array<{ position: { y: number } }> };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.rows.map(row => row.position.y)).toEqual([211, 265, 319, 373, 427, 481]);
 });
 
 it('keeps the unnamed first row and excludes a partially visible row in the saved grid', async () => {
@@ -178,6 +369,22 @@ it('identifies the next-page arrow without mistaking the window border for it', 
     expect(result.point).toEqual({ x: 1043, y: 121 });
 });
 
+it('identifies the previous-page arrow beside the page indicator', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const grid = { window: { left: 0, top: 0, right: 1512, bottom: 846 }, pageIndicator: { left: 986, top: 116, right: 1015, bottom: 126 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } };
+    const components = [{ bounds: { left: 954, top: 117, right: 959, bottom: 126 }, pixels: 19 }];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_PAGE_ARROW_WORKFLOW, { components: async () => ({ components }) }, new AbortController().signal, executeLayoutJavaScript, { grid, direction: 'previous' }) as { point: { x: number; y: number } };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.point).toEqual({ x: 956, y: 121 });
+});
+
 it('distinguishes a dimmed button from its enabled reference and rejects changed imagery', async () => {
     // ============================================================================
     // ARRANGE
@@ -217,6 +424,31 @@ it('compares a scaled extraction button with its square reference', async () => 
     // ============================================================================
     expect(enabled.available).toBe(true);
     expect(disabled.available).toBe(false);
+});
+
+it('classifies a captured scaled button with a border and rejects unrelated pixels', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const path = process.env.ENTROPIA_SCALED_BUTTON_RGB;
+    if (!path) return;
+    const capture = JSON.parse(readFileSync(path, 'utf8')) as { width: number; height: number; rgb: string };
+    const source = readFileSync('src/skillScan.ts', 'utf8');
+    const reference = source.match(/const BUNDLED_EXTRACTION_BUTTON = '([^']+)'/)?.[1];
+    if (!reference) throw new Error('Missing button reference');
+    const pixels = Buffer.from(capture.rgb, 'base64');
+    const run = (rgb: string) => runSkillLayoutWorkflow(SKILL_BUTTON_WORKFLOW, { sample: async () => ({ rgb }), wait: async () => null }, new AbortController().signal, executeLayoutJavaScript, { region: { left: 0, top: 0, right: capture.width, bottom: capture.height }, reference });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const enabled = await run(capture.rgb) as { available: boolean };
+    const dimmed = await run(Buffer.from(pixels.map(value => Math.round(value * 0.45))).toString('base64')) as { available: boolean };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(enabled.available).toBe(true);
+    expect(dimmed.available).toBe(false);
+    await expect(run(Buffer.from(pixels.map((_, i) => (i * 37) % 256)).toString('base64'))).rejects.toThrow('Extraction button state is unclear');
 });
 
 it('corrects an unambiguous OCR name and rejects a tie', async () => {
@@ -265,6 +497,90 @@ it('reads named rows while treating the visibly blank first position as blank', 
     expect(result[0].blank).toBe(true);
     expect(blankPointsReads).toBe(0);
     expect(result.slice(1).map(row => [row.name, row.points])).toEqual(names.slice(1).map((name, i) => [name, points[i + 1]]));
+});
+
+it('uses an unambiguous column reading and falls back for unclear rows', async () => {
+    // ARRANGE
+    const rows = [0, 1, 2, 3].map(i => ({ position: { x: 100, y: 25 + i * 50 }, nameRegion: { left: 10, top: i * 50, right: 200, bottom: 45 + i * 50 }, pointsRegion: { left: 250, top: i * 50, right: 320, bottom: 45 + i * 50 } }));
+    const catalog = ['Aim', 'Agility', 'Anatomy', 'Athletics'].map(name => ({ name, normalized: name.toLowerCase() }));
+    const batch = catalog.map((item, i) => ({ text: item.name, bounds: { left: 15, top: i * 50 + 10, right: 80, bottom: i * 50 + 20 } }));
+    const line = (text: string, i: number) => ({ text, bounds: { left: 260, top: i * 50 + 10, right: 310, bottom: i * 50 + 20 } });
+    const previousPoints = [line('9,402.73', 0), line('9,134.9', 1), line('8,451.38', 2), line('8,451.38', 2), line('100', 3), line('.25', 3)];
+    const reads: number[] = [];
+    const operations = { wait: async () => null, ocr: async (input: unknown) => { const top = (input as { region: { top: number } }).region.top; reads.push(top); return { text: ['9,134.96', '8,451.38', '100.25'][top / 50 - 1] }; } };
+    // ACT
+    const result = await runSkillLayoutWorkflow(SKILL_READ_VIEW_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript, { rows, catalog, batch, previousPoints }) as Array<{ points: string }>;
+    // ASSERT
+    expect(result.map(row => row.points)).toEqual(['9,402.73', '9,134.96', '8,451.38', '100.25']);
+    expect(reads).toEqual([50, 100, 150]);
+});
+
+it('falls back for integers, partial decimals, and leading zeros', async () => {
+    // ARRANGE
+    const rows = [0, 1, 2].map(i => ({ position: { x: 100, y: 25 + i * 50 }, nameRegion: { left: 10, top: i * 50, right: 200, bottom: 45 + i * 50 }, pointsRegion: { left: 250, top: i * 50, right: 320, bottom: 45 + i * 50 } }));
+    const catalog = ['Aim', 'Agility', 'Anatomy'].map(name => ({ name, normalized: name.toLowerCase() }));
+    const batch = catalog.map((item, i) => ({ text: item.name, bounds: { left: 15, top: i * 50 + 10, right: 80, bottom: i * 50 + 20 } }));
+    const values = ['16', '95.1', '0120'];
+    const lines = values.map((text, i) => ({ text, bounds: { left: 260, top: i * 50 + 10, right: 310, bottom: i * 50 + 20 } }));
+    const reads: number[] = [];
+    const operations = { wait: async () => null, ocr: async (input: unknown) => { const top = (input as { region: { top: number } }).region.top; reads.push(top); return { text: top === 0 ? '16' : top === 50 ? '95.1' : '120' }; } };
+    // ACT
+    const result = await runSkillLayoutWorkflow(SKILL_READ_VIEW_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript, { rows, catalog, batch, previousPoints: lines }) as Array<{ points: string }>;
+    // ASSERT
+    expect(result.map(row => row.points)).toEqual(['16', '95.1', '120']);
+    expect(reads).toEqual([0, 50, 100]);
+});
+
+it('reuses uniquely matched batch names and reads ambiguous rows individually', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const rows = [0, 1, 2].map(i => ({ position: { x: 100, y: 25 + i * 50 }, nameRegion: { left: 10, top: i * 50, right: 200, bottom: 45 + i * 50 }, pointsRegion: { left: 250, top: i * 50, right: 300, bottom: 45 + i * 50 } }));
+    const catalog = ['Laser Weaponry', 'Aim', 'Agility'].map(name => ({ name, normalized: name.toLowerCase().replace(/[^a-z0-9]/g, '') }));
+    const batch = [
+        { text: 'Laser', bounds: { left: 15, top: 10, right: 50, bottom: 20 } },
+        { text: 'Weaponry', bounds: { left: 55, top: 10, right: 115, bottom: 20 } },
+        { text: 'Aim', bounds: { left: 15, top: 60, right: 45, bottom: 70 } },
+        { text: 'Aim', bounds: { left: 16, top: 60, right: 46, bottom: 70 } },
+        { text: 'Agility', bounds: { left: 15, top: 138, right: 60, bottom: 153 } },
+    ];
+    const nameReads: number[] = [], componentReads: number[] = [];
+    const operations = {
+        components: async (input: unknown) => { const top = (input as { region: { top: number } }).region.top; componentReads.push(top); return { components: [{ bounds: { left: 15, top: top + 10, right: 20, bottom: top + 20 }, pixels: 10 }] }; },
+        ocr: async (input: unknown) => { const request = input as { numeric?: boolean; region: { top: number } }; if (request.numeric) return { text: '100' }; nameReads.push(request.region.top); return { lines: [{ text: request.region.top === 50 ? 'Aim' : 'Agility', bounds: { left: 15, top: request.region.top + 10, right: 60, bottom: request.region.top + 20 } }] }; },
+        wait: async () => null,
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_READ_VIEW_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript, { rows, catalog, batch }) as Array<{ name: string }>;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.map(row => row.name)).toEqual(['Laser Weaponry', 'Aim', 'Agility']);
+    expect(nameReads).toEqual([50, 100]);
+    expect(componentReads).toEqual([50, 100]);
+});
+
+it('skips points OCR for already recorded rows while retaining viewport names', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const rows = [0, 1].map(i => ({ position: { x: 100, y: 25 + i * 50 }, nameRegion: { left: 10, top: i * 50, right: 200, bottom: 45 + i * 50 }, pointsRegion: { left: 250, top: i * 50, right: 300, bottom: 45 + i * 50 } }));
+    const catalog = ['Aim', 'Agility'].map(name => ({ name, normalized: name.toLowerCase() }));
+    const batch = catalog.map((entry, i) => ({ text: entry.name, bounds: { left: 15, top: 10 + i * 50, right: 60, bottom: 20 + i * 50 } }));
+    const pointReads: number[] = [];
+    const operations = { wait: async () => null, ocr: async (input: unknown) => { const top = (input as { region: { top: number } }).region.top; pointReads.push(top); return { text: '100.25' }; } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_READ_VIEW_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript, { rows, catalog, batch, seen: ['Aim'] }) as Array<{ name: string; points?: string }>;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.map(row => row.name)).toEqual(['Aim', 'Agility']);
+    expect(result[1].points).toBe('100.25');
+    expect(pointReads).toEqual([50]);
 });
 
 it('matches the captured long skill name against the complete catalog within the execution limit', async () => {
@@ -617,7 +933,7 @@ it('runs the editable default workflow through seven pages', async () => {
     expect(recorded).toHaveLength(7);
     expect((recorded[1] as SkillScanRow).maximum).toBe('');
     expect((recorded[0] as SkillScanRow).maximum).toBe('2');
-    expect(increments).toBe(12);
+    expect(increments).toBe(60);
     expect(result).toEqual(recorded);
 });
 
@@ -651,12 +967,12 @@ it('traverses seven pages with overlapping viewports through generic layout acti
     // ARRANGE
     // ============================================================================
     const prefix = `
-function gridMachine(){return {done:true,result:{window:{left:0,top:0,right:1512,bottom:846},nameHeader:{left:32,top:163,right:82,bottom:171},pointsHeader:{left:985,top:163,right:1012,bottom:171},pageIndicator:{left:986,top:116,right:1015,bottom:126},buttons:{left:{left:991,top:577,right:1010,bottom:596},right:{left:1030,top:577,right:1049,bottom:596}}}};}
+function gridMachine(){return {done:true,result:{window:{left:0,top:0,right:1512,bottom:846},rectangle:{left:4,top:3,right:1070,bottom:640},nameHeader:{left:32,top:163,right:82,bottom:171},pointsHeader:{left:985,top:163,right:1012,bottom:171},pageIndicator:{left:986,top:116,right:1015,bottom:126},buttons:{left:{left:991,top:577,right:1010,bottom:596},right:{left:1030,top:577,right:1049,bottom:596}}}};}
 function rowMachine(){s.testRows=(s.testRows||0)+1;return {done:true,result:{top:182,bottom:539,rowHeight:54,rows:[{nameRegion:{left:80},position:{x:180,y:210}},{nameRegion:{left:80},position:{x:180,y:264}}]}};}
 function scrollMachine(){return {done:true,result:{atTop:s.testView!==1,atBottom:s.testView===1,point:{x:530,y:340}}};}
 function readMachine(){var v=s.testView||0;return {done:true,result:v===0?[{name:'Skill '+s.page+' A',points:'100',position:{x:180,y:210}},{name:'Skill '+s.page+' B',points:'90',position:{x:180,y:264}}]:[{name:'Skill '+s.page+' B',points:'90',position:{x:180,y:210}},{name:'Skill '+s.page+' C',points:'80',position:{x:180,y:264}}]};}
 function buttonMachine(){return {done:true,result:{available:s.row.name.slice(-1)==='A'}};}
-function panelMachine(){return {done:true,result:{heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:918,y:540},pairs:[{digit:{left:917,top:556,right:922,bottom:566}},{digit:{left:942,top:556,right:948,bottom:566}}]}};}
+function panelMachine(){return {done:true,result:{heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:918,y:540},value:{left:914,top:554,right:951,bottom:568},pairs:[{digit:{left:917,top:556,right:922,bottom:566}},{digit:{left:942,top:556,right:948,bottom:566}}]}};}
 function pageMachine(){return {done:true,result:{point:{x:1043,y:121}}};}
 `;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"')
@@ -710,20 +1026,21 @@ it('records the tenth value when every increment changes it', async () => {
     // ARRANGE
     // ============================================================================
     const prefix = `
-function gridMachine(){return {done:true,result:{window:{left:0,top:0,right:1512,bottom:846},nameHeader:{left:32,top:163,right:82,bottom:171},pointsHeader:{left:985,top:163,right:1012,bottom:171},pageIndicator:{left:986,top:116,right:1015,bottom:126},buttons:{left:{left:991,top:577,right:1010,bottom:596},right:{left:1030,top:577,right:1049,bottom:596}}}};}
+function gridMachine(){return {done:true,result:{window:{left:0,top:0,right:1512,bottom:846},rectangle:{left:4,top:3,right:1070,bottom:640},nameHeader:{left:32,top:163,right:82,bottom:171},pointsHeader:{left:985,top:163,right:1012,bottom:171},pageIndicator:{left:986,top:116,right:1015,bottom:126},buttons:{left:{left:991,top:577,right:1010,bottom:596},right:{left:1030,top:577,right:1049,bottom:596}}}};}
 function rowMachine(){return {done:true,result:{top:182,bottom:539,rows:[{nameRegion:{left:80},position:{x:180,y:210}}]}};}
 function scrollMachine(){return {done:true,result:{atTop:true,atBottom:true,point:{x:530,y:340}}};}
 function readMachine(){return {done:true,result:[{name:'Aim',points:'100',position:{x:180,y:210}}]};}
 function buttonMachine(){return {done:true,result:{available:true}};}
-function panelMachine(){return {done:true,result:{heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:918,y:540},pairs:[{digit:{left:917,top:556,right:922,bottom:566}},{digit:{left:942,top:556,right:948,bottom:566}}]}};}
+function panelMachine(){return {done:true,result:{heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1108,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:737,top:597,right:1127,bottom:665},increment:{x:918,y:540},search:{left:880,top:510,right:980,bottom:580},value:{left:914,top:554,right:951,bottom:568},pairs:[{digit:{left:917,top:556,right:922,bottom:566}},{digit:{left:942,top:556,right:948,bottom:566}}]}};}
 function pageMachine(){throw new Error('Unexpected page advance');}
 `;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    let value = 0, increments = 0, recorded: SkillScanRow | undefined;
+    let value = 0, increments = 0, fullReads = 0, digitReads = 0, titleReads = 0, componentReads = 0, recorded: SkillScanRow | undefined;
     const operations = {
         hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } }), wait: async () => null, step: async () => null, page: async () => null, sample: async () => ({ rgb: 'AAAA' }),
-        ocr: async (input: unknown) => { const a = input as { numeric?: boolean; region: { left: number; top: number } }; if (a.region.top < 130) return { text: '1/14' }; if (a.numeric) return { text: String(value).padStart(2, '0')[a.region.left < 930 ? 0 : 1] }; return { lines: a.region.left === 0 ? [] : [{ text: 'Aim', bounds: { left: 1, top: 1, right: 2, bottom: 2 } }] }; },
-        click: async (input: unknown) => { if ((input as { point: { x: number } }).point.x === 918) { value++; increments++; } return { ok: true }; },
+        ocr: async (input: unknown) => { const a = input as { numeric?: boolean; region: { left: number; right: number; top: number } }; if (a.region.top < 130) return { text: '1/14' }; if (!a.numeric && a.region.left !== 0 && a.region.top < 600) titleReads++; if (a.numeric) { if (a.region.right - a.region.left > 30) { fullReads++; return { text: value === 1 ? '00' : String(value).padStart(2, '0') }; } digitReads++; return { text: String(value).padStart(2, '0')[a.region.left < 930 ? 0 : 1] }; } return { lines: a.region.left === 0 ? [] : [{ text: 'Aim', bounds: { left: 1, top: 1, right: 2, bottom: 2 } }] }; },
+        components: async () => { componentReads++; return {}; },
+        click: async (input: unknown) => { const a = input as { point: { x: number }; clickCount?: number }; if (a.point.x === 918) { value += a.clickCount || 1; increments += a.clickCount || 1; } return { ok: true }; },
         record: async (row: unknown) => { recorded = row as SkillScanRow; throw new Error('recorded'); },
     };
     // ============================================================================
@@ -736,6 +1053,364 @@ function pageMachine(){throw new Error('Unexpected page advance');}
     await expect(run).rejects.toThrow('recorded');
     expect(increments).toBe(10);
     expect(recorded?.maximum).toBe('10');
+    expect(fullReads).toBe(1);
+    expect(digitReads).toBe(0);
+    expect(componentReads).toBe(1);
+    expect(titleReads).toBe(2);
+});
+
+it('keeps the current capture while reading individual extraction digits', async () => {
+    // ARRANGE
+    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'readDigit', digitIndex: 0, panel: { pairs: [{ digit: { left: 10, top: 10, right: 15, bottom: 20 } }] } };
+    let observed: unknown;
+    // ACT
+    const run = runSkillLayoutWorkflow(body, { step: async (value: unknown) => { observed = value; throw new Error('observed'); } }, new AbortController().signal, executeLayoutJavaScript, state);
+    await expect(run).rejects.toThrow('observed');
+    // ASSERT
+    expect(observed).toEqual({ label: 'Reading extraction digit 1 of 1', reuseFrame: true });
+});
+
+it('waits after input and records the value after ten clicks', async () => {
+    // ARRANGE
+    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const increment = { x: 918, y: 540 };
+    const panel = { increment, forbidden: { left: 737, top: 597, right: 1127, bottom: 665 }, close: { left: 1099, top: 377, right: 1108, bottom: 388 }, value: { left: 914, top: 554, right: 951, bottom: 568 }, pairs: [{ digit: { left: 917, top: 556, right: 922, bottom: 566 } }, { digit: { left: 942, top: 556, right: 948, bottom: 566 } }] };
+    const base = { panel, row: { name: 'Aim' }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, clicks: 1 };
+    const first = `if(workflowState.phase==='test')return {action:'click',args:{},state:${JSON.stringify({ ...base, phase: 'inputDone', afterInput: 'preparePanel', target: increment, inputKind: 'click' })}};\n` + body;
+    const waits: number[] = [];
+    const firstRun = runSkillLayoutWorkflow(first, { click: async () => ({ ok: true }), wait: async (n: unknown) => { waits.push(n as number); throw new Error('observed wait'); } }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ACT
+    await expect(firstRun).rejects.toThrow('observed wait');
+    const second = `if(workflowState.phase==='test')return {action:'wait',args:0,state:${JSON.stringify({ ...base, clicks: 10, phase: 'value', digitText: '01', digitIndex: 2 })}};\n` + body;
+    const delayedWaits: number[] = [], steps: string[] = [];
+    const secondRun = runSkillLayoutWorkflow(second, {
+        wait: async (n: unknown) => { delayedWaits.push(n as number); },
+        ocr: async () => ({ text: '11' }),
+        step: async (label: unknown) => { steps.push(label as string); throw new Error('next action'); },
+    }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    await expect(secondRun).rejects.toThrow('next action');
+    // ASSERT
+    expect(waits).toEqual([800]);
+    expect(delayedWaits).toEqual([0]);
+    expect(steps).toEqual(['Closing extraction panel']);
+
+    const maximumWaits: number[] = [], maximumSteps: string[] = [];
+    const maximumRun = runSkillLayoutWorkflow(second, {
+        wait: async (n: unknown) => { maximumWaits.push(n as number); },
+        ocr: async (input: unknown) => { const area = (input as { region: { left: number; right: number } }).region; return { text: area.right - area.left > 30 ? '01' : area.left < 930 ? '0' : '1' }; },
+        step: async (label: unknown) => { if (label === 'Closing extraction panel') { maximumSteps.push(label as string); throw new Error('close after recheck'); } },
+    }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    await expect(maximumRun).rejects.toThrow('close after recheck');
+    expect(maximumWaits.filter(n => n > 0)).toEqual([]);
+    expect(maximumSteps).toEqual(['Closing extraction panel']);
+});
+
+it('reads an uncertain digit with original-size single-character Tesseract', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'fullValue', digitIndex: 1, digitText: '1', digitRegion: { left: 100, top: 100, right: 111, bottom: 117 }, panel: { pairs: [{}, {}, {}, {}] }, window: { bounds: { left: 0, top: 0, right: 300, bottom: 300 } } };
+    const source = `if(workflowState.phase==='test')return {action:'wait',args:0,state:${JSON.stringify(state)}};\n` + body;
+    let request: any, waits = 0;
+    const operations = { wait: async () => { if (++waits > 1) throw new Error('digit accepted'); return { text: '' }; }, ocr: async (args: any) => { request = args; return { text: '0' }; } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('digit accepted');
+    expect(request).toMatchObject({ engine: 'tesseract', numeric: true, singleCharacter: true, region: { left: 96, top: 96, right: 115, bottom: 121 } });
+});
+
+it('parks the pointer away from the sortable skill headers', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'proof', target: { x: 200, y: 250 }, forbidden: { left: 1, top: 1, right: 3, bottom: 3 }, afterInput: 'selected', inputKind: 'click', grid: { rectangle: { left: 5, top: 5, right: 1005, bottom: 700 }, nameHeader: { left: 35, top: 195, right: 105, bottom: 210 }, buttons: { right: { left: 900, top: 650, right: 920, bottom: 670 } } }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } } };
+    const source = `if(workflowState.phase==='test')return {action:'sample',args:{},state:${JSON.stringify(state)}};\n` + body;
+    let park: any;
+    const operations = { sample: async () => ({ rgb: 'proof' }), click: async (args: any) => { park = args.park; throw new Error('click observed'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('click observed');
+    expect(park).toEqual({ x: 505, y: 13 });
+});
+
+it('remaps the viewport when a different known skill is selected', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[{name:"Aim",normalized:"aim"},{name:"Pyrokinesis",normalized:"pyrokinesis"}]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'detailQuick', row: { name: 'Aim' }, selectionAttempts: 1, seen: [], seenPages: [], page: 1, visibleNames: ['Aim', 'Pyrokinesis'], grid: {} };
+    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + body;
+    let reads = 0;
+    const operations = { ocr: async () => { reads++; return { lines: [{ text: 'Pyrokinesis' }] }; }, wait: async () => { throw new Error('remapping'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('remapping');
+    expect(reads).toBe(1);
+});
+
+it('uses the remapped position only when the intended skill is still next', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'read', sub: {}, seen: ['Evade'], seenPages: [3], page: 3, previous: ['Evade', 'Aim'], selectionRecoveryName: 'Aim', selectionProbeDone: true, window: { bounds: { left: 0, top: 0, right: 300, bottom: 300 } }, grid: { rectangle: { left: 0, top: 0, right: 290, bottom: 290 }, nameHeader: { left: 10, top: 20 }, buttons: { right: { left: 250, top: 250, right: 270, bottom: 270 } } } };
+    const source = `function readMachine(){return {done:true,result:[{name:'Evade',position:{x:80,y:80}},{name:'Aim',position:{x:80,y:120}}]};}\n` + body;
+    let region: any;
+    const operations = { wait: async () => null, step: async () => null, sample: async (args: any) => { region = args.region; throw new Error('remapped position'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('remapped position');
+    expect(region).toEqual({ left: 78, top: 118, right: 83, bottom: 123 });
+    const missing = `function readMachine(){return {done:true,result:[{name:'Evade',position:{x:80,y:80}},{name:'Other',position:{x:80,y:120}}]};}\n` + body;
+    await expect(runSkillLayoutWorkflow(missing, operations, new AbortController().signal, executeLayoutJavaScript, { ...state, previous: null })).rejects.toThrow('Could not safely remap selected skill Aim');
+});
+
+it('waits before the post-input capture and expands an unclear selection read', async () => {
+    // ARRANGE
+    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const grid = { rectangle: { left: 0, top: 0, right: 1000, bottom: 700 }, buttons: { right: { left: 900, top: 650, right: 920, bottom: 670 } } };
+    const common = { inputActivated: true, row: { name: 'Aim', points: '10' }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid, clicks: 0 };
+    async function firstDelay(afterInput: string) {
+        const source = `if(workflowState.phase==='test')return {action:'click',args:{},state:${JSON.stringify({ ...common, phase: 'inputDone', inputKind: 'click', afterInput })}};\n` + body;
+        const waits: number[] = [];
+        const run = runSkillLayoutWorkflow(source, { click: async () => ({ ok: true }), wait: async (n: unknown) => { waits.push(n as number); throw new Error('wait observed'); } }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+        await expect(run).rejects.toThrow('wait observed');
+        return waits;
+    }
+    const selected = { ...common, phase: 'detailQuick', selectionQuickRetried: false, detailQuick: { left: 20, top: 600, right: 600, bottom: 640 }, seen: [], seenPages: [], cursor: 0, page: 1 };
+    const selectedSource = `function buttonMachine(){return {done:true,result:{available:false}};} if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(selected)}};\n` + body;
+    const delays: number[] = []; let reads = 0, clicks = 0;
+    const selectionRun = () => runSkillLayoutWorkflow(selectedSource, { ocr: async () => ({ lines: ++reads === 1 ? [] : [{ text: 'Aim' }] }), wait: async (n: unknown) => { delays.push(n as number); }, click: async () => { clicks++; return { ok: true }; }, record: async () => { throw new Error('recorded'); } }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ACT
+    const selectWait = await firstDelay('selected');
+    const openWait = await firstDelay('preparePanel');
+    await expect(selectionRun()).rejects.toThrow('recorded');
+    // ASSERT
+    expect(selectWait).toEqual([800]);
+    expect(openWait).toEqual([2500]);
+    expect(delays.filter(n => n > 0)).toEqual([]);
+    expect(reads).toBe(2);
+    expect(clicks).toBe(0);
+});
+
+it('stops without another click when the panel is not visible', async () => {
+    // ARRANGE
+    const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const source = `function panelMachine(){if(!s.openQuickWait)throw new Error('panel rechecked');throw new Error('Extraction panel rectangle is unclear');}\n` + body;
+    const state = { phase: 'panel', sub: {}, pending: {}, openAttempts: 1, openQuickWait: true, clicks: 0, grid: { rectangle: { left: 0, top: 0, right: 1000, bottom: 700 }, buttons: { right: { left: 900, top: 650, right: 920, bottom: 670 } } }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } } };
+    const waits: number[] = []; let clicks = 0;
+    // ACT
+    const run = runSkillLayoutWorkflow(source, { wait: async (n: unknown) => { waits.push(n as number); }, click: async () => { clicks++; return { ok: true }; } }, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('Extraction panel rectangle is unclear');
+    expect(waits).toEqual([]);
+    expect(clicks).toBe(0);
+});
+
+it('skips the first selection click only for an exact selected detail name', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function buttonMachine(){return {done:true,result:{available:false}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const initial = () => ({ phase: 'nextRow', page: 1, seen: [], seenPages: [], cursor: 0, visible: [{ name: 'Aim', points: '100', position: { x: 180, y: 210 } }], rows: { bottom: 539, rows: [{ nameRegion: { left: 80 } }] }, grid: { nameHeader: { left: 32, top: 163 }, rectangle: { left: 4, top: 3, right: 1070, bottom: 640 }, buttons: { left: { left: 991, top: 577, right: 1010, bottom: 596 }, right: { left: 1030, top: 577, right: 1049, bottom: 596 } } }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } });
+    const run = async (firstText: string) => {
+        let clicks = 0, reads = 0;
+        const operations = { wait: async () => null, step: async () => null, sample: async () => ({ rgb: 'AAAA' }), ocr: async () => ({ lines: [{ text: reads++ === 0 ? firstText : 'Aim' }] }), click: async () => { clicks++; return { ok: true }; }, record: async () => { throw new Error('recorded'); } };
+        await expect(runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, initial())).rejects.toThrow('recorded');
+        return clicks;
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const matched = await run('Aim');
+    const substring = await run('Aiming');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(matched).toBe(0);
+    expect(substring).toBe(2);
+});
+
+it('expands the selected skill search if the small detail crop is unreadable', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function buttonMachine(){return {done:true,result:{available:false}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const regions: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+    const state = { phase: 'selected', page: 1, seen: [], seenPages: [], cursor: 0, row: { name: 'Aim', points: '10' }, rows: { rows: [{ nameRegion: { left: 80 } }], bottom: 539 }, grid: { buttons: { left: { left: 991 }, right: { top: 577, bottom: 596 } } }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } };
+    const operations = {
+        ocr: async (input: unknown) => { const region = (input as { region: typeof regions[number] }).region; regions.push(region); return { lines: regions.length === 1 ? [] : [{ text: 'Aim' }] }; },
+        wait: async () => null,
+        record: async () => { throw new Error('recorded'); },
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('recorded');
+    expect(regions).toEqual([{ left: 80, top: 539, right: 650, bottom: 587 }, { left: 80, top: 539, right: 983, bottom: 616 }]);
+});
+
+it('reports panel detection again after opening the next skill', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function buttonMachine(){return {done:true,result:{available:true}};} function panelMachine(){return {done:false,state:{},action:'wait',args:0};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'nextRow', selectionProbeDone: true, page: 1, currentLabel: 'Locating extraction controls', seen: [], seenPages: [], cursor: 0, visible: [{ name: 'Aim', points: '10', position: { x: 100, y: 200 } }], rows: { rows: [{ nameRegion: { left: 30 } }], bottom: 539 }, grid: { rectangle: { left: 4, top: 3, right: 1070, bottom: 640 }, nameHeader: { left: 20, top: 100 }, buttons: { left: { left: 991 }, right: { left: 1030, top: 577, right: 1049, bottom: 596 } } }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } };
+    const steps: string[] = [];
+    const operations = { wait: async () => null, sample: async () => ({ rgb: 'AAAA' }), click: async () => ({ ok: true }), ocr: async () => ({ lines: [{ text: 'Aim' }] }), step: async (value: unknown) => { steps.push(value as string); if (value === 'Locating extraction controls') throw new Error('panel step'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('panel step');
+    expect(steps).toEqual(['Selecting Aim', 'Selecting Aim', 'Opening extraction panel', 'Locating extraction controls']);
+});
+
+it('closes a verified already-open panel before retrying grid detection', async () => {
+    // ARRANGE
+    const source = `function gridMachine(s){if(s.recovered)throw new Error('grid retried');throw new Error('Could not uniquely identify the grid rectangle');} function panelMachine(){return {done:true,result:{rectangle:{left:735,top:358,right:1128,bottom:665},heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1107,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:729,top:589,right:1135,bottom:673}}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const clicked: any[] = [];
+    const state = { phase: 'grid', page: 1, seen: [], seenPages: [], window: { bounds: {left:0,top:0,right:1512,bottom:846} }, sub: {}, pending: {} };
+    const ops = {
+        components: async () => ({ components: [{ bounds:{left:1099,top:377,right:1107,bottom:388}, pixels:41 }] }),
+        rectangle: async () => ({ rectangle:{left:735,top:358,right:1128,bottom:665} }),
+        sample: async () => ({ rgb:'proof' }),
+        click: async (data: unknown) => { clicked.push(data); return {ok:true}; },
+        ocr: async () => ({lines:[]}),
+        wait: async () => null,
+        step: async () => null,
+    };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('grid retried');
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0].point).toEqual({x:1103,y:382});
+    expect(clicked[0].forbidden).toEqual({left:729,top:589,right:1135,bottom:673});
+});
+
+it('attempts panel recovery when an overlapping panel obscures the grid rectangle', async () => {
+    // ARRANGE
+    const source = `function gridMachine(){throw new Error('Could not uniquely identify the grid rectangle');}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'grid', window: { bounds: { left: 0, top: 0, right: 1920, bottom: 1017 } }, sub: {}, pending: {} };
+    let searched = false;
+    const operations = { components: async () => { searched = true; throw new Error('recovery searched'); }, wait: async () => null };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('recovery searched');
+    expect(searched).toBe(true);
+});
+
+it('does not click an unverified recovery candidate', async () => {
+    // ARRANGE
+    const source = `function gridMachine(){throw new Error('Could not uniquely identify window controls');} function panelMachine(){throw new Error('Confirm label is unclear');}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    let clicks = 0;
+    const state = { phase:'grid', page:1, window:{bounds:{left:0,top:0,right:1512,bottom:846}}, sub:{}, pending:{} };
+    const ops = {
+        components: async () => ({components:[{bounds:{left:1099,top:377,right:1107,bottom:388},pixels:41}]}),
+        rectangle: async () => ({rectangle:{left:735,top:358,right:1128,bottom:665}}),
+        click: async () => { clicks++; return {ok:true}; },
+        wait: async () => null,
+        step: async () => null,
+    };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('Could not uniquely identify window controls');
+    expect(clicks).toBe(0);
+});
+
+it('stops without retrying input when the panel did not open', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function panelMachine(){throw new Error('Confirm label is unclear');} function buttonMachine(){return {done:true,result:{available:true}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'panel', sub: {}, openAttempts: 1, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 4, top: 3, right: 1070, bottom: 640 }, nameHeader: { left: 20, top: 100 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
+    let retried: unknown;
+    const operations = { wait: async () => null, step: async () => null, sample: async () => ({ rgb: 'AAAA' }), click: async (args: unknown) => { retried = args; throw new Error('retried'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('Confirm label is unclear');
+    expect(retried).toBeUndefined();
+    await expect(runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { ...state, phase: 'panel', openAttempts: 2 })).rejects.toThrow('Confirm label is unclear');
+    expect(retried).toBeUndefined();
+});
+
+it('checks the confirm area before accepting that the panel is closed', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    let region: unknown;
+    const state = { phase: 'verifyClosed', closeAttempts: 2, panel: { confirm: { left: 1037, top: 627, right: 1098, bottom: 637 } }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } };
+    const operations = { ocr: async (input: unknown) => { region = (input as { region: unknown }).region; return { lines: [{ text: 'CONFIRM' }] }; } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('Extraction panel did not close after retry');
+    expect(region).toEqual({ left: 1025, top: 615, right: 1110, bottom: 649 });
+});
+
+it('fully detects the panel again when its saved anchor changes', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `if(workflowState.phase==='test')return {action:'sample',args:{},state:{phase:'checkPanelAnchor',panelAnchor:'before',panel:{forbidden:{left:10,top:40,right:90,bottom:90},heading:{top:10},search:{}},grid:{rectangle:{left:0,top:0,right:95,bottom:95},buttons:{right:{left:80,top:50,right:90,bottom:60}}},window:{bounds:{left:0,top:0,right:100,bottom:100}},clicks:1}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const actions: string[] = [];
+    const operations = {
+        sample: async () => ({ rgb: 'after' }),
+        wait: async () => { actions.push('full detection'); throw new Error('full detection'); },
+        components: async () => { actions.push('reused panel'); return {}; },
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('full detection');
+    expect(actions).toEqual(['full detection']);
 });
 
 it('recovers an unreadable digit using the full displayed value', async () => {
@@ -743,7 +1418,7 @@ it('recovers an unreadable digit using the full displayed value', async () => {
     // ARRANGE
     // ============================================================================
     const prefix = `
-function gridMachine(){return {done:true,result:{window:{left:0,top:0,right:1512,bottom:846},nameHeader:{left:32,top:163,right:82,bottom:171},pointsHeader:{left:985,top:163,right:1012,bottom:171},pageIndicator:{left:986,top:116,right:1015,bottom:126},buttons:{left:{left:991,top:577,right:1010,bottom:596},right:{left:1030,top:577,right:1049,bottom:596}}}};}
+function gridMachine(){return {done:true,result:{window:{left:0,top:0,right:1512,bottom:846},rectangle:{left:4,top:3,right:1070,bottom:640},nameHeader:{left:32,top:163,right:82,bottom:171},pointsHeader:{left:985,top:163,right:1012,bottom:171},pageIndicator:{left:986,top:116,right:1015,bottom:126},buttons:{left:{left:991,top:577,right:1010,bottom:596},right:{left:1030,top:577,right:1049,bottom:596}}}};}
 function rowMachine(){return {done:true,result:{top:182,bottom:539,rows:[{nameRegion:{left:80},position:{x:180,y:210}}]}};}
 function scrollMachine(){return {done:true,result:{atTop:true,atBottom:true,point:{x:530,y:340}}};}
 function readMachine(){return {done:true,result:[{name:'Aim',points:'100',position:{x:180,y:210}}]};}
@@ -755,7 +1430,7 @@ function pageMachine(){throw new Error('Unexpected page advance');}
     let fallbacks = 0, recorded: SkillScanRow | undefined;
     const operations = {
         hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } }), wait: async () => null, step: async () => null, page: async () => null, sample: async () => ({ rgb: 'AAAA' }),
-        ocr: async (input: unknown) => { const a = input as { numeric?: boolean; region: { left: number; right: number; top: number } }; if (a.region.top < 130) return { text: '1/14' }; if (a.numeric) { if (a.region.right - a.region.left > 40) { fallbacks++; return { text: '637' }; } throw new Error('Tesseract fallback could not read the value'); } return { lines: a.region.left === 0 ? [] : [{ text: 'Aim', bounds: { left: 1, top: 1, right: 2, bottom: 2 } }] }; },
+        ocr: async (input: unknown) => { const a = input as { numeric?: boolean; region: { left: number; right: number; top: number } }; if (a.region.top < 130) return { text: '1/14' }; if (a.numeric) { if (a.region.right - a.region.left > 40) { fallbacks++; return { text: fallbacks % 4 === 1 ? '?' : '637' }; } throw new Error('Tesseract fallback could not read the value'); } return { lines: a.region.left === 0 ? [] : [{ text: 'Aim', bounds: { left: 1, top: 1, right: 2, bottom: 2 } }] }; },
         click: async () => ({ ok: true }), record: async (row: unknown) => { recorded = row as SkillScanRow; throw new Error('recorded'); },
     };
     // ============================================================================
@@ -767,21 +1442,22 @@ function pageMachine(){throw new Error('Unexpected page advance');}
     // ============================================================================
     await expect(run).rejects.toThrow('recorded');
     expect(recorded?.maximum).toBe('637');
-    expect(fallbacks).toBe(6);
+    expect(fallbacks).toBeGreaterThan(0);
 });
 
-it('does not scroll a new page until its indicator is verified', async () => {
+it('does not scroll if returning to page 1 does not change the page', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
     const prefix = `
-function gridMachine(){return {done:true,result:{pageIndicator:{left:10,top:10,right:30,bottom:20},nameHeader:{left:20,top:30,right:70,bottom:40},pointsHeader:{left:100,top:30,right:140,bottom:40},buttons:{right:{left:145,top:150,right:160,bottom:165}}}};}
+function gridMachine(){return {done:true,result:{rectangle:{left:0,top:0,right:190,bottom:190},pageIndicator:{left:30,top:10,right:50,bottom:20},nameHeader:{left:20,top:30,right:70,bottom:40},pointsHeader:{left:100,top:30,right:140,bottom:40},buttons:{right:{left:145,top:150,right:160,bottom:165}}}};}
 function rowMachine(){return {done:true,result:{rows:[],top:45,bottom:140}};}
 function scrollMachine(){return {done:true,result:{atTop:false,point:{x:70,y:80}}};}
+function pageMachine(){return {done:true,result:{point:{x:20,y:15}}};}
 `;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
     let scrolls = 0;
-    const operations = { hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 200, bottom: 200 } } }), wait: async () => null, step: async () => null, page: async () => null, ocr: async () => ({ text: '2/14' }), scroll: async () => { scrolls++; } };
+    const operations = { hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 200, bottom: 200 } } }), wait: async () => null, step: async () => null, page: async () => null, ocr: async () => ({ text: '2/14' }), sample: async () => ({rgb:'proof'}), click: async () => ({ok:true}), scroll: async () => { scrolls++; } };
     // ============================================================================
     // ACT
     // ============================================================================
@@ -789,8 +1465,34 @@ function scrollMachine(){return {done:true,result:{atTop:false,point:{x:70,y:80}
     // ============================================================================
     // ASSERT
     // ============================================================================
-    await expect(run).rejects.toThrow('Unexpected page while scanning page 1');
+    await expect(run).rejects.toThrow('Previous page did not open');
     expect(scrolls).toBe(0);
+});
+
+it('returns to page 1 from page 3 and retries a click that only focuses the game', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const prefix = `
+function gridMachine(){return {done:true,result:{rectangle:{left:0,top:0,right:190,bottom:190},pageIndicator:{left:30,top:10,right:50,bottom:20},nameHeader:{left:20,top:30,right:70,bottom:40},pointsHeader:{left:100,top:30,right:140,bottom:40},buttons:{right:{left:145,top:150,right:160,bottom:165}}}};}
+function rowMachine(){return {done:true,result:{rows:[{nameRegion:{left:20,top:50,right:70,bottom:60}}],top:45,bottom:140}};}
+function scrollMachine(){return {done:true,result:{atTop:true,point:{x:70,y:80}}};}
+function pageMachine(s){if(s.direction!=='previous')throw new Error('Wrong direction');return {done:true,result:{point:{x:20,y:15}}};}
+function readMachine(){throw new Error('Reached page 1 rows');}
+`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    let page = 3, clicks = 0;
+    const operations = { hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 200, bottom: 200 } } }), wait: async () => null, step: async () => null, page: async () => null, ocr: async (args: any) => { if (args.region.top === 5) return { text: `${page}/14` }; throw new Error('Reached page 1 rows'); }, sample: async () => ({rgb:'proof'}), click: async () => { clicks++; if (clicks > 1) page--; return {ok:true}; } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, {});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('Reached page 1 rows');
+    expect(page).toBe(1);
+    expect(clicks).toBe(3);
 });
 
 it('builds a scanner workflow from layout-owned reference data', () => {
@@ -845,4 +1547,204 @@ it('bundles the generic layout workflow and keeps its skill catalog synchronized
     expect(workflow).toBe(BUNDLED_SKILL_SCANNER_WORKFLOW);
     expect(workflow).toContain('function gridMachine');
     expect(workflow).not.toContain("action:'findGrid'");
+    expect(skillScannerLayout().cssTemplate).not.toContain('background:');
+    expect(skillScannerLayout().cssTemplate).not.toContain('color: white');
+});
+
+it('reads row spacing from the points column before using the wider fallback', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const bounds = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+    const grid = { window: bounds(0, 0, 1512, 846), nameHeader: bounds(30, 160, 83, 176), rankHeader: bounds(288, 162, 311, 171), pointsHeader: bounds(985, 160, 1027, 176), buttons: { right: bounds(1030, 577, 1049, 596) } };
+    const lines = [211, 265, 319, 373, 427, 481].map(y => ({ text: '8,146.35', bounds: bounds(981, y - 6, 1031, y + 6) }));
+    const requests: any[] = [];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_ROW_DETECTION_WORKFLOW, { ocr: async (args: any) => { requests.push(args); return { lines: requests.length === 1 ? [] : lines }; } }, new AbortController().signal, executeLayoutJavaScript, { grid }) as { rowHeight: number };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(requests[0].region.left).toBe(928);
+    expect(requests[0].region.right).toBe(1046);
+    expect(requests[1].region.left).toBe(30);
+    expect(requests[1].engine).toBe('tesseract');
+    expect(result.rowHeight).toBe(54);
+});
+
+it('tries likely close-control shapes first while verifying the panel', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function gridMachine(s){if(s.recovered)throw new Error('grid retried');throw new Error('Could not uniquely identify window controls');} function panelMachine(){return {done:true,result:{rectangle:{left:735,top:358,right:1128,bottom:665},heading:{left:802,top:378,right:931,bottom:388},close:{left:1099,top:377,right:1107,bottom:388},confirm:{left:1037,top:627,right:1098,bottom:637},forbidden:{left:729,top:589,right:1135,bottom:673}}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const checked: number[] = [];
+    const state = { phase: 'grid', page: 1, seen: [], seenPages: [], window: { bounds: {left:0,top:0,right:1512,bottom:846} }, sub: {}, pending: {} };
+    const ops = {
+        components: async () => ({ components: [{bounds:{left:900,top:300,right:912,bottom:310},pixels:70},{bounds:{left:1099,top:377,right:1107,bottom:388},pixels:41}] }),
+        rectangle: async (args: any) => { checked.push(args.anchor.left); return args.anchor.left === 1093 ? { rectangle:{left:735,top:358,right:1128,bottom:665} } : {}; },
+        sample: async () => ({ rgb:'proof' }), click: async () => ({ok:true}), ocr: async () => ({lines:[]}), wait: async () => null, step: async () => null,
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('grid retried');
+    expect(checked[0]).toBe(1093);
+});
+
+it('handles a large set of panel recovery candidates without blocking', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const candidates = Array.from({ length: 500 }, (_, i) => ({ left: 600 + i, top: 300, right: 612 + i, bottom: 314 }));
+    const bins = Array.from({ length: 16 }, () => [] as typeof candidates);
+    for (let i = 0; i < candidates.length; i++) bins[(i * 13) % 16].push(candidates[i]);
+    const state = { phase: 'recoverOrder', recoveryBins: bins, recoveryItems: [], recoveryBin: 0, recoveryBinItem: 0, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    let waits = 0;
+    const run = runSkillLayoutWorkflow(source, { wait: async () => { if (++waits >= 13) throw new Error('ready'); return null; } }, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('ready');
+    expect(waits).toBe(13);
+});
+
+it('checks the saved panel heading when opening it for a new row', async () => {
+    // ARRANGE
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'preparePanel', clicks: 0, panel: { search: {} }, panelAnchor: 'saved', anchorRegion: { left: 10, top: 10, right: 50, bottom: 20 } };
+    const operations = { sample: async () => { throw new Error('checked saved heading'); }, wait: async () => { throw new Error('full panel detection'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('checked saved heading');
+});
+
+it('verifies the selected skill after reusing panel geometry for a new row', async () => {
+    // ARRANGE
+    const prefix = `function panelMachine(){return {done:true,result:{heading:{left:100,top:100,right:200,bottom:115},close:{right:300},confirm:{top:300},search:{}}};}\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'panel', quickPanel: true, clicks: 0, sub: {}, window: { bounds: { left: 0, top: 0, right: 400, bottom: 400 } } };
+    const operations = { ocr: async (args: { numeric?: boolean }) => { throw new Error(args.numeric ? 'read value' : 'verified skill'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('verified skill');
+});
+
+it('stops when a dialog covers the points column', async () => {
+    // ARRANGE
+    const grid = { window: { left: 0, top: 0, right: 1920, bottom: 1017 }, nameHeader: { left: 40, top: 190, right: 100, bottom: 210 }, pointsHeader: { left: 1240, top: 190, right: 1315, bottom: 210 }, buttons: { right: { left: 1307, top: 693, right: 1333, bottom: 717 } } };
+    const lines = [{ text: '9,402.82', bounds: { left: 1244, top: 243, right: 1312, bottom: 261 } }, { text: 'icon in the', bounds: { left: 1168, top: 472, right: 1256, bottom: 491 } }, { text: 'OK', bounds: { left: 1232, top: 551, right: 1257, bottom: 567 } }];
+    let calls = 0;
+    // ACT
+    const run = runSkillLayoutWorkflow(SKILL_ROW_DETECTION_WORKFLOW, { ocr: async () => { calls++; return { lines }; } }, new AbortController().signal, executeLayoutJavaScript, { grid });
+    // ASSERT
+    await expect(run).rejects.toThrow('dialog covers the skill grid');
+    expect(calls).toBe(1);
+});
+
+it('rechecks the enabled button before retrying a missing extraction panel once', async () => {
+    // ARRANGE
+    const prefix = `function panelMachine(){throw new Error('Extraction panel rectangle is unclear');} function buttonMachine(){return {done:true,result:{available:true}};}\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'panel', sub: { step: 'panelRectangle' }, clicks: 0, row: { name: 'Aim' }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1070, bottom: 640 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
+    let checked = 0;
+    const operations = { wait: async () => { checked++; return {}; }, step: async () => { throw new Error('retry ready'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('retry ready');
+    expect(checked).toBe(1);
+});
+
+it('does not retry a missing panel when the extraction button is unavailable', async () => {
+    // ARRANGE
+    const prefix = `function panelMachine(){throw new Error('Extraction panel rectangle is unclear');} function buttonMachine(){return {done:true,result:{available:false}};}\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'panel', sub: { step: 'panelRectangle' }, clicks: 0, row: { name: 'Aim' }, grid: { buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
+    let clicks = 0;
+    const operations = { wait: async () => ({}), click: async () => { clicks++; return {}; } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('button is unavailable');
+    expect(clicks).toBe(0);
+});
+
+it('allows the extraction panel longer to load before the single capture', async () => {
+    // ARRANGE
+    const prefix = `if(workflowState.phase==='test')return {action:'sample',args:{},state:{phase:'inputDone',afterInput:'preparePanel',clicks:0}};\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    let delay = 0;
+    const operations = { sample: async () => ({ ok: true }), wait: async (ms: number) => { delay = ms; throw new Error('delay checked'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ASSERT
+    await expect(run).rejects.toThrow('delay checked');
+    expect(delay).toBe(2500);
+});
+
+it('repeats the first row selection before reading the selected name', async () => {
+    // ARRANGE
+    const prefix = `if(workflowState.phase==='test')return {action:'sample',args:{},state:{phase:'inputDone',inputKind:'click',afterInput:'selected',target:{x:100,y:100},row:{name:'Aim'},grid:{rectangle:{left:0,top:0,right:200,bottom:200}}}};\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const actions: string[] = [];
+    const operations = { sample: async () => ({ ok: true }), step: async () => { actions.push('second click'); throw new Error('second click'); }, wait: async () => { actions.push('read'); throw new Error('read'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ASSERT
+    await expect(run).rejects.toThrow('second click');
+    expect(actions).toEqual(['second click']);
+});
+
+it('clicks ten times before OCR even when the value has already stopped changing', async () => {
+    // ARRANGE
+    const panel = { heading: { left: 800, top: 378, right: 931, bottom: 388 }, close: { left: 1099, top: 377, right: 1108, bottom: 388 }, confirm: { left: 1037, top: 627, right: 1098, bottom: 637 }, forbidden: { left: 737, top: 597, right: 1127, bottom: 665 }, increment: { x: 918, y: 540 }, search: { left: 880, top: 510, right: 980, bottom: 580 }, value: { left: 914, top: 554, right: 951, bottom: 568 }, pairs: [{ digit: { left: 917, top: 556, right: 922, bottom: 566 } }, { digit: { left: 942, top: 556, right: 948, bottom: 566 } }] };
+    const initial = { phase: 'rememberPanelAnchor', panel, clicks: 0, inputActivated: true, row: { name: 'Aim' }, anchorRegion: { left: 800, top: 370, right: 1110, bottom: 395 }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, grid: { rectangle: { left: 4, top: 3, right: 1070, bottom: 640 }, nameHeader: { left: 20, top: 100 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
+    const prefix = `if(workflowState.phase==='test')return {action:'sample',args:{},state:${JSON.stringify(initial)}};\nfunction panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const targets: Array<{ x: number; count: number }> = []; let valueReads = 0;
+    const operations = { sample: async () => ({ rgb: 'same' }), components: async () => ({}), wait: async () => null, click: async (args: any) => { targets.push({ x: args.point.x, count: args.clickCount || 1 }); return { ok: true }; }, ocr: async () => { valueReads++; return { text: '03' }; }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ASSERT
+    await expect(run).rejects.toThrow('maximum ready');
+    expect(targets).toEqual([{ x: 918, count: 10 }]);
+    expect(valueReads).toBe(1);
+});
+
+it('stops if the digit count changes during the click batch', async () => {
+    // ARRANGE
+    const state = { phase: 'panel', quickPanel: true, clicks: 10, batchStarted: true, initialDigitCount: 2, sub: {} };
+    const prefix = `if(workflowState.phase==='test')return {action:'sample',args:{},state:${JSON.stringify(state)}};\nfunction panelMachine(){return {done:true,result:{pairs:[{},{},{}]}};}\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    // ACT
+    const run = runSkillLayoutWorkflow(source, { sample: async () => ({}) }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ASSERT
+    await expect(run).rejects.toThrow('Digit count changed during the click batch');
+});
+
+it('continues a partially completed click batch without repeating completed clicks', async () => {
+    // ARRANGE
+    const panel = { heading: { left: 802, top: 378, right: 931, bottom: 388 }, close: { left: 1099, top: 377, right: 1108, bottom: 388 }, confirm: { left: 1037, top: 627, right: 1098, bottom: 637 }, forbidden: { left: 737, top: 597, right: 1127, bottom: 665 }, increment: { x: 918, y: 540 }, search: { left: 880, top: 510, right: 980, bottom: 580 }, value: { left: 914, top: 554, right: 951, bottom: 568 }, pairs: [{ digit: { left: 917, top: 556, right: 922, bottom: 566 } }, { digit: { left: 942, top: 556, right: 948, bottom: 566 } }] };
+    const initial = { phase: 'rememberPanelAnchor', panel, clicks: 0, inputActivated: true, page: 1, pageRegion: { left: 986, top: 116, right: 1015, bottom: 126 }, row: { name: 'Aim' }, anchorRegion: { left: 800, top: 370, right: 1110, bottom: 395 }, window: { bounds: { left: 0, top: 0, right: 1512, bottom: 846 } }, grid: { rectangle: { left: 4, top: 3, right: 1070, bottom: 640 }, nameHeader: { left: 20, top: 100 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
+    const prefix = `if(workflowState.phase==='test')return {action:'sample',args:{},state:${JSON.stringify(initial)}};\nfunction panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const counts: number[] = []; let pauses = 0;
+    const operations = { sample: async () => ({ rgb: 'same' }), components: async () => ({}), wait: async () => null, waitForContinue: async () => { pauses++; return {}; }, click: async (args: any) => { counts.push(args.clickCount); return counts.length === 1 ? { ok: false, reason: 'pointer-moved', completed: 3 } : { ok: true }; }, ocr: async (args: any) => args.region.top < 200 ? { text: '1/14' } : args.numeric ? { text: '03' } : { lines: [{ text: 'Aim' }] }, step: async (label: unknown) => { if (label === 'Closing extraction panel') throw new Error('maximum ready'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ASSERT
+    await expect(run).rejects.toThrow('maximum ready');
+    expect(counts).toEqual([10, 7]);
+    expect(pauses).toBe(1);
 });

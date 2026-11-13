@@ -1,6 +1,6 @@
 {
   "name": "entropia-flow-client",
-  "version": "0.2.0-dev.193",
+  "version": "0.2.0-dev.274",
   "description": "Entropia Flow Client",
   "main": "index.js",
   "scripts": {
@@ -14,7 +14,9 @@
     "zip": "node script/zip.js",
     "serve-update": "node script/serve-update.js",
     "prepare-tesseract": "node script/prepare-tesseract.js",
-    "pack": "npm run build-all && npm run prepare-tesseract && npm run zip",
+    "prepare-rapidocr-worker": "node script/prepare-rapidocr-worker.js",
+    "prepare-rapidocr-arm": "node script/prepare-rapidocr-arm.js",
+    "pack": "npm run prepare-rapidocr-worker && npm run prepare-rapidocr-arm && npm run build-all && npm run prepare-tesseract && npm run zip",
     "update-neutralino": "neu update && node script/neutralino-deps.js --record"
   },
   "author": "Lucho MUCHO Ireton",
