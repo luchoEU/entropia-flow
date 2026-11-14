@@ -48,7 +48,7 @@ class StandaloneStream {
         signal?: AbortSignal,
         directEvaluation = false
     ) {
-        this.gameLog = new GameLogHistory(timing)
+        this.gameLog = new GameLogHistory(timing, 1000, true)
         const gameLog = this.gameLog
         if (gameLogStorage) gameLog.subscribeOnChanged(async data => {
             const started = performance.now()
@@ -59,7 +59,7 @@ class StandaloneStream {
         const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
         this.builder = new StreamDataBuilder(api)
         this.hunterSession = new HunterSessionReset({
-            latest: async () => ([...await this.inventory.getList()].reverse().find(entry => entry.log === undefined && Array.isArray(entry.itemlist))?.meta.date ?? 0),
+            latest: async () => (await this.latestInventoryDate()) ?? 0,
             baseline: () => this.settings.getLast(), setBaseline: value => this.settings.setLast(value),
             log: () => this.gameLog.getGameLog(), setLog: value => this.gameLog.setGameLog(value), clearLog: () => this.gameLog.clearSession(),
             last: () => api.loadLast(), setLast: value => { if (!api.saveHunterSessionLast) throw new Error('Session storage is unavailable'); return api.saveHunterSessionLast(value) },
@@ -85,14 +85,14 @@ class StandaloneStream {
         this.builder.addBuilder(gameLogBuilder)
         this.builder.addTemporalBuilder(gameLogBuilder)
         this.builder.trustedPlainContext = true
-        this.builder.trackInventorySources(() => JSON.stringify([this.inventory.getRevision(), this.settings.getRevision()]))
+        this.builder.trackInventorySources(() => JSON.stringify([this.inventory.getRevision(), this.settings.getRevision()]), typeof this.inventory.hasExclusiveHistory === 'function' ? { isSafe: () => this.inventory.hasExclusiveHistory(), isVerified: () => typeof this.inventory.hasVerifiedHistory === 'function' && this.inventory.hasVerifiedHistory(), markExposed: () => this.inventory.markHistoryExposed() } : undefined)
         this.builder.sendClientData = send
         this.parser.onLines = lines => gameLog.onLines(lines)
     }
 
     async initialize(): Promise<void> {
         const savedLog = await this.gameLogStorage?.get()
-        if (this.gameLogStorage) await this.gameLog.attachJournal(this.gameLogStorage.createJournal(), savedLog)
+        if (this.gameLogStorage) await this.gameLog.attachJournal(this.gameLogStorage.createJournal(this.timing), savedLog)
         await this.builder.updateState(undefined!)
         await this.builder.loadFavorites()
     }
@@ -122,6 +122,9 @@ class StandaloneStream {
         if (overlayId && overlayState === undefined) return undefined
         let local = overlayState !== undefined ? data.layoutData[`overlay:${overlayId}`] : data.layoutData[layoutId]
         if (overlayState !== undefined && (!local || local.__definitionId !== layoutId)) return undefined
+        // Overview callers receive mutable values that can include inventory
+        // references; revision-only reuse must stop before they escape.
+        this.inventory.markHistoryExposed?.()
         const layouts = this.builder.getSavedLayouts()
         if (usesCommonVariables(layoutId, layouts[layoutId], layouts['entropiaflow.variables'])
             && !Object.prototype.hasOwnProperty.call(local ?? {}, 'variableRows')) {
@@ -289,14 +292,21 @@ class StandaloneStream {
     async resetHunterSession(owner: string): Promise<void> { await this.hunterSession.reset(owner) }
     async undoHunterSession(owner: string): Promise<void> { await this.hunterSession.undo(owner) }
 
+    private async latestInventoryDate(validOnly = false): Promise<number | undefined> {
+        if (typeof this.inventory.getLatestInventoryDate === 'function') {
+            const date = await this.inventory.getLatestInventoryDate(validOnly)
+            if (date !== undefined || this.inventory.hasExclusiveHistory?.()) return date
+        }
+        return [...await this.inventory.getList()].reverse().find(entry => entry.log === undefined && Array.isArray(entry.itemlist) && (!validOnly || (Number.isFinite(entry.meta?.date) && entry.meta.date > 0)))?.meta.date
+    }
+
     async resetSession(): Promise<void> {
-        const latest = [...await this.inventory.getList()].reverse().find(entry =>
-            entry.log === undefined && Array.isArray(entry.itemlist) && Number.isFinite(entry.meta?.date) && entry.meta.date > 0)
+        const latest = await this.latestInventoryDate(true)
         if (!latest) throw new Error('A valid inventory snapshot is required to reset the session')
         const previous = await this.settings.getLast()
         const previousLog = this.gameLog.getGameLog()
         try {
-            await this.settings.setLast(latest.meta.date)
+            await this.settings.setLast(latest)
             await this.gameLog.clearSession()
         } catch (error) {
             try {

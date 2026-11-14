@@ -39,14 +39,36 @@ function setup(requestFails = false) {
         storage,
         settings: (avatar: string) => new ViewSettings(new StandaloneStorage(storage, avatar)),
         advance: (seconds: number) => { time += seconds * 1000; },
-        create: (avatarName: string) => new StandaloneBackend({
+        create: (avatarName: string, onInventorySummary?: (lastUpdated?: number) => void) => new StandaloneBackend({
             avatarName, storage, request, alarm, now: () => time,
-            onStatus: () => {}, onInventory: () => {},
+            onStatus: () => {}, onInventory: () => {}, onInventorySummary,
         }),
     };
 }
 
 describe('standalone backend', () => {
+    it('keeps fetched history owned until a consumer requests mutable inventory', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const f = setup(), updates: (number | undefined)[] = [];
+        const backend = f.create('Test Full Avatar', date => updates.push(date));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await backend.start(60);
+        const latest = await backend.loadLatestInventoryDate();
+        const ownedBeforeRead = backend.getInventoryManager().hasExclusiveHistory();
+        const exposed = await backend.loadInventory();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(ownedBeforeRead).toBe(true);
+        expect(backend.getInventoryManager().hasExclusiveHistory()).toBe(false);
+        expect(updates.at(-1)).toBe(latest);
+        expect(exposed.some(item => Array.isArray(item.itemlist))).toBe(true);
+        await backend.stop();
+    });
     it('persists the shared reader output as avatar-specific inventory', async () => {
         // ============================================================================
         // ARRANGE

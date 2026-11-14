@@ -25,6 +25,69 @@ describe('window data publication', () => {
         expect(publications).toEqual([50, 100, 150, 200, 250]);
         expect(cleared).toBe(true);
     });
+    it('reproduces one-second gaps when the hidden host delays the periodic timer', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let scheduled!: () => void, now = 0
+        const publications: number[] = []
+        const ticker = new StreamPublicationTicker(() => publications.push(now), callback => { scheduled = callback; return 1 as any }, () => {})
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        ticker.start()
+        for (let i = 0; i < 3; i++) { now += 1000; scheduled() }
+        ticker.stop()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(publications).toEqual([1000, 2000, 3000])
+        expect(publications[2] - publications[1]).toBeGreaterThanOrEqual(200)
+    })
+
+    it('publishes from native wakeups when a background timer is delayed and stops with the session', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let scheduled!: () => void, now = 0
+        const publications: number[] = []
+        const ticker = new StreamPublicationTicker(() => publications.push(now), callback => { scheduled = callback; return 1 as any }, () => {})
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        ticker.start()
+        for (let i = 0; i < 5; i++) { now += 50; (ticker as any).pulse() }
+        ticker.stop()
+        ;(ticker as any).pulse()
+        scheduled()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(publications).toEqual([50, 100, 150, 200, 250])
+    })
+
+    it('coalesces frequent native wakeups and publishes promptly after a delay', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let now = 0
+        const publications: number[] = []
+        const ticker = new StreamPublicationTicker(() => publications.push(now), () => 1 as any, () => {}, () => now)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        ticker.start()
+        for (now = 25; now <= 150; now += 25) ticker.nativePulse()
+        now = 300
+        ticker.nativePulse()
+        ticker.stop()
+        ticker.nativePulse()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(publications).toEqual([25, 75, 125, 300])
+    })
+
     it('does not queue periodic recovery writes behind an active stream write', async () => {
         // ============================================================================
         // ARRANGE

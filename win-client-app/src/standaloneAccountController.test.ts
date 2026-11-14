@@ -13,6 +13,28 @@ function fixture() {
 }
 
 describe('standalone account controller', () => {
+    it('restores the latest inventory date without exposing owned inventory history', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const f = fixture(); f.settings.set('lastAvatar', 'Test Avatar');
+        let exposed = false;
+        const worker = { start: async () => {}, stop: async () => {}, request: fetch, signIn: async () => ({ status: 'signed-out' as const }) };
+        const backend = { loadInventory: async () => { exposed = true; return []; }, loadLatestInventoryDate: async () => 123,
+            getInventoryManager: () => ({}), start: async () => {}, stop: async () => {}, setInterval: async () => {}, requestRefresh: async () => {} };
+        const controller = new StandaloneAccountController({ settings: f.area as any, makeWorker: () => worker, makeBackend: () => backend,
+            setStream: async avatar => { f.streams.push(avatar); }, onState: state => f.states.push(state) });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await controller.initialize();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(exposed).toBe(false);
+        expect(f.states.at(-1)).toMatchObject({ avatar: 'Test Avatar', lastUpdated: 123 });
+        expect(f.streams).toEqual(['Test Avatar']);
+    });
     it('retains the last successful avatar after a cancelled sign-in and restores a later avatar', async () => {
         // ============================================================================
         // ARRANGE

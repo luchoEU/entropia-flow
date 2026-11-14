@@ -25,6 +25,7 @@ interface AccountWorker {
 
 interface AccountBackend {
     loadInventory(): Promise<Inventory[]>;
+    loadLatestInventoryDate?(): Promise<number | undefined>;
     getInventoryManager(): unknown;
     getViewSettings?(): unknown;
     start(intervalSeconds: number): Promise<void>;
@@ -36,7 +37,7 @@ interface AccountBackend {
 interface AccountOptions {
     settings: StandaloneStorage;
     makeWorker(): AccountWorker;
-    makeBackend(avatar: string, worker: AccountWorker, status: (value: RefreshStatus, message?: string, nextRefreshAt?: number) => void, inventory: (value: Inventory[]) => void): AccountBackend;
+    makeBackend(avatar: string, worker: AccountWorker, status: (value: RefreshStatus, message?: string, nextRefreshAt?: number) => void, inventory: (value: Inventory[]) => void, inventorySummary?: (lastUpdated?: number) => void): AccountBackend;
     setStream(avatar?: string, manager?: unknown, viewSettings?: unknown): Promise<void>;
     onState(state: AccountState): void;
 }
@@ -59,11 +60,10 @@ class StandaloneAccountController {
         const avatar = await this.options.settings.get('lastAvatar');
         if (typeof avatar === 'string' && avatar.trim() === avatar && avatar.split(/\s+/).length >= 2) {
             const worker = this.options.makeWorker();
-            const backend = this.options.makeBackend(avatar, worker, () => {}, () => {});
-            const history = await backend.loadInventory();
-            const latest = [...history].reverse().find(item => !item.log && Array.isArray(item.itemlist));
-            this.savedView = { avatar, backend, lastUpdated: latest?.meta.date };
-            this.publish({ avatar, lastUpdated: latest?.meta.date });
+            const backend = this.options.makeBackend(avatar, worker, () => {}, () => {}, () => {});
+            const lastUpdated = await this.latestInventoryDate(backend);
+            this.savedView = { avatar, backend, lastUpdated };
+            this.publish({ avatar, lastUpdated });
             await this.options.setStream(avatar, backend.getInventoryManager(), backend.getViewSettings?.());
         } else {
             this.publish();
@@ -75,6 +75,12 @@ class StandaloneAccountController {
     private publish(update: Partial<AccountState> = {}): void {
         this.state = { ...this.state, ...update };
         this.options.onState({ ...this.state });
+    }
+
+    private async latestInventoryDate(backend: AccountBackend): Promise<number | undefined> {
+        if (backend.loadLatestInventoryDate) return backend.loadLatestInventoryDate();
+        const history = await backend.loadInventory();
+        return [...history].reverse().find(item => !item.log && Array.isArray(item.itemlist))?.meta.date;
     }
 
     async signIn(): Promise<void> {
@@ -103,26 +109,26 @@ class StandaloneAccountController {
                 if (restore) { await worker.stop(); this.worker = undefined; this.publish({ status: 'signed-out' }); return; }
                 throw new Error('Sign-in was not completed');
             }
+            const updateInventoryDate = (lastUpdated?: number) => {
+                if (generation !== this.generation || lastUpdated === undefined) return;
+                if (this.savedView?.avatar === account.avatar) this.savedView.lastUpdated = lastUpdated;
+                this.publish({ lastUpdated });
+            };
             const backend = this.options.makeBackend(account.avatar, worker,
                 (status, message, nextRefreshAt) => {
                     if (generation === this.generation) this.publish({ status, message: message ?? account.warning, nextRefreshAt });
                 },
                 list => {
-                    if (generation !== this.generation) return;
                     const latest = [...list].reverse().find(item => !item.log && Array.isArray(item.itemlist));
-                    if (latest) {
-                        if (this.savedView?.avatar === account.avatar) this.savedView.lastUpdated = latest.meta.date;
-                        this.publish({ lastUpdated: latest.meta.date });
-                    }
-                });
+                    updateInventoryDate(latest?.meta.date);
+                }, updateInventoryDate);
             this.backend = backend;
-            const history = await backend.loadInventory();
+            const lastUpdated = await this.latestInventoryDate(backend);
             if (generation !== this.generation) { await backend.stop(); return; }
-            const latest = [...history].reverse().find(item => !item.log && Array.isArray(item.itemlist));
             await this.options.settings.set('lastAvatar', account.avatar);
             if (generation !== this.generation) { await backend.stop(); return; }
-            this.savedView = { avatar: account.avatar, backend, lastUpdated: latest?.meta.date };
-            this.publish({ status: this.state.monitoring ? 'waiting' : 'paused', avatar: account.avatar, lastUpdated: latest?.meta.date, message: account.warning });
+            this.savedView = { avatar: account.avatar, backend, lastUpdated };
+            this.publish({ status: this.state.monitoring ? 'waiting' : 'paused', avatar: account.avatar, lastUpdated, message: account.warning });
             // Start eligible account refreshes while the local stream is initializing.
             await Promise.all([
                 this.options.setStream(account.avatar, backend.getInventoryManager(), backend.getViewSettings?.()),

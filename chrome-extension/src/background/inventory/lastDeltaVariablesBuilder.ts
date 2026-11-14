@@ -10,7 +10,8 @@ class LastDeltaVariablesBuilder implements StreamVariablesBuilder {
 
     constructor(viewSettings: ViewSettings, inventoryManager: InventoryManager) {
         viewSettings.onChanged = async () => await this.onChanged?.()
-        inventoryManager.subscribeOnChanged(async () => await this.onChanged?.())
+        if (typeof inventoryManager.subscribeInternal === 'function') inventoryManager.subscribeInternal(async () => await this.onChanged?.())
+        else inventoryManager.subscribeOnChanged(async () => await this.onChanged?.())
     }
 
     public getName(): string { return 'last' }

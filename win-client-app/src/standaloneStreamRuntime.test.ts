@@ -1,3 +1,5 @@
+import InventoryManager from '../../chrome-extension/src/background/inventory/inventory';
+import InventoryStorage from '../../chrome-extension/src/background/inventory/inventoryStorage';
 import { describe, expect, it, mock } from 'bun:test';
 import { StandaloneStreamRuntime } from './standaloneStreamRuntime';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
@@ -1541,3 +1543,163 @@ it('measures continuous relay publications while a populated stream changes', as
         if (process.env.ENTROPIA_ENFORCE_CADENCE === '1') { expect(sorted.at(-1)!).toBeLessThan(200); expect(storageSorted.at(-1)!).toBeLessThan(200); }
     } finally { ticker.stop(); authority.stop(); endpoint.stop(); await runtime.stop(); }
 }, 30000);
+
+it('reproduces large-history publication gaps with an unaudited custom overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const records = new Map<string, string>();
+    const storage = {
+        getKeys: async () => [...records.keys()],
+        getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const base = (await api.loadStream()).layouts['entropiaflow.globals'];
+    await api.createLayout('large-history-repro', { ...base, name: 'Synthetic large history', readonly: false, htmlTemplate: '{{measuredSample}}', formulaJavaScript: "return { measuredSample: Number(typeof sample === 'undefined' ? 0 : sample) };" });
+    const history = Array.from({ length: 19 }, (_, date) => ({
+        meta: { date: date * 86400000, total: 2764 },
+        itemlist: Array.from({ length: 2763 + (date < 3 ? 1 : 0) }, (_, i) => ({ n: `Synthetic Item ${i} Calibration Series Synthetic Variant`, q: String(i + 1), v: '1.00', c: 'CARRIED' })),
+    }));
+    const manager = { getList: async () => history, getRevision: () => 1, subscribeOnChanged: () => {}, unsubscribeOnChanged: () => {} };
+    let snapshot: any = {}, sequence = 0;
+    const publications: number[] = [], stages: { stage: string; duration: number }[] = [];
+    const socket: any = { readyState: 1, send: (wire: string) => { if (JSON.parse(wire).type === 'stream-snapshot') publications.push(performance.now()); }, close: () => {} };
+    const relay = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence, snapshot }), async () => {});
+    const recovery = new WindowDataPublisher(storage.setData);
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api, new StandaloneStorage(storage, 'synthetic'), async delta => {
+        snapshot = applyDelta(snapshot, delta);
+        const version = ++sequence, stamped = relay.publish(version, snapshot).snapshot;
+        await recovery.send('stream', version, stamped);
+    }, manager);
+    const authority = new StreamPublicationAuthority(() => storage.getData('direct-current-epoch'), relay.epochId, () => { throw new Error('Unexpected session replacement'); });
+    const ticker = new StreamPublicationTicker(() => { authority.check(); publishContinuousStream(++sequence, snapshot, relay, recovery, error => { throw error; }); });
+    try {
+        await runtime.start();
+        const builder = (runtime as any).publisher.builder, timing = builder.timing;
+        builder.timing = (stage: string, duration: number) => { timing?.(stage, duration); stages.push({ stage, duration }); };
+        await runtime.command('used-layouts', ['large-history-repro']);
+        await runtime.command('register-overlay', { overlayId: 'large-history', layoutId: 'large-history-repro' });
+        while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        relay.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        await storage.setData('direct-current-epoch', relay.epochId); authority.start();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'stream-subscribe', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { subscriptionId: '11111111-1111-4111-8111-111111111111' } }) });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        stages.length = 0; publications.length = 0;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        ticker.start();
+        await new Promise(resolve => setTimeout(resolve, 200));
+        for (let value = 1; value <= 3; value++) {
+            await runtime.command('change-state', { overlayId: 'large-history', layoutId: 'large-history-repro', key: 'sample', value: String(value) });
+            while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+            await new Promise(resolve => setTimeout(resolve, 75));
+        }
+        await new Promise(resolve => setTimeout(resolve, 200));
+        ticker.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const inventory = stages.filter(item => item.stage === 'module.direct.inventory.history-fingerprint').map(item => item.duration);
+        const trader = stages.filter(item => item.stage === 'module.direct.trader.history-fingerprint').map(item => item.duration);
+        const gaps = publications.slice(1).map((value, index) => value - publications[index]);
+        expect(history.reduce((sum, item) => sum + item.itemlist.length, 0)).toBe(52500);
+        expect(JSON.stringify(history).length).toBeGreaterThan(5_000_000);
+        expect(inventory.length).toBeGreaterThanOrEqual(3);
+        expect(trader.length).toBeGreaterThanOrEqual(3);
+        expect(stages.filter(item => item.stage === 'module.direct.cache.hit').length).toBeGreaterThanOrEqual(6);
+        expect(gaps.length).toBeGreaterThan(0);
+        const maximum = (values: number[]) => values.length ? Math.max(...values).toFixed(1) : 'n/a';
+        const sortedGaps = [...gaps].sort((a, b) => a - b);
+        const percentile = (p: number) => sortedGaps[Math.ceil(sortedGaps.length * p) - 1].toFixed(1);
+        console.info(`Large-history reproduction: 19 snapshots, 52500 synthetic rows; inventory fingerprints=${inventory.length} max=${maximum(inventory)}ms; Trader fingerprints=${trader.length} max=${maximum(trader)}ms; cache hits=${stages.filter(item => item.stage === 'module.direct.cache.hit').length}; publication gaps=${gaps.length} p50=${percentile(0.5)}ms p95=${percentile(0.95)}ms max=${maximum(gaps)}ms >=200ms=${gaps.filter(gap => gap >= 200).length}`);
+    } finally { ticker.stop(); authority.stop(); relay.stop(); await runtime.stop(); }
+}, 60000);
+
+it('publishes continuously with owned large history and a restricted custom overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const records = new Map<string, string>();
+    const storage = {
+        getKeys: async () => [...records.keys()],
+        getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const base = (await api.loadStream()).layouts['entropiaflow.globals'];
+    await api.createLayout('large-history-repro', { ...base, name: 'Synthetic large history', readonly: false, htmlTemplate: '{{measuredSample}}', formulaJavaScript: "return { measuredSample: Number(1) };" });
+    const history = Array.from({ length: 19 }, (_, date) => ({
+        meta: { date: date * 86400000, total: 2764 },
+        itemlist: Array.from({ length: 2763 + (date < 3 ? 1 : 0) }, (_, i) => ({ n: `Synthetic Item ${i} Calibration Series Synthetic Variant`, q: String(i + 1 + (i % 10 === 0 ? date : 0)), v: '1.00', c: 'CARRIED' })),
+    }));
+    const inventoryStorage = new InventoryStorage({} as any);
+    (inventoryStorage as any).list = history;
+    const manager = new InventoryManager(inventoryStorage, true);
+    let snapshot: any = {}, sequence = 0;
+    const publications: number[] = [], stages: { stage: string; duration: number }[] = [];
+    const socket: any = { readyState: 1, send: (wire: string) => { if (JSON.parse(wire).type === 'stream-snapshot') publications.push(performance.now()); }, close: () => {} };
+    const relay = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence, snapshot }), async () => {});
+    const recovery = new WindowDataPublisher(storage.setData);
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api, new StandaloneStorage(storage, 'synthetic'), async delta => {
+        snapshot = applyDelta(snapshot, delta);
+        const version = ++sequence, stamped = relay.publish(version, snapshot).snapshot;
+        await recovery.send('stream', version, stamped);
+    }, manager);
+    const authority = new StreamPublicationAuthority(() => storage.getData('direct-current-epoch'), relay.epochId, () => { throw new Error('Unexpected session replacement'); });
+    const ticker = new StreamPublicationTicker(() => { authority.check(); publishContinuousStream(++sequence, snapshot, relay, recovery, error => { throw error; }); });
+    try {
+        await runtime.start();
+        await (runtime as any).publisher.settings.setLast(86400000);
+        const builder = (runtime as any).publisher.builder, timing = builder.timing;
+        builder.timing = (stage: string, duration: number) => { timing?.(stage, duration); stages.push({ stage, duration }); };
+        await runtime.command('used-layouts', ['large-history-repro']);
+        await runtime.command('register-overlay', { overlayId: 'large-history', layoutId: 'large-history-repro' });
+        while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        relay.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        await storage.setData('direct-current-epoch', relay.epochId); authority.start();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'stream-subscribe', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { subscriptionId: '11111111-1111-4111-8111-111111111111' } }) });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        stages.length = 0; publications.length = 0;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        ticker.start();
+        await new Promise(resolve => setTimeout(resolve, 200));
+        for (let value = 1; value <= 3; value++) {
+            // Model a new inventory revision while retaining the verified snapshots.
+            (inventoryStorage as any).revision++;
+            await runtime.command('change-state', { overlayId: 'large-history', layoutId: 'large-history-repro', key: 'sample', value: String(value) });
+            while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+            await new Promise(resolve => setTimeout(resolve, 75));
+        }
+        await new Promise(resolve => setTimeout(resolve, 200));
+        ticker.stop();
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const inventory = stages.filter(item => item.stage === 'module.direct.inventory.history-fingerprint').map(item => item.duration);
+        const trader = stages.filter(item => item.stage === 'module.direct.trader.history-fingerprint').map(item => item.duration);
+        const gaps = publications.slice(1).map((value, index) => value - publications[index]);
+        expect(history.reduce((sum, item) => sum + item.itemlist.length, 0)).toBe(52500);
+        expect(JSON.stringify(history).length).toBeGreaterThan(5_000_000);
+        expect(inventory).toHaveLength(0);
+        expect(trader).toHaveLength(0);
+        expect(stages.filter(item => item.stage === 'module.direct.history-validation')).toHaveLength(0);
+        expect(stages.filter(item => item.stage === 'module.direct.cache.validate').length).toBeGreaterThanOrEqual(3);
+        expect(stages.filter(item => item.stage === 'module.direct.inventory.comparison.hit').length).toBeGreaterThan(0);
+        expect(gaps.length).toBeGreaterThan(0);
+        const maximum = (values: number[]) => values.length ? Math.max(...values).toFixed(1) : 'n/a';
+        const sortedGaps = [...gaps].sort((a, b) => a - b);
+        const percentile = (p: number) => sortedGaps[Math.ceil(sortedGaps.length * p) - 1].toFixed(1);
+        console.info(`Owned large-history benchmark: 19 snapshots, 52500 synthetic rows; inventory fingerprints=${inventory.length} max=${maximum(inventory)}ms; Trader fingerprints=${trader.length} max=${maximum(trader)}ms; cache hits=${stages.filter(item => item.stage === 'module.direct.cache.hit').length}; publication gaps=${gaps.length} p50=${percentile(0.5)}ms p95=${percentile(0.95)}ms max=${maximum(gaps)}ms >=200ms=${gaps.filter(gap => gap >= 200).length}`);
+        if (process.env.ENTROPIA_ENFORCE_CADENCE === '1') expect(Math.max(...gaps)).toBeLessThan(200);
+    } finally { ticker.stop(); authority.stop(); relay.stop(); await runtime.stop(); }
+}, 60000);

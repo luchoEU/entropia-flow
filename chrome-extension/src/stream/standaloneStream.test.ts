@@ -14,6 +14,29 @@ import { renderHtmlTemplate } from './template'
 import { serialize, deserialize } from 'v8'
 
 describe('standalone stream publisher', () => {
+    it('revokes owned inventory tracking before returning mutable overview data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const storage = new InventoryStorage(area)
+        ;(storage as any).list = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }] }]
+        const inventory = new InventoryManager(storage, true)
+        const history = await inventory.getListForStream()
+        const stream = new StandaloneStream(new MockApiStorage(), inventory, new ViewSettings(area), () => '', async () => {})
+        ;(stream as any).latestRenderData = { commonData: { inventoryHistory: history }, layoutData: { example: {} } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = stream.overviewData('example')!
+        result.inventoryHistory[0].itemlist[0].q = '7'
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(inventory.hasExclusiveHistory()).toBe(false)
+        expect((await inventory.getList())[0].itemlist![0].q).toBe('7')
+    })
+
     it('publishes global events from the durable game-log module after restart', async () => {
         // ============================================================================
         // ARRANGE

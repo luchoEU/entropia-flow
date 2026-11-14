@@ -18,7 +18,7 @@ class GameLogStorage {
         await this.area.set(STORAGE_GAME_LOG, log)
     }
 
-    public createJournal(): GameLogJournal { return new GameLogJournal(this.area) }
+    public createJournal(timing?: (stage: string, duration: number) => void): GameLogJournal { return new GameLogJournal(this.area, undefined, timing) }
 }
 
 export default GameLogStorage

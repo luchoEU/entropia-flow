@@ -22,6 +22,7 @@ interface StandaloneBackendOptions {
     request: typeof fetch;
     onStatus(status: RefreshStatus, message?: string, nextRefreshAt?: number): void;
     onInventory(inventory: Inventory[]): void;
+    onInventorySummary?(lastUpdated?: number): void;
     alarm?: IAlarmManager;
     now?: () => number;
 }
@@ -38,7 +39,7 @@ class StandaloneBackend {
             throw new Error('A full avatar name is required');
         }
         const area = new StandaloneStorage(options.storage, avatar);
-        this.manager = new InventoryManager(new InventoryStorage(area));
+        this.manager = new InventoryManager(new InventoryStorage(area), !!options.onInventorySummary);
         this.viewSettings = new ViewSettings(area);
         this.refresh = new StandaloneRefresh({
             alarm: options.alarm ?? new StandaloneAlarm(),
@@ -49,11 +50,13 @@ class StandaloneBackend {
             save: async inventory => {
                 inventory.avatarName = avatar;
                 const boundary = await this.viewSettings.getLast();
-                const list = await this.manager.onNew(inventory, boundary);
+                const list = options.onInventorySummary ? undefined : await this.manager.onNew(inventory, boundary);
+                const inventoryDate = options.onInventorySummary ? await this.manager.onNewOwned(inventory, boundary) : inventory.meta.date;
                 // Only a newly obtained, valid snapshot can start a fresh session.
                 // Never replace an existing boundary, even if its snapshot is missing.
-                if (!boundary) await this.viewSettings.setLast(inventory.meta.date);
-                options.onInventory(list);
+                if (!boundary) await this.viewSettings.setLast(inventoryDate);
+                if (options.onInventorySummary) options.onInventorySummary(await this.manager.getLatestInventoryDate());
+                else options.onInventory(list!);
             },
             onStatus: options.onStatus,
             now: options.now ?? (() => Date.now()),
@@ -67,6 +70,10 @@ class StandaloneBackend {
 
     async loadInventory(): Promise<Inventory[]> {
         return this.manager.getList();
+    }
+
+    async loadLatestInventoryDate(): Promise<number | undefined> {
+        return this.manager.getLatestInventoryDate();
     }
 
     getInventoryManager(): InventoryManager {

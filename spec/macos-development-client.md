@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.3.0 | **Last modified:** 2026-11-11
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.4.0 | **Last modified:** 2026-11-14
 
 ## Purpose and scope
 
@@ -88,6 +88,7 @@ The client is a local development build for the current Mac. Public distribution
 
 ## Background startup
 
+- Use native wakeups when WebKit throttles the hidden main host. Coalesce wakeups around the 50 ms publication cadence. Publish only for the active session; keep the normal timer as a fallback.
 - The client runs its main host and relay in the background. The host coordinates account state, storage, overlays, and application commands. Each overlay uses the same client and relay.
 - Startup shows the layout chooser when no overlays are restored. Overlays left open at the previous normal exit are restored according to the [overlay lifecycle contract](client-common.md#overlay-close-and-restoration); individually closed overlays remain closed. A separate chooser is unnecessary when restored overlays are visible.
 - The application and status-bar menus provide **New Window**, **Settings**, **Sign in** when applicable, **Version**, and **Exit**. The client and status-bar menu remain available when all overlays are closed. **Exit** shuts down the client and its owned services; closing an individual overlay closes that overlay.

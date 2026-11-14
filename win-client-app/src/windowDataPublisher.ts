@@ -49,19 +49,28 @@ class StreamPublicationTicker {
     private timer?: ReturnType<typeof setInterval>;
     private active = false;
     private generation = 0;
+    private lastPublishedAt?: number;
     constructor(
         private readonly publish: () => void,
         private readonly schedule: (callback: () => void, interval: number) => ReturnType<typeof setInterval> = (callback, interval) => setInterval(callback, interval),
         private readonly cancel: (timer: ReturnType<typeof setInterval>) => void = timer => clearInterval(timer),
+        private readonly now: () => number = () => performance.now(),
     ) {}
     start(): void {
         if (this.active) return;
         this.active = true;
         const generation = ++this.generation;
-        this.timer = this.schedule(() => { if (this.active && this.generation === generation) this.publish(); }, 50);
+        this.timer = this.schedule(() => { if (this.generation === generation) this.pulse(); }, 50);
+    }
+    /** Native hosts can wake a throttled background web view without bypassing its session. */
+    pulse(): void { if (this.active) { this.lastPublishedAt = this.now(); this.publish(); } }
+    /** Coalesce native wakeups while allowing a prompt tick after a stall. */
+    nativePulse(): void {
+        if (this.active && (this.lastPublishedAt === undefined || this.now() - this.lastPublishedAt >= 40)) this.pulse();
     }
     stop(): void {
         this.active = false;
+        this.lastPublishedAt = undefined;
         this.generation++;
         if (this.timer !== undefined) this.cancel(this.timer);
         this.timer = undefined;

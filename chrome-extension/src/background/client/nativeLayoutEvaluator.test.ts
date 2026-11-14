@@ -1,4 +1,4 @@
-import { isAuditedDirectLayout, nativeLayoutInputs, prepareNativeModule, tryEvaluateNativeLayout, tryEvaluateNativeModule } from './nativeLayoutEvaluator'
+import { isAuditedDirectLayout, isInventoryPreservingCustomLayout, nativeLayoutInputs, prepareNativeModule, tryEvaluateNativeLayout, tryEvaluateNativeModule } from './nativeLayoutEvaluator'
 import hunt from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json'
 import globals from '../../view/application/helpers/layout/globals.entropiaflow.layout.json'
 import skills from '../../view/application/helpers/layout/skills.entropiaflow.layout.json'
@@ -16,6 +16,33 @@ import { executeLayoutJavaScript } from './formulaJavaScript'
 import { serialize, deserialize } from 'v8'
 
 describe('restricted native layout evaluation', () => {
+    it('only trusts custom formulas with a restricted set of detached inputs', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const safe = 'return { value: Number(inventoryChanges.delta || 0) + Number(damageInflicted.total || 0) };'
+        const cleanup = 'var __layoutValues = { value: Number(1) }; for (var __layoutKey in __layoutValues) { if (typeof __layoutValues[__layoutKey] === \"undefined\") delete __layoutValues[__layoutKey]; } return __layoutValues;'
+        const unsafe = [
+            'inventoryHistory[0].itemlist[0].q = "2"; return {};',
+            'const x = inventoryHistory; x[0].itemlist.push({}); return {};',
+            'globalThis.saved.push({}); return {};',
+            'return { value: someUnknownInput };',
+            'return { value: Number.constructor("return this")() };',
+            'return { value: inventoryChanges[key] };',
+            'const x = Number; return { value: x["con" + "structor"]("return this")() };',
+        ]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const accepted = isInventoryPreservingCustomLayout(safe)
+        const rejected = unsafe.map(source => isInventoryPreservingCustomLayout(source))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(accepted).toBe(true)
+        expect(isInventoryPreservingCustomLayout(cleanup)).toBe(true)
+        expect(rejected).toEqual(unsafe.map(() => false))
+    })
     it('accepts a Variables layout before optional column and expansion state exists', () => {
         // ============================================================================
         // ARRANGE

@@ -1,6 +1,6 @@
-import { dataSnapshot, evaluateSharedModules as evaluateRawModules, evaluateSharedModulesAsync as evaluateRawModulesAsync } from './sharedFormulaModules'
+import { dataSnapshot, isolateLayoutSourceContext, evaluateSharedModules as evaluateRawModules, evaluateSharedModulesAsync as evaluateRawModulesAsync } from './sharedFormulaModules'
 import { SharedFormulaModule } from '../../stream/data'
-import { initialSharedModules } from '../../stream/defaultFormulaModules'
+import { initialSharedModules, DEFAULT_LAYOUT_VERSIONS_MODULE } from '../../stream/defaultFormulaModules'
 import { getDifference } from '../../view/application/helpers/diff'
 import { executeFormulaJavaScript, executeFormulaJavaScriptAsync, executeLayoutJavaScript, executeDirectJavaScript } from './formulaJavaScript'
 import { DEFAULT_INVENTORY_FORMULA } from '../../stream/defaultInventoryFormula'
@@ -10,6 +10,118 @@ import { Worker as NodeWorker } from 'worker_threads'
 import { GameLogVariablesBuilder } from './gameLogVariablesBuilder'
 import { emptyGameLogData } from './gameLogData'
 import * as nativeEvaluator from './nativeLayoutEvaluator'
+
+test('revokes owned inventory reuse if history is exposed during an evaluation yield', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const history = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'CARRIED' }] }]
+    const context = { inventoryHistory: history, traderSource: { favorites: [], options: {}, hidden: {} } }
+    const cache = new Map(), stages: string[] = []
+    let owned = true
+    const options: any = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, verifiedOwnedHistory: () => owned, inventoryOwnershipCurrent: () => owned, trackedInventoryRevision: 'same', trackedHistoryRevision: 'same', timing: (stage: string) => stages.push(stage), yieldBeforeDirect: async () => { owned = false; history[0].itemlist[0].q = '2' } }
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], context as any, cache, undefined, options)
+        history[0].itemlist[0].q = '3'
+        options.yieldBeforeDirect = async () => {}
+        stages.length = 0
+        const second = await evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], context as any, cache, undefined, options)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((first.outputs.traderInventory as any).owned[0].q).toBe('2')
+        expect((second.outputs.traderInventory as any).owned[0].q).toBe('3')
+        expect(stages).toContain('module.direct.trader.history-fingerprint')
+    } finally { if (!original) delete (globalThis as any).structuredClone }
+})
+
+test('does not cache an unowned inventory result under the fingerprint from before a yield', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const history = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'CARRIED' }] }]
+    const context = { inventoryHistory: history, traderSource: { favorites: [], options: {}, hidden: {} } }
+    const cache = new Map()
+    const options: any = { directEvaluation: true, directCacheSafe: false, trustedPlainContext: true, trackedInventoryRevision: 'same', trackedHistoryRevision: 'same', yieldBeforeDirect: async () => { history[0].itemlist[0].q = '2' } }
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], context as any, cache, undefined, options)
+        history[0].itemlist[0].q = '1'
+        options.yieldBeforeDirect = async () => {}
+        const second = await evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], context as any, cache, undefined, options)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((first.outputs.traderInventory as any).owned[0].q).toBe('2')
+        expect((second.outputs.traderInventory as any).owned[0].q).toBe('1')
+    } finally { if (!original) delete (globalThis as any).structuredClone }
+})
+
+test('avoids validating a verified owned history on each inventory revision', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const history = Array.from({ length: 19 }, (_, date) => ({ meta: { date }, itemlist: Array.from({ length: 2763 }, (_, i) => ({ n: `Item ${i}`, q: '1', v: '1.00', c: 'CARRIED' })) }))
+    const stages: string[] = []
+    const cache = new Map()
+    const options: any = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, verifiedOwnedHistory: true, trackedInventoryRevision: 'first', trackedHistoryRevision: 'first', timing: (stage: string) => stages.push(stage) }
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], { inventoryHistory: history, traderSource: { favorites: [], options: {}, hidden: {} } } as any, cache, undefined, options)
+        history[18].itemlist[0].q = '7'
+        options.trackedInventoryRevision = 'second'
+        options.trackedHistoryRevision = 'second'
+        const result = await evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], { inventoryHistory: history, traderSource: { favorites: [], options: {}, hidden: {} } } as any, cache, undefined, options)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(stages).not.toContain('module.direct.history-validation')
+        expect(result.errors).toEqual({})
+        expect((result.outputs.traderInventory as any).owned).toHaveLength(2763)
+        expect((result.outputs.traderInventory as any).owned.find((row: any) => row.n === 'Item 0').q).toBe('7')
+    } finally { if (!original) delete (globalThis as any).structuredClone }
+}, 30000)
+
+test('avoids copying unrelated sources for audited modules while isolating custom code', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const definitions = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [`layout-${index}`, { htmlTemplate: 'x'.repeat(12000), state: { nested: { value: index } } }]))
+    const layoutSources = { definitions }
+    const gameLogSource = { events: Array.from({ length: 5000 }, (_, index) => ({ time: index, data: {} })) }
+    const context = { layoutSources, gameLogSource } as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const audited = isolateLayoutSourceContext(context, DEFAULT_LAYOUT_VERSIONS_MODULE.source, true)
+    const inventory = isolateLayoutSourceContext(context, DEFAULT_INVENTORY_FORMULA, true)
+    const custom = isolateLayoutSourceContext(context, 'layoutSources.definitions["layout-0"].state.nested.value = 9;', true)
+    const conservative = isolateLayoutSourceContext(context, DEFAULT_LAYOUT_VERSIONS_MODULE.source)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(audited.layoutSources).toBe(layoutSources)
+    expect(audited.gameLogSource).toBe(gameLogSource)
+    expect(inventory.layoutSources).toBe(layoutSources)
+    expect(inventory.gameLogSource).toBe(gameLogSource)
+    expect(conservative.layoutSources).not.toBe(layoutSources)
+    expect(conservative.gameLogSource).not.toBe(gameLogSource)
+    expect(custom.layoutSources).not.toBe(layoutSources)
+    expect((custom.layoutSources as any).definitions['layout-0'].state.nested).not.toBe(definitions['layout-0'].state.nested)
+})
 
 jest.mock('js-interpreter/lib/js-interpreter.js?worker-source', () =>
     require('fs').readFileSync(require.resolve('js-interpreter/lib/js-interpreter.js'), 'utf8'), { virtual: true })
@@ -118,6 +230,32 @@ describe('shared formula modules', () => {
             expect(stages).not.toContain('module.1.total')
         } finally { clock.mockRestore() }
     })
+    it('validates a shared unusual game-log source once across audited modules', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules = initialSharedModules().filter(item => ['gameLogEvents', 'gameLogStats', 'gameLogSummary'].includes(item.id))
+        const events = Array.from({ length: 5000 }, (_, index) => ({ time: index, data: {}, value: index === 0 ? NaN : index }))
+        const source = { checkpoint: {}, events, resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const stages: string[] = []
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await evaluateSharedModulesAsync(modules, { gameLogSource: source }, undefined, undefined, { directEvaluation: true, trustedPlainContext: true, directCacheSafe: true, timing: stage => stages.push(stage) })
+            const untrustedStages: string[] = []
+            await evaluateSharedModulesAsync(modules, { gameLogSource: source }, undefined, undefined, { directEvaluation: true, timing: stage => untrustedStages.push(stage) })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.errors).toEqual({})
+            expect(stages.filter(stage => /^module\.game-log(?:-stats|-summary)?\.validate$/.test(stage))).toHaveLength(1)
+            expect(untrustedStages.filter(stage => /^module\.game-log(?:-stats|-summary)?\.validate$/.test(stage))).toHaveLength(3)
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
     it('derives retained raw lines from a checkpoint and subsequent events', async () => {
         // ============================================================================
         // ARRANGE
@@ -779,6 +917,81 @@ describe('shared formula modules', () => {
         expect(stages).toContain('module.direct.inventory.compact')
         expect(stages).not.toContain('module.direct.inventory.compact.hit')
     })
+    it('invalidates owned inventory results when session settings mutate without a revision', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const row = (q: string) => ({ n: 'Ore', q, v: q, c: 'CARRIED' })
+        const input = { inventoryHistory: [{ meta: { date: 1 }, itemlist: [row('1')] }, { meta: { date: 2 }, itemlist: [row('2')] }], inventorySessionBoundary: 1, inventorySessionSettings: { blacklist: [] as string[] }, inventoryMarkups: {} }
+        const cache = new Map()
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, verifiedOwnedHistory: true, trackedInventoryRevision: 'same', trackedHistoryRevision: 'same' }
+        await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        input.inventorySessionSettings.blacklist.push('Ore')
+        const changed = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(changed).toEqual(evaluateSharedModules([module], input as any))
+        expect((changed.outputs.inventoryChanges as any).sessionDiff[0].e).toBe(true)
+    })
+
+    it('does not cache session settings changed during an owned evaluation yield', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const row = (q: string) => ({ n: 'Ore', q, v: q, c: 'CARRIED' })
+        const input = { inventoryHistory: [{ meta: { date: 1 }, itemlist: [row('1')] }, { meta: { date: 2 }, itemlist: [row('2')] }], inventorySessionBoundary: 1, inventorySessionSettings: { blacklist: [] as string[] }, inventoryMarkups: {} }
+        const cache = new Map()
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, verifiedOwnedHistory: true, trackedInventoryRevision: 'same', trackedHistoryRevision: 'same', yieldBeforeDirect: async () => { input.inventorySessionSettings.blacklist.push('Ore') } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        input.inventorySessionSettings.blacklist.length = 0
+        const second = await evaluateSharedModulesAsync([module], input as any, cache, undefined, { ...options, yieldBeforeDirect: async () => {} })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((first.outputs.inventoryChanges as any).sessionDiff[0].e).toBe(true)
+        expect(second).toEqual(evaluateSharedModules([module], input as any))
+    })
+
+    it('reuses unchanged verified inventory comparisons across revisions and revokes them for exposed history', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const module = initialSharedModules().find(item => item.id === 'inventoryChanges')!
+        const row = (n: string, q: string) => ({ n, q, v: q, c: 'CARRIED' })
+        const entry = (date: number, quantity: string) => ({ meta: { date }, itemlist: [row('Stable', '3'), row('Ore', quantity)] })
+        const history = [entry(1, '1'), entry(2, '2'), entry(3, '3')]
+        const input = { inventoryHistory: history, inventorySessionBoundary: 1, inventorySessionSettings: {}, inventoryMarkups: {} }
+        const cache = new Map(), stages: string[] = []
+        const options = { directEvaluation: true, directCacheSafe: true, trustedPlainContext: true, verifiedOwnedHistory: true, trackedInventoryRevision: 'state-1', trackedHistoryRevision: 'history-1', timing: (stage: string) => stages.push(stage) }
+        await evaluateSharedModulesAsync([module], input as any, cache, undefined, options)
+        const appended = { ...input, inventoryHistory: [...history, entry(4, '4')] }
+        stages.length = 0
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const next = await evaluateSharedModulesAsync([module], appended as any, cache, undefined, { ...options, trackedInventoryRevision: 'state-2', trackedHistoryRevision: 'history-2' })
+        const ownedStages = [...stages]
+        history[1].itemlist[1].q = '8'
+        stages.length = 0
+        const exposed = await evaluateSharedModulesAsync([module], appended as any, cache, undefined, { ...options, verifiedOwnedHistory: false, directCacheSafe: false, trackedInventoryRevision: 'state-3', trackedHistoryRevision: 'history-3' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(next).toEqual(evaluateSharedModules([module], { ...input, inventoryHistory: [entry(1, '1'), entry(2, '2'), entry(3, '3'), entry(4, '4')] } as any))
+        expect(ownedStages).toContain('module.direct.inventory.comparison.hit')
+        expect(exposed).toEqual(evaluateSharedModules([module], appended as any))
+        expect(stages).not.toContain('module.direct.inventory.comparison.hit')
+    })
+
     it('reuses inventory comparisons when only inclusion changes', async () => {
         // ============================================================================
         // ARRANGE

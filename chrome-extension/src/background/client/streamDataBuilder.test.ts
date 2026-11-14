@@ -813,6 +813,48 @@ describe('stream data builder temporal refresh', () => {
         expect(JSON.parse(row.copyValue)[0].copyValue.length).toBe(5000)
         expect(row.copyValueTruncated).toBeUndefined()
     })
+    test('reuses owned history for a restricted custom layout and revokes reuse before mutation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        const safeLayout = { name: 'Custom', author: '', lastModified: 0, formulaJavaScript: 'return { value: Number(1) };' }
+        api.loadStreamMock.mockResolvedValue({ layouts: { custom: safeLayout }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }] }]
+        const builder = new StreamDataBuilder(api)
+        const stages: string[] = []
+        let owned = true
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true
+        builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision', { isSafe: () => owned, markExposed: () => { owned = false } })
+        builder.timing = stage => stages.push(stage)
+        await builder.updateState('stream')
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.getVariablesAndData(undefined, undefined, new Set(['custom']))
+            stages.length = 0
+            await builder.getVariablesAndData(undefined, undefined, new Set(['custom']))
+            const fastStages = [...stages]
+            await builder.getVariablesAndData({ custom: { ...safeLayout, formulaJavaScript: "inventoryHistory[0].itemlist[0].q = '7'; return {};" } }, undefined, new Set(['custom']))
+            stages.length = 0
+            const result = await builder.getVariablesAndData(undefined, undefined, new Set(['custom']))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(fastStages).toContain('module.direct.cache.hit')
+            expect(fastStages).not.toContain('module.direct.trader.history-fingerprint')
+            expect(owned).toBe(false)
+            expect(stages).toContain('module.direct.trader.history-fingerprint')
+            expect((result.renderData.commonData.traderInventory as any).owned[0].q).toBe('7')
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
     test('reuses tracked trader results with the built-in chooser and history active', async () => {
         // ============================================================================
         // ARRANGE

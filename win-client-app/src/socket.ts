@@ -1183,14 +1183,21 @@ const streamPublicationAuthority = new StreamPublicationAuthority(
     () => Neutralino.storage.getData('direct-current-epoch'), directRelay.epochId,
     () => { streamPublicationTicker.stop(); directRelay.stop(); },
 );
+let previousPublicationTick: number | undefined
 const streamPublicationTicker = new StreamPublicationTicker(() => {
     if (exiting) return;
+    const now = performance.now();
+    if (previousPublicationTick !== undefined) recordLayoutTiming('stream.ticker.gap', now - previousPublicationTick);
+    previousPublicationTick = now;
     streamPublicationAuthority.check();
     // Keep relay cadence independent of storage. Skip expendable recovery
     // copies while any earlier stream write is pending, so a stalled disk
     // cannot build an unbounded queue or delay an actual update.
     publishContinuousStream(++_streamVer, _streamData, directRelay, windowDataPublisher, error => console.error('Stream recovery snapshot failed', error));
 });
+// The Mac host drives this wakeup when WebKit throttles hidden-window timers.
+// The ticker itself checks that the current publication session is active.
+if (typeof window !== 'undefined') (window as any).__flowNativePublicationTick = () => streamPublicationTicker.nativePulse();
 
 const Socket = {
     signIn: () => {
@@ -1211,8 +1218,8 @@ const Socket = {
                 standaloneAccount = new StandaloneAccountController({
                     settings: new StandaloneStorage(nativeStorage, 'account-settings'),
                     makeWorker: () => new StandaloneAccountWorker(),
-                    makeBackend: (avatar, worker, onStatus, onInventory) => new StandaloneBackend({
-                        avatarName: avatar, storage: nativeStorage, request: worker.request, onStatus, onInventory,
+                    makeBackend: (avatar, worker, onStatus, onInventory, onInventorySummary) => new StandaloneBackend({
+                        avatarName: avatar, storage: nativeStorage, request: worker.request, onStatus, onInventory, onInventorySummary,
                     }),
                     setStream: setStandaloneStream,
                     onState: state => {

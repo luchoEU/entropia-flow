@@ -17,8 +17,8 @@ import { LastRequiredState } from "../../view/application/state/last";
 import { RoleFavorites } from "../../view/application/state/role";
 import { DEFAULT_CRAFTER_STATUS_MODULE, DEFAULT_OVERLAY_APPEARANCE_MODULE, initialSharedModules } from "../../stream/defaultFormulaModules";
 import { executeLayoutJavaScript, executeDirectJavaScript, hasCacheableFormulaSyntax } from "./formulaJavaScript";
-import { isAuditedDirectLayout, tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
-import { cloneLegacyValue, isolateLayoutSourceContext, dataSnapshot, evaluateSharedModulesAsync, legacyDerivedBindings, SharedFormulaCache } from "./sharedFormulaModules";
+import { isAuditedDirectLayout, isInventoryPreservingCustomLayout, tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
+import { cloneLegacyValue, isolateLayoutSourceContext, dataSnapshot, areDirectModulesAudited, evaluateSharedModulesAsync, legacyDerivedBindings, SharedFormulaCache } from "./sharedFormulaModules";
 import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json';
 import { SettingsState } from "../../view/application/state/settings";
 import { usesCommonVariables } from '../../stream/data';
@@ -140,6 +140,7 @@ class StreamDataBuilder {
     private _sharedFormulaCache: SharedFormulaCache = new Map()
     private _inventoryCacheRevision = 0
     private _trackedInventorySources?: () => string
+    private _inventoryOwnership?: { isSafe: () => boolean; markExposed: () => void; isVerified?: () => boolean }
     private _overlayInstances: Record<string, OverlayInstance> = {}
     private _activeOverlays = new Set<string>()
     private _overlayWrites: Promise<void> = Promise.resolve()
@@ -516,6 +517,7 @@ class StreamDataBuilder {
     public addBuilder(builder: StreamVariablesBuilder) {
         this.trustedPlainContext = false
         this._trackedInventorySources = undefined
+        this._inventoryOwnership = undefined
         this._variablesBuilders.push(builder)
         this._isDirty = true
         builder.onChanged = async () => { this._isDirty = true; if (builder.getName() === 'last' || builder.getName() === 'inventory') this._inventoryCacheRevision++ }
@@ -524,13 +526,14 @@ class StreamDataBuilder {
     public addTemporalBuilder(builder: StreamTemporalVariablesBuilder) {
         this.trustedPlainContext = false
         this._trackedInventorySources = undefined
+        this._inventoryOwnership = undefined
         this._temporalVariablesBuilders.push(builder)
         this._isDirty = true
         builder.onTemporalChanged = async () => { this._isDirty = true }
     }
 
     /** Enable only after installing the owned standalone sources and their revision counters. */
-    public trackInventorySources(revisions: () => string): void { this._trackedInventorySources = revisions }
+    public trackInventorySources(revisions: () => string, ownership?: { isSafe: () => boolean; markExposed: () => void; isVerified?: () => boolean }): void { this._trackedInventorySources = revisions; this._inventoryOwnership = ownership }
 
     public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>, signal = this.signal): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData, layoutVariables: Record<string, StreamStateVariable[]>, sharedFormulaVariables: StreamStateVariable[] }>
     {
@@ -627,8 +630,10 @@ class StreamDataBuilder {
         this.trace('common', 'start', 0)
         const commonStarted = performance.now()
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
+        try { this.timing?.('stream.common.formulas', performance.now() - commonStarted) } catch { /* Diagnostics are optional. */ }
         if (!Object.prototype.hasOwnProperty.call(commonData, 'designSystemData') && !(this._builderState.modules ?? []).some(module => module.id === 'designSystemData')) commonData.designSystemData = this._designSystemData as any;
         if (!Object.prototype.hasOwnProperty.call(commonData, 'layoutSources') && !(this._builderState.modules ?? []).some(module => module.id === 'layoutSources')) {
+            const layoutSourcesStarted = performance.now()
             try {
                 commonData.layoutSources = cloneLegacyValue({
                     definitions: layouts,
@@ -639,6 +644,7 @@ class StreamDataBuilder {
                     canManage: this.apiStorage.traderSourceMode === 'standalone',
                 });
             } catch { commonData.layoutSourcesError = 'Layout source records are unavailable.'; }
+            finally { try { this.timing?.('stream.common.layout-sources', performance.now() - layoutSourcesStarted) } catch { /* Diagnostics are optional. */ } }
         }
         const sourceInputs: StreamRenderObject = {};
         if (Object.values(layouts).some(layout => layout.htmlTemplate?.includes('data-chat-trade')) && !Object.prototype.hasOwnProperty.call(commonData, 'chatTradeNotifications') && !(this._builderState.modules ?? []).some(module => module.id === 'chatTradeNotifications')) {
@@ -707,15 +713,17 @@ class StreamDataBuilder {
         let trackedInventoryRevision: string | undefined
         let trackedHistoryRevision: string | undefined
         if (this.trustedPlainContext && this._trackedInventorySources) try { trackedHistoryRevision = this._trackedInventorySources(); trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, trackedHistoryRevision]) } catch { /* Use validation when tracking is unavailable. */ }
+        if (!areDirectModulesAudited(this._builderState.modules ?? [])) this._inventoryOwnership?.markExposed()
         const directCacheSafe = this.directEvaluation && !validatingId && !!requestedLayouts && Object.entries(layouts)
-            .filter(([id]) => requestedLayouts.has(id)).every(([, layout]) => isAuditedDirectLayout(layout.formulaJavaScript) || (!!layout.formulaJavaScript && this.apiStorage.cacheSafeLayoutSources?.includes(layout.formulaJavaScript) === true))
+            .filter(([id]) => requestedLayouts.has(id)).every(([, layout]) => isAuditedDirectLayout(layout.formulaJavaScript) || (!!layout.formulaJavaScript && this.apiStorage.cacheSafeLayoutSources?.includes(layout.formulaJavaScript) === true) || (this._inventoryOwnership?.isSafe() === true && isInventoryPreservingCustomLayout(layout.formulaJavaScript)))
         const catalogDemand = !!this._builderState.showingModuleId || Object.entries(layouts).some(([id, layout]) =>
             (requestedLayouts?.has(id) || this._builderState.usedLayouts?.includes(id) || this._overviewLayouts.has(id) || showingLayoutId === id || validatingId === id) &&
             (usesCommonVariables(id, layout, layouts['entropiaflow.variables']) || (layout.dependencies ?? []).includes('variablesCatalog') || /\b(?:variablesCatalog|variableRows|streamVariables|streamVariableMetadata)\b/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')))) ||
             (this._builderState.modules ?? []).some(module => module.id !== 'variablesCatalog' && ((module.dependencies ?? []).includes('variablesCatalog') || /\b(?:variablesCatalog|variableRows|streamVariables|streamVariableMetadata|streamSourceRecords)\b/.test(module.source)));
         const catalogInput = catalogDemand && !Object.prototype.hasOwnProperty.call(commonData, 'streamSourceRecords') && !(this._builderState.modules ?? []).some(module => module.id === 'streamSourceRecords') ? { streamSourceRecords: { values: sourceInputs, metadata: streamVariableMetadata } as any } : {};
         const moduleInputs = { ...commonData, ...catalogInput, ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') && !(this._builderState.modules ?? []).some(module => module.id === 'overlayBackgroundType') ? { overlayBackgroundType: null } : {}) };
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe });
+        const ownership = this._inventoryOwnership
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe, inventoryOwnershipCurrent: ownership ? () => this._inventoryOwnership === ownership && ownership.isSafe() : undefined, verifiedOwnedHistory: ownership?.isVerified ? () => this._inventoryOwnership === ownership && ownership.isVerified!() : false });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         if (this.directEvaluation && performance.now() - modulesStarted >= 16) { await yieldToEvents(); this.throwIfCancelled(signal) }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
@@ -1054,6 +1062,7 @@ class StreamDataBuilder {
     private async getLayoutVariables(context: any, layout?: StreamSavedLayout, maxSteps?: number, index = 0, signal = this.signal): Promise<StreamStateVariable[]> {
         const jsCode = layout?.formulaJavaScript;
         if (!jsCode?.trim()) return [];
+        if (!isAuditedDirectLayout(jsCode) && this.apiStorage.cacheSafeLayoutSources?.includes(jsCode) !== true && !isInventoryPreservingCustomLayout(jsCode)) this._inventoryOwnership?.markExposed()
     
         try {
             this.throwIfCancelled(signal)

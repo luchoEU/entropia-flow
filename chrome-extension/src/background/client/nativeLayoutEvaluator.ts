@@ -20,6 +20,35 @@ const auditedBuiltinLayouts = [huntingLayout.formulaJavaScript, globalsLayout.fo
 // eligible for the separate native layout evaluator below.
 const cacheSafeBuiltinLayouts = [STANDARD_CHOOSER_FORMULA, historyLayout.formulaJavaScript]
 export function isAuditedDirectLayout(code?: string): boolean { return !code?.trim() || auditedBuiltinLayouts.includes(code) || cacheSafeBuiltinLayouts.includes(code) }
+// Only names produced by the owned standalone sources and audited modules are
+// accepted here. Unknown roots and dynamic access may expose inventory aliases.
+const inventoryPreservingRoots = new Set(['Date', 'Number', 'isFinite', 'parseFloat', 'inventoryChanges', 'inventorySessionSettings', 'inventoryTime', 'damageInflicted', 'killsStats', 'loot', 'lootStats', 'targetDodgedAttack', 'targetEvadedAttack'])
+const inventoryPreservingCache = new Map<string, boolean>()
+export function isInventoryPreservingCustomLayout(code?: string): boolean {
+    if (!code?.trim()) return true
+    const cached = inventoryPreservingCache.get(code)
+    if (cached !== undefined) return cached
+    if (/\b(?:constructor|prototype|__proto__)\b|\\u(?:[\da-fA-F]{4}|\{)/.test(code)) return false
+    const usage = overviewJavaScriptUsage(code)
+    if (usage.uncertain || ![...usage.names].every(name => inventoryPreservingRoots.has(name.split('.')[0]))) return false
+    // Computed access on a local alias is not covered by the free-variable
+    // analysis. Reject it as well: it could recover a constructor or global.
+    let dynamicAccess = false
+    // This generated cleanup loop only tests and deletes properties; it never
+    // retrieves a value that could be used to reach a constructor.
+    const checkedCode = code.replace(/for\s*\(\s*var\s+__layoutKey\s+in\s+__layoutValues\s*\)\s*\{\s*if\s*\(\s*typeof\s+__layoutValues\s*\[\s*__layoutKey\s*\]\s*===\s*['"]undefined['"]\s*\)\s*delete\s+__layoutValues\s*\[\s*__layoutKey\s*\]\s*;\s*\}/g, '')
+    try {
+        Babel.transform(checkedCode, { code: false, parserOpts: { allowReturnOutsideFunction: true }, plugins: [() => ({ visitor: {
+            MemberExpression(path: any) {
+                const property = path.node.property
+                if (path.node.computed && property.type !== 'StringLiteral' && property.type !== 'NumericLiteral') dynamicAccess = true
+            },
+        } })] })
+    } catch { return false }
+    if (inventoryPreservingCache.size >= 32) inventoryPreservingCache.clear()
+    inventoryPreservingCache.set(code, !dynamicAccess)
+    return !dynamicAccess
+}
 const modulePrograms = new Map<string, { wrapped: string; names: string[] } | null>()
 
 /** Only straight-line declarations can satisfy the interpreter's step limit without instrumentation. */

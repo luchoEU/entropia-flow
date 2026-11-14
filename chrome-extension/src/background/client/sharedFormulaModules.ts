@@ -19,8 +19,9 @@ const comparisonCaches = new WeakMap<SharedFormulaCache, Map<string, ComparisonC
 // These caches are used only for audited sources with trusted, tracked inventory.
 const validatedInventoryRevisions = new WeakMap<SharedFormulaCache, string>()
 const compactedInventory = new WeakMap<SharedFormulaCache, { revision: string, history: StreamRenderObject[string] }>()
-type DirectComparisonCache = { revision: string, locale: string, entries: WeakMap<object, WeakMap<object, unknown>>, count: number, bytes: number }
+type DirectComparisonCache = { revision: string, locale: string, owned: boolean, entries: WeakMap<object, WeakMap<object, unknown>>, count: number, bytes: number }
 const directComparisons = new WeakMap<SharedFormulaCache, DirectComparisonCache>()
+const compactOriginalItems = new WeakMap<object, object>()
 function yieldToPendingEvents(): Promise<void> {
     if (typeof MessageChannel === 'undefined') return new Promise(resolve => setTimeout(resolve, 0))
     return new Promise(resolve => {
@@ -219,9 +220,12 @@ function compactBundledInventory(context: StreamRenderObject): StreamRenderObjec
         }
     }
     if (!stable.size) return context
-    return { ...context, inventoryHistory: history.map((entry: any) =>
-        entry && entry.log === undefined && Array.isArray(entry.itemlist)
-            ? { ...entry, itemlist: entry.itemlist.filter((row: any) => !stable.has(row.n)) } : entry) }
+    return { ...context, inventoryHistory: history.map((entry: any) => {
+        if (!entry || entry.log !== undefined || !Array.isArray(entry.itemlist)) return entry
+        const compacted = { ...entry, itemlist: entry.itemlist.filter((row: any) => !stable.has(row.n)) }
+        compactOriginalItems.set(compacted, entry.itemlist)
+        return compacted
+    }) }
 }
 
 /** Encode only ordinary acyclic data without getters, hidden properties, or lossy numbers. */
@@ -326,8 +330,9 @@ export function cloneLegacyValue(value: any, seen = new WeakMap<object, any>()):
 }
 
 /** Keep saved definitions isolated from direct user code and other evaluations. */
-export function isolateLayoutSourceContext<T extends StreamRenderObject>(context: T, source: string): T {
-    const dynamic = /\b(?:globalThis|window|self|this|arguments|eval|Function|constructor)\b/.test(source)
+export function isolateLayoutSourceContext<T extends StreamRenderObject>(context: T, source: string, trustedAudited = false): T {
+    const audited = trustedAudited && (source === DEFAULT_INVENTORY_FORMULA || source === DEFAULT_LAYOUT_VERSIONS_MODULE.source)
+    const dynamic = !audited && /\b(?:globalThis|window|self|this|arguments|eval|Function|constructor)\b/.test(source)
     const layout = Object.prototype.hasOwnProperty.call(context, 'layoutSources') && (dynamic || /\blayoutSources\b/.test(source))
     const records = Object.prototype.hasOwnProperty.call(context, 'streamSourceRecords') && source !== DEFAULT_VARIABLES_CATALOG_MODULE.source && (dynamic || /\bstreamSourceRecords\b/.test(source))
     const catalog = Object.prototype.hasOwnProperty.call(context, 'variablesCatalog') && source !== variablesLayout.formulaJavaScript && (dynamic || /\bvariablesCatalog\b/.test(source))
@@ -425,7 +430,11 @@ export function evaluateSharedModules(modules: SharedFormulaModule[], common: St
 }
 
 /** Evaluate modules without monopolizing the background event loop. */
-export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; yieldBeforeDirect?: () => Promise<void>; yieldBetweenModules?: () => Promise<void> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
+export function areDirectModulesAudited(modules: SharedFormulaModule[]): boolean {
+    return modules.every(module => (module.source === DEFAULT_INVENTORY_FORMULA && module.dependencies.length === 1 && module.dependencies[0] === 'inventorySettings') || (module.dependencies.length === 0 && ( module.source === DEFAULT_TRADER_INVENTORY_MODULE.source || module.source === DEFAULT_ACCOUNT_STATUS_MODULE.source || module.source === DEFAULT_CURRENT_INVENTORY_MODULE.source || module.source === DEFAULT_INVENTORY_SETTINGS_MODULE.source || module.source === DEFAULT_GAME_LOG_EVENTS_MODULE.source || module.source === DEFAULT_GAME_LOG_STATS_MODULE.source || module.source === DEFAULT_GAME_LOG_SUMMARY_MODULE.source || module.source === DEFAULT_LAYOUT_NAVIGATION_MODULE.source || module.source === DEFAULT_OVERLAY_APPEARANCE_MODULE.source || module.source === DEFAULT_LAYOUT_VERSIONS_MODULE.source || module.source === DEFAULT_HUNTER_ITEMS_MODULE.source || module.source === DEFAULT_VARIABLES_CATALOG_MODULE.source || module.source === DEFAULT_CRAFTER_STATUS_MODULE.source)))
+}
+
+export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; verifiedOwnedHistory?: boolean | (() => boolean); inventoryOwnershipCurrent?: () => boolean; yieldBeforeDirect?: () => Promise<void>; yieldBetweenModules?: () => Promise<void> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
     const outputs: StreamRenderObject = {}
     const errors: Record<string, string> = {}
     const measure = <T>(stage: string, operation: () => T): T => {
@@ -434,7 +443,21 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         finally { try { options.timing?.(stage, performance.now() - start) } catch { /* Optional diagnostics. */ } }
     }
     const byId = new Map(modules.map(module => [module.id, module]))
-    const directModulesAudited = modules.every(module => (module.source === DEFAULT_INVENTORY_FORMULA && module.dependencies.length === 1 && module.dependencies[0] === 'inventorySettings') || (module.dependencies.length === 0 && ( module.source === DEFAULT_TRADER_INVENTORY_MODULE.source || module.source === DEFAULT_ACCOUNT_STATUS_MODULE.source || module.source === DEFAULT_CURRENT_INVENTORY_MODULE.source || module.source === DEFAULT_INVENTORY_SETTINGS_MODULE.source || module.source === DEFAULT_GAME_LOG_EVENTS_MODULE.source || module.source === DEFAULT_GAME_LOG_STATS_MODULE.source || module.source === DEFAULT_GAME_LOG_SUMMARY_MODULE.source || module.source === DEFAULT_LAYOUT_NAVIGATION_MODULE.source || module.source === DEFAULT_OVERLAY_APPEARANCE_MODULE.source || module.source === DEFAULT_LAYOUT_VERSIONS_MODULE.source || module.source === DEFAULT_HUNTER_ITEMS_MODULE.source || module.source === DEFAULT_VARIABLES_CATALOG_MODULE.source || module.source === DEFAULT_CRAFTER_STATUS_MODULE.source)))
+    const directModulesAudited = areDirectModulesAudited(modules)
+    const ownershipCurrent = () => { try { return options.inventoryOwnershipCurrent?.() !== false } catch { return false } }
+    const directCacheSafe = () => options.directCacheSafe === true && ownershipCurrent()
+    const verifiedOwnedHistory = () => {
+        try { return (typeof options.verifiedOwnedHistory === 'function' ? options.verifiedOwnedHistory() : options.verifiedOwnedHistory) === true && ownershipCurrent() } catch { return false }
+    }
+    const validatedLogSources = new WeakMap<object, boolean>()
+    const validateLogSource = (value: object, stage: string): boolean => {
+        const reusable = options.directEvaluation && options.trustedPlainContext && directCacheSafe() && directModulesAudited
+        const cached = reusable ? validatedLogSources.get(value) : undefined
+        if (cached !== undefined) return cached
+        const valid = measure(stage, () => dataSnapshot(value, true)) !== undefined
+        if (reusable) validatedLogSources.set(value, valid)
+        return valid
+    }
     const visiting: string[] = []
     const done = new Set<string>()
     const evaluate = async (id: string): Promise<void> => {
@@ -473,7 +496,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         if (!errors[id]) {
             try {
                 const hunterContext = id === 'hunterItems' ? hunterModuleContext(hunterId, outputs, errors) : {}
-                const context = isolateLayoutSourceContext({ ...common, ...hunterContext, ...legacyContext(legacyBindings, outputs), ...Object.fromEntries(module.dependencies.map(dep => { const value = outputs[dep]; if (module.source === DEFAULT_INVENTORY_FORMULA && dep === 'inventorySettings') { try { return [dep, cloneLegacyValue(value)] } catch { /* Unusual data uses the normal evaluator. */ } } return [dep, value] })) }, module.source)
+                const context = isolateLayoutSourceContext({ ...common, ...hunterContext, ...legacyContext(legacyBindings, outputs), ...Object.fromEntries(module.dependencies.map(dep => { const value = outputs[dep]; if (module.source === DEFAULT_INVENTORY_FORMULA && dep === 'inventorySettings') { try { return [dep, cloneLegacyValue(value)] } catch { /* Unusual data uses the normal evaluator. */ } } return [dep, value] })) }, module.source, options.trustedPlainContext === true && directModulesAudited && directCacheSafe() && verifiedOwnedHistory())
                 const catalogSource: any = context.streamSourceRecords
                 const catalogDefault = module.dependencies.length === 0 && module.source === DEFAULT_VARIABLES_CATALOG_MODULE.source && catalogSource && typeof catalogSource === 'object' && catalogSource.values && catalogSource.metadata && !['Object', 'JSON', 'available', 'values', 'metadata', 'rows'].some(name => Object.prototype.hasOwnProperty.call(context, name))
                 if (catalogDefault && measure('module.variables-catalog.validate', () => dataSnapshot(catalogSource, true)) !== undefined) {
@@ -498,7 +521,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     context.gameLogSource !== null && typeof context.gameLogSource === 'object' &&
                     !['Array', 'Math', 'sourceAvailable', 'globalEvents', 'tradeEvents', 'systemEvents', 'brokenEnhancers', 'recentLines'].some(name => Object.prototype.hasOwnProperty.call(context, name))
                 const trustedLog = isTrustedGameLogSource(context.gameLogSource)
-                if (eventDefault && (trustedLog || measure('module.game-log.validate', () => dataSnapshot(context.gameLogSource, true)) !== undefined)) {
+                if (eventDefault && (trustedLog || validateLogSource(context.gameLogSource as object, 'module.game-log.validate'))) {
                     try {
                         const started = performance.now()
                         const value = await runNativeReplay(replayBundledGameLogEvents(trustedLog ? context.gameLogSource : structuredClone(context.gameLogSource)), options.signal)
@@ -514,7 +537,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 const statsDefault = module.dependencies.length === 0 && module.source === DEFAULT_GAME_LOG_STATS_MODULE.source &&
                     context.gameLogSource !== null && typeof context.gameLogSource === 'object' &&
                     !['Array', 'Object', 'JSON', 'statistics', 'statsSourceAvailable'].some(name => Object.prototype.hasOwnProperty.call(context, name))
-                if (statsDefault && (trustedLog || measure('module.game-log-stats.validate', () => dataSnapshot(context.gameLogSource, true)) !== undefined)) {
+                if (statsDefault && (trustedLog || validateLogSource(context.gameLogSource as object, 'module.game-log-stats.validate'))) {
                     try {
                         const started = performance.now()
                         const value = await runNativeReplay(replayBundledGameLogStats(trustedLog ? context.gameLogSource : structuredClone(context.gameLogSource)), options.signal)
@@ -530,7 +553,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 const summaryDefault = module.dependencies.length === 0 && module.source === DEFAULT_GAME_LOG_SUMMARY_MODULE.source &&
                     context.gameLogSource !== null && typeof context.gameLogSource === 'object' &&
                     !['Array', 'Object', 'JSON', 'lootTotals', 'killGroups', 'teamSummary', 'tierLevels', 'skillGains', 'summarySourceAvailable'].some(name => Object.prototype.hasOwnProperty.call(context, name))
-                if (summaryDefault && (trustedLog || measure('module.game-log-summary.validate', () => dataSnapshot(context.gameLogSource, true)) !== undefined)) {
+                if (summaryDefault && (trustedLog || validateLogSource(context.gameLogSource as object, 'module.game-log-summary.validate'))) {
                     try {
                         const started = performance.now()
                         const value = await runNativeReplay(replayBundledGameLogSummary(trustedLog ? context.gameLogSource : structuredClone(context.gameLogSource)), options.signal)
@@ -570,20 +593,24 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     const trader = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_TRADER_INVENTORY_MODULE.source &&
                         !['available', 'error', 'auction', 'owned', 'favorites', 'legacyAuction', 'legacyAuctionError', 'sourceError', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
                     let directKey: string | undefined
+                    let directInputsSnapshot: string | undefined
+                    const cacheSafeAtStart = directCacheSafe()
+                    const verifiedAtStart = verifiedOwnedHistory()
                     let historyRevision = options.trackedHistoryRevision ?? options.trackedInventoryRevision
+                    const cacheInputs = () => !cacheSafeAtStart
+                        ? Object.fromEntries((inventory ? directInventoryInputs : directTraderInputs).filter(name => name !== 'inventoryHistory' && Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
+                        : inventory
+                        ? Object.fromEntries([...inventoryGlobals, 'inventorySettings', 'inventorySessionSettings', 'inventorySessionBoundary'].filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
+                        : [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted].map(value => value === undefined ? [false] : [true, value])
                     try {
                         if (cache && directModulesAudited && options.trackedInventoryRevision !== undefined && (inventory || trader)) {
-                            const values = !options.directCacheSafe
-                                ? Object.fromEntries((inventory ? directInventoryInputs : directTraderInputs).filter(name => name !== 'inventoryHistory' && Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
-                                : inventory
-                                ? Object.fromEntries([...inventoryGlobals, 'inventorySettings'].filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
-                                : [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted].map(value => value === undefined ? [false] : [true, value])
-                            const snapshot = dataSnapshot(values)
+                            const snapshot = dataSnapshot(cacheInputs())
+                            directInputsSnapshot = snapshot
                             // Unreviewed layouts can mutate tracked inputs without updating
                             // their revision. Fingerprint history before using cached work.
-                            const history = options.directCacheSafe ? '' : dataSnapshot(context.inventoryHistory)
+                            const history = cacheSafeAtStart ? '' : measure(inventory ? 'module.direct.inventory.history-fingerprint' : 'module.direct.trader.history-fingerprint', () => dataSnapshot(context.inventoryHistory))
                             if (history !== undefined && snapshot !== undefined) {
-                                if (!options.directCacheSafe) historyRevision = history
+                                if (!cacheSafeAtStart) historyRevision = history
                                 directKey = JSON.stringify(['direct', options.trackedInventoryRevision, history, module.source, snapshot, Intl.Collator().resolvedOptions()])
                             }
                         }
@@ -594,7 +621,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                         try { options.timing?.('module.direct.cache.hit', 0) } catch { /* Optional diagnostics. */ }
                         visiting.pop(); done.add(id); return
                     }
-                    const validated = directKey !== undefined && measure('module.direct.cache.validate', () => {
+                    let validated = directKey !== undefined && measure('module.direct.cache.validate', () => {
                         const names = inventory ? directInventoryInputs : directTraderInputs
                         const revision = historyRevision!
                         const history = context.inventoryHistory
@@ -602,7 +629,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                         if (reusable) {
                             try { options.timing?.('module.direct.cache.history.hit', 0) } catch { /* Optional diagnostics. */ }
                         } else {
-                            if (dataSnapshot(history, true) === undefined) return undefined
+                            if (!(verifiedAtStart && options.trustedPlainContext && cacheSafeAtStart && directModulesAudited && Array.isArray(history)) && measure('module.direct.history-validation', () => dataSnapshot(history, true)) === undefined) return undefined
                             if (Array.isArray(history)) validatedInventoryRevisions.set(cache!, revision)
                         }
                         const relevant = Object.fromEntries(names.filter(name => name !== 'inventoryHistory' && Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
@@ -616,6 +643,19 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     if (inventory || trader) {
                         await (options.yieldBeforeDirect ?? yieldToPendingEvents)()
                         if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                        // A consumer can obtain mutable history during the yield.
+                        // Recalculate without owned optimizations or a cache key.
+                        if ((cacheSafeAtStart && !directCacheSafe()) || (verifiedAtStart && !verifiedOwnedHistory())) {
+                            validated = false
+                            directKey = undefined
+                        } else if (directKey !== undefined) {
+                            // Inputs can change while events run. Never store a
+                            // result under a key captured before that change.
+                            try {
+                                const history = cacheSafeAtStart ? historyRevision : measure(inventory ? 'module.direct.inventory.history-fingerprint' : 'module.direct.trader.history-fingerprint', () => dataSnapshot(context.inventoryHistory))
+                                if (history !== historyRevision || dataSnapshot(cacheInputs()) !== directInputsSnapshot) { validated = false; directKey = undefined }
+                            } catch { validated = false; directKey = undefined }
+                        }
                     }
                     let nativeTrader: unknown
                     if (trader && validated) try {
@@ -644,28 +684,32 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                         if (inventory && validated && cache && directContext !== context && !Object.prototype.hasOwnProperty.call(directContext, '__flowMemoDifference')) {
                             const revision = historyRevision!
                             const locale = JSON.stringify(Intl.Collator().resolvedOptions())
+                            const owned = verifiedOwnedHistory() && directCacheSafe() && options.trustedPlainContext === true && directModulesAudited
                             let memo = directComparisons.get(cache)
-                            if (!memo || memo.revision !== revision || memo.locale !== locale) {
-                                memo = { revision, locale, entries: new WeakMap(), count: 0, bytes: 0 }
+                            if (!memo || memo.locale !== locale || memo.owned !== owned || (!owned && memo.revision !== revision)) {
+                                memo = { revision, locale, owned, entries: new WeakMap(), count: 0, bytes: 0 }
                                 directComparisons.set(cache, memo)
                             }
                             const comparisons = memo
-                            // Snapshot pairs are stable within a tracked revision. Copy
-                            // rows on both sides because session processing annotates them.
+                            // Owned item lists cannot change in place and survive a
+                            // revision. Other inputs are scoped to one revision.
+                            // Copy rows because session processing annotates them.
                             Object.defineProperty(directContext, '__flowMemoDifference', { configurable: true, value: (current: unknown, previous: unknown, calculate: (a: unknown, b: unknown) => unknown) => {
                                 if (!current || !previous || typeof current !== 'object' || typeof previous !== 'object') return calculate(current, previous)
-                                let pair = comparisons.entries.get(current)
-                                if (pair?.has(previous)) {
+                                const currentKey = owned ? compactOriginalItems.get(current) ?? current : current
+                                const previousKey = owned ? compactOriginalItems.get(previous) ?? previous : previous
+                                let pair = comparisons.entries.get(currentKey)
+                                if (pair?.has(previousKey)) {
                                     try { options.timing?.('module.direct.inventory.comparison.hit', 0) } catch { /* Optional diagnostics. */ }
-                                    const saved = pair.get(previous) as Record<string, unknown>[] | null
+                                    const saved = pair.get(previousKey) as Record<string, unknown>[] | null
                                     return saved === null ? null : saved.map(row => ({ ...row }))
                                 }
                                 const result = calculate(current, previous)
                                 if (comparisons.count < 64 && (result === null || Array.isArray(result) && result.every(row => row && typeof row === 'object' && Object.values(row).every(value => value === null || ['string', 'number', 'boolean', 'undefined'].includes(typeof value))))) try {
                                     const snapshot = dataSnapshot(result, true)
                                     if (snapshot !== undefined && comparisons.bytes + snapshot.length <= 8 * 1024 * 1024) {
-                                        if (!pair) { pair = new WeakMap(); comparisons.entries.set(current, pair) }
-                                        pair.set(previous, result === null ? null : (result as Record<string, unknown>[]).map(row => ({ ...row }))); comparisons.count++; comparisons.bytes += snapshot.length
+                                        if (!pair) { pair = new WeakMap(); comparisons.entries.set(currentKey, pair) }
+                                        pair.set(previousKey, result === null ? null : (result as Record<string, unknown>[]).map(row => ({ ...row }))); comparisons.count++; comparisons.bytes += snapshot.length
                                     }
                                 } catch { /* Uncacheable comparisons are recalculated. */ }
                                 return result

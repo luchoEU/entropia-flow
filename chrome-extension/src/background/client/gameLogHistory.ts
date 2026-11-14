@@ -41,6 +41,15 @@ function ordinaryJournalData(value: unknown): boolean {
     } catch { return false }
 }
 
+function yieldJournalProjection(): Promise<void> {
+    return new Promise(resolve => {
+        if (typeof MessageChannel === 'undefined') { setTimeout(resolve, 0); return }
+        const channel = new MessageChannel()
+        channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve() }
+        channel.port2.postMessage(null)
+    })
+}
+
 /** Clone ordinary detached records while preserving references across batches. */
 function cloneJournalRecord(value: any, seen: WeakMap<object, any>, forbidden: object): any {
     if (value === null || value === undefined || ['string', 'number', 'boolean'].includes(typeof value)) return value
@@ -107,7 +116,8 @@ class GameLogHistory implements IGameLogHistory {
     private journalRetryTimer?: ReturnType<typeof setTimeout>
     private journalRetryDelay: number
     private trustedSnapshots = new WeakSet<object>()
-    constructor(private readonly timing?: (stage: string, duration: number) => void, private readonly initialRetryDelay = 1000) { this.journalRetryDelay = initialRetryDelay }
+    private streamProjectionCache?: { source: SourceSnapshot; events: object; length: number; checkpoint: object; resets: object; clocks: object; snapshot: StreamSourceSnapshot; trusted: boolean; seen: WeakMap<object, any> }
+    constructor(private readonly timing?: (stage: string, duration: number) => void, private readonly initialRetryDelay = 1000, private readonly exclusiveSource = false) { this.journalRetryDelay = initialRetryDelay }
 
     private record(stage: string, started: number): void {
         try { this.timing?.(stage, performance.now() - started) } catch { /* Diagnostics are optional. */ }
@@ -127,6 +137,38 @@ class GameLogHistory implements IGameLogHistory {
         const source = this.source
         if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
         if (!source) return undefined
+        const cached = this.streamProjectionCache
+        if (!includeCurrent && this.exclusiveSource && cached && cached.source === source && cached.events === source.events && cached.length <= source.events.length && cached.checkpoint === source.checkpoint && cached.resets === source.resetPositions && cached.clocks === source.initialClocks) {
+            try {
+                const started = performance.now()
+                const length = source.events.length
+                const incremental = cached.length < length
+                let snapshot = cached.snapshot
+                let trusted = cached.trusted
+                if (incremental) {
+                    const additions = source.events.slice(cached.length, length)
+                    snapshot = { ...cached.snapshot, events: cached.snapshot.events.slice() }
+                    for (let offset = 0; offset < additions.length; offset += 256) {
+                        if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                        const batch = additions.slice(offset, Math.min(offset + 256, additions.length)).map(event => cloneJournalRecord(event, cached.seen, source.events))
+                        if (trusted && !ordinaryJournalData(batch)) trusted = false
+                        snapshot.events.push(...batch)
+                        if (offset + 256 < additions.length) await yieldJournalProjection()
+                    }
+                }
+                if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                const result = structuredClone(snapshot)
+                if (trusted) this.trustedSnapshots.add(result)
+                if (incremental && this.source === source && source.events === cached.events && source.events.length === length && source.checkpoint === cached.checkpoint && source.resetPositions === cached.resets && source.initialClocks === cached.clocks) {
+                    this.streamProjectionCache = { ...cached, length, snapshot, trusted }
+                }
+                this.record(incremental ? 'log.stream-source.incremental' : 'log.stream-source.cache-hit', started)
+                return result
+            } catch (error) {
+                if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                this.streamProjectionCache = undefined
+            }
+        }
         // Appends only add immutable records to this array. Capture its length
         // and the session metadata together so a reset or append during a yield
         // cannot mix two versions of the source.
@@ -140,14 +182,17 @@ class GameLogHistory implements IGameLogHistory {
                 const batch = events.slice(offset, Math.min(offset + 256, length)).map(event => cloneJournalRecord(event, seen, source.events))
                 if (trusted && !ordinaryJournalData(batch)) trusted = false
                 snapshot.events.push(...batch)
-                if (offset + 256 < length) await new Promise<void>(resolve => {
-                    if (typeof MessageChannel === 'undefined') { setTimeout(resolve, 0); return }
-                    const channel = new MessageChannel()
-                    channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve() }
-                    channel.port2.postMessage(null)
-                })
+                if (offset + 256 < length) await yieldJournalProjection()
             }
             if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+            if (!includeCurrent && this.exclusiveSource && this.source === source && source.events.length === length && source.checkpoint === checkpoint && source.resetPositions === resetPositions && source.initialClocks === initialClocks) {
+                try {
+                    const result = structuredClone(snapshot)
+                    this.streamProjectionCache = { source, events: source.events, length, checkpoint, resets: resetPositions, clocks: initialClocks, snapshot, trusted, seen }
+                    if (trusted) this.trustedSnapshots.add(result)
+                    return result
+                } catch { this.streamProjectionCache = undefined }
+            }
             if (trusted) this.trustedSnapshots.add(snapshot)
             return snapshot
         } catch (error) {
@@ -346,15 +391,20 @@ class GameLogHistory implements IGameLogHistory {
             const events = [...this.pendingSourceEvents, ...incoming]
             if (!events.length) { this.clearJournalRetry(); this.sourceError = ''; this.scheduleChanged(started); return }
             const working = new GameLogHistory()
+            const cloneStarted = performance.now()
             working.gameLog = clone(this.gameLog)
+            this.record('log.clone-working', cloneStarted)
             working.lastLootDateTime = this.lastLootDateTime
             working.lastKillLootTime = this.lastKillLootTime
             for (const line of clone(events)) await working.processLine(line)
+            const ownedEvents = this.exclusiveSource ? clone(events) : events
+            const journalStarted = performance.now()
             await this.journal!.append(events, working.gameLog)
+            this.record('log.journal.append', journalStarted)
             this.gameLog = working.gameLog
             this.lastLootDateTime = working.lastLootDateTime
             this.lastKillLootTime = working.lastKillLootTime
-            this.source!.events.push(...events)
+            this.source!.events.push(...ownedEvents)
         } catch (error) {
             this.pendingSourceEvents = [...this.pendingSourceEvents, ...incoming]
             if (error instanceof JournalCommitUnknown) this.journalUncertain = true
@@ -366,7 +416,9 @@ class GameLogHistory implements IGameLogHistory {
         this.pendingSourceEvents = []
         this.clearJournalRetry()
         this.sourceError = ''
+        const currentStarted = performance.now()
         this.source!.current = clone(this.gameLog)
+        this.record('log.clone-current', currentStarted)
         this.record('log.process', started)
         this.scheduleChanged(started)
     }

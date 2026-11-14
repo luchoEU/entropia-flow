@@ -880,6 +880,177 @@ describe('durable game-log source', () => {
         expect(history.getSourceSnapshot()!.events).toHaveLength(601)
     })
 
+    it('reuses an owned unchanged stream projection without exposing the cached snapshot', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const stages: string[] = []
+        const history = new (GameLogHistory as any)((stage: string) => stages.push(stage), 1000, true) as GameLogHistory
+        const source = { checkpoint: emptyGameLogData(), current: emptyGameLogData(), events: Array.from({ length: 5000 }, (_, index) => line(index + 1)), resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        ;(history as any).source = source
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const first = await history.getStreamSourceSnapshotAsync()
+            first!.events[0].data.loot!.name = 'changed'
+            const second = await history.getStreamSourceSnapshotAsync()
+            const reused = stages.includes('log.stream-source.cache-hit')
+            source.events.push(line(5001))
+            stages.length = 0
+            const changed = await history.getStreamSourceSnapshotAsync()
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(reused).toBe(true)
+            expect(second!.events[0].data.loot!.name).toBe('Ore')
+            expect(changed!.events).toHaveLength(5001)
+            expect(stages).not.toContain('log.stream-source.cache-hit')
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
+    it('extends an owned projection for new events without copying the old journal again', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const stages: string[] = []
+        const history = new (GameLogHistory as any)((stage: string) => stages.push(stage), 1000, true) as GameLogHistory
+        const shared = { label: 'shared' }
+        const first = line(1) as any
+        first.extra = shared
+        const source = { checkpoint: emptyGameLogData(), current: emptyGameLogData(), events: [first, ...Array.from({ length: 4999 }, (_, index) => line(index + 2))], resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        ;(history as any).source = source
+        try {
+            const before = await history.getStreamSourceSnapshotAsync()
+            const added = line(5001) as any
+            added.extra = shared
+            source.events.push(added)
+            stages.length = 0
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const after = await history.getStreamSourceSnapshotAsync()
+            ;(after!.events[0] as any).extra.label = 'changed'
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(stages).toContain('log.stream-source.incremental')
+            expect(after!.events).toHaveLength(5001)
+            expect((after!.events[5000] as any).extra).toBe((after!.events[0] as any).extra)
+            expect((before!.events[0] as any).extra.label).toBe('shared')
+            expect(shared.label).toBe('shared')
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
+    it('keeps incremental projections consistent when another event arrives during copying', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const history = new (GameLogHistory as any)(undefined, 1000, true) as GameLogHistory
+        const source = { checkpoint: emptyGameLogData(), current: emptyGameLogData(), events: Array.from({ length: 5000 }, (_, index) => line(index + 1)), resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        ;(history as any).source = source
+        try {
+            await history.getStreamSourceSnapshotAsync()
+            source.events.push(...Array.from({ length: 600 }, (_, index) => line(index + 5001)))
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = history.getStreamSourceSnapshotAsync()
+            source.events.push(line(5601))
+            const before = await pending
+            const after = await history.getStreamSourceSnapshotAsync()
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(before!.events).toHaveLength(5600)
+            expect(after!.events).toHaveLength(5601)
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
+    it('does not cache an owned projection after events arrive during its creation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const history = new (GameLogHistory as any)(undefined, 1000, true) as GameLogHistory
+        const source = { checkpoint: emptyGameLogData(), current: emptyGameLogData(), events: Array.from({ length: 600 }, (_, index) => line(index + 1)), resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        ;(history as any).source = source
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = history.getStreamSourceSnapshotAsync()
+            source.events.push(line(601))
+            const before = await pending
+            const after = await history.getStreamSourceSnapshotAsync()
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(before!.events).toHaveLength(600)
+            expect(after!.events).toHaveLength(601)
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
+    it('reuses an owned projection with unusual numbers without marking it as ordinary', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const stages: string[] = []
+        const history = new (GameLogHistory as any)((stage: string) => stages.push(stage), 1000, true) as GameLogHistory
+        const item = line(1) as any
+        item.extra = { value: NaN }
+        ;(history as any).source = { checkpoint: emptyGameLogData(), current: emptyGameLogData(), events: [item], resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await history.getStreamSourceSnapshotAsync()
+            const second = await history.getStreamSourceSnapshotAsync()
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(stages).toContain('log.stream-source.cache-hit')
+            expect(Number.isNaN((second!.events[0] as any).extra.value)).toBe(true)
+            expect(history.isTrustedSourceSnapshot(second!)).toBe(false)
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    })
+
+    it('owns appended events before reusing a stream projection', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0
+        const history = new (GameLogHistory as any)(undefined, 1000, true) as GameLogHistory
+        await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+        const incoming = line(1)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await history.onLines([incoming])
+        incoming.data.loot!.name = 'changed by caller'
+        const projected = await history.getStreamSourceSnapshotAsync()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(projected!.events[0].data.loot!.name).toBe('Ore')
+    })
+
     it('measures populated stream projection and full journal snapshot costs', async () => {
         // ============================================================================
         // ARRANGE

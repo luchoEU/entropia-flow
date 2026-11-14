@@ -86,7 +86,13 @@ class GameLogJournal {
     constructor(private readonly area: IStorageArea, private readonly newId: () => string = () => {
         if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
         return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
-    }) {}
+    }, private readonly timing?: (stage: string, duration: number) => void) {}
+
+    private wrap(value: unknown, stage: string): ReturnType<typeof wrap> {
+        const started = performance.now()
+        try { return wrap(value) }
+        finally { try { this.timing?.(stage, performance.now() - started) } catch { /* Diagnostics are optional. */ } }
+    }
 
     private serial<T>(action: () => Promise<T>): Promise<T> {
         const work = this.queue.then(action)
@@ -103,7 +109,7 @@ class GameLogJournal {
     }
 
     private async publishHead(next: JournalHead, previous?: JournalHead): Promise<void> {
-        try { await this.area.set(HEAD_KEY, wrap(next)) }
+        try { await this.area.set(HEAD_KEY, this.wrap(next, 'log.journal.encode-head')) }
         catch (error) {
             let actual: JournalHead | undefined
             try { actual = await this.readHead() } catch { throw new JournalCommitUnknown() }
@@ -183,7 +189,7 @@ class GameLogJournal {
                 for (let offset = 0; offset < pending.length; offset += PAGE_SIZE) {
                     tail = pending.slice(offset, offset + PAGE_SIZE)
                     const key = `game-log-source-page-${this.newId()}`
-                    await this.area.set(key, wrap(tail))
+                    await this.area.set(key, this.wrap(tail, 'log.journal.encode-page'))
                     written.push(key)
                     pages.push(key)
                 }
@@ -212,7 +218,7 @@ class GameLogJournal {
                 for (let offset = 0; offset < saved.events.length; offset += PAGE_SIZE) {
                     tail = saved.events.slice(offset, offset + PAGE_SIZE)
                     const key = `game-log-source-page-${this.newId()}`
-                    await this.area.set(key, wrap(tail))
+                    await this.area.set(key, this.wrap(tail, 'log.journal.encode-page'))
                     written.push(key)
                 }
                 const next: JournalHead = { version: 1, checkpoint: saved.checkpoint, current: saved.current, pages: written, resetPositions: saved.resetPositions, initialClocks: saved.initialClocks }

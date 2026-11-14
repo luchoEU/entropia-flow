@@ -48,6 +48,7 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
 @interface FlowMenu : NSObject
 @property NSMenuItem *signIn;
 @property NSArray<NSMenuItem *> *commands;
+@property BOOL publicationTickPending;
 @end
 @implementation FlowMenu
 - (WKWebView *)webView {
@@ -93,6 +94,15 @@ static void flowSetDelegate(id window, SEL selector, id delegate) {
     [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
     [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
     editRoot.submenu = edit; [bar addItem:editRoot];
+}
+- (void)publicationTick:(NSTimer *)timer {
+    if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.entropia.flow.macdev"] || self.publicationTickPending) return;
+    WKWebView *view = [self webView];
+    if (!view) return;
+    self.publicationTickPending = YES;
+    [view evaluateJavaScript:@"window.__flowNativePublicationTick && window.__flowNativePublicationTick()" completionHandler:^(id value, NSError *error) {
+        self.publicationTickPending = NO;
+    }];
 }
 - (void)refresh:(NSTimer *)timer {
     [self install];
@@ -149,5 +159,13 @@ __attribute__((constructor)) static void flowMenuStart(void) {
         Method terminate = class_getInstanceMethod([NSApplication class], @selector(terminate:));
         class_replaceMethod([NSApplication class], @selector(terminate:), (IMP)flowTerminate, method_getTypeEncoding(terminate));
         [NSTimer scheduledTimerWithTimeInterval:0.5 target:flowController selector:@selector(refresh:) userInfo:nil repeats:YES];
+        if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.entropia.flow.macdev"]) {
+            // Background timer delivery is required for stream publication, but
+            // the activity still permits the machine to sleep while idle.
+            static id publicationActivity;
+            publicationActivity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep reason:@"Continuous stream publication"];
+            NSTimer *ticker = [NSTimer timerWithTimeInterval:0.025 target:flowController selector:@selector(publicationTick:) userInfo:nil repeats:YES];
+            [NSRunLoop.mainRunLoop addTimer:ticker forMode:NSRunLoopCommonModes];
+        }
     });
 }

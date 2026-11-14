@@ -15,7 +15,8 @@ class InventoryVariablesBuilder implements StreamVariablesBuilder {
     }
 
     async getVariables(state: StreamBuilderState): Promise<StreamStateVariable[]> {
-        const list = await this.inventoryManager.getList()
+        const list = typeof this.inventoryManager.getListForStream === 'function'
+            ? await this.inventoryManager.getListForStream() : await this.inventoryManager.getList()
         return [
             { name: 'inventoryHistory', value: list.map(inventory => ({
                 meta: inventory.meta,
