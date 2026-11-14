@@ -537,12 +537,21 @@ class StreamDataBuilder {
         const refreshStarted = performance.now();
         this.throwIfCancelled(signal)
         const set: StreamStateVariablesSet = { single: {}, temporal: {} };
+        let sliceStarted = performance.now()
+        const yieldIfNeeded = async () => {
+            if (this.directEvaluation && performance.now() - sliceStarted >= 16) {
+                await yieldToEvents()
+                this.throwIfCancelled(signal)
+                sliceStarted = performance.now()
+            }
+        }
         for (const [index, builder] of this._variablesBuilders.entries()) {
             this.trace('builder', 'start', index)
             const started = performance.now()
             try { set.single[builder.getName()] = await builder.getVariables(this._builderState, signal) }
             finally { try { this.timing?.(`builder.${index}`, performance.now() - started) } catch {} this.trace('builder', 'complete', index) }
             this.throwIfCancelled(signal)
+            await yieldIfNeeded()
         }
         for (const [index, builder] of this._temporalVariablesBuilders.entries()) {
             const source = builder.getTemporalName()
@@ -554,6 +563,7 @@ class StreamDataBuilder {
             this.throwIfCancelled(signal)
             set.single[source] = vars as any
             set.temporal[source] = vars
+            await yieldIfNeeded()
         }
         const { renderData, formulaVariables, sharedFormulaVariables, layoutVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts, signal);
         this.throwIfCancelled(signal)
@@ -651,6 +661,7 @@ class StreamDataBuilder {
         if (!streamVariableMetadata.layoutSources) streamVariableMetadata.layoutSources = { source: 'layouts', description: 'Saved layouts, trash, client layouts, roles, favorites and host capabilities.' };
         try { this.timing?.('stream.common', performance.now() - commonStarted) } catch { /* Diagnostics are optional. */ }
         this.trace('common', 'complete', 0)
+        if (this.directEvaluation && performance.now() - commonStarted >= 16) { await yieldToEvents(); this.throwIfCancelled(signal) }
         if (!Object.prototype.hasOwnProperty.call(commonData, 'hunterInventoryModuleId') && !(this._builderState.modules ?? []).some(module => module.id === 'hunterInventoryModuleId')) commonData.hunterInventoryModuleId = this._builderState.hunterModuleId ?? 'inventoryChanges';
         if (!Object.prototype.hasOwnProperty.call(commonData, 'traderItemMetadata') && !(this._builderState.modules ?? []).some(module => module.id === 'traderItemMetadata')) commonData.traderItemMetadata = (this._builderState.items?.map ?? {}) as any;
         if (Object.prototype.hasOwnProperty.call(commonData, 'hunterInventoryModuleId')) sourceInputs.hunterInventoryModuleId = commonData.hunterInventoryModuleId;
@@ -706,6 +717,7 @@ class StreamDataBuilder {
         const moduleInputs = { ...commonData, ...catalogInput, ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') && !(this._builderState.modules ?? []).some(module => module.id === 'overlayBackgroundType') ? { overlayBackgroundType: null } : {}) };
         const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
+        if (this.directEvaluation && performance.now() - modulesStarted >= 16) { await yieldToEvents(); this.throwIfCancelled(signal) }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
         // Existing layouts can continue reading their old names without
         // exposing calculated aggregates as common source variables. Real user

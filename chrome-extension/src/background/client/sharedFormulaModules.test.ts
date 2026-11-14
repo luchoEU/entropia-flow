@@ -69,6 +69,55 @@ const evaluateSharedModulesAsync: typeof evaluateRawModulesAsync = (modules, com
 }
 
 describe('shared formula modules', () => {
+    it('yields between modules when the current work slice exceeds its budget', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules = [{ id: 'first', name: 'First', dependencies: [], source: 'var result = 1;' }, { id: 'second', name: 'Second', dependencies: ['first'], source: 'var result = first.result + 1;' }]
+        const events: string[] = []
+        let now = 0
+        const clock = jest.spyOn(performance, 'now').mockImplementation(() => now)
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await evaluateSharedModulesAsync(modules, {}, undefined, undefined, {
+                directEvaluation: true,
+                yieldBetweenModules: async () => { events.push('yield'); },
+                timing: (stage: string) => { if (stage === 'module.0.total') { events.push('first'); now = 20 } if (stage === 'module.1.total') events.push('second') },
+            } as any)
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(events).toEqual(['first', 'yield', 'second'])
+            expect(result.errors).toEqual({})
+            expect((result.outputs.second as any).result).toBe(2)
+        } finally { clock.mockRestore() }
+    })
+    it('stops module evaluation if cancellation occurs during a scheduling yield', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const modules = [{ id: 'first', name: 'First', dependencies: [], source: 'var result = 1;' }, { id: 'second', name: 'Second', dependencies: [], source: 'var result = 2;' }]
+        const controller = new AbortController(), stages: string[] = []
+        let now = 0
+        const clock = jest.spyOn(performance, 'now').mockImplementation(() => now)
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = evaluateSharedModulesAsync(modules, {}, undefined, undefined, {
+                directEvaluation: true, signal: controller.signal,
+                yieldBetweenModules: async () => { controller.abort() },
+                timing: (stage: string) => { stages.push(stage); if (stage === 'module.0.total') now = 20 },
+            })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+            expect(stages).not.toContain('module.1.total')
+        } finally { clock.mockRestore() }
+    })
     it('derives retained raw lines from a checkpoint and subsequent events', async () => {
         // ============================================================================
         // ARRANGE

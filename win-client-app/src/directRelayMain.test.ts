@@ -2,8 +2,66 @@ import { describe, expect, it } from 'bun:test';
 import { DirectRelayMain, DirectUnavailable, UnknownDirectOutcome, directCommandError } from './directRelayMain';
 import { DirectOverlayChannel } from './directOverlayChannel';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
+import { StreamPublicationTicker, WindowDataPublisher, publishContinuousStream } from './windowDataPublisher';
 
 describe('direct relay main client', () => {
+    it('continues delivering unchanged snapshots while a recovery write is stalled', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const sent: any[] = [], writes: string[] = [];
+        let release!: () => void, tick!: () => void, sequence = 0;
+        const held = new Promise<void>(resolve => { release = resolve; });
+        const socket: any = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value)), close: () => {} };
+        const snapshot = { layouts: { demo: {} }, layoutData: { demo: { value: 1 } } };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence, snapshot }), async () => {});
+        const storage = new WindowDataPublisher(async (key, value) => { if (key === 'stream' && !writes.length) await held; writes.push(`${key}:${value}`); });
+        const ticker = new StreamPublicationTicker(() => publishContinuousStream(++sequence, snapshot, endpoint, storage, () => {}), callback => { tick = callback; return 1 as any; }, () => {});
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'stream-subscribe', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { subscriptionId: '11111111-1111-4111-8111-111111111111' } }) });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        sent.length = 0;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        ticker.start(); tick(); tick(); tick();
+        const beforeRelease = sent.filter(message => message.type === 'stream-snapshot');
+        release();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        tick();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        ticker.stop(); endpoint.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRelease.map(message => message.data.sequence)).toEqual([1, 2, 3]);
+        expect(beforeRelease.every(message => message.data.unchanged === true)).toBe(true);
+        expect(beforeRelease.every(message => message.data.snapshot.layoutData.demo.value === 1)).toBe(true);
+        expect(writes.filter(write => write.startsWith('streamVer:'))).toEqual(['streamVer:1', 'streamVer:4']);
+    });
+    it('publishes complete repeated snapshots to storage when the relay is unavailable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values = new Map<string, string>(), errors: unknown[] = [];
+        const snapshot = { layouts: { demo: {} }, layoutData: { demo: { value: 1 } } };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => { throw new Error('offline'); }, () => ({ sequence: 0, snapshot }), async () => {});
+        const storage = new WindowDataPublisher(async (key, value) => { values.set(key, value); });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (let version = 1; version <= 3; version++) {
+            publishContinuousStream(version, snapshot, endpoint, storage, error => errors.push(error));
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+        }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(errors).toEqual([]);
+        expect(values.get('streamVer')).toBe('3');
+        expect(JSON.parse(values.get('stream')!)).toMatchObject({ ...snapshot, __directEpoch: endpoint.epochId, __directSequence: 3 });
+    });
     it('serializes one shared snapshot for simultaneous pending subscriptions', async () => {
         // ============================================================================
         // ARRANGE

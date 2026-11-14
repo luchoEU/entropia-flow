@@ -827,6 +827,88 @@ describe('durable game-log source', () => {
         expect(history.getSourceSnapshot()!.events).toHaveLength(601)
     })
 
+    it('projects the journal for stream calculations without reading the separate current aggregate', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { GameLogVariablesBuilder } = require('./gameLogVariablesBuilder')
+        const { area } = createArea()
+        let nextId = 0
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+        await history.onLines(Array.from({ length: 600 }, (_, index) => line(index + 1)))
+        const source = (history as any).source
+        const current = source.current
+        Object.defineProperty(source, 'current', { configurable: true, get: () => { throw new Error('The current aggregate was read') } })
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const variables = await new GameLogVariablesBuilder(history).getVariables({})
+            const projected = variables.find(entry => entry.name === 'gameLogSource')!.value as any
+            projected.events[0].data.loot.name = 'changed'
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(projected.events).toHaveLength(600)
+            expect(projected.current).toBeUndefined()
+            expect(source.events[0].data.loot.name).toBe('Ore')
+        } finally { Object.defineProperty(source, 'current', { configurable: true, writable: true, value: current }) }
+    })
+
+    it('keeps the stream projection consistent when events are appended during copying', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { GameLogJournal } = require('./gameLogJournal')
+        const { area } = createArea()
+        let nextId = 0
+        const history = new GameLogHistory()
+        await history.attachJournal(new GameLogJournal(area, () => String(++nextId)), emptyGameLogData())
+        await history.onLines(Array.from({ length: 600 }, (_, index) => line(index + 1)))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = history.getStreamSourceSnapshotAsync()
+        await history.onLines([line(601)])
+        const projected = await pending
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(projected!.events).toHaveLength(600)
+        expect(history.getSourceSnapshot()!.events).toHaveLength(601)
+    })
+
+    it('measures populated stream projection and full journal snapshot costs', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { serialize, deserialize } = require('v8')
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const history = new GameLogHistory()
+        const current = emptyGameLogData()
+        current.raw = Array.from({ length: 1000 }, (_, index) => line(index + 1))
+        ;(history as any).source = { checkpoint: emptyGameLogData(), current, events: Array.from({ length: 5000 }, (_, index) => line(index + 1)), resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } }
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const full: number[] = [], projected: number[] = []
+            for (let i = 0; i < 5; i++) {
+                let started = performance.now(); await history.getSourceSnapshotAsync(); full.push(performance.now() - started)
+                started = performance.now(); await history.getStreamSourceSnapshotAsync(); projected.push(performance.now() - started)
+            }
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect((await history.getStreamSourceSnapshotAsync())!.events).toHaveLength(5000)
+            full.sort((a, b) => a - b); projected.sort((a, b) => a - b)
+            console.info(`Game-log snapshot benchmark: 5000 events, 1000 current records; full p50=${full[2].toFixed(1)}ms max=${full[4].toFixed(1)}ms; stream p50=${projected[2].toFixed(1)}ms max=${projected[4].toFixed(1)}ms`)
+        } finally { if (!original) delete (globalThis as any).structuredClone }
+    }, 30000)
+
     it('preserves shared event references across snapshot batches', async () => {
         // ============================================================================
         // ARRANGE

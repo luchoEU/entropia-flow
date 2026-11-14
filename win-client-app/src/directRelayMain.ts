@@ -4,7 +4,7 @@ import { markDirectTransportTiming, type ItemActionTiming } from '../../chrome-e
 
 type DirectEnvelope = { type: string; from?: string; data?: any };
 type DirectSocket = Pick<WebSocket, 'readyState' | 'send' | 'close' | 'onopen' | 'onmessage' | 'onclose' | 'onerror'>;
-type Snapshot = { epoch: string; sequence: number; snapshot: unknown };
+type Snapshot = { epoch: string; sequence: number; snapshot: unknown; unchanged?: true };
 export class UnknownDirectOutcome extends Error {}
 export class DirectUnavailable extends Error {}
 
@@ -121,10 +121,10 @@ export class DirectRelayMain {
         return { epoch: this.epoch, sequence, snapshot: { ...snapshot, __directEpoch: this.epoch, __directSequence: sequence } };
     }
     private current(): Snapshot { const value = this.snapshot(); return this.stamp(value.sequence, value.snapshot); }
-    publish(sequence: number, snapshot: unknown, timing?: ItemActionTiming): Snapshot {
+    publish(sequence: number, snapshot: unknown, timing?: ItemActionTiming, unchanged = false): Snapshot {
         const trace = timing && /^[a-f0-9-]{36}$/i.test(timing.id) && /^[a-f0-9-]{36}$/i.test(timing.origin) && Number.isFinite(timing.startedAt) ? timing : undefined;
         const prepared = performance.now();
-        const data = this.stamp(sequence, snapshot);
+        const data = { ...this.stamp(sequence, snapshot), ...(unchanged ? { unchanged: true as const } : {}) };
         markDirectTransportTiming(trace, 'main', 'snapshot-prepare', performance.now() - prepared);
         if (this.authenticated && this.socket?.readyState === 1 && this.subscribers.size) {
             const targets = [...this.subscribers];

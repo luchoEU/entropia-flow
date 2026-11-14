@@ -260,6 +260,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/zip.test.js](win-client-app/script/zip.test.js) | Windows OCR runtime package coverage |
 | [win-client-app/script/publication.js](win-client-app/script/publication.js) | Recoverable update artifact publication |
 | [win-client-app/script/publication.test.js](win-client-app/script/publication.test.js) | Artifact publication and recovery coverage |
+| [win-client-app/script/measure-stream-gaps.js](win-client-app/script/measure-stream-gaps.js) | Running-client stream publication gap measurement |
+| [win-client-app/script/measure-stream-gaps.test.js](win-client-app/script/measure-stream-gaps.test.js) | Publication gap measurement coverage |
 | [win-client-app/script/build-publish.js](win-client-app/script/build-publish.js) | Package verification and versioned publication |
 | [win-client-app/script/build-publish.test.js](win-client-app/script/build-publish.test.js) | Package and version verification coverage |
 | [win-client-app/script/update-server-check.js](win-client-app/script/update-server-check.js) | Update server publication-guard detection |
@@ -409,12 +411,12 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/voiceRequestOrder.test.ts](win-client-app/src/voiceRequestOrder.test.ts) | Out-of-order voice cancellation coverage |
 | [win-client-app/src/liveVoiceProtocol.ts](win-client-app/src/liveVoiceProtocol.ts) | Gemini Live token, session, and audio wire helpers |
 | [win-client-app/src/liveVoiceProtocol.test.ts](win-client-app/src/liveVoiceProtocol.test.ts) | Live voice authentication and protocol coverage |
-| [win-client-app/src/windowDataPublisher.ts](win-client-app/src/windowDataPublisher.ts) | Ordered publication of shared window data and versions |
+| [win-client-app/src/windowDataPublisher.ts](win-client-app/src/windowDataPublisher.ts) | Ordered window data publication and continuous stream snapshots |
 | [win-client-app/src/directRelayMain.ts](win-client-app/src/directRelayMain.ts) | Main-client direct relay sessions, snapshots, and command deduplication |
 | [win-client-app/src/directRelayMain.test.ts](win-client-app/src/directRelayMain.test.ts) | Main-client broadcast, subscription, and command deduplication coverage |
 | [win-client-app/src/statePublicationGate.ts](win-client-app/src/statePublicationGate.ts) | Correlated extension state publication and acknowledgement barrier |
 | [win-client-app/src/statePublicationGate.test.ts](win-client-app/src/statePublicationGate.test.ts) | State publication and unknown outcome coverage |
-| [win-client-app/src/windowDataPublisher.test.ts](win-client-app/src/windowDataPublisher.test.ts) | Startup publication race and recovery coverage |
+| [win-client-app/src/windowDataPublisher.test.ts](win-client-app/src/windowDataPublisher.test.ts) | Publication cadence, startup ordering, and recovery coverage |
 | [win-client-app/src/windowWake.ts](win-client-app/src/windowWake.ts) | Relay wake signal for pending Mac window messages |
 | [win-client-app/src/windowWake.test.ts](win-client-app/src/windowWake.test.ts) | Window-message wake and connection coverage |
 | [win-client-app/src/messages.test.ts](win-client-app/src/messages.test.ts) | Ordered window action queue coverage |

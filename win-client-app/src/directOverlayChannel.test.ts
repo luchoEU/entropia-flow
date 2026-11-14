@@ -15,6 +15,28 @@ class FakeSocket {
 }
 
 describe('direct overlay channel', () => {
+    it('accepts consecutive repeated snapshots without re-rendering and recovers a missed update', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket(), snapshots: unknown[] = [];
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, value => snapshots.push(value), () => 'subscription');
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: 'overlay-subscription' });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.receive({ type: 'stream-snapshot', from: 'main', data: { subscriptionId: 'subscription', epoch: 'epoch', sequence: 1, snapshot: { value: 1 } } });
+        socket.receive({ type: 'stream-snapshot', from: 'main', data: { epoch: 'epoch', sequence: 2, unchanged: true, snapshot: { value: 1 } } });
+        socket.receive({ type: 'stream-snapshot', from: 'main', data: { epoch: 'epoch', sequence: 4, unchanged: true, snapshot: { value: 2 } } });
+        socket.receive({ type: 'stream-snapshot', from: 'main', data: { epoch: 'epoch', sequence: 5, unchanged: true, snapshot: { value: 2 } } });
+        channel.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(snapshots).toEqual([{ value: 1 }, { value: 2 }]);
+    });
     it('sends a comparison after authentication while its stream subscription is pending', async () => {
         // ============================================================================
         // ARRANGE

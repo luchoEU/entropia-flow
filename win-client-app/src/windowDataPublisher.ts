@@ -1,4 +1,4 @@
-import { STORE_VER } from './const';
+import { STORE_STREAM, STORE_VER } from './const';
 import { interpolate } from './utils';
 import { markPublicationTiming, type ItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 
@@ -18,6 +18,11 @@ function stripDirectSnapshotMetadata(snapshot: any): any {
 class WindowDataPublisher {
     private readonly pending = new Map<string, Promise<void>>();
     constructor(private readonly write: (key: string, value: string) => Promise<void>) {}
+    /** Periodic recovery copies are expendable while a newer write is queued. */
+    sendIfIdle(name: string, version: number, data: unknown): Promise<void> | undefined {
+        if (this.pending.has(name)) return undefined;
+        return this.send(name, version, data);
+    }
     send(name: string, version: number, data: unknown, timing?: ItemActionTiming): Promise<void> {
         const start = performance.now();
         const serialized = JSON.stringify(data);
@@ -38,4 +43,66 @@ class WindowDataPublisher {
         return current;
     }
 }
-export { WindowDataPublisher, receiveStreamSnapshot, stripDirectSnapshotMetadata };
+
+/** Republish the latest stream independently of calculations and storage latency. */
+class StreamPublicationTicker {
+    private timer?: ReturnType<typeof setInterval>;
+    private active = false;
+    private generation = 0;
+    constructor(
+        private readonly publish: () => void,
+        private readonly schedule: (callback: () => void, interval: number) => ReturnType<typeof setInterval> = (callback, interval) => setInterval(callback, interval),
+        private readonly cancel: (timer: ReturnType<typeof setInterval>) => void = timer => clearInterval(timer),
+    ) {}
+    start(): void {
+        if (this.active) return;
+        this.active = true;
+        const generation = ++this.generation;
+        this.timer = this.schedule(() => { if (this.active && this.generation === generation) this.publish(); }, 50);
+    }
+    stop(): void {
+        this.active = false;
+        this.generation++;
+        if (this.timer !== undefined) this.cancel(this.timer);
+        this.timer = undefined;
+    }
+}
+
+/** Stop an old main session after it observes a newer storage authority. */
+class StreamPublicationAuthority {
+    private active = false;
+    private checking = false;
+    private generation = 0;
+    constructor(private readonly read: () => Promise<string>, private readonly expected: string, private readonly superseded: () => void) {}
+    start(): void { this.active = true; this.checking = false; this.generation++; }
+    stop(): void { this.active = false; this.checking = false; this.generation++; }
+    check(): void {
+        if (!this.active || this.checking) return;
+        this.checking = true;
+        const generation = this.generation;
+        void Promise.resolve().then(() => this.read()).then(value => {
+            if (this.active && this.generation === generation && value !== this.expected) {
+                this.stop();
+                this.superseded();
+            }
+        }).catch(() => { /* Retry an unavailable authority read on the next tick. */ }).finally(() => {
+            if (this.generation === generation) this.checking = false;
+        });
+    }
+}
+
+/** Send the current snapshot directly and queue an expendable recovery copy. */
+function publishContinuousStream(
+    version: number,
+    snapshot: unknown,
+    relay: { publish(sequence: number, value: unknown, timing?: ItemActionTiming, unchanged?: boolean): { snapshot: unknown } },
+    storage: WindowDataPublisher,
+    onFailure: (error: unknown) => void,
+): void {
+    try {
+        const stamped = relay.publish(version, snapshot, undefined, true).snapshot;
+        const recovery = storage.sendIfIdle(STORE_STREAM, version, stamped);
+        if (recovery) void recovery.catch(onFailure);
+    } catch (error) { onFailure(error); }
+}
+export { StreamPublicationAuthority, StreamPublicationTicker, WindowDataPublisher, publishContinuousStream, receiveStreamSnapshot, stripDirectSnapshotMetadata };

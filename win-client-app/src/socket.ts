@@ -6,7 +6,7 @@ import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } fr
 import { overlayFocusKey } from './overviewClone';
 import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
 import { itemActionError, itemActionResultKey } from '../../chrome-extension/src/stream/traderFavorites';
-import { WindowDataPublisher } from './windowDataPublisher';
+import { StreamPublicationAuthority, StreamPublicationTicker, WindowDataPublisher, publishContinuousStream } from './windowDataPublisher';
 import { VoiceRequestOrder } from './voiceRequestOrder';
 import { RelayRecovery } from './relayRecovery';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
@@ -1179,6 +1179,19 @@ async function killRelay() {
     }
 }
 
+const streamPublicationAuthority = new StreamPublicationAuthority(
+    () => Neutralino.storage.getData('direct-current-epoch'), directRelay.epochId,
+    () => { streamPublicationTicker.stop(); directRelay.stop(); },
+);
+const streamPublicationTicker = new StreamPublicationTicker(() => {
+    if (exiting) return;
+    streamPublicationAuthority.check();
+    // Keep relay cadence independent of storage. Skip expendable recovery
+    // copies while any earlier stream write is pending, so a stalled disk
+    // cannot build an unbounded queue or delay an actual update.
+    publishContinuousStream(++_streamVer, _streamData, directRelay, windowDataPublisher, error => console.error('Stream recovery snapshot failed', error));
+});
+
 const Socket = {
     signIn: () => {
         if (operatingMode === 'standalone') void standaloneAccount?.signIn();
@@ -1188,6 +1201,7 @@ const Socket = {
         if (operatingMode === 'standalone') startLayoutTiming('main');
         // Public fencing marker: fallback readers reject snapshots from superseded main sessions.
         await Neutralino.storage.setData('direct-current-epoch', directRelay.epochId);
+        streamPublicationAuthority.start();
         // Replace a previous exit signal before publishing the new stream.
         // Await the reset so it cannot erase a newer standalone snapshot.
         await sendDataToWindow(STORE_STREAM, ++_streamVer, {});
@@ -1220,6 +1234,7 @@ const Socket = {
         if (exiting) return;
         await startRelayIfNotRunning();
         directRelay.start();
+        streamPublicationTicker.start();
         await connectWebSocket();
         _screenRefreshIntervalId = setInterval(requestScreens, SCREEN_REFRESH_INTERVAL);
     },
@@ -1238,6 +1253,8 @@ const Socket = {
             throw error;
         }
         ++streamGeneration;
+        streamPublicationTicker.stop();
+        streamPublicationAuthority.stop();
         // stop polling, reconnect, and update timers
         clearInterval(_pollIntervalId);
         if (_screenRefreshIntervalId !== null) {

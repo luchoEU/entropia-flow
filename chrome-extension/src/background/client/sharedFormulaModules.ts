@@ -425,7 +425,7 @@ export function evaluateSharedModules(modules: SharedFormulaModule[], common: St
 }
 
 /** Evaluate modules without monopolizing the background event loop. */
-export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; yieldBeforeDirect?: () => Promise<void> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
+export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; yieldBeforeDirect?: () => Promise<void>; yieldBetweenModules?: () => Promise<void> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
     const outputs: StreamRenderObject = {}
     const errors: Record<string, string> = {}
     const measure = <T>(stage: string, operation: () => T): T => {
@@ -570,13 +570,22 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     const trader = options.trustedPlainContext === true && module.dependencies.length === 0 && module.source === DEFAULT_TRADER_INVENTORY_MODULE.source &&
                         !['available', 'error', 'auction', 'owned', 'favorites', 'legacyAuction', 'legacyAuctionError', 'sourceError', 'Array', 'Object', 'String', 'Number', 'Math', 'parseFloat', 'isNaN'].some(name => Object.prototype.hasOwnProperty.call(context, name))
                     let directKey: string | undefined
+                    let historyRevision = options.trackedHistoryRevision ?? options.trackedInventoryRevision
                     try {
-                        if (cache && options.directCacheSafe && directModulesAudited && options.trackedInventoryRevision !== undefined && (inventory || trader)) {
-                            const values = inventory
+                        if (cache && directModulesAudited && options.trackedInventoryRevision !== undefined && (inventory || trader)) {
+                            const values = !options.directCacheSafe
+                                ? Object.fromEntries((inventory ? directInventoryInputs : directTraderInputs).filter(name => name !== 'inventoryHistory' && Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
+                                : inventory
                                 ? Object.fromEntries([...inventoryGlobals, 'inventorySettings'].filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
                                 : [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted].map(value => value === undefined ? [false] : [true, value])
                             const snapshot = dataSnapshot(values)
-                            if (snapshot !== undefined) directKey = JSON.stringify(['direct', options.trackedInventoryRevision, module.source, snapshot, Intl.Collator().resolvedOptions()])
+                            // Unreviewed layouts can mutate tracked inputs without updating
+                            // their revision. Fingerprint history before using cached work.
+                            const history = options.directCacheSafe ? '' : dataSnapshot(context.inventoryHistory)
+                            if (history !== undefined && snapshot !== undefined) {
+                                if (!options.directCacheSafe) historyRevision = history
+                                directKey = JSON.stringify(['direct', options.trackedInventoryRevision, history, module.source, snapshot, Intl.Collator().resolvedOptions()])
+                            }
                         }
                     } catch { /* Recalculate if input tracking cannot be verified. */ }
                     const previous = directKey === undefined ? undefined : cache?.get(id)
@@ -587,7 +596,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     }
                     const validated = directKey !== undefined && measure('module.direct.cache.validate', () => {
                         const names = inventory ? directInventoryInputs : directTraderInputs
-                        const revision = options.trackedHistoryRevision ?? options.trackedInventoryRevision!
+                        const revision = historyRevision!
                         const history = context.inventoryHistory
                         const reusable = Array.isArray(history) && validatedInventoryRevisions.get(cache!) === revision
                         if (reusable) {
@@ -616,7 +625,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                     else {
                         let directContext = context
                         if (inventory && validated && cache && !inventoryOptimizationGlobals.some(name => Object.prototype.hasOwnProperty.call(context, name))) {
-                            const revision = options.trackedHistoryRevision ?? options.trackedInventoryRevision!
+                            const revision = historyRevision!
                             const previous = compactedInventory.get(cache)
                             if (previous?.revision === revision) {
                                 directContext = { ...context, inventoryHistory: previous.history }
@@ -633,7 +642,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                         let source = inventory ? unchangedStacks ? directInventoryUnchangedSource : directInventoryFastSource : module.source
                         let cleanup = () => {}
                         if (inventory && validated && cache && directContext !== context && !Object.prototype.hasOwnProperty.call(directContext, '__flowMemoDifference')) {
-                            const revision = options.trackedHistoryRevision ?? options.trackedInventoryRevision!
+                            const revision = historyRevision!
                             const locale = JSON.stringify(Intl.Collator().resolvedOptions())
                             let memo = directComparisons.get(cache)
                             if (!memo || memo.revision !== revision || memo.locale !== locale) {
@@ -832,7 +841,13 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
         visiting.pop()
         done.add(id)
     }
+    let sliceStarted = performance.now()
     for (const [index, module] of modules.entries()) {
+        if (options.directEvaluation && performance.now() - sliceStarted >= 16) {
+            await (options.yieldBetweenModules ?? yieldToPendingEvents)()
+            if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+            sliceStarted = performance.now()
+        }
         const started = performance.now()
         try { await evaluate(module.id) }
         finally { try { options.timing?.(`module.${index}.total`, performance.now() - started) } catch { /* Optional diagnostics. */ } }

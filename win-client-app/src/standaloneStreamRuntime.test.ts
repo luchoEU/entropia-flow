@@ -5,6 +5,9 @@ import { StandaloneStorage } from './standaloneStorage';
 import { OverlayDesignSystems } from './overlayDesignSystems';
 import { StandaloneBackend } from './standaloneBackend';
 import { URL_MY_ITEMS_DATA } from '../../chrome-extension/src/common/const';
+import { emptyGameLogData } from '../../chrome-extension/src/background/client/gameLogData';
+import { DirectRelayMain } from './directRelayMain';
+import { StreamPublicationAuthority, StreamPublicationTicker, WindowDataPublisher, publishContinuousStream } from './windowDataPublisher';
 
 it('waits for a runtime that has not yet been constructed and resumes queued commands', async () => {
     // ============================================================================
@@ -1338,3 +1341,203 @@ it('saves overlay-only filter state without scheduling a stream tick', async () 
     expect(writes).toEqual([['first', 'inventorySearch', 'iron', undefined, true]]);
     expect(ticks).toBe(before);
 });
+
+it('measures publication gaps when a real active-overlay stream has a slow publication', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const records = new Map<string, string>();
+    const storage = {
+        getKeys: async () => [...records.keys()],
+        getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const realInterval = globalThis.setInterval, realNow = Date.now;
+    let scheduled!: () => void, now = realNow(), slow = false, release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const publications: number[] = [];
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+        new StandaloneStorage(storage, 'signed-out'), async () => {
+            if (slow) { publications.push(now); if (publications.length === 1) await held; }
+        });
+    globalThis.setInterval = ((callback: TimerHandler, delay?: number, ...args: any[]) => {
+        if (delay === 200 && typeof callback === 'function') { scheduled = () => callback(...args); return 0 as any; }
+        return realInterval(callback, delay, ...args);
+    }) as typeof setInterval;
+    try {
+        await runtime.start();
+        await runtime.command('used-layouts', ['entropiaflow.globals']);
+        await runtime.command('register-overlay', { overlayId: 'gap-test', layoutId: 'entropiaflow.globals' });
+        now = realNow() + 10000;
+        Date.now = () => now;
+        slow = true;
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        scheduled();
+        for (let i = 0; i < 100 && !publications.length; i++) await new Promise(resolve => setTimeout(resolve, 1));
+        for (let elapsed = 200; elapsed <= 3400; elapsed += 200) { now += 200; scheduled(); }
+        release();
+        await (runtime as any).tickPending;
+        now += 200;
+        scheduled();
+        await (runtime as any).tickPending;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(publications).toHaveLength(2);
+        expect(publications[1] - publications[0]).toBe(3600);
+    } finally {
+        release();
+        Date.now = realNow;
+        globalThis.setInterval = realInterval;
+        await runtime.stop();
+    }
+});
+
+it('measures active-overlay publications through the populated standalone runtime', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const records = new Map<string, string>();
+    const storage = {
+        getKeys: async () => [...records.keys()],
+        getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const layout = (await api.loadStream()).layouts['entropiaflow.globals'];
+    await api.createLayout('gap-benchmark', { ...layout, name: 'Gap benchmark', readonly: false, htmlTemplate: '{{measuredSample}}', formulaJavaScript: "return { measuredSample: Number(typeof sample === 'undefined' ? 0 : sample) };" });
+    const history = Array.from({ length: 5 }, (_, date) => ({ meta: { date: date * 86400000, total: 1000 }, itemlist: Array.from({ length: 1000 }, (_, i) => ({ n: `Item ${i}`, q: String(i + date + 1), v: '1', c: 'CARRIED' })) }));
+    const manager = { getList: async () => history, getRevision: () => 1, subscribeOnChanged: () => {}, unsubscribeOnChanged: () => {} };
+    let snapshot: any = {}, onPublication: (() => void) | undefined;
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+        new StandaloneStorage(storage, 'signed-out'), async delta => { snapshot = applyDelta(snapshot, delta); onPublication?.(); }, manager);
+    try {
+        await runtime.start();
+        await runtime.command('used-layouts', ['gap-benchmark']);
+        await runtime.command('register-overlay', { overlayId: 'benchmark', layoutId: 'gap-benchmark' });
+        while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        const samples: number[] = [];
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (let value = 1; value <= 10; value++) {
+            let resolve!: () => void;
+            const received = new Promise<void>(done => { resolve = done; });
+            onPublication = () => { if (snapshot.layoutData?.['overlay:benchmark']?.measuredSample === value) resolve(); };
+            const started = performance.now();
+            await runtime.command('change-state', { overlayId: 'benchmark', layoutId: 'gap-benchmark', key: 'sample', value: String(value) });
+            const timeout = setTimeout(() => resolve(), 5000);
+            try { await received; } finally { clearTimeout(timeout); }
+            expect(snapshot.layoutData?.['overlay:benchmark']?.measuredSample).toBe(value);
+            samples.push(performance.now() - started);
+            while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        }
+        onPublication = undefined;
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(snapshot.layoutData['overlay:benchmark'].measuredSample).toBe(10);
+        expect(samples).toHaveLength(10);
+        expect((runtime as any).publisher.builder._sharedFormulaCache.has('inventoryChanges')).toBe(true);
+        expect((runtime as any).publisher.builder._sharedFormulaCache.has('traderInventory')).toBe(true);
+        const sorted = [...samples].sort((a, b) => a - b);
+        console.info(`Standalone active-overlay benchmark: 5 snapshots x 1000 items; p50=${sorted[4].toFixed(1)}ms p95=${sorted[9].toFixed(1)}ms`);
+    } finally { onPublication = undefined; await runtime.stop(); }
+}, 30000);
+
+it('measures continuous relay publications while a populated stream changes', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const records = new Map<string, string>(), storedAt: number[] = [];
+    const storage = {
+        getKeys: async () => [...records.keys()],
+        getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); if (key === 'streamVer') storedAt.push(performance.now()); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const layout = (await api.loadStream()).layouts['entropiaflow.globals'];
+    await api.createLayout('cadence-benchmark', { ...layout, name: 'Cadence benchmark', readonly: false, htmlTemplate: '{{measuredSample}}{{#rows}}{{n}}{{/rows}}', formulaJavaScript: "return { measuredSample: Number(typeof sample === 'undefined' ? 0 : sample), rows: inventoryHistory[inventoryHistory.length - 1].itemlist };" });
+    const history = Array.from({ length: 5 }, (_, date) => ({ meta: { date: date * 86400000, total: 1000 }, itemlist: Array.from({ length: 1000 }, (_, i) => ({ n: `Item ${i}`, q: String(i + date + 1), v: '1', c: 'CARRIED' })) }));
+    let inventoryRevision = 1;
+    const inventoryListeners: (() => Promise<void>)[] = [];
+    const manager = { getList: async () => history, getRevision: () => inventoryRevision, subscribeOnChanged: (listener: () => Promise<void>) => { inventoryListeners.push(listener); }, unsubscribeOnChanged: () => {} };
+    const sentAt: number[] = [];
+    const socket: any = { readyState: 1, send: (wire: string) => { if (JSON.parse(wire).type === 'stream-snapshot') sentAt.push(performance.now()); }, close: () => {} };
+    let snapshot: any = {}, sequence = 0;
+    const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => socket, () => ({ sequence, snapshot }), async () => {});
+    const recovery = new WindowDataPublisher(storage.setData);
+    const operationStarts = new Map<string, number>(), operationDurations: { stage: string; duration: number; at: number }[] = [];
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api, new StandaloneStorage(storage, 'signed-out'), async delta => {
+        snapshot = applyDelta(snapshot, delta);
+        const version = ++sequence, stamped = endpoint.publish(version, snapshot).snapshot;
+        await recovery.send('stream', version, stamped);
+    }, manager, undefined, undefined, undefined, undefined, undefined, undefined, (stage, event, index) => {
+        const key = `${stage}.${index}`;
+        if (event === 'start') operationStarts.set(key, performance.now());
+        else if (event === 'complete') { const start = operationStarts.get(key); if (start !== undefined) operationDurations.push({ stage: key, duration: performance.now() - start, at: start }); }
+    });
+    const authority = new StreamPublicationAuthority(() => storage.getData('direct-current-epoch'), endpoint.epochId, () => { throw new Error('Unexpected session replacement'); });
+    const ticker = new StreamPublicationTicker(() => { authority.check(); publishContinuousStream(++sequence, snapshot, endpoint, recovery, error => { throw error; }); });
+    try {
+        await runtime.start();
+        const builder = (runtime as any).publisher.builder, timing = builder.timing;
+        builder.timing = (stage: string, duration: number) => { timing?.(stage, duration); if (stage.startsWith('module.') || stage.startsWith('stream.')) operationDurations.push({ stage, duration, at: performance.now() - duration }); };
+        await runtime.command('used-layouts', ['cadence-benchmark']);
+        await runtime.command('register-overlay', { overlayId: 'cadence', layoutId: 'cadence-benchmark' });
+        while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        const log = (runtime as any).publisher.gameLog;
+        log.source = { checkpoint: emptyGameLogData(), current: emptyGameLogData(), events: Array.from({ length: 5000 }, (_, i) => ({ serial: i + 1, time: i * 2000, channel: 'System', player: '', message: 'Loot', data: { loot: { name: 'Ore', quantity: 1, value: 1 } } })), resetPositions: [], initialClocks: { lastLootTime: 0, lastKillLootTime: 0 } };
+        endpoint.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen();
+        await storage.setData('direct-current-epoch', endpoint.epochId); authority.start();
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main' }) });
+        socket.onmessage({ data: JSON.stringify({ type: 'stream-subscribe', from: 'overlay-11111111-1111-4111-8111-111111111111', data: { subscriptionId: '11111111-1111-4111-8111-111111111111' } }) });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        sentAt.length = 0; storedAt.length = 0;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        ticker.start();
+        await new Promise(resolve => setTimeout(resolve, 600));
+        const idleEnd = sentAt.length, idleStorageEnd = storedAt.length;
+        for (let value = 1; value <= 5; value++) {
+            if (value === 3) {
+                history[history.length - 1].itemlist[0].q = '1234';
+                inventoryRevision++;
+                await Promise.all(inventoryListeners.map(listener => listener()));
+            }
+            await runtime.command('change-state', { overlayId: 'cadence', layoutId: 'cadence-benchmark', key: 'sample', value: String(value) });
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        await new Promise(resolve => setTimeout(resolve, 600));
+        ticker.stop();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const gaps = sentAt.slice(1).map((time, index) => time - sentAt[index]);
+        const idleGaps = sentAt.slice(1, idleEnd).map((time, index) => time - sentAt[index]);
+        const storageGaps = storedAt.slice(1).map((time, index) => time - storedAt[index]);
+        const idleStorageGaps = storedAt.slice(1, idleStorageEnd).map((time, index) => time - storedAt[index]);
+        expect(idleGaps.length).toBeGreaterThanOrEqual(3);
+        expect(idleStorageGaps.length).toBeGreaterThanOrEqual(3);
+        expect(gaps.length).toBeGreaterThanOrEqual(10);
+        expect(storageGaps.length).toBeGreaterThanOrEqual(10);
+        expect(snapshot.layoutData['overlay:cadence'].rows).toHaveLength(1000);
+        const sorted = [...gaps].sort((a, b) => a - b);
+        const storageSorted = [...storageGaps].sort((a, b) => a - b);
+        console.info(`Continuous publication benchmark: 5 x 1000 inventory rows and 5000 log events; relay ${gaps.length} gaps idle max=${Math.max(...idleGaps).toFixed(1)}ms p50=${sorted[Math.floor(sorted.length * 0.5)].toFixed(1)}ms p95=${sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1)}ms max=${sorted.at(-1)!.toFixed(1)}ms; storage ${storageGaps.length} gaps idle max=${Math.max(...idleStorageGaps).toFixed(1)}ms p50=${storageSorted[Math.floor(storageSorted.length * 0.5)].toFixed(1)}ms p95=${storageSorted[Math.ceil(storageSorted.length * 0.95) - 1].toFixed(1)}ms max=${storageSorted.at(-1)!.toFixed(1)}ms`);
+        console.info('Slowest calculation stages (ms):', operationDurations.sort((a, b) => b.duration - a.duration).slice(0, 5).map(({ stage, duration }) => `${stage}=${duration.toFixed(1)}`).join(', '));
+        console.info('Slowest module stages (ms):', operationDurations.filter(({ stage }) => stage.startsWith('module.')).slice(0, 8).map(({ stage, duration }) => `${stage}=${duration.toFixed(1)}`).join(', '));
+        const longestIndex = gaps.indexOf(Math.max(...gaps)), from = sentAt[longestIndex], to = sentAt[longestIndex + 1];
+        console.info('Stages overlapping the longest gap:', operationDurations.filter(item => item.at < to && item.at + item.duration > from).slice(0, 8).map(({ stage, duration }) => `${stage}=${duration.toFixed(1)}`).join(', '));
+        if (process.env.ENTROPIA_ENFORCE_CADENCE === '1') { expect(sorted.at(-1)!).toBeLessThan(200); expect(storageSorted.at(-1)!).toBeLessThan(200); }
+    } finally { ticker.stop(); authority.stop(); endpoint.stop(); await runtime.stop(); }
+}, 30000);

@@ -887,7 +887,7 @@ describe('stream data builder temporal refresh', () => {
             expect(stages).not.toContain('module.direct.cache.hit')
         } finally { if (!originalClone) delete (globalThis as any).structuredClone }
     })
-    test('does not cache direct module results when an active custom layout can mutate inputs', async () => {
+    test('recalculates direct module results when an active custom layout mutates inputs', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -917,6 +917,87 @@ describe('stream data builder temporal refresh', () => {
         expect((second.renderData.commonData.traderInventory as any).owned).toHaveLength(1)
         if (!originalClone) delete (globalThis as any).structuredClone
     })
+    test('reuses unchanged inventory results with a custom layout and detects in-place history changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }] }]
+        const builder = new StreamDataBuilder(api), stages: string[] = []
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true; builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision'); builder.timing = stage => stages.push(stage)
+        await builder.updateState('stream')
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+            stages.length = 0
+            await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+            const unchanged = [...stages]
+            history[0].itemlist.push({ n: 'Stone', q: '1', v: '1', c: 'CARRIED' })
+            stages.length = 0
+            const changed = await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(unchanged).toContain('module.direct.cache.hit')
+            expect(stages).not.toContain('module.direct.cache.hit')
+            expect((changed.renderData.commonData.traderInventory as any).owned).toHaveLength(2)
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    test('publishes repeated active custom-layout updates with populated inventory', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: 'return { value: 1 };' } }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = Array.from({ length: 5 }, (_, date) => ({ meta: { date }, itemlist: Array.from({ length: 1000 }, (_, i) => ({ n: `Item ${i}`, q: String(i + date + 1), v: '1', c: 'CARRIED' })) }))
+        const builder = new StreamDataBuilder(api), stages: string[] = [], durations: number[] = [], uncached: number[] = []
+        let publications = 0
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.addTemporalBuilder({ getTemporalName: () => 'clock', getTemporalVariables: async () => [{ name: 'clock', value: emptyTemporalValue() }] })
+        builder.trustedPlainContext = true; builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision'); builder.timing = stage => stages.push(stage)
+        builder.sendClientData = async () => { publications++ }
+        await builder.updateState('stream'); builder.setUsedLayouts(['demo'])
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.tick(0)
+            for (let i = 1; i <= 5; i++) {
+                ;(builder as any)._sharedFormulaCache = new Map()
+                const started = performance.now()
+                await builder.tick(i * 1000)
+                uncached.push(performance.now() - started)
+            }
+            stages.length = 0
+            for (let i = 6; i <= 15; i++) {
+                const started = performance.now()
+                await builder.tick(i * 1000)
+                durations.push(performance.now() - started)
+            }
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(publications).toBe(16)
+            expect(stages.filter(stage => stage === 'module.direct.cache.hit')).toHaveLength(10)
+            const sorted = [...durations].sort((a, b) => a - b)
+            const baseline = [...uncached].sort((a, b) => a - b)
+            console.info(`Active custom-layout publication benchmark: 5 snapshots x 1000 items; uncached p50=${baseline[2].toFixed(1)}ms max=${baseline[4].toFixed(1)}ms; cached p50=${sorted[4].toFixed(1)}ms p95=${sorted[9].toFixed(1)}ms`)
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    }, 30000)
     test('uses direct evaluation for shared modules and layouts when enabled', async () => {
         // ============================================================================
         // ARRANGE
@@ -2052,6 +2133,36 @@ describe('stream data builder temporal refresh', () => {
         expect(operations).toContain('layout:start:0')
         expect(operations).not.toContain('layout:start:1')
         expect(data.layouts.unused).toBeDefined()
+    })
+    test('yields to pending events between expensive variable builders in direct mode', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage(), builder = new StreamDataBuilder(api as IApiStorage), events: string[] = []
+        api.loadLastMock.mockResolvedValue({}); api.loadItemsMock.mockResolvedValue({}); api.loadStreamMock.mockResolvedValue({ layouts: {}, modules: [] } as any)
+        builder.directEvaluation = true
+        let now = 0
+        builder.addBuilder({ getName: () => 'first', getVariables: async () => { events.push('first'); now = 20; return [] } })
+        builder.addBuilder({ getName: () => 'second', getVariables: async () => { events.push('second'); return [] } })
+        await builder.updateState('stream')
+        const clock = jest.spyOn(performance, 'now').mockImplementation(() => now)
+        const channel = Object.getOwnPropertyDescriptor(globalThis, 'MessageChannel')
+        Object.defineProperty(globalThis, 'MessageChannel', { configurable: true, value: undefined })
+        const event = new Promise<void>(resolve => setTimeout(() => { events.push('pending'); resolve() }, 0))
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.getVariablesAndData()
+            await event
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(events).toEqual(['first', 'pending', 'second'])
+        } finally {
+            clock.mockRestore()
+            if (channel) Object.defineProperty(globalThis, 'MessageChannel', channel); else delete (globalThis as any).MessageChannel
+        }
     })
     test('calculates small layout sets without waiting for one timer per layout', async () => {
         // ============================================================================

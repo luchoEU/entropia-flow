@@ -5,7 +5,7 @@ type VisibilityRegion = { left: number; top: number; right: number; bottom: numb
 export function visibilityRegionsOverlap(a: VisibilityRegion, b: VisibilityRegion): boolean {
     return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
-type Snapshot = { epoch: string; sequence: number; snapshot: Record<string, unknown>; subscriptionId?: string };
+type Snapshot = { epoch: string; sequence: number; snapshot: Record<string, unknown>; subscriptionId?: string; unchanged?: boolean };
 type Pending = { resolve(): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> };
 export type OverlayConnectionDiagnostic = { step: string; failure?: string };
 
@@ -319,8 +319,12 @@ export class DirectOverlayChannel {
         }
         if (!this.synced && (!this.subscriptionSent || value.subscriptionId !== this.subscriptionId)) return;
         if (this.retiredEpochs.has(value.epoch) || (this.epoch === value.epoch && (value.sequence < this.sequence || (this.synced && value.sequence === this.sequence)))) return;
+        // A repeat is safe to skip only when no message could have been missed.
+        // On a gap or a new subscription, apply the complete recovery snapshot.
+        const repeat = value.unchanged === true && this.synced && !this.transition && this.epoch === value.epoch && value.sequence === this.sequence + 1;
         if (this.epoch && this.epoch !== value.epoch) { this.retiredEpochs.add(this.epoch); if (this.retiredEpochs.size > 16) this.retiredEpochs.delete(this.retiredEpochs.values().next().value!); }
         this.epoch = value.epoch; this.sequence = value.sequence;
+        if (repeat) return;
         const matching = this.editorTiming && message.diagnostics?.id === this.editorTiming.trace.id ? this.editorTiming.trace : undefined;
         const matchStart = performance.now();
         const matched = this.markEditorReceipt(value.snapshot);

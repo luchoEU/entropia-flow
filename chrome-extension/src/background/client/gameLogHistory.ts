@@ -7,6 +7,7 @@ import { GameLogJournal, JournalCommitUnknown, cloneJournalValue, journalValuesE
 
 const clone = cloneJournalValue
 type SourceSnapshot = JournalSnapshot
+type StreamSourceSnapshot = Omit<SourceSnapshot, 'current'>
 
 const MAX_LOG_LINES = 1000
 
@@ -72,6 +73,7 @@ interface IGameLogHistory {
     getSourceError?(): string;
     getSourceSnapshot?(): SourceSnapshot | undefined;
     getSourceSnapshotAsync?(signal?: AbortSignal): Promise<SourceSnapshot | undefined>;
+    getStreamSourceSnapshotAsync?(signal?: AbortSignal): Promise<StreamSourceSnapshot | undefined>;
 }
 
 const ignoreLootForKill = [
@@ -114,8 +116,14 @@ class GameLogHistory implements IGameLogHistory {
     public getGameLog(): GameLogData { return this.gameLog }
     public getSourceError(): string { return this.sourceError }
     public getSourceSnapshot(): SourceSnapshot | undefined { return this.source ? clone(this.source) : undefined }
-    public isTrustedSourceSnapshot(snapshot: SourceSnapshot): boolean { return this.trustedSnapshots.has(snapshot) }
+    public isTrustedSourceSnapshot(snapshot: SourceSnapshot | StreamSourceSnapshot): boolean { return this.trustedSnapshots.has(snapshot) }
     public async getSourceSnapshotAsync(signal?: AbortSignal): Promise<SourceSnapshot | undefined> {
+        return this.copySourceSnapshot(true, signal) as Promise<SourceSnapshot | undefined>
+    }
+    public async getStreamSourceSnapshotAsync(signal?: AbortSignal): Promise<StreamSourceSnapshot | undefined> {
+        return this.copySourceSnapshot(false, signal)
+    }
+    private async copySourceSnapshot(includeCurrent: boolean, signal?: AbortSignal): Promise<SourceSnapshot | StreamSourceSnapshot | undefined> {
         const source = this.source
         if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
         if (!source) return undefined
@@ -123,9 +131,9 @@ class GameLogHistory implements IGameLogHistory {
         // and the session metadata together so a reset or append during a yield
         // cannot mix two versions of the source.
         const events = source.events.slice(), length = events.length, seen = new WeakMap<object, any>()
-        const checkpoint = source.checkpoint, current = source.current, resetPositions = source.resetPositions, initialClocks = source.initialClocks
+        const checkpoint = source.checkpoint, current = includeCurrent ? source.current : undefined, resetPositions = source.resetPositions, initialClocks = source.initialClocks
         try {
-            const snapshot: SourceSnapshot = { checkpoint: cloneJournalRecord(checkpoint, seen, source.events), current: cloneJournalRecord(current, seen, source.events), events: [], resetPositions: cloneJournalRecord(resetPositions, seen, source.events), initialClocks: cloneJournalRecord(initialClocks, seen, source.events) }
+            const snapshot: StreamSourceSnapshot & Partial<Pick<SourceSnapshot, 'current'>> = { checkpoint: cloneJournalRecord(checkpoint, seen, source.events), ...(includeCurrent ? { current: cloneJournalRecord(current, seen, source.events) } : {}), events: [], resetPositions: cloneJournalRecord(resetPositions, seen, source.events), initialClocks: cloneJournalRecord(initialClocks, seen, source.events) }
             let trusted = typeof structuredClone === 'function' && ordinaryJournalData(snapshot)
             for (let offset = 0; offset < length; offset += 256) {
                 if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
@@ -146,7 +154,7 @@ class GameLogHistory implements IGameLogHistory {
             if (signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
             // Unusual persisted values retain structured-clone semantics and do
             // not receive the first-party fast-path marker.
-            return clone({ checkpoint, current, events, resetPositions, initialClocks })
+            return clone({ checkpoint, ...(includeCurrent ? { current } : {}), events, resetPositions, initialClocks })
         }
     }
     private serializeJournal<T>(action: () => Promise<T>): Promise<T> {
