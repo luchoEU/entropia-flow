@@ -18,7 +18,8 @@ export function directCommandError(error: unknown): string {
 }
 
 /** Write fixed classifications without input values or exception messages. */
-export async function saveRefinedFailure(stage: 'value' | 'markup', error: unknown): Promise<string> {
+export type RefinedFailureDetails = { phase: 'queued' | 'delivery' | 'direct-send' | 'storage-write' | 'acknowledgement' | 'backend-validation' | 'backend' | 'unknown'; reason: 'delivery-failed' | 'invalid-markup' | 'markup-unavailable' | 'invalid-material' | 'backend-unavailable' | 'acknowledgement-timeout' | 'backend-failed' | 'unexpected'; outcome: 'rejected' | 'unknown'; requestId?: string; elapsedMs?: number };
+export async function saveRefinedFailure(stage: 'value' | 'markup', error: unknown, details?: RefinedFailureDetails): Promise<string> {
     try {
         const paths = await clientDataPaths();
         const sep = paths.base.includes('\\') ? '\\' : '/';
@@ -31,7 +32,8 @@ export async function saveRefinedFailure(stage: 'value' | 'markup', error: unkno
         }
         const path = `${dir}${sep}refined-calculator.json`;
         const category = error instanceof TypeError ? 'type' : error instanceof RangeError ? 'range' : 'unexpected';
-        await fs.writeFile(path, JSON.stringify({ timestamp: new Date().toISOString(), stage, category }, null, 2));
+        const safeDetails = details ? { phase: details.phase, reason: details.reason, outcome: details.outcome, ...(details.requestId && /^[a-f0-9-]{36}$/i.test(details.requestId) ? { requestId: details.requestId } : {}), ...(Number.isFinite(details.elapsedMs) && details.elapsedMs! >= 0 ? { elapsedMs: Math.round(details.elapsedMs!) } : {}) } : { phase: 'unknown', reason: 'unexpected', outcome: 'unknown' };
+        await fs.writeFile(path, JSON.stringify({ timestamp: new Date().toISOString(), stage, category, ...safeDetails }, null, 2));
         return `Diagnostic saved: ${path}`;
     } catch { return 'Diagnostic could not be saved.'; }
 }

@@ -478,7 +478,7 @@ it('saves a sanitized refined diagnostic and reports write failures', async () =
         // ============================================================================
         // ACT
         // ============================================================================
-        const result = await saveRefinedFailure('value', new TypeError('secret value 123'));
+        const result = await saveRefinedFailure('value', new TypeError('secret value 123'), { phase: 'direct-send', reason: 'delivery-failed', outcome: 'unknown', requestId: '00000000-0000-4000-8000-000000000000', elapsedMs: 123 });
         (globalThis as any).Neutralino.filesystem.writeFile = async () => { throw new Error('disk'); };
         const failure = await saveRefinedFailure('markup', new Error('secret'));
         // ============================================================================
@@ -486,6 +486,7 @@ it('saves a sanitized refined diagnostic and reports write failures', async () =
         // ============================================================================
         expect(result).toContain('refined-calculator.json');
         expect(JSON.parse(written)).toMatchObject({ stage: 'value', category: 'type' });
+        expect(JSON.parse(written)).toMatchObject({ phase: 'direct-send', reason: 'delivery-failed', outcome: 'unknown', requestId: '00000000-0000-4000-8000-000000000000', elapsedMs: 123 });
         expect(written).not.toContain('secret');
         expect(failure).toBe('Diagnostic could not be saved.');
     } finally { (globalThis as any).Neutralino = previous; }

@@ -2,8 +2,34 @@ import { describe, expect, it } from 'bun:test';
 import { sendMessageToMain, sendComparisonOpen, sendOverviewRequest, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, receiveUpdates, WINDOW_STREAM_POLL_MS } from './messages';
 import { sendHunterItemAction } from './hunterItemActionBridge';
 import { DirectOverlayChannel } from './directOverlayChannel';
+import { saveRefinedMarkup } from './refinedMarkupBridge';
 
 describe('window message queue', () => {
+    it('records a sanitized backend validation failure with a correlated request', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS, previousPath = (globalThis as any).NL_PATH;
+        let diagnostic = '', requestId = ''; const logs: string[] = [];
+        (globalThis as any).NL_OS = 'Linux'; (globalThis as any).NL_PATH = '/test';
+        (globalThis as any).Neutralino = { os: { getPath: async () => '/test' }, debug: { log: async (message: string) => { logs.push(message); } }, filesystem: { createDirectory: async () => {}, writeFile: async (_path: string, data: string) => { diagnostic = data; } }, storage: {
+            setData: async (key: string, value: string) => { if (key.startsWith('message-')) requestId = JSON.parse(value).payload.requestId; },
+            getData: async () => JSON.stringify({ error: 'Enter a valid markup' }),
+        } };
+        setOverlayDirectChannel();
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await saveRefinedMarkup('Force Nexus', 'private value', '%').catch(() => {});
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(JSON.parse(diagnostic)).toMatchObject({ stage: 'markup', phase: 'backend-validation', reason: 'invalid-markup', outcome: 'rejected', requestId });
+            expect(diagnostic).not.toContain('private value');
+            expect(logs.some(line => line.includes(requestId) && !line.includes('private value'))).toBe(true);
+        } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; (globalThis as any).NL_PATH = previousPath; }
+    });
     it('records a queued conversation message without delaying its delivery', async () => {
         // ============================================================================
         // ARRANGE

@@ -54,13 +54,14 @@ let activeMessageSequence: number | undefined;
 let activeFocusDirectChannel: DirectOverlayChannel | undefined;
 let pipelinedFocusCount = 0;
 let messageDiagnosticCount = 0;
-const diagnosticMessageCategories = new Set(['identify', 'layout-changed', 'change-state', 'dispatch', 'overlay-instance-request', 'overlay-geometry-request', 'overlay-role-request', 'overlay-focused']);
+const diagnosticMessageCategories = new Set(['identify', 'layout-changed', 'change-state', 'dispatch', 'overlay-instance-request', 'overlay-geometry-request', 'overlay-role-request', 'overlay-focused', 'refined-markup-request']);
 export const windowDiagnosticId = crypto.randomUUID();
 export function windowMessageQueueState(): { lastEnqueued: number; active?: number; pending: number } { return { lastEnqueued: messageSequence, active: activeMessageSequence, pending: queuedMessages }; }
 type MessageTimingEvent = 'target-queue-started' | 'target-transition-complete' | 'target-direct-send' | 'target-storage-write-start' | 'target-storage-write-complete' | 'target-send-failed';
 function sendMessageToMain(type: string, payload: any, to: string = 'entropia-flow-client', timing?: (event: MessageTimingEvent) => void): Promise<void> {
     const mark = (event: MessageTimingEvent) => { try { timing?.(event); } catch { /* Optional diagnostics. */ } };
     const traceId = type === 'layout-changed' && typeof payload?.openingTraceId === 'string' && /^[a-f0-9-]{36}$/i.test(payload.openingTraceId) ? payload.openingTraceId : undefined;
+    const requestId = type === 'refined-markup-request' && typeof payload?.requestId === 'string' && /^[a-f0-9-]{36}$/i.test(payload.requestId) ? payload.requestId : undefined;
     const queuedAt = performance.now(), pendingAhead = queuedMessages;
     const delivery = (event: string, details: { path?: 'direct' | 'storage'; count?: number; outcome?: string } = {}) => { if (type === 'layout-agent-message') recordConversationDelivery(payload, event, details); };
     delivery('sender-enqueued', { count: pendingAhead });
@@ -73,7 +74,7 @@ function sendMessageToMain(type: string, payload: any, to: string = 'entropia-fl
     const stage = (name: string) => { phase = name; stages[name] = Math.round(performance.now() - queuedAt); };
     const report = (state: string) => {
         if (messageDiagnosticCount++ >= 2048) return;
-        try { void Neutralino.debug?.log?.(`Window message timing: ${JSON.stringify({ windowId: windowDiagnosticId, sequence, category, state, phase, elapsedMs: Math.round(performance.now() - queuedAt), pendingAhead, stages })}`).catch(() => {}); } catch { /* Diagnostics never affect messages. */ }
+        try { void Neutralino.debug?.log?.(`Window message timing: ${JSON.stringify({ windowId: windowDiagnosticId, sequence, category, state, phase, elapsedMs: Math.round(performance.now() - queuedAt), pendingAhead, stages, ...(requestId ? { requestId } : {}) })}`).catch(() => {}); } catch { /* Diagnostics never affect messages. */ }
     };
     const diagnosticTimer = setTimeout(() => report('pending'), 5000);
     const key = `${Date.now().toString().padStart(13, '0')}-${String(sequence).padStart(10, '0')}-${Math.floor(Math.random() * 1000000)}`;
