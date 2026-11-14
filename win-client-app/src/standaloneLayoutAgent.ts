@@ -5,7 +5,7 @@ import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import type { StandaloneStreamStorage } from './standaloneStreamStorage';
 
 type ConversationMessage = { role: 'user' | 'assistant' | 'system'; text: string };
-type AgentResult = { explanation: string; action?: 'undo' | 'redo'; changes?: Partial<StreamSavedLayout> };
+type AgentResult = { explanation: string; action?: 'undo' | 'redo'; changes?: Partial<StreamSavedLayout>; edits?: { field: 'formulaJavaScript' | 'htmlTemplate' | 'cssTemplate'; oldText: string; newText: string }[]; changeMessage?: string; unfulfilledEdit?: boolean };
 type GenerateLayout = (layout: StreamSavedLayout, conversation: ConversationMessage[], input: string, signal: AbortSignal, layoutId: string, requestId?: string) => Promise<AgentResult>;
 type RequestTiming = { requestId: string; submittedAt: number; receivedAt: number; retry: boolean; stages: Record<string, number>; action?: string; outcome?: string };
 type AgentStatus = 'updating' | 'ready' | 'error';
@@ -79,9 +79,30 @@ class StandaloneLayoutAgent {
             const intent = historyIntent(input);
             mark('request');
             if (!intent) this.status('updating', 'request');
-            const result: AgentResult = intent ? { action: intent, explanation: intent === 'undo' ? 'Undone.' : 'Redone.' } : await this.generate(layout, conversation, input, abort.signal, this.id, timing?.requestId);
+            let result: AgentResult = intent ? { action: intent, explanation: intent === 'undo' ? 'Undone.' : 'Redone.' } : await this.generate(layout, conversation, input, abort.signal, this.id, timing?.requestId);
+            if (current() && result.unfulfilledEdit === true && !result.action && !result.changes && !result.edits) {
+                const retryInput = 'Please make the requested edit using the available change format, or explain the specific blocker.';
+                result = await this.generate(layout, [...conversation, { role: 'assistant', text: result.explanation }, { role: 'user', text: retryInput }], retryInput, abort.signal, this.id, timing?.requestId);
+            }
             if (!current()) return;
-            if (typeof result.explanation !== 'string' || (result.action && result.changes)) throw new Error('Invalid agent response');
+            if (typeof result.explanation !== 'string' || (result.action && (result.changes || result.edits))) throw new Error('Invalid agent response');
+            if (result.edits !== undefined) {
+                if (!Array.isArray(result.edits) || !result.edits.length) throw new Error('Invalid targeted edits');
+                const changes = { ...result.changes };
+                const modified = new Set<string>();
+                for (const edit of result.edits) {
+                    if (!edit || !['formulaJavaScript', 'htmlTemplate', 'cssTemplate'].includes(edit.field) || typeof edit.oldText !== 'string' || !edit.oldText || typeof edit.newText !== 'string') throw new Error('Invalid targeted edit');
+                    if (!modified.has(edit.field) && Object.prototype.hasOwnProperty.call(changes, edit.field)) throw new Error('A field cannot have both a replacement and targeted edits');
+                    const source = modified.has(edit.field) ? changes[edit.field] : layout[edit.field];
+                    if (typeof source !== 'string') throw new Error('Targeted edit field is unavailable');
+                    const index = source.indexOf(edit.oldText);
+                    if (index < 0 || source.indexOf(edit.oldText, index + 1) >= 0) throw new Error('Targeted edit text must match exactly once. Please retry.');
+                    changes[edit.field] = source.slice(0, index) + edit.newText + source.slice(index + edit.oldText.length);
+                    modified.add(edit.field);
+                }
+                result.changes = changes;
+            }
+            if (result.changes && (typeof result.changeMessage !== 'string' || !result.changeMessage.trim() || result.changeMessage.length > 100 || /[\r\n]/.test(result.changeMessage))) throw new Error('A one-line change message of at most 100 characters is required.');
             if (timing) timing.action = result.action ?? (result.changes ? 'change' : 'none');
             if (result.changes) { mark('layout validation'); this.status('updating', 'validation'); await this.validate(this.id, { ...layout, ...result.changes }); }
             if (!current()) return;
@@ -93,7 +114,7 @@ class StandaloneLayoutAgent {
                 if (result.action === 'undo') await this.storage.undoLayout(this.id, current);
                 else if (result.action === 'redo') await this.storage.redoLayout(this.id, current);
                 else if (result.action) throw new Error('Invalid history action');
-                else if (result.changes) await this.storage.applyLayoutResult(this.id, result.changes, current);
+                else if (result.changes) await this.storage.applyLayoutResult(this.id, result.changes, current, result.changeMessage, layout);
                 if (!current()) return;
                 if (result.action || result.changes) mark('response persistence');
                 const messages = await this.storage.loadLayoutConversation(this.id);

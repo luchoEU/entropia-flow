@@ -1048,7 +1048,7 @@ describe('standalone stream runtime', () => {
         const designs = new OverlayDesignSystems(new StandaloneStorage(storage, 'design-systems'));
         const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
             new StandaloneStorage(storage, 'signed-out'), async () => {}, undefined,
-            async () => ({ explanation: 'Layout updated', changes: { description: '<h1>Changed</h1>' } }), designs,
+            async () => ({ explanation: 'Layout updated', changeMessage: 'Update description', changes: { description: '<h1>Changed</h1>' } }), designs,
             async () => ({ explanation: 'Design updated', changes: { name: 'Changed design' } }));
         await runtime.start();
         await runtime.command('clone-layout', { sourceId: 'entropiaflow.default', id: 'layout-copy', name: 'Copy', lastModified: 1 });

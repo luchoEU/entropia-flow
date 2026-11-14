@@ -431,10 +431,10 @@ class StandaloneStreamRuntime {
             case 'assign-layout-author': {
                 const avatar = this.accountState.avatar?.trim();
                 if (!avatar || ['signed-out', 'signing-in', 'sign-in-required'].includes(this.accountState.status)) throw new Error('Sign in to assign your avatar as author.');
-                await this.api.applyLayoutResult(payload.id, { author: avatar });
+                await this.api.applyLayoutResult(payload.id, { author: avatar }, undefined, 'Update author');
                 await this.publisher.refreshLayouts(); break;
             }
-            case 'apply-layout-result': await this.api.applyLayoutResult(payload.id, payload.changes); await this.publisher.refreshLayouts(); break;
+            case 'apply-layout-result': await this.api.applyLayoutResult(payload.id, payload.changes, undefined, Object.keys(payload.changes).includes('name') ? 'Rename layout' : 'Update layout settings'); await this.publisher.refreshLayouts(); break;
             case 'undo-layout':
             case 'redo-layout':
                 try {

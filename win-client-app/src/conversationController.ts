@@ -278,8 +278,10 @@ export class ConversationController {
             const previous = root.querySelector<HTMLButtonElement>('[data-conversation-previous]');
             const next = root.querySelector<HTMLButtonElement>('[data-conversation-next]');
             const indicator = root.querySelector<HTMLElement>('[data-conversation-version]');
+            const changeMessage = root.querySelector<HTMLElement>('[data-conversation-change-message]');
             if (versions) versions.hidden = !editable;
             if (indicator) indicator.textContent = `Version ${undo + 1} of ${undo + redo + 1}`;
+            if (changeMessage) changeMessage.textContent = history?.currentMessage ?? '';
             if (previous) previous.disabled = !editable || !undo || !!this.historyPending || status?.state === 'updating';
             if (next) next.disabled = !editable || !redo || !!this.historyPending || status?.state === 'updating';
 

@@ -35,9 +35,29 @@ export async function writePopupDiagnostic(record: ReturnType<typeof popupDiagno
 }
 
 function files(): PopupDiagnosticFiles {
+    const ensure = async (path: string) => { try { await Neutralino.filesystem.createDirectory(path); } catch (error) { if (!(await Neutralino.filesystem.getStats(path).catch(() => undefined))?.isDirectory) throw error; } };
     return {
-        directory: async () => (await clientDataPaths()).diagnostics,
-        ensure: async path => { try { await Neutralino.filesystem.createDirectory(path); } catch (error) { if (!(await Neutralino.filesystem.getStats(path).catch(() => undefined))?.isDirectory) throw error; } },
+        directory: async () => {
+            const base = (await clientDataPaths()).diagnostics;
+            const directory = `${base}/popup-error`;
+            await ensure(base);
+            await ensure(directory);
+            const entries = await Neutralino.filesystem.readDirectory(base);
+            for (const entry of entries) {
+                if (entry.type !== 'FILE' || !/^popup-error-\d{13}-[a-f0-9-]{36}\.json$/.test(entry.entry)) continue;
+                const source = `${base}/${entry.entry}`, target = `${directory}/${entry.entry}`;
+                try {
+                    try { await Neutralino.filesystem.copy(source, target, { recursive: false, overwrite: false, skip: false }); }
+                    catch (error) {
+                        const [original, existing] = await Promise.all([Neutralino.filesystem.readFile(source), Neutralino.filesystem.readFile(target)]);
+                        if (original !== existing) throw error;
+                    }
+                    await Neutralino.filesystem.remove(source);
+                } catch { console.error('Could not migrate a popup diagnostic; the original was retained.'); }
+            }
+            return directory;
+        },
+        ensure,
         write: (path, content) => Neutralino.filesystem.writeFile(path, content),
         list: async path => (await Neutralino.filesystem.readDirectory(path)).filter(entry => entry.type === 'FILE').map(entry => entry.entry),
         remove: path => Neutralino.filesystem.remove(path),

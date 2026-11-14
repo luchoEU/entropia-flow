@@ -8,7 +8,7 @@ export function conversationSystemLayout() {
         htmlTemplate: `<section class="conversation flow-panel flow-text" data-layout-conversation>
   <div class="conversation-header"><span class="conversation-drag" data-flow-drag-handle title="Drag to move" aria-label="Drag to move">⠿</span><label class="conversation-selector" style="display:flex;align-items:center;gap:.5rem">Layout <select class="flow-select" data-conversation-target aria-label="Layout"></select></label></div>
   <div class="conversation-toolbar"><button class="flow-button" data-conversation-definition disabled>Open Definition</button><button class="flow-button" data-conversation-diff hidden>Compare versions</button><button class="flow-button" data-conversation-voice hidden>Start voice</button><button class="flow-button" data-conversation-clear hidden>Clear conversation</button></div>
-  <div class="conversation-toolbar" data-conversation-versions hidden><button class="flow-button" data-conversation-previous disabled>Previous version</button><span data-conversation-version role="status"></span><button class="flow-button" data-conversation-next disabled>Next version</button></div>
+  <div class="conversation-toolbar" data-conversation-versions hidden><button class="flow-button" data-conversation-previous disabled>Previous version</button><span data-conversation-version role="status"></span><button class="flow-button" data-conversation-next disabled>Next version</button><span data-conversation-change-message></span></div>
   <p data-conversation-readonly hidden>Read-only. Clone this layout to edit it.</p>
   <div role="status" data-conversation-voice-status hidden></div>
   <div class="conversation-messages" data-conversation-messages aria-label="Conversation"></div>

@@ -2,6 +2,33 @@ import { describe, expect, it } from 'bun:test';
 import { diagnosticStore, sanitize, writeDebug, readDebug, clearDebug, clearVoiceDebug, clearConversationDebug } from './layoutDebug';
 
 describe('layout diagnostics', () => {
+    it('moves legacy diagnostics into the chat directory', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const host = globalThis as any, previous = host.Neutralino, previousOs = host.NL_OS;
+        const base = '/migration/Documents/Entropia Flow/diagnostics';
+        const name = `ld_${'a'.repeat(20)}_e_${'b'.repeat(20)}.json`;
+        const files = new Map([[`${base}/${name}`, '{"status":"completed"}']]);
+        host.NL_OS = 'Darwin';
+        host.Neutralino = { os: { getPath: async () => '/migration/Documents' }, filesystem: {
+            createDirectory: async () => {}, getStats: async (path: string) => files.has(path) ? { isDirectory: false } : Promise.reject(new Error('missing')),
+            readDirectory: async (dir: string) => [...files.keys()].filter(path => path.substring(0, path.lastIndexOf('/')) === dir).map(path => ({ entry: path.split('/').pop(), type: 'FILE' })),
+            readFile: async (path: string) => files.get(path), writeFile: async (path: string, text: string) => { files.set(path, text); }, remove: async (path: string) => { files.delete(path); },
+        } };
+        try {
+            // ============================================================================
+        // ACT
+        // ============================================================================
+            const keys = await diagnosticStore.keys();
+            // ============================================================================
+        // ASSERT
+        // ============================================================================
+            expect(keys).toContain(name.slice(0, -5));
+            expect(files.get(`${base}/chat/${name}`)).toBe('{"status":"completed"}');
+            expect(files.has(`${base}/${name}`)).toBe(false);
+        } finally { host.Neutralino = previous; host.NL_OS = previousOs; }
+    });
     it('removes a late delivery diagnostic when the conversation is cleared', async () => {
         // ============================================================================
         // ARRANGE
@@ -79,9 +106,11 @@ describe('layout diagnostics', () => {
         const files = new Map<string, string>();
         (globalThis as any).NL_OS = 'Darwin';
         (globalThis as any).Neutralino = { storage: { setData: async () => {} }, os: { getPath: async () => '/Users/test/Documents' }, filesystem: {
+            createDirectory: async () => {},
+            getStats: async (path: string) => files.has(path) ? { isDirectory: false, modifiedAt: 0 } : Promise.reject(new Error('missing')),
             writeFile: async (path: string, value: string) => { files.set(path, value); },
             readFile: async (path: string) => files.get(path),
-            readDirectory: async () => [...files.keys()].map(path => ({ entry: path.split('/').pop(), path, type: 'FILE' })),
+            readDirectory: async (dir: string) => [...files.keys()].filter(path => path.substring(0, path.lastIndexOf('/')) === dir).map(path => ({ entry: path.split('/').pop(), path, type: 'FILE' })),
             remove: async (path: string) => { files.delete(path); },
         } };
         try {
@@ -99,7 +128,7 @@ describe('layout diagnostics', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(paths[0]).toContain('/Users/test/Documents/Entropia Flow/diagnostics/');
+            expect(paths[0]).toContain('/Users/test/Documents/Entropia Flow/diagnostics/chat/');
             expect(saved[0].value.error).toBe('[redacted]');
             expect(backup).toContain('[redacted]');
             await expect(diagnosticStore.get('../outside')).rejects.toThrow('Invalid diagnostic name');
@@ -145,8 +174,10 @@ it('writes Windows layout diagnostics to Documents', async () => {
     const files = new Map<string, string>();
     host.NL_OS = 'Windows';
     host.Neutralino = { os: { getPath: async () => 'C:\\Users\\Test\\Documents' }, filesystem: {
+        createDirectory: async () => {},
+        getStats: async () => { throw new Error('missing'); },
         writeFile: async (path: string, data: string) => { files.set(path, data); },
-        readDirectory: async () => [...files.keys()].map(path => ({ entry: path.split('/').pop(), type: 'FILE' })),
+        readDirectory: async (dir: string) => [...files.keys()].filter(path => path.substring(0, path.lastIndexOf('/')) === dir).map(path => ({ entry: path.split('/').pop(), type: 'FILE' })),
     } };
     try {
         // ============================================================================
@@ -156,6 +187,6 @@ it('writes Windows layout diagnostics to Documents', async () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect([...files.keys()][0]).toContain('C:\\Users\\Test\\Documents/Entropia Flow/diagnostics/');
+        expect([...files.keys()][0]).toContain('C:\\Users\\Test\\Documents/Entropia Flow/diagnostics/chat/');
     } finally { host.Neutralino = original; host.NL_OS = os; }
 });

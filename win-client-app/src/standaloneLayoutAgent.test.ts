@@ -3,6 +3,45 @@ import { StandaloneLayoutAgent } from './standaloneLayoutAgent';
 import { buildStandaloneLayoutPrompt } from './standaloneLayoutPrompt';
 
 describe('standalone layout agent', () => {
+    it('retries an unfulfilled edit and applies ordered targeted replacements once', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let messages: any[] = [], calls = 0; const applied: any[] = [], contexts: any[] = [];
+        const layout = { name: 'One', formulaJavaScript: 'return { old: 1 };', htmlTemplate: '{{old}}' };
+        const storage = { loadLayoutConversation: async () => messages, saveLayoutConversation: async (_id: string, value: any[]) => { messages = value; }, loadStream: async () => ({ layouts: { one: layout } }), applyLayoutResult: async (...args: any[]) => { applied.push(args); } };
+        const agent = new StandaloneLayoutAgent('one', storage as any, async (_layout, context) => { contexts.push(context); return ++calls === 1 ? { explanation: 'Could not edit.', unfulfilledEdit: true } : { explanation: 'Updated.', changeMessage: 'Rename value', edits: [{ field: 'formulaJavaScript', oldText: 'old', newText: 'value' }, { field: 'htmlTemplate', oldText: 'old', newText: 'value' }] }; }, () => {});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await agent.send('Rename old to value');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calls).toBe(2);
+        expect(contexts[1].map((item: any) => item.text)).toContain('Could not edit.');
+        expect(applied).toHaveLength(1);
+        expect(applied[0][1]).toEqual({ formulaJavaScript: 'return { value: 1 };', htmlTemplate: '{{value}}' });
+        expect(applied[0][3]).toBe('Rename value');
+        expect(messages.map(item => item.role)).toEqual(['user', 'assistant']);
+    });
+    it('rejects ambiguous targeted replacements without saving', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let applied = false; const states: string[] = [];
+        const storage = { loadLayoutConversation: async () => [], saveLayoutConversation: async () => {}, loadStream: async () => ({ layouts: { one: { name: 'One', htmlTemplate: 'same same' } } }), applyLayoutResult: async () => { applied = true; } };
+        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changeMessage: 'Change text', edits: [{ field: 'htmlTemplate', oldText: 'same', newText: 'new' }] }), state => { states.push(state); });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await agent.send('Change text');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(applied).toBe(false);
+        expect(states.at(-1)).toBe('error');
+    });
     it('records correlated processing stages and action for an edit', async () => {
         // ============================================================================
         // ARRANGE
@@ -11,7 +50,7 @@ describe('standalone layout agent', () => {
         let modelRequestId = '';
         const timing = { requestId: 'request-1', submittedAt: 1, receivedAt: 2, retry: false, stages: {} as Record<string, number>, action: undefined as string | undefined, outcome: undefined as string | undefined };
         const storage = { loadLayoutConversation: async () => messages, saveLayoutConversation: async (_id: string, value: any[]) => { messages = value; }, loadStream: async () => ({ layouts: { one: { name: 'One' } } }), applyLayoutResult: async () => {} };
-        const agent = new StandaloneLayoutAgent('one', storage as any, async (_layout, _history, _input, _signal, _id, requestId) => { modelRequestId = requestId ?? ''; return { explanation: 'Done', changes: { description: 'Updated' } }; }, () => {});
+        const agent = new StandaloneLayoutAgent('one', storage as any, async (_layout, _history, _input, _signal, _id, requestId) => { modelRequestId = requestId ?? ''; return { explanation: 'Done', changeMessage: 'Updated layout', changes: { description: 'Updated' } }; }, () => {});
         // ============================================================================
         // ACT
         // ============================================================================
@@ -32,7 +71,7 @@ describe('standalone layout agent', () => {
         let conversation: any[] = [{ role: 'user', text: 'Change it' }];
         let applied = 0;
         const storage = { loadLayoutConversation: async () => conversation, saveLayoutConversation: async (_id: string, value: any[]) => { conversation = value; }, loadStream: async () => ({ layouts: { one: { name: 'One' } } }), applyLayoutResult: async () => { applied++; } };
-        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changes: { description: 'Updated' } }), () => {});
+        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changeMessage: 'Updated layout', changes: { description: 'Updated' } }), () => {});
         // ============================================================================
         // ACT
         // ============================================================================
@@ -51,7 +90,7 @@ describe('standalone layout agent', () => {
         let conversation: any[] = [];
         const events: string[] = [];
         const storage = { loadLayoutConversation: async () => conversation, saveLayoutConversation: async (_id: string, value: any[]) => { conversation = value; }, loadStream: async () => ({ layouts: { one: { name: 'One' } } }), applyLayoutResult: async () => {} };
-        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changes: { description: 'New' } }), (state, detail) => events.push(detail ?? state));
+        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changeMessage: 'Updated layout', changes: { description: 'New' } }), (state, detail) => events.push(detail ?? state));
         // ============================================================================
         // ACT
         // ============================================================================
@@ -87,7 +126,7 @@ describe('standalone layout agent', () => {
         };
         const generate = async (_layout: any, _messages: any[], input: string) => input === 'Undo that please'
             ? { explanation: 'Undone', action: 'undo' as const }
-            : { explanation: 'Done', changes: { description: 'Updated' } };
+            : { explanation: 'Done', changeMessage: 'Updated layout', changes: { description: 'Updated' } };
         const agent = new StandaloneLayoutAgent('one', storage as any, generate, () => {});
 
         // ============================================================================
@@ -121,7 +160,7 @@ describe('standalone layout agent', () => {
         };
         const generate = async (_layout: any, _messages: any[], input: string) => input === 'First'
             ? new Promise<any>(resolve => { finishFirst = resolve; started(); })
-            : { explanation: 'Second done', changes: { description: 'Second' } };
+            : { explanation: 'Second done', changeMessage: 'Updated layout', changes: { description: 'Second' } };
         const agent = new StandaloneLayoutAgent('one', storage as any, generate, () => {});
 
         // ============================================================================
@@ -150,7 +189,7 @@ describe('standalone layout agent', () => {
         const storage = { loadLayoutConversation: async () => [], saveLayoutConversation: async () => {},
             loadStream: async () => ({ layouts: { one: { name: 'One' } } }),
             applyLayoutResult: async () => { applied = true; }, undoLayout: async () => {}, redoLayout: async () => {} };
-        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changes: { formulaJavaScript: 'bad' } }),
+        const agent = new StandaloneLayoutAgent('one', storage as any, async () => ({ explanation: 'Done', changeMessage: 'Updated layout', changes: { formulaJavaScript: 'bad' } }),
             state => { states.push(state); }, async () => {}, async () => { throw new Error('Formula failed'); });
 
         // ============================================================================

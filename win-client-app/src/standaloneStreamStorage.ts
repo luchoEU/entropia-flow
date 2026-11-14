@@ -436,12 +436,14 @@ class StandaloneStreamStorage {
         }
     }
 
-    async applyLayoutResult(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean = () => true): Promise<void> { return this.mutate(() => this.applyLayoutResultUnlocked(id, changes, current), 'apply-layout'); }
+    async applyLayoutResult(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean = () => true, message?: string, expected?: StreamSavedLayout): Promise<void> { return this.mutate(() => this.applyLayoutResultUnlocked(id, changes, current, message, expected), 'apply-layout'); }
 
-    private async applyLayoutResultUnlocked(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean): Promise<void> {
+    private async applyLayoutResultUnlocked(id: string, changes: Partial<StreamSavedLayout>, current: () => boolean, message?: string, expected?: StreamSavedLayout): Promise<void> {
         const stream = await this.loadStream();
         const layout = stream.layouts[id];
         if (!layout || layout.readonly) throw new Error('Layout is missing or read-only');
+        if (expected && JSON.stringify(layout) !== JSON.stringify(expected)) throw new Error('The layout changed during the request. Please retry.');
+        if (message !== undefined && (typeof message !== 'string' || !message.trim() || message.length > 100 || /[\r\n]/.test(message))) throw new Error('Invalid change message');
         if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('Invalid layout result');
         const textFields = ['name', 'description', 'author', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow'];
         const listFields = ['roles', 'dependencies'];
@@ -471,6 +473,10 @@ class StandaloneStreamStorage {
         if (JSON.stringify(before) === JSON.stringify(this.editableSnapshot(next))) return;
         stream.layoutEditing ??= {};
         const history = stream.layoutEditing[id] ??= { undo: [], redo: [] };
+        history.undoMessages ??= Array(history.undo.length).fill(undefined);
+        history.undoMessages.push(history.currentMessage);
+        history.redoMessages = [];
+        history.currentMessage = message;
         history.undo.push(before);
         history.redo = [];
         next.lastModified = Date.now();
@@ -488,6 +494,12 @@ class StandaloneStreamStorage {
         const history = stream.layoutEditing?.[id];
         const snapshot = history?.[direction].pop();
         if (!snapshot || !history) throw new Error(`Nothing to ${direction}`);
+        history.undoMessages ??= Array(history.undo.length + (direction === 'undo' ? 1 : 0)).fill(undefined);
+        history.redoMessages ??= Array(history.redo.length + (direction === 'redo' ? 1 : 0)).fill(undefined);
+        const fromMessages = direction === 'undo' ? history.undoMessages : history.redoMessages;
+        const toMessages = direction === 'undo' ? history.redoMessages : history.undoMessages;
+        toMessages.push(history.currentMessage);
+        history.currentMessage = fromMessages.pop();
         history[direction === 'undo' ? 'redo' : 'undo'].push(this.editableSnapshot(layout));
         this.restoreSnapshot(layout, snapshot);
         layout.lastModified = Date.now();

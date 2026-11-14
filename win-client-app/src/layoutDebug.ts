@@ -21,9 +21,30 @@ function sanitize(value: unknown, secret = '', preserveFullText = false): string
         .replace(/Bearer\s+[^\s"\\]+/gi, 'Bearer [redacted]');
     return !preserveFullText && text.length > 200000 ? JSON.stringify({ truncated: true, preview: text.slice(0, 200000) }) : text;
 }
+const migrations = new Map<string, Promise<string>>();
 async function diagnosticDirectory(): Promise<string | undefined> {
     if (typeof NL_OS === 'undefined') return undefined;
-    if (NL_OS === 'Darwin' || NL_OS === 'Windows') return (await clientDataPaths()).diagnostics;
+    if (NL_OS === 'Darwin' || NL_OS === 'Windows') {
+        const base = (await clientDataPaths()).diagnostics;
+        if (!migrations.has(base)) migrations.set(base, (async () => {
+            const directory = `${base}/chat`;
+            try { await Neutralino.filesystem.createDirectory(directory); }
+            catch (error) { if (!(await Neutralino.filesystem.getStats(directory).catch(() => undefined))?.isDirectory) throw error; }
+            const entries = await Neutralino.filesystem.readDirectory(base);
+            for (const entry of entries) {
+                if (entry.type !== 'FILE' || !/^ld_[a-f0-9]{20}_[evau]_[a-f0-9]{20}\.json$/.test(entry.entry)) continue;
+                const source = `${base}/${entry.entry}`, target = `${directory}/${entry.entry}`;
+                const existing = await Neutralino.filesystem.getStats(target).catch(() => undefined);
+                const content = await Neutralino.filesystem.readFile(source);
+                if (existing) {
+                    if (existing.isDirectory || await Neutralino.filesystem.readFile(target) !== content) throw new Error(`Diagnostic migration conflict: ${entry.entry}`);
+                } else await Neutralino.filesystem.writeFile(target, content);
+                await Neutralino.filesystem.remove(source);
+            }
+            return directory;
+        })().catch(error => { migrations.delete(base); throw error; }));
+        return migrations.get(base)!;
+    }
     return undefined;
 }
 async function diagnosticKeys(base: string): Promise<string[]> {

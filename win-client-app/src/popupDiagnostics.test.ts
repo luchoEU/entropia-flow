@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { errorDescription, popupDiagnostic, showLoggedPopup, showPopupError, writePopupDiagnostic, type PopupDiagnosticFiles } from './popupDiagnostics';
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { errorDescription, popupDiagnostic, recordPopupError, showLoggedPopup, showPopupError, writePopupDiagnostic, type PopupDiagnosticFiles } from './popupDiagnostics';
+import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,12 +31,18 @@ describe('popup diagnostics', () => {
         let opened!: () => void;
         const saved = new Promise<void>(resolve => { written = resolve; });
         const shown = new Promise<void>(resolve => { opened = resolve; });
+        const diagnostics = join(root, 'Entropia Flow', 'diagnostics');
+        const legacyName = `popup-error-0000000000000-${'a'.repeat(36)}.json`;
+        await mkdir(diagnostics, { recursive: true });
+        await writeFile(join(diagnostics, legacyName), '{"legacy":true}');
         (globalThis as any).Neutralino = {
             os: { getPath: async () => root, showMessageBox: () => new Promise<string>(resolve => { release = resolve; opened(); }) },
             filesystem: {
                 createDirectory: async (path: string) => { await mkdir(path, { recursive: true }); },
                 getStats: async (path: string) => ({ isDirectory: (await stat(path)).isDirectory() }),
                 writeFile: async (path: string, value: string) => { await writeFile(path, value); written(); },
+                readFile: (path: string) => readFile(path, 'utf8'),
+                copy: (source: string, target: string) => copyFile(source, target, constants.COPYFILE_EXCL),
                 readDirectory: async (path: string) => (await readdir(path)).map(entry => ({ entry, type: 'FILE' })),
                 remove: async (path: string) => { await rm(path); },
             },
@@ -47,15 +54,17 @@ describe('popup diagnostics', () => {
             const popup = showPopupError('Could not open layout', "TypeError: undefined is not an object (evaluating 'layout.resizeMode')", 'overlay');
             await saved;
             await shown;
-            const directory = join(root, 'Entropia Flow', 'diagnostics');
+            const directory = join(diagnostics, 'popup-error');
             const names = await readdir(directory);
-            const record = JSON.parse(await readFile(join(directory, names[0]), 'utf8'));
+            const record = JSON.parse(await readFile(join(directory, names.find(name => name !== legacyName)!), 'utf8'));
             release('OK');
             await popup;
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(names).toHaveLength(1);
+            expect(names).toHaveLength(2);
+            expect(await readFile(join(directory, legacyName), 'utf8')).toBe('{"legacy":true}');
+            expect((await readdir(diagnostics)).includes(legacyName)).toBe(false);
             expect(record).toMatchObject({ component: 'overlay', title: 'Could not open layout', description: "TypeError: undefined is not an object (evaluating 'layout.resizeMode')" });
         } finally {
             (globalThis as any).Neutralino = original;
@@ -82,6 +91,39 @@ describe('popup diagnostics', () => {
         // ============================================================================
         expect(before).toEqual(['write']);
         expect(events).toEqual(['write', 'saved', 'show', 'fallback']);
+    });
+    it('retains conflicting legacy records and continues logging', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = await mkdtemp(join(tmpdir(), 'flow-popup-conflict-'));
+        const original = (globalThis as any).Neutralino;
+        const base = join(root, 'Entropia Flow', 'diagnostics'), directory = join(base, 'popup-error');
+        const name = `popup-error-0000000000000-${'b'.repeat(36)}.json`;
+        await mkdir(directory, { recursive: true });
+        await writeFile(join(base, name), 'legacy');
+        await writeFile(join(directory, name), 'existing');
+        (globalThis as any).Neutralino = { os: { getPath: async () => root }, filesystem: {
+            createDirectory: (path: string) => mkdir(path),
+            getStats: async (path: string) => ({ isDirectory: (await stat(path)).isDirectory() }),
+            writeFile: (path: string, value: string) => writeFile(path, value),
+            readFile: (path: string) => readFile(path, 'utf8'),
+            copy: (source: string, target: string) => copyFile(source, target, constants.COPYFILE_EXCL),
+            readDirectory: async (path: string) => (await readdir(path)).map(entry => ({ entry, type: 'FILE' })),
+            remove: (path: string) => rm(path),
+        } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await recordPopupError('Error', 'Details', 'overlay');
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(await readFile(join(base, name), 'utf8')).toBe('legacy');
+            expect(await readFile(join(directory, name), 'utf8')).toBe('existing');
+            expect(await readdir(directory)).toHaveLength(2);
+        } finally { (globalThis as any).Neutralino = original; await rm(root, { recursive: true, force: true }); }
     });
     it('retains the complete title and message exactly as shown', () => {
         // ============================================================================

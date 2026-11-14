@@ -65,23 +65,26 @@ describe('layout conversation overlay', () => {
         // ============================================================================
         const dom = new JSDOM(conversationSystemLayout().htmlTemplate);
         const root = dom.window.document.querySelector('[data-layout-conversation]') as HTMLElement;
-        const history = { undo: [{}, {}], redo: [] as object[] };
+        const history = { undo: [{}, {}], redo: [] as object[], currentMessage: 'Latest change' };
         const storage = { loadStream: async () => ({ layouts: { a: { name: 'Alpha' } }, layoutEditing: { a: history } }), loadLayoutConversation: async () => [], loadLayoutAgentStatus: async () => ({ state: 'ready' }) };
-        const send = mock(async () => { history.undo.pop(); history.redo.push({}); });
+        const send = mock(async () => { history.undo.pop(); history.redo.push({}); history.currentMessage = 'Earlier change'; });
         const controller = new ConversationController({ storage: async () => storage as any, send, select: () => {}, openDefinition: async () => {} });
         controller.mount(root, 'a'); await flush();
         // ============================================================================
         // ACT
         // ============================================================================
         const initial = root.querySelector('[data-conversation-version]')!.textContent;
+        const initialMessage = root.querySelector('[data-conversation-change-message]')!.textContent;
         root.querySelector<HTMLButtonElement>('[data-conversation-previous]')!.click();
         await flush(); controller.mount(root, 'a'); await flush();
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(initial).toBe('Version 3 of 3');
+        expect(initialMessage).toBe('Latest change');
         expect(send).toHaveBeenCalledWith('undo-layout', { id: 'a' });
         expect(root.querySelector('[data-conversation-version]')!.textContent).toBe('Version 2 of 3');
+        expect(root.querySelector('[data-conversation-change-message]')!.textContent).toBe('Earlier change');
         expect(root.querySelector<HTMLButtonElement>('[data-conversation-next]')!.disabled).toBe(false);
         controller.dispose(); dom.window.close();
     });

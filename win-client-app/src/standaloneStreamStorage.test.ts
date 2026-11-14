@@ -1058,6 +1058,31 @@ describe('standalone stream storage', () => {
         expect((await storage.loadOverlay('overlay'))?.backgroundType).toBe(1);
     });
 
+    it('keeps change messages with versions and rejects stale edits', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage(), storage = new StandaloneStreamStorage(area);
+        const builtin = (await storage.loadStream()).layouts['entropiaflow.default'];
+        await storage.createLayout('editable', { ...builtin, readonly: false, description: 'Before' });
+        const original = (await storage.loadStream()).layouts.editable;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.applyLayoutResult('editable', { description: 'After' }, undefined, 'Update description', original);
+        await expect(storage.applyLayoutResult('editable', { description: 'Stale' }, undefined, 'Stale edit', original)).rejects.toThrow('changed during');
+        await storage.undoLayout('editable');
+        const undone = await storage.loadStream();
+        await new StandaloneStreamStorage(area).redoLayout('editable');
+        const redone = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(undone.layoutEditing?.editable.currentMessage).toBeUndefined();
+        expect(redone.layoutEditing?.editable.currentMessage).toBe('Update description');
+        expect(redone.layouts.editable.description).toBe('After');
+    });
+
 
     it('keeps clone histories empty and clears redo after a new result', async () => {
         // ============================================================================
