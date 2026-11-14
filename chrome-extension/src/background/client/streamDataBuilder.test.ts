@@ -242,7 +242,7 @@ test('publishes the inputs needed for immediate Owned Items hide feedback', asyn
 })
 
 
-test('exposes connected client scanners to chooser navigation only for the announced platform', async () => {
+test('exposes connected client layouts to chooser navigation only for the announced platform', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
@@ -263,9 +263,16 @@ test('exposes connected client scanners to chooser navigation only for the annou
     const ids = (result: any) => result.renderData.commonData.layoutNavigation.layouts.map((layout: any) => layout.id)
     expect(ids(windows)).toContain('entropiaflow.client.ocr')
     expect(ids(windows)).toContain('entropiaflow.client.skill-scanner')
+    expect(ids(windows)).toContain('entropiaflow.client.mining')
+    expect(ids(mac)).toContain('entropiaflow.client.mining')
     expect(ids(mac)).toContain('entropiaflow.client.ocr')
     expect(ids(mac)).not.toContain('entropiaflow.client.skill-scanner')
     expect(ids(disconnected)).not.toContain('entropiaflow.client.ocr')
+    expect(ids(disconnected)).not.toContain('entropiaflow.client.mining')
+    for (const result of [windows, mac]) {
+        expect((result.renderData.commonData.layoutNavigation as any).roles.filter((role: string) => role === 'miner')).toHaveLength(1)
+    }
+    expect((disconnected.renderData.commonData.layoutNavigation as any).roles).not.toContain('miner')
 })
 
 test('does not recalculate when the set of open layout definitions is unchanged', () => {

@@ -7,7 +7,7 @@ import { DESIGN_LAYOUT_ID, buildMenuData } from './menuLayout';
 import { LEGACY_VARIABLES_TEMPLATE } from '../../chrome-extension/src/stream/data';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import legacyDefinitionTemplate from './legacyDefinitionTemplate.json';
-import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
+import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 
 function makeStorage() {
     const records = new Map<string, unknown>();
@@ -321,6 +321,40 @@ describe('standalone stream storage', () => {
             } else expect(saved).toBeUndefined();
         }
     });
+    it.each(['Windows', 'Darwin'])('makes Mining available to existing and cloned choosers on %s', async platform => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area, false, platform);
+        const stream = await storage.loadStream();
+        const chooser = stream.layouts['entropiaflow.chooser'];
+        const previousFormula = STANDARD_CHOOSER_FORMULA.replace("miner:'⛏️ Miner', ", '');
+        chooser.formulaJavaScript = previousFormula;
+        stream.layouts.copy = { ...structuredClone(chooser), name: 'My chooser' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        const builder = new StreamDataBuilder(storage);
+        await builder.updateState('stream');
+        await builder.registerOverlay('standard-miner', 'entropiaflow.chooser', { activeOverlayRole: 'miner' });
+        await builder.registerOverlay('custom-miner', 'copy', { activeOverlayRole: 'miner' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+        const result = await builder.getVariablesAndData();
+        const navigation = result.renderData.commonData.layoutNavigation as any;
+        const standard = (result.renderData.layoutData['overlay:standard-miner'] as any).chooserData;
+        const custom = (result.renderData.layoutData['overlay:custom-miner'] as any).chooserData;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.chooser'].formulaJavaScript).toBe(STANDARD_CHOOSER_FORMULA);
+        expect(loaded.layouts.copy.formulaJavaScript).toBe(previousFormula);
+        expect(navigation.roles.filter((role: string) => role === 'miner')).toHaveLength(1);
+        expect(standard.roles.find((role: any) => role.id === 'miner')).toMatchObject({ label: '⛏️ Miner', active: true });
+        expect(standard.rows.map((row: any) => row.id)).toContain('entropiaflow.client.mining');
+        expect(custom.rows.map((row: any) => row.id)).toContain('entropiaflow.client.mining');
+    });
     it('clones the scanner workflow as an editable layout', async () => {
         // ============================================================================
         // ARRANGE
@@ -368,7 +402,7 @@ describe('standalone stream storage', () => {
         expect((state.renderData.layoutData[`overlay:${overlayId}`] as any).__backgroundType).toBe(6);
     });
 
-    it('exposes only the general scanner on macOS', () => {
+    it('exposes the general scanner and Mining layout on macOS', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -380,7 +414,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(ids).toEqual(['entropiaflow.client.ocr']);
+        expect(ids).toEqual(['entropiaflow.client.mining', 'entropiaflow.client.ocr']);
     });
     it('updates the saved read-only Variables layout to its bundled reflow mode', async () => {
         // ============================================================================

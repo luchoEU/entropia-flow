@@ -1046,6 +1046,51 @@ describe('layout menu rendering', () => {
         }
     });
 
+    it('renders Mining readings through the client renderer and preserves them on refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame, previousResizeObserver = (globalThis as any).ResizeObserver;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+        let closed = 0, opened = 0;
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const { MiningView, MINING_LAYOUT, MINING_LAYOUT_ID } = await import('./miningReader');
+            const channel = { open: async () => { opened++; }, close: () => { closed++; }, request: async (action: string) => action === 'mining-calibrate' ? {} : { location: 'Calypso', longitude: 'LON 72021', latitude: 'LAT 71120' } };
+            const view = new MiningView(async () => channel, signal => new Promise(resolve => signal.addEventListener('abort', () => resolve(), { once: true })));
+            const renderData = { viewId: MINING_LAYOUT_ID, data: {}, layout: { ...MINING_LAYOUT, backgroundType: 0 } } as any;
+            // ========================================================================
+            // ACT
+            // ========================================================================
+            await render(renderData, () => {});
+            view.mount(document.querySelector<HTMLElement>('[data-mining]')!);
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            const before = Array.from(document.querySelector('[data-mining]')!.children).map(element => element.textContent);
+            await render(renderData, () => {});
+            view.mount(document.querySelector<HTMLElement>('[data-mining]')!);
+            const after = Array.from(document.querySelector('[data-mining]')!.children).map(element => element.textContent);
+            view.dispose();
+            // ========================================================================
+            // ASSERT
+            // ========================================================================
+            expect(before).toEqual(['Calypso', 'LON 72021', 'LAT 71120']);
+            expect(after).toEqual(before);
+            expect(opened).toBe(1);
+            expect(closed).toBe(1);
+        } finally {
+            for (const name of names) { const value = previous.get(name); if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            (globalThis as any).ResizeObserver = previousResizeObserver;
+            dom.window.close();
+        }
+    });
+
     it('shows design systems as management rows with selection, specification and trash actions', () => {
         // ============================================================================
         // ARRANGE

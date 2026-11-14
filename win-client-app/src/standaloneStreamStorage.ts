@@ -41,7 +41,7 @@ class StandaloneStreamStorage {
     constructor(private readonly area: IStorageArea, private readonly development = developmentClient, private readonly platform = typeof NL_OS === 'undefined' ? '' : NL_OS) {}
 
     get clientLayoutNavigation() {
-        const layouts = [{ id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }];
+        const layouts = [{ id: 'entropiaflow.client.mining', name: 'Mining', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }, { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }];
         if (this.platform === 'Windows') layouts.push({ id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true });
         return layouts;
     }
@@ -203,6 +203,8 @@ class StandaloneStreamStorage {
                 changed = true;
             }
             const chooser = existing.layouts?.['entropiaflow.chooser'];
+            const previousChooserFormula = STANDARD_CHOOSER_FORMULA.replace("miner:'⛏️ Miner', ", '');
+            if (chooser?.formulaJavaScript === previousChooserFormula) { chooser.formulaJavaScript = STANDARD_CHOOSER_FORMULA; changed = true; }
             const oldChooserCss = MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }';
             const oldChooser = chooser?.htmlTemplate === LEGACY_STANDARD_CHOOSER_HTML && chooser.cssTemplate === oldChooserCss;
             const previousChooser = chooser?.htmlTemplate === PREVIOUS_STANDARD_CHOOSER_HTML && chooser.cssTemplate === oldChooserCss + PREVIOUS_CHOOSER_CARD_CSS;

@@ -34,6 +34,7 @@ import { createLayoutManagementActions, handlesLayoutManagementAction, type Layo
 import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
 import { requestOverlayGeometry, requestOverlayInstance, requestRoleSwitch, requestConversationTarget } from './overlayInstanceBridge';
 import { SkillScannerUi } from './skillScannerUi';
+import { MINING_LAYOUT, MINING_LAYOUT_ID, MiningView } from './miningReader';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
 import { setupLiveVoice } from './liveVoiceControl';
@@ -370,6 +371,7 @@ let _lastData: StreamWindowRenderData = {
             htmlTemplate: '<div class="flow-panel flow-text">This layout is unavailable. Select an available layout in Settings.</div>',
             cssTemplate: '',
         },
+        [MINING_LAYOUT_ID]: MINING_LAYOUT,
         [OCR_LAYOUT_ID]: {
             name: 'Entropia Flow Scanner',
             resizeMode: 'reflow',
@@ -451,6 +453,7 @@ let _lastOcrText = '';
 const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefined' && NL_OS === 'Windows');
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
+const _miningView = new MiningView();
 
 function _stopScanner() {
     if (_scannerTimeoutId !== null) {
@@ -784,6 +787,7 @@ function render(s: RenderRequest): Promise<void> {
 }
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
+    if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
     if (_skillScannerLayoutId && s.layoutId !== _skillScannerLayoutId) { _skillScannerUi.dispose(); _skillScannerLayoutId = ''; }
     if ((s.minimized || conversationView !== s.layoutId) && !((initializingConversation || conversationOpenHandshake) && _layoutId === initialConversationLayoutId)) conversationController.dispose();
     conversationView = s.layoutId;
@@ -991,6 +995,10 @@ async function renderNow(s: RenderRequest) {
     } else {
         _restoreOcrText();
     }
+    if (s.layoutId === MINING_LAYOUT_ID && !s.minimized) {
+        const mining = document.querySelector<HTMLElement>('[data-mining]');
+        if (mining) _miningView.mount(mining);
+    }
     if (layout?.scannerWorkflow && !s.minimized) {
         if (typeof NL_OS !== 'undefined' && NL_OS === 'Windows') {
             _windowsSkillScannerBackend.configureWorkflow(layout?.scannerWorkflow, executeLayoutJavaScript);
@@ -1117,6 +1125,7 @@ async function closeOverlay(removeSavedData: boolean, beforeExit?: () => Promise
         }
         stopGenericVoice();
         _skillScannerUi.dispose();
+        _miningView.dispose();
         conversationController.dispose();
         if (NL_OS !== 'Darwin') {
             await overlayWrites.close(removeSavedData);
@@ -1333,7 +1342,7 @@ async function pollOverlayFocus(): Promise<void> {
     finally { overlayFocusPolling = false; }
 }
 window.addEventListener('focus', () => { void sendMessageToMain('overlay-focused', { pid: Number(NL_PID) }).catch(() => {}); });
-window.addEventListener('beforeunload', () => { _skillScannerUi.dispose(); stopGenericVoice(); conversationController.dispose(); });
+window.addEventListener('beforeunload', () => { _miningView.dispose(); _skillScannerUi.dispose(); stopGenericVoice(); conversationController.dispose(); });
 
 
 document.addEventListener("DOMContentLoaded", async function () {

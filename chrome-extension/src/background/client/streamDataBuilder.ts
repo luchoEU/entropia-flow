@@ -94,8 +94,9 @@ class StreamDataBuilder {
     private _connectedClientLayouts: NonNullable<IApiStorage['clientLayoutNavigation']> = []
     public setClientLayoutPlatform(platform: unknown): void {
         const scanner = { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
+        const mining = { id: 'entropiaflow.client.mining', name: 'Mining', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }
         const skillScanner = { id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
-        this._connectedClientLayouts = platform === 'Windows' ? [scanner, skillScanner] : platform === 'Darwin' ? [scanner] : []
+        this._connectedClientLayouts = platform === 'Windows' ? [scanner, skillScanner, mining] : platform === 'Darwin' ? [scanner, mining] : []
         this._isDirty = true
     }
     public invalidateConversationData(): void { this._isDirty = true }
@@ -639,7 +640,7 @@ class StreamDataBuilder {
                     definitions: layouts,
                     trash: this._builderState.trashLayouts ?? {},
                     clientLayouts: this.apiStorage.clientLayoutNavigation ?? this._connectedClientLayouts,
-                    roles: this._roles,
+                    roles: (this.apiStorage.clientLayoutNavigation ?? this._connectedClientLayouts).some(layout => layout.id === 'entropiaflow.client.mining') ? [...new Set([...this._roles, 'miner'])] : this._roles,
                     favorites: this._favorites,
                     canManage: this.apiStorage.traderSourceMode === 'standalone',
                 });

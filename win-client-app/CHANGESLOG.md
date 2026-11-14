@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # Version 0.2.0-dev.119 - [Unreleased]
 
+### Added
+- Add a Miner role and Mining layout for radar location and coordinate OCR on Windows and macOS.
+
 ### Changed
 - Save scanner CSV results automatically without a permanent export button.
 

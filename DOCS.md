@@ -28,6 +28,15 @@ Quick-reference index of all documentation files in the project.
 | [spec/budget.md](spec/budget.md) | Budget feature spec: materials tracking and Google Sheets integration |
 | [spec/actions.md](spec/actions.md) | Actions system spec: activity tracking and timeline display |
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
+| [spec/mining-layout.md](spec/mining-layout.md) | Miner role radar location and coordinate recognition |
+| [win-client-app/relay/mining_map_test.go](win-client-app/relay/mining_map_test.go) | Game archive decoding and tile lookup coverage |
+| [win-client-app/relay/mining_radar.go](win-client-app/relay/mining_radar.go) | Radar geometry detection for mining OCR |
+| [win-client-app/relay/mining_diagnostic.go](win-client-app/relay/mining_diagnostic.go) | Local Mining capture and OCR diagnostics |
+| [win-client-app/relay/mining_single_ocr.go](win-client-app/relay/mining_single_ocr.go) | Single-pass Mining OCR composition |
+| [win-client-app/relay/mining_radar_test.go](win-client-app/relay/mining_radar_test.go) | Radar detection regression coverage |
+| [win-client-app/relay/testdata/mining-radar.png](win-client-app/relay/testdata/mining-radar.png) | Radar reference capture for detection tests |
+| [win-client-app/src/miningReader.ts](win-client-app/src/miningReader.ts) | Mining reading validation and recalibration loop |
+| [win-client-app/src/miningReader.test.ts](win-client-app/src/miningReader.test.ts) | Mining reading and recovery tests |
 | [spec/stream.md](spec/stream.md) | Inventory history stream data and stream actions |
 | [spec/stream-variables.md](spec/stream-variables.md) | Stream data, calculations, and layout presentation ownership |
 | [chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx](chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx) | Extension preview layout interaction coverage |

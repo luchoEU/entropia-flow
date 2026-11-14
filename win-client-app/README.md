@@ -97,6 +97,22 @@ The Mac sign-in window also offers an optional native credential form with **Loa
 
 1. `go run .`
 
+### Mining radar live check
+
+The Mining layout saves local calibration and read diagnostics under `diagnostics/mining-calibration` and `diagnostics/mining-read`. Calibration `timings.json` retains the five most recent attempt start times, elapsed milliseconds, and outcomes across restarts. The latest attempt replaces the preceding files in each directory; `mining-calibration-failure` and `mining-read-failure` retain the latest failures across successful retries. JSON reports include the stage, detected regions, raw OCR output, recognized values, and errors; screenshots include the captured screen or radar frame and annotated regions where detection succeeded (red: radar, yellow: location, cyan: longitude, magenta: latitude). Captures can include other visible screen content.
+
+With the game radar visible, the opt-in relay test captures the screen and prints the three recognized texts without sending game input. On macOS, from `win-client-app/relay`, run `ENTROPIA_MINING_LIVE_TEST=1 go test -run '^TestMiningLiveScreen$' -v`. Screen-recording permission and local Tesseract are required.
+
+On Windows, from `win-client-app/relay` in PowerShell, build the test executable beside the bundled Tesseract files and run it:
+
+```powershell
+go test -c -o mining-live-test.exe .
+$env:ENTROPIA_MINING_LIVE_TEST = '1'
+.\mining-live-test.exe -test.run '^TestMiningLiveScreen$' -test.v
+Remove-Item Env:ENTROPIA_MINING_LIVE_TEST
+Remove-Item .\mining-live-test.exe
+```
+
 ### Relay for production
 
 1. From `win-client-app`, run `npm run build-relay` to build Windows x64 and ARM64 relays.

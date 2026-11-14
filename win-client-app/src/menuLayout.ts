@@ -1,3 +1,4 @@
+import { MINING_LAYOUT_ID } from './miningReader';
 import { MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE } from '../../chrome-extension/src/stream/chooserTemplate';
 import huntingLayout from '../../chrome-extension/src/view/application/helpers/layout/hunt.entropiaflow.layout.json';
 import globalsLayout from '../../chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json';
@@ -18,7 +19,7 @@ export function isRoleIndependentBuiltin(layout: { formulaJavaScript?: string; h
 const PREFIX_LAYOUT_ID = 'entropiaflow.client.';
 const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
 export const SKILL_SCANNER_LAYOUT_ID = PREFIX_LAYOUT_ID + 'skill-scanner';
-const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds'].map(id => `entropiaflow.${id}`)]);
+const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, MINING_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds'].map(id => `entropiaflow.${id}`)]);
 
 export const UNAVAILABLE_LAYOUT_ID = PREFIX_LAYOUT_ID + 'unavailable';
 export const WAITING_LAYOUT_ID = PREFIX_LAYOUT_ID + 'waiting';
@@ -174,7 +175,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
     const showFav = true;
 
     const layouts = Object.entries(data.layouts)
-        .filter(([k,]) => !k.startsWith(PREFIX_LAYOUT_ID) || k === OCR_LAYOUT_ID || k === SKILL_SCANNER_LAYOUT_ID)
+        .filter(([k,]) => !k.startsWith(PREFIX_LAYOUT_ID) || k === OCR_LAYOUT_ID || k === SKILL_SCANNER_LAYOUT_ID || k === MINING_LAYOUT_ID)
         .filter(([id, l]) => {
             if (managing || activeRole === 'all') return true;
             if (l.roles?.length) return l.roles.includes(activeRole);
@@ -182,6 +183,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
             if (['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.loot', 'entropiaflow.globals'].includes(id)) return activeRole === 'hunter';
             if (id === 'entropiaflow.skills') return activeRole === 'hunter' || activeRole === 'pilot';
             if (id === 'entropiaflow.received-damage') return activeRole === 'pilot';
+            if (id === MINING_LAYOUT_ID) return activeRole === 'miner';
             if (['entropiaflow.trader-owned-items', 'entropiaflow.trader-auction', 'entropiaflow.refined'].includes(id)) return activeRole === 'trader';
             if (['entropiaflow.inventory', 'entropiaflow.history'].includes(id)) return activeRole === 'collector';
             if (['entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner'].includes(id)) return activeRole === 'tools';
@@ -198,9 +200,9 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         })
         .map(l => ({ ...l, isFav: favList.includes(l.id), showFav }));
 
-    const roleIcons: Record<string, string> = { hunter: '🎯', pilot: '🚀', fishing: '🎣', trader: '💰', collector: '📦', crafter: '⚒️', advanced: '⚙️', design: '🎨', tools: '🛠️' };
+    const roleIcons: Record<string, string> = { miner: '⛏️', hunter: '🎯', pilot: '🚀', fishing: '🎣', trader: '💰', collector: '📦', crafter: '⚒️', advanced: '⚙️', design: '🎨', tools: '🛠️' };
     const roleLabels: Record<string, string> = { fishing: 'Angler', advanced: 'Legacy' };
-    const roleIds = [...new Set([...(data.roles ?? []), 'pilot', 'collector', 'design', 'tools'])];
+    const roleIds = [...new Set([...(data.roles ?? []), 'pilot', 'collector', 'miner', 'design', 'tools'])];
     const roles = [
         { id: 'all', label: 'All', icon: '', isActive: activeRole === 'all' },
         ...roleIds.map(r => ({ id: r, label: roleLabels[r] ?? r.charAt(0).toUpperCase() + r.slice(1), icon: roleIcons[r] ?? '', isActive: r === activeRole }))

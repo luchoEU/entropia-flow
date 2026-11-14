@@ -76,7 +76,7 @@ class StandaloneStream {
         this.builder.moduleTimeoutMs = Infinity
         this.builder.operation = operation
         this.builder.signal = signal
-        this.builder.setRoles(ROLES.filter(role => role !== Role.ADVANCED))
+        this.builder.setRoles([...ROLES.filter(role => role !== Role.ADVANCED), 'miner'])
         this.builder.addBuilder(new LastDeltaVariablesBuilder(settings, inventory))
         this.builder.addBuilder(new InventoryVariablesBuilder(inventory, settings))
         this.builder.addBuilder(this.status)

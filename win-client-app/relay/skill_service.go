@@ -317,6 +317,12 @@ type skillRun struct {
 }
 
 type skillService struct {
+	mining                   map[*directPeer]miningCalibration
+	miningDisplays           func() []image.Rectangle
+	miningCapture            func(image.Rectangle) (image.Image, error)
+	miningOCR                func(context.Context, image.Image, int, int, int) (string, error)
+	miningBatchOCR           miningSingleOCR
+	saveMiningDiagnostic     func(miningDiagnostic)
 	mu                       sync.Mutex
 	captures                 map[*directPeer]skillWindow
 	captureOverlays          map[*directPeer]string
@@ -340,7 +346,13 @@ type skillService struct {
 }
 
 func newSkillService() *skillService {
-	return &skillService{captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, primitives: map[*directPeer]*skillPrimitiveSession{}, newMouse: newPlatformSkillMouse, primitiveOCR: autoSkillOCR, genericOCR: genericSkillOCR, genericFallbackOCR: func(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+	return &skillService{mining: map[*directPeer]miningCalibration{}, miningDisplays: func() []image.Rectangle {
+		displays := make([]image.Rectangle, 0, screenshot.NumActiveDisplays())
+		for i := 0; i < screenshot.NumActiveDisplays(); i++ {
+			displays = append(displays, screenshot.GetDisplayBounds(i))
+		}
+		return displays
+	}, miningBatchOCR: miningPlatformOCR(), saveMiningDiagnostic: persistMiningDiagnostic, miningCapture: func(region image.Rectangle) (image.Image, error) { return screenshot.CaptureRect(region) }, miningOCR: recognizeMiningText, captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, primitives: map[*directPeer]*skillPrimitiveSession{}, newMouse: newPlatformSkillMouse, primitiveOCR: autoSkillOCR, genericOCR: genericSkillOCR, genericFallbackOCR: func(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
 		return genericSkillOCRForEngine(ctx, img, origin, "tesseract")
 	}, primitivePanelOCR: autoSkillPanelOCR, primitiveNumeric: recognizeSkillImage, primitiveSingleCharacter: tesseractSkillSingleDigit, verifyGridReference: primitiveVerifyGridReference, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, saveDiagnostic: persistSkillDiagnostic, saveScanDiagnostic: persistSkillScanDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
 		return screenshot.CaptureRect(image.Rect(r.Left, r.Top, r.Right, r.Bottom))
@@ -357,6 +369,7 @@ func newSkillService() *skillService {
 func (s *skillService) closeOwner(owner *directPeer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.mining, owner)
 	delete(s.captures, owner)
 	delete(s.captureOverlays, owner)
 	if session := s.primitives[owner]; session != nil {
@@ -781,6 +794,9 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		return
 	}
 	switch request.Action {
+	case "mining-calibrate", "mining-read":
+		go s.handleMining(owner, request)
+		return
 	case "primitive-begin", "primitive-hide-overlays":
 		if !directIdentity.MatchString(request.OverlayID) {
 			skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid scanner overlay"))
