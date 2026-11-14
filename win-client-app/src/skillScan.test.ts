@@ -175,6 +175,57 @@ it('finds the leftmost increment and full value for mixed-color two- and four-di
     expect(four.value.left).toBe(two.value.left);
 });
 
+it('waits for a newly opened panel whose contents are still loading', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let reads = 0, waits = 0, freshFrames = 0;
+    const heading = { text: 'EXTRACT SKILL', bounds: { left: 720, top: 370, right: 850, bottom: 385 } };
+    const primitives = {
+        hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } } }),
+        rectangle: async () => ({ rectangle: { left: 700, top: 350, right: 1100, bottom: 650 } }),
+        ocr: async () => { reads++; return { lines: reads < 3 ? [heading] : [heading, { text: 'CONFIRM', bounds: { left: 1020, top: 610, right: 1080, bottom: 625 } }, { text: 'X', bounds: { left: 1085, top: 370, right: 1095, bottom: 385 } }] }; },
+        wait: async () => { waits++; return null; },
+        step: async (value: any) => { if (value.freshFrame) freshFrames++; return null; },
+        edges: async () => { throw new Error('panel loaded'); },
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(SKILL_PANEL_DETECTION_WORKFLOW, primitives, new AbortController().signal, executeLayoutJavaScript, { grid: { left: 0, top: 0, right: 1050, bottom: 700 }, button: { left: 1000, top: 600, right: 1020, bottom: 620 } });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('panel loaded');
+    expect(waits).toBeGreaterThan(0);
+    expect(freshFrames).toBeGreaterThan(0);
+    expect(reads).toBe(3);
+});
+
+it('stops safely when a panel never finishes loading', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let waits = 0, clicks = 0;
+    const primitives = {
+        hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } } }),
+        rectangle: async () => ({ rectangle: { left: 700, top: 350, right: 1100, bottom: 650 } }),
+        ocr: async () => ({ lines: [{ text: 'EXTRACT SKILL', bounds: { left: 720, top: 370, right: 850, bottom: 385 } }] }),
+        wait: async () => { waits++; return null; }, step: async () => null,
+        click: async () => { clicks++; return null; },
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(SKILL_PANEL_DETECTION_WORKFLOW, primitives, new AbortController().signal, executeLayoutJavaScript, { grid: { left: 0, top: 0, right: 1050, bottom: 700 }, button: { left: 1000, top: 600, right: 1020, bottom: 620 } });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('Extraction panel did not finish loading');
+    expect(waits).toBe(10);
+    expect(clicks).toBe(0);
+});
+
 it('falls back once when Confirm is missing from the capture', async () => {
     // ============================================================================
     // ARRANGE

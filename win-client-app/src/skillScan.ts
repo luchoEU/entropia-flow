@@ -365,7 +365,17 @@ if(s.step==='panelRectangle'){
 if(s.step==='labels'||s.step==='labelsFallback') {
   var headings=[], confirms=[], crosses=[], lines=r.lines;
   for(var i=0;i<lines.length;i++){ var x=clean(lines[i].text), b=lines[i].bounds; if(x==='extractskill') headings.push(b); if(x==='confirm') confirms.push(b); if(x==='x') crosses.push(b); }
-  if(confirms.length!==1) { if(s.step==='labels')return act('ocr','labelsFallback',{region:s.panelRegion,engine:'tesseract'});throw new Error('Confirm label is unclear'); }
+  if(confirms.length!==1) {
+   if(headings.length===1)s.sawPanelHeading=true;
+   if(s.step==='labels')return act('ocr','labelsFallback',{region:s.panelRegion,engine:'tesseract'});
+   if(!s.recovery&&confirms.length===0&&s.sawPanelHeading){
+    if(!s.loadingStarted)s.loadingStarted=typeof workflowNow==='number'?workflowNow:0;
+    s.loadingRetries=(s.loadingRetries||0)+1;
+    if(s.loadingRetries<=10&&(!s.loadingStarted||typeof workflowNow!=='number'||workflowNow-s.loadingStarted<5000))return act('wait','loadingWait',200);
+    throw new Error('Extraction panel did not finish loading');
+   }
+   throw new Error('Confirm label is unclear');
+  }
   var pairs=[];
   for(var i=0;i<headings.length;i++) for(var j=0;j<crosses.length;j++) if(crosses[j].left>headings[i].right && Math.abs(cy(crosses[j])-cy(headings[i]))<15 && headings[i].bottom<confirms[0].top && crosses[j].right>confirms[0].right) pairs.push({heading:headings[i],cross:crosses[j]});
   if(!pairs.length) {
@@ -379,6 +389,8 @@ if(s.step==='labels'||s.step==='labelsFallback') {
   var best=pairs[0];for(var i=1;i<pairs.length;i++)if(pairs[i].heading.top>best.heading.top)best=pairs[i];
   s.heading=best.heading;s.close=best.cross;s.confirm=confirms[0];return panelEdges();
 }
+if(s.step==='loadingWait')return act('step','loadingCapture',{label:'Waiting for extraction panel',freshFrame:true});
+if(s.step==='loadingCapture')return act('ocr','labels',{region:s.panelRegion});
 if(s.step==='closeComponents'){
  var candidates=[];for(var i=0;i<(r.components||[]).length;i++){var c=r.components[i],b=c.bounds,w=b.right-b.left,h=b.bottom-b.top;if(b.right>s.confirm.right&&w>=4&&w<=16&&h>=5&&h<=18&&c.pixels>=8&&Math.abs(cy(b)-cy(s.heading))<=6)candidates.push(b);}
  if(candidates.length!==1)throw new Error('Panel heading and close control are unclear');

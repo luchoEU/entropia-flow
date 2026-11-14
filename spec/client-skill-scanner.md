@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.15.0 | **Last modified:** 2026-11-14
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.15.1 | **Last modified:** 2026-11-14
 
 ## Layouts
 
@@ -55,7 +55,7 @@
 - When a scaled button sample includes a one-pixel border, compare its interpolated interior to the reference. Reject unclear or changed buttons.
 - When panel borders are ambiguous, read a bounded area around the button and verify the panel labels and protected Confirm boundary. Never retry the button while its location is covered. For an already-open panel, check likely close controls and click only when one unique panel is verified.
 - Consider up to 256 panel candidates before rejecting a crowded scene; still reject ambiguous matches.
-- When the panel's Confirm label is not yet visible, watch the lower panel for changes between retries. Re-read text on change and once more before the fallback; never accept an unreadable panel.
+- If a newly opened panel shows its heading but no Confirm label, wait and check fresh captures for its contents. Stop after a bounded wait if the controls remain unclear.
 - If an extraction panel is already open, use the last detection only after verifying the current window, panel text and close control. Close it and verify the closed state before detecting the grid.
 - Verify the grid crop spans the full window, including the skill names and points, before OCR. Check for a full-width border when a partial edge begins inside the window, including when the window touches the screen edge.
 - Combine neighboring digit boxes on the same extraction-value row when their spacing matches the digit controls; reject separate or ambiguous values.
