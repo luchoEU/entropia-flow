@@ -80,7 +80,7 @@ export async function runSkillLayoutWorkflow(
     let state: unknown = initialState, result: unknown = null;
     for (let step = 0; step < 100000; step++) {
         signal.throwIfAborted();
-        const values = Object.fromEntries(evaluate(source, { workflowState: state, workflowResult: result }, 100000).map(item => [item.name, item.value]));
+        const values = Object.fromEntries(evaluate(source, { workflowState: state, workflowResult: result, workflowNow: Date.now() }, 100000).map(item => [item.name, item.value]));
         if (values.done === true) return values.result;
         if (typeof values.action !== 'string' || !Object.prototype.hasOwnProperty.call(primitives, values.action)) throw new Error('Unknown scanner workflow action');
         const serialized = JSON.stringify(values.state ?? null);
@@ -173,6 +173,7 @@ function clean(value) { value = String(value).toLowerCase(); var out = ''; for (
 function skill(value) { if(value.length >= 4 && value.length <= 7 && value.charAt(0) === 's' && value.slice(-2) === 'll')return true;if(value.length===6)for(var i=1;i<value.length;i++)if(value.slice(0,i)+value.slice(i+1)==='skill')return true;return false; }
 function digits(value) { if (!value) return false; for (var i = 0; i < value.length; i++) if (value.charAt(i) < '0' || value.charAt(i) > '9') return false; return true; }
 function middle(rect) { return (rect.top + rect.bottom) / 2; }
+function categoryNearAll(value) { var target='allcategories',prev=[],i,j;for(j=0;j<=target.length;j++)prev[j]=j;for(i=1;i<=value.length;i++){var next=[i];for(j=1;j<=target.length;j++)next[j]=Math.min(next[j-1]+1,prev[j]+1,prev[j-1]+(value.charAt(i-1)===target.charAt(j-1)?0:1));prev=next;}return prev[target.length]<=2; }
 if (!s.step) return act('hideOverlays', 'hidden');
 if (s.step === 'hidden') { if (!r || !r.window || !r.window.bounds) throw new Error('Game window is unavailable'); s.window = r.window.bounds; return act('components', 'visualComponents', { region:s.window,colorFilter:{minRed:35,minBlue:24,redGreenPercent:105,blueAtLeastGreen:true} }); }
 if(s.step==='visualComponents'){if(!r||!r.components)throw new Error('Could not inspect window controls');s.rawComponents=r.components;s.visualItems=[];s.visualIndex=0;return act('wait','visualFilter',0);}
@@ -189,7 +190,7 @@ if(s.step==='visualRectangle'){if(r&&r.rectangle){var rect=r.rectangle,pair=s.vi
 if(s.step==='headersPage'){r={lines:(s.lines||[]).concat(r&&r.lines||[])};s.step='headers';}
 if (s.step === 'headers' || s.step === 'headersWide' || s.step === 'headersFallback') {
     if (!r || !r.lines) throw new Error('Could not read grid headers');
-    s.headerFallback=s.step==='headersFallback';s.lines=r.lines;s.names=[];s.skillParts=[];s.nameParts=[];s.pointsFound=[];s.pages=[];s.ranks=[];s.categories=[];s.scanIndex=0;return act('wait','headersScan',0);
+    s.headerFallback=s.step==='headersFallback';s.lines=r.lines;s.names=[];s.skillParts=[];s.nameParts=[];s.pointsFound=[];s.pages=[];s.allPages=[];s.ranks=[];s.categories=[];s.selectorRaw=[];s.selectorOverflow=false;s.scanIndex=0;return act('wait','headersScan',0);
 }
 if(s.step==='headersScan'){
     var names=s.names,points=s.pointsFound,pages=s.pages,ranks=s.ranks,categories=s.categories,lines=s.lines,end=Math.min(lines.length,s.scanIndex+8);
@@ -200,8 +201,9 @@ if(s.step==='headersScan'){
         if (text.slice(0, 6) === 'points' && text.length <= 7) points.push(box);
         if (text === 'rank') ranks.push(box);
         if (text === 'allcategories') categories.push(box);
+        if(text&&s.gridRect&&box.left>=s.gridRect.left&&box.right<=s.gridRect.left+(s.gridRect.right-s.gridRect.left)*0.3){if(s.selectorRaw.length<64)s.selectorRaw.push({text:text,bounds:box});else s.selectorOverflow=true;}
         var parts = String(lines[i].text).split('/');
-        if (parts.length === 2 && digits(clean(parts[0])) && Number(clean(parts[0])) >= 1 && digits(clean(parts[1])) && Number(clean(parts[1])) >= 7 && Number(clean(parts[0])) <= Number(clean(parts[1]))) pages.push(box);
+        if (parts.length === 2 && digits(clean(parts[0])) && Number(clean(parts[0])) >= 1 && digits(clean(parts[1])) && Number(clean(parts[1])) >= 1 && Number(clean(parts[0])) <= Number(clean(parts[1]))) { s.allPages.push({bounds:box,total:Number(clean(parts[1]))}); if(Number(clean(parts[1]))>=7)pages.push(box); }
     }
     s.scanIndex=end;if(end<lines.length)return act('wait','headersScan',0);s.pairI=0;s.pairJ=0;return act('wait','headersPairs',0);
 }
@@ -209,6 +211,16 @@ if(s.step==='headersPairs'){
     var names=s.names,points=s.pointsFound,pages=s.pages,ranks=s.ranks,categories=s.categories,lines=s.lines,processed=0;
     while(s.pairI<s.skillParts.length&&s.nameParts.length&&processed<20){var a=s.skillParts[s.pairI],b=s.nameParts[s.pairJ];if(Math.abs(middle(a)-middle(b))<8&&b.left>=a.right&&b.left-a.right<30)names.push({left:a.left,top:a.top,right:b.right,bottom:Math.max(a.bottom,b.bottom)});s.pairJ++;if(s.pairJ>=s.nameParts.length){s.pairJ=0;s.pairI++;}processed++;}
     if(s.pairI<s.skillParts.length&&s.nameParts.length)return act('wait','headersPairs',0);
+    var categoryHeader=names.length===1?names[0]:ranks.length===1?ranks[0]:null;if(categoryHeader&&points.length===1&&s.gridRect){var candidates=[],g=s.gridRect;for(var q=0;q<s.allPages.length&&candidates.length<2;q++){var pg=s.allPages[q],pb=pg.bounds;if(pb.left>=g.left+(g.right-g.left)*0.7&&pb.bottom<points[0].top)candidates.push(pg);}if(candidates.length===1){s.categoryPage=candidates[0];s.categoryHeaderTop=categoryHeader.top;s.categoryIndex=0;s.selectorParts=[];return act('wait','categoryScan',0);}}
+    s.step='headersFinalize';
+}
+if(s.step==='categoryScan'){
+    var lines=s.selectorRaw,pg=s.categoryPage,end=Math.min(lines.length,s.categoryIndex+8);for(var k=s.categoryIndex;k<end;k++){var b=lines[k].bounds,t=lines[k].text;if(b.bottom<s.categoryHeaderTop&&Math.abs(middle(b)-middle(pg.bounds))<=15&&s.selectorParts.length<9)s.selectorParts.push({text:t,left:b.left});}s.categoryIndex=end;if(end<lines.length)return act('wait','categoryScan',0);
+    if(!s.selectorOverflow&&s.selectorParts.length>0&&s.selectorParts.length<=8){s.selectorParts.sort(function(a,b){return a.left-b.left;});var selector='';for(var k=0;k<s.selectorParts.length;k++)selector+=s.selectorParts[k].text;if(selector.length<=60&&'allcategories'.indexOf(selector)!==0&&'allcategories'.slice(-selector.length)!==selector&&!categoryNearAll(selector))throw new Error('Select All Categories in the game before scanning.');}
+    if(pg.total<7)throw new Error('At least seven pages are required. Select All Categories in the game.');s.step='headersFinalize';
+}
+if(s.step==='headersFinalize'){
+    var names=s.names,points=s.pointsFound,pages=s.pages,ranks=s.ranks,categories=s.categories;
     if (s.headerFallback && names.length === 0 && categories.length === 1 && ranks.length === 1 && points.length === 1 && pages.length === 1) {
         var category=categories[0],rank=ranks[0],page=pages[0];
         if(category.left<rank.left && category.bottom<rank.top && Math.abs(middle(category)-middle(page))<=15 && Math.abs(middle(rank)-middle(points[0]))<=15) names.push({left:category.left,top:rank.top,right:Math.min(category.right,rank.left-1),bottom:rank.bottom});
@@ -474,7 +486,7 @@ if(s.step==='thumb'){
  if(candidates.length!==1)throw new Error('Scrollbar thumb is unclear');
  var b=candidates[0], track=s.track;
  if(b.left<=track.left||b.right>=track.right||b.top<track.top||b.bottom>track.bottom)throw new Error('Scrollbar thumb is outside its track');
- var tolerance=Math.max(3,Math.floor((b.right-b.left)/2));
+ var tolerance=Math.max(3,Math.ceil((b.right-b.left)/2));
  return {done:true,result:{track:track,thumb:b,atTop:b.top-track.top<=tolerance,atBottom:track.bottom-b.bottom<=tolerance,point:{x:Math.round((s.grid.nameHeader.right+s.grid.pointsHeader.left)/2),y:Math.round((s.rows.top+s.rows.bottom)/2)}}};
 }
 throw new Error('Unknown scrollbar detection step');
@@ -653,7 +665,7 @@ if(s.phase==='grid'||s.phase==='rows'||s.phase==='scrollInfo'||s.phase==='read'|
  if(s.phase==='read'){
   s.visible=out.result;var names=[];for(var i=0;i<s.visible.length;i++)if(s.visible[i].name){if(names.indexOf(s.visible[i].name)>=0)throw new Error('Duplicate skill in viewport');names.push(s.visible[i].name);var old=s.seen.indexOf(s.visible[i].name);if(old>=0&&s.seenPages[old]!==s.page)throw new Error('Skill appeared on multiple pages');}
   if(!names.length)throw new Error('No readable skill rows');
-  if(s.previous){var overlap=0;for(var n=1;n<=Math.min(s.previous.length,names.length);n++){var same=true;for(var j=0;j<n;j++)if(s.previous[s.previous.length-n+j]!==names[j])same=false;if(same)overlap=n;}if(!overlap){if((s.rollback||0)>=3)throw new Error('Cannot verify scroll overlap');s.rollback=(s.rollback||0)+1;s.scrollDelta=120;return proof(s.scroll.point,dummy(),'scrolledBack','scroll');}s.previous=null;s.rollback=0;s.scrollDelta=-120;}
+  if(s.previous){var overlap=0;for(var n=1;n<=Math.min(s.previous.length,names.length);n++){var same=true;for(var j=0;j<n;j++)if(s.previous[s.previous.length-n+j]!==names[j])same=false;if(same)overlap=n;}if(!overlap){if((s.rollback||0)>=3)throw new Error('Cannot verify scroll overlap');s.rollback=(s.rollback||0)+1;s.scrollDelta=120;return proof(s.scroll.point,dummy(),'scrolledBack','scroll');}var prior=s.previousThumb,now=s.scroll&&s.scroll.thumb,unchanged=prior&&now&&!s.scroll.atBottom&&prior.left===now.left&&prior.top===now.top&&prior.right===now.right&&prior.bottom===now.bottom&&s.previous.length===names.length&&overlap===names.length;for(var z=0;z<names.length&&unchanged;z++)if(s.seen.indexOf(names[z])<0)unchanged=false;if(unchanged){s.noProgressScrolls=(s.noProgressScrolls||0)+1;if(s.noProgressScrolls>=2)throw new Error('Scrolling did not advance; check the scrollbar and try again');}else s.noProgressScrolls=0;s.previousThumb=null;s.previous=null;s.rollback=0;s.scrollDelta=-120;}
   if(s.selectionRecoveryName){var next='';for(var k=0;k<names.length;k++)if(s.seen.indexOf(names[k])<0){next=names[k];break;}if(next!==s.selectionRecoveryName)throw new Error('Could not safely remap selected skill '+s.selectionRecoveryName);}
   s.visibleNames=names;s.cursor=0;return act('wait','nextRow',0);
  }
@@ -682,7 +694,7 @@ if(s.phase==='nextRow'){
  while(s.cursor<s.visible.length&&(!s.visible[s.cursor].name||s.seen.indexOf(s.visible[s.cursor].name)>=0))s.cursor++;
  if(s.cursor<s.visible.length){s.row=s.visible[s.cursor];s.panelOpenRetried=false;s.selectionAttempts=1;if(!s.selectionProbeDone){s.selectionProbeDone=true;detailRegions();s.currentLabel='Checking selected skill';return act('step','preselectRead',s.currentLabel);}return proof(s.row.position,dummy(),'selected');}
  if(s.scroll.atBottom){if(s.page===7)return act('restoreOverlays','restored');s.sub={grid:s.grid};return act('wait','pageArrow',0);}
- s.previous=s.visibleNames;s.pendingScrolls=3;s.rollback=0;s.scrollDelta=-120;return proof(s.scroll.point,dummy(),'scrolled','scroll');
+ s.previous=s.visibleNames;s.previousThumb=s.scroll.thumb;s.pendingScrolls=3;s.rollback=0;s.scrollDelta=-120;return proof(s.scroll.point,dummy(),'scrolled','scroll');
 }
 if(s.phase==='preselectRead'){s.phase='preselected';return {action:'ocr',state:s,args:{region:s.detailQuick,diagnostic:'selected-skill',expected:s.row.name},recover:true};}
 if(s.phase==='preselected'){if(exactDetailName(r&&r.lines,s.row.name)){s.sub={region:s.grid.buttons.right,reference:REFERENCE};return act('wait','button',0);}return proof(s.row.position,dummy(),'selected');}
@@ -696,12 +708,38 @@ if(s.phase==='proof'){
  var data={point:s.target,proofRegion:{left:s.target.x-2,top:s.target.y-2,right:s.target.x+3,bottom:s.target.y+3},proof:r.rgb,forbidden:s.forbidden,resumePointer:s.resume};
  if(s.inputKind==='click'&&s.afterInput==='preparePanel'&&s.batchRemaining>0)data.clickCount=s.batchRemaining;
  if(s.inputKind==='scroll')data.delta=s.scrollDelta||-120;else if(s.afterInput!=='verifyClosed'&&s.afterInput!=='recoverClosed'){var title=s.grid.rectangle;if(!title)throw new Error('Grid rectangle is unavailable');data.park={x:Math.floor((title.left+title.right)/2),y:title.top+8};}if(s.inputKind==='click'){var w=s.window.bounds,g=s.grid.rectangle;if(!g)throw new Error('Grid rectangle is unavailable');data.reference=g;data.anchor=s.grid.buttons.right;data.safetyRegion={left:g.left,top:g.top,right:g.right,bottom:g.bottom};if(s.panel&&(s.afterInput==='verifyClosed'||s.afterInput==='recoverClosed'||s.clicks>0)){var f=s.panel.forbidden,p=s.panel.rectangle||{left:f.left,top:s.panel.heading.top-4,right:f.right,bottom:f.bottom};data.safetyRegion={left:Math.max(w.left,Math.min(f.left,p.left)-2),top:Math.max(w.top,Math.min(f.top,p.top)-2),right:Math.min(w.right,Math.max(f.right,p.right)+2),bottom:Math.min(w.bottom,Math.max(f.bottom,p.bottom)+2)};}}
+ s.responseBaseline=null;s.responseKind=null;s.responseRegion=null;
+ if(s.afterInput==='selected'&&s.inputActivated&&s.rows&&s.grid.buttons.left){detailRegions();s.responseKind='selected';s.responseRegion=s.detailQuick;}
+ else if((s.afterInput==='pageAdvanced'||s.afterInput==='pageBackClicked')&&s.pageRegion){s.responseKind='page';s.responseRegion=s.pageRegion;}
+ else if(s.inputKind==='scroll'&&s.scroll&&s.scroll.track){s.responseKind='scroll';s.responseRegion=s.scroll.track;}
+ else if((s.afterInput==='verifyClosed'||s.afterInput==='recoverClosed')&&s.panel&&s.panel.confirm){s.responseKind='close';s.responseRegion=s.panel.confirm;}
+ else if(s.afterInput==='preparePanel'&&s.batchRemaining>0&&s.panel&&s.panel.value){s.responseKind='increase';s.responseRegion=s.panel.value;}
+ else if(s.afterInput==='preparePanel'&&!s.clicks){s.responseKind='open';}
+ if(s.responseRegion){s.responseInput=data;return act('sample','responseBaseline',{region:s.responseRegion,stride:1});}
  return act(s.inputKind,'inputDone',data);
+}
+if(s.phase==='responseBaseline'){if(!r.rgb)throw new Error('Response baseline is unreadable');s.responseBaseline=r.rgb;return act(s.inputKind,'inputDone',s.responseInput);}
+if(s.phase==='responseWait'){s.responseElapsed=Math.max(s.responseElapsed+s.responseDelay,typeof workflowNow==='number'&&s.responseStarted?workflowNow-s.responseStarted:0);if(s.responseElapsed>=5000){if(s.responseKind==='increase')throw new Error('Extraction value did not change from 1');if(s.responseKind==='scroll'){s.pendingScrolls=1;s.responseBaseline=null;return act('wait',s.afterInput,0);}if(s.responseKind!=='open'){s.responseBaseline=null;return act('wait',s.afterInput,0);}if(s.responseKind==='open'&&!s.panelOpenRetried){s.panelOpenRetried=true;s.sub={region:s.grid.buttons.right,reference:REFERENCE};return act('wait','retryOpenButton',0);}throw new Error('Game did not respond to '+s.currentLabel);}s.responseAttempts=(s.responseAttempts||0)+1;return act('step','responseCapture',{label:'Waiting for game response',freshFrame:true});}
+if(s.phase==='responseCapture'){
+ if(s.responseKind==='open'){s.phase='responsePanel';return {action:'rectangle',state:s,args:{region:s.window.bounds,anchor:s.grid.buttons.right,reference:s.grid.rectangle,rectangleMode:'overlapping'},recover:true};}
+ return act('sample','responseCompare',{region:s.responseRegion,stride:1});
+}
+if(s.phase==='responsePanel'){var b=r&&r.rectangle,w=s.window.bounds;if(!b||(b.left===w.left&&b.top===w.top&&b.right===w.right&&b.bottom===w.bottom)){s.responseDelay=Math.min(200,5000-s.responseElapsed);return act('wait','responseWait',s.responseDelay);}s.phase='responseReady';}
+if(s.phase==='responseCompare'){
+ if(!r.rgb)throw new Error('Game response image is unreadable');
+ if(r.rgb===s.responseBaseline){s.responseDelay=Math.min(200,5000-s.responseElapsed);return act('wait','responseWait',s.responseDelay);}s.phase='responseReady';
+}
+if(s.phase==='responseReady'){
+ var timings=s.responseTimings||(s.responseTimings={}),entry=timings[s.responseKind]||{delay:200,first:0};
+ if(s.responseAttempts===1){entry.first++;if(entry.first>=3){entry.delay=Math.max(100,entry.delay-50);entry.first=0;}}
+ else{entry.delay=Math.min(2000,Math.max(100,s.responseElapsed));entry.first=0;}timings[s.responseKind]=entry;
+ s.responseBaseline=null;return act('wait',s.afterInput,0);
 }
 if(s.phase==='inputDone'){
  if(!r.ok){if(r.reason==='pointer-moved'&&s.afterInput==='recoverClosed')throw new Error('Pointer moved during panel recovery');if(r.reason==='pointer-moved'){if(s.batchRemaining>0){var completed=r.completed===undefined?0:r.completed;if(typeof completed!=='number'||Math.floor(completed)!==completed||completed<0||completed>=s.batchRemaining)throw new Error('Click batch progress is unclear');s.batchRemaining-=completed;}return act('waitForContinue','continued');}throw new Error('Input was not accepted');}
- if(s.afterInput==='preparePanel'&&s.batchRemaining>0)s.batchRemaining=0;
+ if(s.afterInput==='preparePanel'&&s.batchRemaining>0){s.batchRemaining=0;s.valueStarted=typeof workflowNow==='number'?workflowNow:0;s.valueWaitMs=0;}
  if(!s.inputActivated){s.inputActivated=true;if(s.inputKind==='click'&&s.afterInput==='selected')return proof(s.target,dummy(),'selected');}
+ if(s.responseKind&&(s.responseBaseline||s.responseKind==='open')){var e=(s.responseTimings||{})[s.responseKind];s.responseDelay=e?e.delay:200;s.responseElapsed=0;s.responseAttempts=0;s.responseStarted=typeof workflowNow==='number'?workflowNow:0;return act('wait','responseWait',s.responseDelay);}
  return act('wait',s.afterInput,s.afterInput==='preparePanel'&&!s.clicks?2500:800);
 }
 if(s.phase==='pageBackClicked')return act('ocr','verifyBack',{region:s.pageRegion,numeric:true});
@@ -734,7 +772,7 @@ if(s.phase==='panelTitle'||s.phase==='panelTitleFallback'){
  s.anchorRegion={left:Math.max(s.window.bounds.left,s.panel.heading.left-10),top:Math.max(s.window.bounds.top,s.panel.heading.top-3),right:Math.min(s.window.bounds.right,s.panel.close.right+3),bottom:Math.min(s.panel.confirm.top,s.panel.heading.bottom+3)};return act('sample','rememberPanelAnchor',{region:s.anchorRegion,stride:3});
 }
 if(s.phase==='rememberPanelAnchor'){s.panelAnchor=r.rgb;return panelReady();}
-function panelReady(){s.digitIndex=0;s.digitText='';if(!s.batchStarted){s.batchStarted=true;s.initialDigitCount=s.panel.pairs.length;s.batchRemaining=10;s.clicks=10;return proof(s.panel.increment,s.panel.forbidden,'preparePanel');}if(s.panel.pairs.length!==s.initialDigitCount)throw new Error('Digit count changed during the click batch; maximum cannot be verified');return readFast();}
+function panelReady(){s.digitIndex=0;s.digitText='';if(!s.batchStarted){s.batchStarted=true;s.initialDigitCount=s.panel.pairs.length;s.batchRemaining=10;s.clicks=10;return proof(s.panel.increment,s.panel.forbidden,'preparePanel');}if(s.panel.pairs.length!==s.initialDigitCount)throw new Error('Digit count changed during the click batch; maximum cannot be verified');s.valueStarted=typeof workflowNow==='number'?workflowNow:0;s.valueWaitMs=0;return act('step','valueStableBaseline',{label:'Checking extraction value',reuseFrame:true});}
 function readFast(){var p=s.panel.value,w=s.window.bounds;s.phase='fastValue';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,p.left-4),top:Math.max(w.top,p.top-4),right:Math.min(w.right,p.right+4),bottom:Math.min(w.bottom,p.bottom+4)},numeric:true},recover:true};}
 if(s.phase==='fastValue'){var fast=String(r.text||'').trim();if(numeric(fast)&&fast.length===s.panel.pairs.length){s.digitText=fast;s.phase='value';}else s.phase='readDigit';}
 if(s.phase==='readDigit'){
@@ -754,8 +792,20 @@ if(s.phase==='digitValue'||s.phase==='digitFallback'||s.phase==='fullValue'){
  }
  s.digitText+=value;s.digitIndex++;return act('wait','readDigit',0);
 }
+if(s.phase==='valueStableBaseline')return act('sample','valueStableStart',{region:s.panel.value,stride:1});
+if(s.phase==='valueStableStart'){if(!r.rgb)throw new Error('Extraction value image is unreadable');s.valueStableImage=r.rgb;return act('wait','valueStableRefresh',200);}
+if(s.phase==='valueStableRefresh'){s.valueWaitMs=Math.max((s.valueWaitMs||0)+200,typeof workflowNow==='number'&&s.valueStarted?workflowNow-s.valueStarted:0);if(s.valueWaitMs>=5000)throw new Error('Extraction value did not settle');return act('step','valueStableCapture',{label:'Checking extraction value',freshFrame:true});}
+if(s.phase==='valueStableCapture')return act('sample','valueStableCompare',{region:s.panel.value,stride:1});
+if(s.phase==='valueStableCompare'){if(!r.rgb)throw new Error('Extraction value image is unreadable');if(r.rgb!==s.valueStableImage){s.valueStableImage=r.rgb;return act('wait','valueStableRefresh',200);}s.digitText='';s.digitIndex=0;return readFast();}
+if(s.phase==='valueWaitBaseline')return act('sample','valueWaitSample',{region:s.panel.value,stride:1});
+if(s.phase==='valueWaitSample'){s.valueBaseline=r.rgb;if(!s.valueBaseline)throw new Error('Extraction value image is unreadable');return act('wait','valueWaitRefresh',200);}
+if(s.phase==='valueWaitRefresh'){s.valueWaitMs=Math.max((s.valueWaitMs||0)+200,typeof workflowNow==='number'&&s.valueStarted?workflowNow-s.valueStarted:0);if(s.valueWaitMs>=5000)throw new Error('Extraction value did not change from 1');return act('step','valueWaitCapture',{label:'Waiting for extraction value',freshFrame:true});}
+if(s.phase==='valueWaitCapture')return act('sample','valueWaitCompare',{region:s.panel.value,stride:1});
+if(s.phase==='valueWaitCompare'){if(!r.rgb)throw new Error('Extraction value image is unreadable');if(r.rgb===s.valueBaseline)return act('wait','valueWaitRefresh',200);s.valueStableImage=r.rgb;return act('wait','valueStableRefresh',200);}
 if(s.phase==='value'){
  var value=s.digitText;if(!numeric(value)||value.length!==s.panel.pairs.length)throw new Error('Extraction value is unreadable');
+ if(Number(value)===1){if(!s.valueWaitMs)s.valueWaitMs=0;return act('step','valueWaitBaseline',{label:'Waiting for extraction value',reuseFrame:true});}
+ s.valueWaitMs=0;
  if(s.clicks!==10)throw new Error('Extraction clicks are incomplete');s.maximum=value;s.closeAttempts=1;var close={x:Math.floor((s.panel.close.left+s.panel.close.right)/2),y:Math.floor((s.panel.close.top+s.panel.close.bottom)/2)};return proof(close,s.panel.forbidden,'verifyClosed');
 }
 if(s.phase==='recoverClosed'){var c=s.panel.confirm,w=s.window.bounds;return act('ocr','recoverClosedText',{region:{left:Math.max(w.left,c.left-12),top:Math.max(w.top,c.top-12),right:Math.min(w.right,c.right+12),bottom:Math.min(w.bottom,c.bottom+12)}});}
@@ -769,7 +819,7 @@ if(s.phase==='closedText'){
 if(s.phase==='pageTopScrolled'){s.sub={grid:s.grid};return act('wait','rows',0);}
 if(s.phase==='scrolled'){s.pendingScrolls--;if(s.pendingScrolls>0)return proof(s.scroll.point,dummy(),'scrolled','scroll');s.sub={grid:s.grid};return act('wait','rows',0);}
 if(s.phase==='scrolledBack'){s.sub={grid:s.grid};return act('wait','rows',0);}
-if(s.phase==='pageAdvanced'){s.page++;s.pageStart=true;s.previous=null;return act('page','beginPage',s.page);}
+if(s.phase==='pageAdvanced'){s.page++;s.pageStart=true;s.previous=null;s.previousThumb=null;s.noProgressScrolls=0;return act('page','beginPage',s.page);}
 if(s.phase==='restored')return {done:true,result:s.seen};
 throw new Error('Unknown scan step '+s.phase);
 `;

@@ -165,7 +165,7 @@ export class SkillScannerUi {
         const updateElapsed = () => { this.elapsedSeconds = Math.floor((Date.now() - started) / 1000); this.paint(); };
         const timer = setInterval(updateElapsed, 1000);
         this.status = 'Starting scan…'; this.paint();
-        let scanDiagnostic = '';
+        let scanDiagnostic = '', completed = false;
         try {
             await backend.scan(controller.signal, row => {
                 if (this.abort === controller) {
@@ -181,15 +181,16 @@ export class SkillScannerUi {
                 this.status = state === 'paused' ? 'Scan paused because the pointer moved. Continue when ready.' : state === 'resuming' ? 'Checking the game before continuing…' : `Scanning page ${this.page} of 7 — ${this.rows.length} skills recorded.`;
                 this.paint();
             }, step => { if (!controller.signal.aborted && this.abort === controller) { this.scanStep = step; this.paint(); } });
-            this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : 'Scan complete.';
+            completed = !controller.signal.aborted;
+            this.status = completed ? 'Scan complete.' : `Scan stopped.${this.rows.length ? ' Partial results are available.' : ''}`;
         } catch (error) {
-            this.status = controller.signal.aborted ? 'Scan stopped. Partial results are available.' : `Scan stopped: ${sentence(error)} Partial results are available.`;
+            this.status = `${controller.signal.aborted ? 'Scan stopped.' : `Scan stopped: ${sentence(error)}`}${this.rows.length ? ' Partial results are available.' : ''}`;
             if (!controller.signal.aborted && error instanceof Error && /saved detection verification failed/i.test(error.message)) this.calibration = '';
         } finally {
             clearInterval(timer); updateElapsed(); this.paused = false; this.resuming = false; this.scanStep = '';
             if (this.abort === controller) this.abort = undefined;
             this.scanOutcome = `${this.status}${scanDiagnostic ? ` ${scanDiagnostic}` : ''}`;
-            await this.exportResults();
+            if (completed || this.rows.length > 0) await this.exportResults();
             this.busy = false; this.paint();
         }
     }

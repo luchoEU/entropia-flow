@@ -156,7 +156,7 @@ it('shows controls directly and automatically exports completed scan results', a
     expect(document.querySelector('[role=status]')!.textContent).toContain('Downloads/skills.csv');
 });
 
-it('exports an empty partial scan and permits retry when saving fails', async () => {
+it('exports partial rows and permits retry when saving fails', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
@@ -164,7 +164,7 @@ it('exports an empty partial scan and permits retry when saving fails', async ()
     const document = new JSDOM('<div id="root"></div>').window.document;
     const attempts: string[] = [];
     const ui = new SkillScannerUi((_name, csv) => { attempts.push(csv); if (attempts.length === 1) throw new Error('disk unavailable'); return 'Downloads/retry.csv'; });
-    ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async () => { throw new Error('scan failed'); } });
+    ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async (_signal, onRow) => { onRow({ name: 'Skill', points: '12', maximum: '3', page: 1 }); throw new Error('scan failed'); } });
     ui.mount(document.getElementById('root'));
     const button = (text: string): any => [...document.querySelectorAll('button')].find((b: any) => b.textContent === text);
     button('Detect automatically').click(); await Promise.resolve(); await Promise.resolve();
@@ -179,8 +179,81 @@ it('exports an empty partial scan and permits retry when saving fails', async ()
     // ============================================================================
     expect(attempts).toHaveLength(2);
     expect(attempts[0]).toContain('"Skill name","Skill points","Maximum extraction"');
+    expect(attempts[0]).toContain('"Skill","12","3"');
     expect(failed).toContain('disk unavailable');
     expect(document.querySelector('[role=status]')!.textContent).toContain('Downloads/retry.csv');
+});
+
+it('does not save or advertise partial results when a scan fails before any rows', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const saved: string[] = [];
+    const ui = new SkillScannerUi((_name, csv) => { saved.push(csv); });
+    ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async () => { throw new Error('scan failed'); } });
+    ui.mount(document.getElementById('root'));
+    const button = (text: string): any => [...document.querySelectorAll('button')].find((b: any) => b.textContent === text);
+    button('Detect automatically').click(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button('Start scan').click(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(saved).toHaveLength(0);
+    expect(document.querySelector('[role=status]')!.textContent).toContain('scan failed');
+    expect(document.querySelector('[role=status]')!.textContent).not.toContain('Partial results are available');
+    expect(button('Retry save')).toBeUndefined();
+});
+
+it('does not save an empty partial scan when stopped', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const saved: string[] = [];
+    const ui = new SkillScannerUi((_name, csv) => { saved.push(csv); });
+    ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async signal => { await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true })); } });
+    ui.mount(document.getElementById('root'));
+    const button = (text: string): any => [...document.querySelectorAll('button')].find((b: any) => b.textContent === text);
+    button('Detect automatically').click(); await Promise.resolve(); await Promise.resolve();
+    button('Start scan').click();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button('Stop').click(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(saved).toHaveLength(0);
+    expect(document.querySelector('[role=status]')!.textContent).not.toContain('Partial results are available');
+});
+
+it('still saves the CSV header for a completed scan with no rows', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const saved: string[] = [];
+    const ui = new SkillScannerUi((_name, csv) => { saved.push(csv); });
+    ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async () => {} });
+    ui.mount(document.getElementById('root'));
+    const button = (text: string): any => [...document.querySelectorAll('button')].find((b: any) => b.textContent === text);
+    button('Detect automatically').click(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    button('Start scan').click(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toContain('"Skill name","Skill points","Maximum extraction"');
 });
 
 it('saves completed results to the Windows Downloads folder', async () => {

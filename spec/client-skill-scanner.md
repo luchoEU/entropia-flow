@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.7.0 | **Last modified:** 2026-11-13
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.11.0 | **Last modified:** 2026-11-14
 
 ## Layouts
 
@@ -21,7 +21,7 @@
 
 - The Skill Scanner layout owns the detection and scanning sequence. A cloned user layout can change that sequence without rebuilding the client or relay.
 - The relay provides authenticated, guarded primitives for screen capture, pixel sampling, visual rectangle detection, OCR, window and overlay checks, input, and diagnostics. Grid and panel detection rules and scan sequencing belong to the layout.
-- Assume the user leaves the game UI untouched. Capture the game window once at the start and after each input; a click batch uses one capture after the batch. Reuse the latest image for visual, OCR, and click-safety checks, including across waits. Capture again after Continue.
+- Assume the user leaves the game UI untouched. Capture once at the start and after each input; a click batch uses no intermediate captures. Reuse each capture for visual, OCR, and click-safety checks. Polling takes a fresh capture for each check. Capture again after Continue.
 - For a grid click, read around the target. If no text is found, read a horizontal band around the target, then the wider grid if necessary. Keep the band tall enough for text detection and retain the panel and Confirm protection checks.
 - Stop if the target-area text shows an OK dialog; ask the user to dismiss it.
 - Find relevant rectangles visually before reading their text. Never OCR the full screen or game window, including for detection or click safety. The layout can request a Tesseract reading when it needs a second opinion.
@@ -44,6 +44,7 @@
 - Keep the scanner hidden for up to 200 ms between consecutive guarded operations, then restore it. Restore it on disconnect.
 - Bind each primitive session to its authenticated overlay. Keep other overlays hidden for the session and restore them when it ends or disconnects. Limit capture and OCR to the game window.
 - The Skill Scanner offers a user-started skill scan. The user opens the game's Skills & Professions window on page 1, with all categories and the desired sort order selected.
+- If the category selector clearly shows another category, ask the user to select **All Categories**. If fewer than seven pages are visible, explain that seven pages are required. Do not guess when the selector is unclear.
 - Automatically detect the grid, row positions, scrollbar, pagination controls, extraction button, panel title and close button, upper-left increment arrow, displayed extraction value, and protected Confirm area at the current game window and scale. Safely close an already-open extraction panel before detecting the grid. Close the panel after reading each skill and when a scan stops if its close control can be verified.
 - Locate the grid and extraction panel from separate captures when they overlap. If the grid rectangle or buttons are unclear, search for a verifiable open panel and close it before retrying. Locate visual boundaries before OCR. Use a screen edge for a clipped panel only when its visible borders and required controls can be verified. Reject uncertain results.
 - Protect the Confirm area with a margin that covers small differences between independent boundary and OCR measurements. Never click inside the protected area.
@@ -101,7 +102,8 @@
 - Read visible skill names together when possible. Accept a batch name only when its text and position uniquely match a known skill and row; read uncertain rows individually.
 - Process full-screen text in bounded batches and filter unrelated visual components before comparing extraction-button candidates, including in busy game scenes.
 - Save scan timings for capture, visual checks, OCR, native detector work and input transfer, input, and pointer parking. Record each grid safety crop's time and panel OCR cache hits and misses. Record frame IDs, changed grid bands, scrollbar candidates and direction, OCR backend, and model loading and recognition time when available.
-- Wait 2.5 seconds after opening the extraction panel and 800 ms after other input before reading the next capture. Reuse panel boundaries only while its visible identity is unchanged; otherwise detect it again. Re-detect the digit controls after each batch.
+- Adapt the first response check separately for each action: start at 200 ms, bounded to 100–2,000 ms. Poll every 200 ms until the expected response or a 5-second timeout. After three first-check successes, reduce the first delay by 50 ms; increase it when a later check succeeds.
+- Verify the expected result using the smallest useful region. Handle an unchanged value at maximum and a scrollbar at its end as valid outcomes, without assuming an unconfirmed click succeeded. Reuse panel boundaries only while its visible identity is unchanged; otherwise detect it again. Re-detect digit controls after each batch.
 - After selecting a row, verify its name in the detail area before opening extraction. If a different known skill is selected, re-read the viewport and remap the intended row once. Continue only if overlap and the next unscanned row are verified; otherwise stop. Retry an unclear selection once, then stop if it still does not match. Ask the user to move any overlay covering the click target.
 - Check the selected name in its expected portion of the detail area first, expanding to the full detail area if needed. Check panel closure at the detected Confirm label and verify that the extraction button is visible again.
 - Before an extraction click batch, verify the selected skill, enabled button, game window, and target. Check the pointer and target before each click without another capture. Allow the game to register pointer movement before clicking, and move the pointer away afterward. Stop with a diagnostic if the panel or a safety check is unclear.
@@ -111,6 +113,7 @@
 - If the points-column read detects an OK dialog covering the grid, stop and ask for it to be dismissed.
 - Read visible points from the row-detection OCR. Accept an unambiguous two-decimal value; read other values separately with the existing fallback.
 - After scanning visible rows, scroll until those rows are out of view or the scrollbar reaches the bottom. Track partially visible and overlapping rows so none are skipped or recorded twice. After changing pages, verify the page and scroll to its top before reading. Stop after page 7.
+- Allow a half-thumb-width rounding tolerance at the scrollbar ends. Stop with a clear error if repeated scrolls leave both the thumb and already-scanned rows unchanged.
 - Allow for small OCR bounding-box differences at the grid header when locating the first complete row.
 - Never activate the extraction confirmation button. Stop input immediately on user request, a changed or obstructed game window, invalid calibration, unexpected screen state, or a failed read that cannot be resolved safely. Report the reason and retain completed results.
 - For click safety, ignore unrelated screen rectangles that cannot cover or approach the click target; continue checking the target and protected area.
@@ -143,7 +146,7 @@
 ## Results
 
 - Do not display the skill results table. Retain completed results with skill name, skill points, and maximum extraction value; distinguish unreadable values from valid zero values.
-- Automatically save a CSV when a scan ends, including on cancellation or failure, with completed rows and correct escaping. Write the header even when no rows were completed. Show the saved path with consistent Windows separators. Do not show a manual Export CSV button. Show an actionable error if saving fails and retain the results for recovery.
+- Automatically save completed scans and partial scans with recorded rows as CSV, with correct escaping. Do not save an empty partial scan. Show the saved path with consistent Windows separators. Do not show a manual Export CSV button. Show an actionable error if saving fails and retain the results for recovery.
 
 ## Validation
 

@@ -743,3 +743,20 @@ it('preserves completed batch clicks when pointer movement pauses input', async 
     expect(results.interrupted).toEqual({ ok: false, reason: 'pointer-moved', completed: 3 });
     expect(results.resumed).toEqual({ ok: true });
 });
+
+it('captures a fresh frame when a response poll starts', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const frames: unknown[] = [];
+    const channel = { async open() {}, async request(action: string, data: any) { if (action === 'primitive-hide-overlays') return { window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } } }; if (action === 'primitive-sample') frames.push(data.frameId); return { rgb: 'pixels' }; }, close() {} } as unknown as SkillScannerChannel;
+    const source = `var n=workflowState.n||0, r={left:0,top:0,right:10,bottom:10}; if(n===0)return {action:'hideOverlays',state:{n:1}}; if(n===1)return {action:'sample',args:{region:r,stride:1},state:{n:2}}; if(n===2)return {action:'step',args:{label:'Checking response',freshFrame:true},state:{n:3}}; if(n===3)return {action:'sample',args:{region:r,stride:1},state:{n:4}}; return {done:true};`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await runWindowsSkillWorkflow(channel, 'overlay-1', source, new AbortController().signal, executeLayoutJavaScript);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(frames).toEqual([1, 2]);
+});
