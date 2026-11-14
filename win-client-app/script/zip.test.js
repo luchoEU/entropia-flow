@@ -33,7 +33,7 @@ describe('Windows update archive', () => {
             // ACT
             // ============================================================================
             execFileSync('node', [path.join(dir, 'script/zip.js')], { cwd: dir, stdio: 'pipe' });
-            const zip = new AdmZip(path.join(dir, 'dist/EntropiaFlowClient_v0.0.0-test.zip'));
+            const zip = new AdmZip(path.join(dir, 'dist/EntropiaFlowClient_v0.0.0-test-x64.zip'));
             const arm = new AdmZip(path.join(dir, 'dist/EntropiaFlowClient_v0.0.0-test-arm64.zip'));
             const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'update-manifest.json')));
             fs.rmSync(path.join(dir, 'relay/rapidocr/RapidOcrWorker.exe'));
@@ -65,6 +65,8 @@ describe('Windows update archive', () => {
             expect(zip.readFile('relay/EntropiaFlowClient-relay.exe').readUInt16LE(68)).toBe(0x8664);
             expect(arm.readFile('relay/EntropiaFlowClient-relay.exe').readUInt16LE(68)).toBe(0xaa64);
             expect(manifest.binaryURLs.arm64).toEndWith('-arm64.zip');
+            expect(manifest.binaryURL).toBe(manifest.binaryURLs.x64);
+            expect(fs.existsSync(path.join(dir, 'dist/EntropiaFlowClient_v0.0.0-test.zip'))).toBe(false);
             expect(workerFailed).toBe(true);
             expect(failed).toBe(true);
             expect(wrongArchitectureFailed).toBe(true);

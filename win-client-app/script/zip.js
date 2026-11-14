@@ -58,8 +58,6 @@ for (const [arch, goarch, machine] of [['x64', 'amd64', 0x8664], ['arm64', 'arm6
     const zipName = `dist/EntropiaFlowClient_v${version}-${arch}.zip`;
     zip.writeZip(zipName);
     console.log(`Created ${zipName}`);
-    // Legacy clients understand only binaryURL; x64 also runs under ARM64 emulation.
-    if (arch === 'x64') fs.copyFileSync(zipName, `dist/EntropiaFlowClient_v${version}.zip`);
     zip.deleteFile('relay/EntropiaFlowClient-relay.exe');
 }
 
@@ -77,7 +75,7 @@ const currentUrl = manifest.resourcesURL || "";
 const baseUrl = currentUrl.replace(/\/dist\/[^/]+$/, "");
 if (baseUrl !== currentUrl) {
     manifest.resourcesURL = `${baseUrl}/dist/resources.neu`;
-    manifest.binaryURL = `${baseUrl}/dist/EntropiaFlowClient_v${version}.zip`;
+    manifest.binaryURL = `${baseUrl}/dist/EntropiaFlowClient_v${version}-x64.zip`;
     manifest.binaryURLs = {
         x64: `${baseUrl}/dist/EntropiaFlowClient_v${version}-x64.zip`,
         arm64: `${baseUrl}/dist/EntropiaFlowClient_v${version}-arm64.zip`,

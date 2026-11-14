@@ -35,7 +35,6 @@ test('a verified package is published with matching immutable URLs', async () =>
         for (const name of ['relay/rapidocr/RapidOcrArmDetector.exe', 'relay/rapidocr/onnxruntime-arm64.dll']) zip.addFile(name, detector);
         const file = path.join(client, 'dist', `EntropiaFlowClient_v1.2.3-${arch}.zip`);
         zip.writeZip(file);
-        if (arch === 'x64') fs.copyFileSync(file, path.join(client, 'dist', 'EntropiaFlowClient_v1.2.3.zip'));
     }
     // ============================================================================
     // ACT
@@ -67,7 +66,8 @@ test('a verified package is published with matching immutable URLs', async () =>
     // ============================================================================
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'update-manifest.json')));
     assert.match(manifest.resourcesURL, /resources_v1\.2\.3\.neu$/);
-    assert.match(manifest.binaryURL, /EntropiaFlowClient_v1\.2\.3\.zip$/);
+    assert.equal(manifest.binaryURL, manifest.binaryURLs.x64);
+    assert.equal(fs.existsSync(path.join(root, 'dist', 'EntropiaFlowClient_v1.2.3.zip')), false);
     assert.match(manifest.binaryURLs.x64, /-x64\.zip$/);
     assert.match(manifest.binaryURLs.arm64, /-arm64\.zip$/);
     assert.equal(fs.readFileSync(path.join(root, 'dist', 'resources_v1.2.3.neu'), 'utf8'), 'resources');

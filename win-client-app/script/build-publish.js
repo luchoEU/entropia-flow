@@ -16,9 +16,7 @@ async function publishBuild(root, snapshot, checkServer = checkUpdateServer) {
     if (typeof version !== 'string' || !/^[a-zA-Z0-9.-]+$/.test(version) || lock.version !== version || lock.packages?.['']?.version !== version || config.version !== version || manifest.version !== version || clientVersion !== version) throw new Error('Client version mismatch');
     const binaryVersion = /clientBinaryVersion\s*=\s*'([^']+)'/.exec(constants)?.[1];
     if (!binaryVersion || binaryVersion !== manifest.binaryVersion) throw new Error('Binary version mismatch');
-    const zipName = `EntropiaFlowClient_v${version}.zip`;
     const resourcesName = `resources_v${version}.neu`;
-    const zip = path.join(client, 'dist', zipName);
     const resources = path.join(client, 'dist', 'resources.neu');
     const AdmZip = require(path.join(client, 'node_modules', 'adm-zip'));
     const packages = [['x64', 0x8664], ['arm64', 0xaa64]].map(([arch, machine]) => {
@@ -45,20 +43,18 @@ async function publishBuild(root, snapshot, checkServer = checkUpdateServer) {
         if (digest(archive.readFile('resources.neu')) !== digest(fs.readFileSync(resources))) throw new Error('Packaged resources do not match standalone resources');
         return { arch, name, file };
     });
-    if (digest(fs.readFileSync(zip)) !== digest(fs.readFileSync(packages[0].file))) throw new Error('Legacy package does not match x64 package');
     await checkServer(manifest.resourcesURL);
     const resourceURL = new URL(manifest.resourcesURL);
     const base = resourceURL.pathname.replace(/\/dist\/[^/]+$/, '');
     if (base === resourceURL.pathname) throw new Error('Unsupported update resource URL');
     resourceURL.pathname = `${base}/dist/${resourcesName}`;
     manifest.resourcesURL = resourceURL.toString();
-    const binaryURL = new URL(resourceURL); binaryURL.pathname = `${base}/dist/${zipName}`;
-    manifest.binaryURL = binaryURL.toString();
     manifest.binaryURLs = Object.fromEntries(packages.map(({ arch, name }) => {
         const url = new URL(resourceURL); url.pathname = `${base}/dist/${name}`;
         return [arch, url.toString()];
     }));
+    manifest.binaryURL = manifest.binaryURLs.x64;
     const dist = path.join(root, 'dist'); fs.mkdirSync(dist, { recursive: true });
-    publish(root, [{ source: zip, destination: path.join(dist, zipName) }, ...packages.map(({ file, name }) => ({ source: file, destination: path.join(dist, name) })), { source: resources, destination: path.join(dist, resourcesName) }], path.join(root, 'update-manifest.json'), manifest);
+    publish(root, [...packages.map(({ file, name }) => ({ source: file, destination: path.join(dist, name) })), { source: resources, destination: path.join(dist, resourcesName) }], path.join(root, 'update-manifest.json'), manifest);
 }
 module.exports = { publishBuild };
