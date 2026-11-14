@@ -6,6 +6,40 @@ export interface GeminiMessage {
     parts: { text: string }[]
 }
 
+/** Image returned by the overlay capture tool; image bytes are never diagnostic data. */
+export interface OverlayScreenshotResult {
+    type: 'overlay_screenshot'
+    mimeType: 'image/png'
+    data: string
+    layoutId: string
+    overlayId: string
+}
+
+export function isOverlayScreenshot(value: unknown): value is OverlayScreenshotResult {
+    const image = value as Partial<OverlayScreenshotResult> | null
+    return !!image && image.type === 'overlay_screenshot' && image.mimeType === 'image/png' &&
+        typeof image.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(image.data) &&
+        typeof image.layoutId === 'string' && typeof image.overlayId === 'string'
+}
+
+/** Strip screenshots and live markup from provider diagnostics. */
+export function redactOverlayData(value: unknown): unknown {
+    if (isOverlayScreenshot(value)) return { ...value, data: '[image omitted]' }
+    if (Array.isArray(value)) return value.map(redactOverlayData)
+    if (value && typeof value === 'object') {
+        if ((value as any).type === 'rendered_overlay') return { type: 'rendered_overlay', layoutId: (value as any).layoutId, overlayId: (value as any).overlayId, html: '[live markup omitted]', css: '[stylesheet omitted]' }
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
+            key === 'inlineData' ? '[image omitted]' : redactOverlayData(item)]))
+    }
+    if (typeof value === 'string' && value.startsWith('{') && value.includes('"rendered_overlay"')) {
+        try {
+            const parsed = JSON.parse(value)
+            if (parsed?.type === 'rendered_overlay') return JSON.stringify(redactOverlayData(parsed))
+        } catch { return '[live markup omitted]' }
+    }
+    return typeof value === 'string' && value.startsWith('data:image/') ? '[image omitted]' : value
+}
+
 export interface GeminiRequestBody {
     system_instruction?: { parts: { text: string }[] }
     contents: GeminiMessage[]
@@ -97,19 +131,22 @@ export async function callGeminiWithTools(
     apiKey: string, system: string, history: GeminiMessage[], input: string, model: string,
     signal: AbortSignal, execute: (name: string, args: any) => Promise<unknown>,
     onResponse?: (status: number) => void, onExchange?: (exchange: unknown) => Promise<void>,
-    onRound?: (event: { round: number; request?: unknown; response?: unknown; status?: number; startedAt?: number; durationMs?: number }) => Promise<void>
+    onRound?: (event: { round: number; request?: unknown; response?: unknown; status?: number; startedAt?: number; durationMs?: number }) => Promise<void>,
+    screenshotTool = false, renderedTool = false
 ): Promise<string> {
     const contents: any[] = [...history, { role: 'user', parts: [{ text: input }] }];
-    const declarations = [{
+    const declarations: any[] = [{
         name: 'find_definitions', description: 'Find definitions or runtime authoring references by query terms, including layout source.',
         parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['variable', 'layout', 'module', 'design', 'reference'] }, query: { type: 'STRING' } }, required: ['kind', 'query'] }
     }, {
         name: 'get_definition', description: 'Get a definition by ID. Version is latest or a numbered available history version. Use current for unsaved state.',
         parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['layout', 'module', 'design', 'reference'] }, id: { type: 'STRING' }, version: { type: 'STRING' } }, required: ['kind', 'id'] }
     }];
+    if (screenshotTool) declarations.push({ name: 'capture_overlay', description: 'Capture a specific open overlay. Omit overlayId only when the layout has exactly one open instance.', parameters: { type: 'OBJECT', properties: { layoutId: { type: 'STRING' }, overlayId: { type: 'STRING' } }, required: ['layoutId'] } });
+    if (renderedTool) declarations.push({ name: 'get_rendered_overlay', description: 'Read the current rendered HTML and CSS of an open overlay. Omit overlayId only when there is one instance.', parameters: { type: 'OBJECT', properties: { layoutId: { type: 'STRING' }, overlayId: { type: 'STRING' } }, required: ['layoutId'] } });
     for (let round = 0; round < 12; round++) {
         const body = { system_instruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: declarations }], generationConfig: { temperature: 0.4 } };
-        await onRound?.({ round: round + 1, request: JSON.parse(JSON.stringify(body)) });
+        await onRound?.({ round: round + 1, request: redactOverlayData(body) });
         const roundStartedAt = Date.now();
         const roundStarted = performance.now();
         let response: Response;
@@ -143,9 +180,18 @@ export async function callGeminiWithTools(
             try { result = await execute(call.name, call.args ?? {}); if (result && typeof result === 'object' && 'error' in result) outcome = 'error'; }
             catch (error) { outcome = signal.aborted ? 'interrupted' : 'failed'; result = { error: error instanceof Error ? error.message : 'Lookup failed' }; }
             if (signal.aborted) outcome = 'interrupted';
-            const exchange = { round: round + 1, index: index + 1, request: call, result, startedAt, durationMs: performance.now() - started, outcome };
+            const exchange = { round: round + 1, index: index + 1, request: call, result: redactOverlayData(result), startedAt, durationMs: performance.now() - started, outcome };
             try { void onExchange?.(exchange).catch(() => {}); } catch { /* Diagnostic failure must not alter the tool result. */ }
-            replies.push({ functionResponse: { name: call.name, response: { result } } });
+            const identity = typeof call.id === 'string' ? { id: call.id } : {};
+            if (isOverlayScreenshot(result)) {
+                const note = 'Window-only capture; other windows or the desktop visible through transparency may be absent.';
+                if (/^gemini-(?:[3-9]|\d{2,})(?:\.|-)/i.test(model)) {
+                    replies.push({ functionResponse: { name: call.name, ...identity, response: { result: { layoutId: result.layoutId, overlayId: result.overlayId, note, image: { $ref: 'overlay.png' } } }, parts: [{ inlineData: { mimeType: result.mimeType, data: result.data, displayName: 'overlay.png' } }] } });
+                } else {
+                    replies.push({ functionResponse: { name: call.name, ...identity, response: { result: { layoutId: result.layoutId, overlayId: result.overlayId, note } } } });
+                    replies.push({ inlineData: { mimeType: result.mimeType, data: result.data } });
+                }
+            } else replies.push({ functionResponse: { name: call.name, ...identity, response: { result } } });
         }
         contents.push({ role: 'user', parts: replies });
     }
