@@ -70,3 +70,25 @@ it('refuses changed or invalid source before replacing the target', () => {
         expect(fs.readdirSync(dir)).toEqual(['received-damage.entropiaflow.layout.json']);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+it('compares effective promoted content without treating formatting or clone identity as changes', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { sameContent } = require('./promote-layout');
+    const source = '{ "name": "Built-in", "dependencies": ["required"], "htmlTemplate": "same" }';
+    const clone = { schema: 2, name: 'Copy', htmlTemplate: 'same', dependencies: [] };
+    const typescript = "function test() { return { name: 'Built-in', htmlTemplate: `same` }; }";
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const equal = sameContent(source, clone, {});
+    const changed = sameContent(source, { ...clone, htmlTemplate: 'changed' }, {});
+    const equalTypescript = sameContent(typescript, { schema: 2, htmlTemplate: 'same' }, { function: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(equal).toBe(true);
+    expect(changed).toBe(false);
+    expect(equalTypescript).toBe(true);
+});

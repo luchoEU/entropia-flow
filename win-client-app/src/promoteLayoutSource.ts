@@ -35,12 +35,39 @@ export function mountPromoteLayoutSource(root: HTMLElement, api: Api): void {
     }
     const existing = toolbar?.querySelector<HTMLButtonElement>('[data-promote-source]');
     if (existing && (existing.dataset.layout !== id || !layout || layout.readonly)) existing.remove();
-    else if (existing) return;
+    else if (existing) { void refresh(existing, id!, api); return; }
     if (!toolbar || !id || !layout || layout.readonly) return;
     const button = root.ownerDocument.createElement('button');
     button.type = 'button'; button.className = 'flow-button'; button.dataset.promoteSource = ''; button.dataset.layout = id; button.textContent = 'Replace built-in source';
-    button.onclick = () => { button.disabled = true; void chooseAndPromote(root.ownerDocument, id, layout.name, api).catch(error => showPopupError('Could not replace built-in source', error instanceof Error ? error.message : 'Source replacement failed.', 'layout-definition')).finally(() => { button.disabled = false; }); };
+    button.onclick = () => { busy.add(button); button.disabled = true; void chooseAndPromote(root.ownerDocument, id, layout.name, api).catch(error => showPopupError('Could not replace built-in source', error instanceof Error ? error.message : 'Source replacement failed.', 'layout-definition')).finally(() => { busy.delete(button); button.disabled = false; void refresh(button, id, api); }); };
     toolbar.append(button);
+    void refresh(button, id, api);
+    const timer = setInterval(() => { if (!button.isConnected) { clearInterval(timer); return; } void refresh(button, id, api); }, 2000);
+}
+
+const pending = new WeakSet<HTMLButtonElement>();
+const busy = new WeakSet<HTMLButtonElement>();
+async function compareTarget(target: string, clone: unknown): Promise<boolean> {
+    const temp = (await Neutralino.os.getPath('temp')).replace(/[\\/]+$/, '');
+    const requestPath = `${temp}/entropia-promote-${crypto.randomUUID()}.json`;
+    try {
+        await Neutralino.filesystem.writeFile(requestPath, JSON.stringify({ target, clone, compare: true }));
+        const command = [developmentNode, `${developmentCheckout}/win-client-app/script/promote-layout.js`, requestPath].map(value => commandArgument(value, NL_OS === 'Windows')).join(' ');
+        const result = await Neutralino.os.execCommand(command);
+        if (result.exitCode !== 0) throw new Error(result.stdErr || 'Comparison failed.');
+        return JSON.parse(result.stdOut).unchanged === true;
+    } finally { await Neutralino.filesystem.remove(requestPath).catch(() => {}); }
+}
+async function refresh(button: HTMLButtonElement, id: string, api: Api): Promise<void> {
+    if (pending.has(button) || busy.has(button)) return;
+    const target = api.layouts[id]?.clonedFrom;
+    if (!target || !targets.some(item => item.id === target) || !api.layouts[target]) { button.disabled = false; button.title = ''; return; }
+    pending.add(button);
+    try {
+        const unchanged = await compareTarget(target, JSON.parse(await api.exportLayout(id)));
+        if (button.isConnected && button.dataset.layout === id) { button.disabled = unchanged; button.title = unchanged ? 'The built-in source already has the same content.' : ''; }
+    } catch { if (button.isConnected) { button.disabled = false; button.title = ''; } }
+    finally { pending.delete(button); }
 }
 
 async function chooseAndPromote(doc: Document, id: string, name: string, api: Api): Promise<void> {
@@ -51,6 +78,7 @@ async function chooseAndPromote(doc: Document, id: string, name: string, api: Ap
         try { await Neutralino.filesystem.getStats(sourcePath(target)); available.push(target); } catch { /* Missing targets cannot be selected. */ }
     }
     if (!available.length) throw new Error('No supported built-in source files are available in this checkout.');
+    const clone = JSON.parse(await api.exportLayout(id));
     const rootTarget = api.layouts[id]?.clonedFrom;
     let chosen = rootTarget && available.some(target => target.id === rootTarget) ? rootTarget : '';
     if (!chosen) {
@@ -58,9 +86,11 @@ async function chooseAndPromote(doc: Document, id: string, name: string, api: Ap
     const form = doc.createElement('form'); form.method = 'dialog';
     const label = doc.createElement('label'); label.textContent = 'Built-in layout to replace: ';
     const select = doc.createElement('select'); select.setAttribute('aria-label', 'Built-in layout to replace');
-    for (const target of available) { const option = doc.createElement('option'); option.value = target.id; option.textContent = api.layouts[target.id].name; select.append(option); }
+    for (const target of available) { const option = doc.createElement('option'); option.value = target.id; option.textContent = api.layouts[target.id].name; try { if (await compareTarget(target.id, clone)) { option.disabled = true; option.textContent += ' (already the same)'; } } catch { /* A failed comparison must not conceal the target. */ } select.append(option); }
     label.append(select); const cancel = doc.createElement('button'); cancel.type = 'submit'; cancel.value = 'cancel'; cancel.textContent = 'Cancel';
     const next = doc.createElement('button'); next.type = 'submit'; next.value = 'next'; next.textContent = 'Review';
+    next.disabled = !Array.from(select.options).some(option => !option.disabled);
+    select.value = Array.from(select.options).find(option => !option.disabled)?.value || '';
     const note = doc.createElement('p'); note.textContent = 'Only built-ins with a supported source format are listed. Editable built-ins such as the Layout Chooser cannot be replaced here.';
     form.append(label, note, cancel, next); dialog.append(form); doc.body.append(dialog);
     chosen = await new Promise<string>(resolve => { dialog.addEventListener('close', () => resolve(dialog.returnValue === 'next' ? select.value : ''), { once: true }); dialog.showModal(); });
@@ -72,7 +102,7 @@ async function chooseAndPromote(doc: Document, id: string, name: string, api: Ap
     const before = await Neutralino.filesystem.readFile(source);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(before));
     const expectedHash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
-    const clone = JSON.parse(await api.exportLayout(id));
+    if (await compareTarget(chosen, clone)) { await Neutralino.os.showMessageBox('Built-in source unchanged', 'The built-in source already has the same content.'); return; }
     const answer = await Neutralino.os.showMessageBox('Replace built-in source', `Replace ${api.layouts[chosen].name} with ${name}?\n\nSource: ${source}\n\nThis changes the project source. Rebuild to use the new definition.`, 'YES_NO' as Neutralino.os.MessageBoxChoice);
     if (answer !== 'YES') return;
     const temp = (await Neutralino.os.getPath('temp')).replace(/[\\/]+$/, '');

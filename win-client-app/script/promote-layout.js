@@ -75,6 +75,38 @@ function promotedTypeScript(original, clone, functionName) {
     if (ts.createSourceFile('builtin.ts', output, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS).parseDiagnostics.length) throw new Error('The updated TypeScript source is invalid.');
     return output;
 }
+function sameContent(original, clone, target) {
+    const result = target.function ? promotedTypeScript(original, clone, target.function) : promotedSource(original, clone);
+    if (!target.function) return require('node:util').isDeepStrictEqual(JSON.parse(original), JSON.parse(result));
+    const parse = text => {
+        const file = ts.createSourceFile('builtin.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+        const constants = new Map();
+        for (const statement of file.statements) if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) if (ts.isIdentifier(declaration.name) && declaration.initializer) constants.set(declaration.name.text, declaration.initializer);
+        function value(node, seen = new Set()) {
+            if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node)) return value(node.expression, seen);
+            if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+            if (ts.isNumericLiteral(node)) return Number(node.text);
+            if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
+            if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
+            if (ts.isIdentifier(node) && constants.has(node.text) && !seen.has(node.text)) { seen.add(node.text); return value(constants.get(node.text), seen); }
+            if (ts.isTaggedTemplateExpression(node) && node.tag.getText(file) === 'String.raw' && ts.isNoSubstitutionTemplateLiteral(node.template)) return node.template.rawText ?? node.template.text;
+            if (ts.isArrayLiteralExpression(node)) return node.elements.map(item => value(item, new Set(seen)));
+            if (ts.isObjectLiteralExpression(node)) return Object.fromEntries(node.properties.map(item => { if (!ts.isPropertyAssignment(item) || !item.name) throw new Error('Cannot compare source expression.'); return [item.name.getText(file).replace(/^['"]|['"]$/g, ''), value(item.initializer, new Set(seen))]; }));
+            throw new Error('Cannot compare source expression.');
+        }
+        const fn = file.statements.find(item => ts.isFunctionDeclaration(item) && item.name?.text === target.function);
+        const object = fn.body.statements.find(ts.isReturnStatement).expression;
+        const definition = {};
+        for (const property of object.properties) if (fields.includes(property.name?.text) && property.name.text !== 'purpose') definition[property.name.text] = value(property.initializer);
+        return definition;
+    };
+    try { return require('node:util').isDeepStrictEqual(parse(original), parse(result)); } catch { return false; }
+}
+function compare(checkout, request) {
+    const target = targets.find(item => item.id === request.target);
+    const source = sourcePath(path.resolve(checkout), request.target);
+    return sameContent(fs.readFileSync(source, 'utf8'), request.clone, target);
+}
 function promote(checkout, request) {
     const source = sourcePath(path.resolve(checkout), request.target);
     const before = fs.readFileSync(source, 'utf8');
@@ -99,7 +131,7 @@ if (require.main === module) {
     try {
         const checkout = path.resolve(__dirname, '../..');
         const request = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-        process.stdout.write(promote(checkout, request));
+        process.stdout.write(request.compare ? JSON.stringify({ unchanged: compare(checkout, request) }) : promote(checkout, request));
     } catch (error) { process.stderr.write(error instanceof Error ? error.message : 'Source promotion failed.'); process.exitCode = 1; }
 }
-module.exports = { promotedSource, promotedTypeScript, promote, sourcePath };
+module.exports = { promotedSource, promotedTypeScript, promote, sourcePath, sameContent, compare };

@@ -30,7 +30,7 @@ it('only mounts the source action for editable layouts in a development bundle',
         let dialogs = 0;
         let saved = '', command = '', confirmation = '', finished = false;
         (globalThis as any).NL_OS = 'Darwin';
-        (globalThis as any).Neutralino = { filesystem: { getStats: async () => ({}), readFile: async () => 'original source', writeFile: async (_path: string, value: string) => { saved = value; }, remove: async () => { finished = true; } }, os: { getPath: async () => '/tmp', showMessageBox: async (_title: string, message: string) => { confirmation += message; return 'YES'; }, execCommand: async (value: string) => { command = value; return { exitCode: 0 }; } } };
+        (globalThis as any).Neutralino = { filesystem: { getStats: async () => ({}), readFile: async () => 'original source', writeFile: async (_path: string, value: string) => { if (!JSON.parse(value).compare) saved = value; }, remove: async () => { if (saved && command) finished = true; } }, os: { getPath: async () => '/tmp', showMessageBox: async (_title: string, message: string) => { confirmation += message; return 'YES'; }, execCommand: async (value: string) => { command = value; return { exitCode: 0, stdOut: '{"unchanged":false}' };  } } };
         (dom.window.HTMLDialogElement.prototype as any).showModal = function () { dialogs++; this.returnValue = 'next'; this.dispatchEvent(new dom.window.Event('close')); };
         root.querySelector<HTMLButtonElement>('[data-promote-source]')!.click();
         for (let i = 0; i < 30 && !finished; i++) await new Promise(resolve => setTimeout(resolve, 5));
@@ -54,5 +54,41 @@ it('only mounts the source action for editable layouts in a development bundle',
         expect(confirmation).toContain('/checkout/win-client-app/src/conversationLayout.ts');
         expect(JSON.parse(saved)).toMatchObject({ target: 'entropiaflow.layout-conversation', clone: { schema: 2, htmlTemplate: 'copy' } });
         expect(command).toContain('promote-layout.js');
+    } finally { (globalThis as any).Neutralino = oldNeutralino; (globalThis as any).NL_OS = oldOs; dom.window.close(); rmSync(output, { recursive: true, force: true }); }
+});
+
+it('disables and re-enables promotion as the source comparison changes', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM('<section><div class="definition-toolbar"><button data-stream-action="layout-clone" data-action-name="copy"></button></div></section>');
+    const root = dom.window.document.querySelector('section') as HTMLElement;
+    const api = { layouts: { copy: { name: 'Copy', clonedFrom: 'entropiaflow.hunt' }, 'entropiaflow.hunt': { name: 'Hunt', readonly: true } }, exportLayout: async () => JSON.stringify({ schema: 2 }) };
+    const output = mkdtempSync(join(tmpdir(), 'entropia-promotion-state-'));
+    const oldNeutralino = (globalThis as any).Neutralino, oldOs = (globalThis as any).NL_OS;
+    let unchanged = true;
+    try {
+        await Bun.build({ entrypoints: [join(import.meta.dir, 'promoteLayoutSource.ts')], outdir: output, target: 'bun', define: { __ENTROPIA_DEVELOPMENT__: 'true', __ENTROPIA_CHECKOUT__: JSON.stringify('/checkout'), __ENTROPIA_NODE__: JSON.stringify('/node') } });
+        const development = await import(join(output, 'promoteLayoutSource.js'));
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).Neutralino = { filesystem: { writeFile: async () => {}, remove: async () => {} }, os: { getPath: async () => '/tmp', execCommand: async () => ({ exitCode: 0, stdOut: JSON.stringify({ unchanged }) }) } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        development.mountPromoteLayoutSource(root, api);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const button = root.querySelector<HTMLButtonElement>('[data-promote-source]')!;
+        const initiallyDisabled = button.disabled;
+        const explanation = button.title;
+        unchanged = false;
+        development.mountPromoteLayoutSource(root, api);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initiallyDisabled).toBe(true);
+        expect(explanation).toContain('same content');
+        expect(button.disabled).toBe(false);
     } finally { (globalThis as any).Neutralino = oldNeutralino; (globalThis as any).NL_OS = oldOs; dom.window.close(); rmSync(output, { recursive: true, force: true }); }
 });
