@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.11.0 | **Last modified:** 2026-11-14
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.15.0 | **Last modified:** 2026-11-14
 
 ## Layouts
 
@@ -22,9 +22,9 @@
 - The Skill Scanner layout owns the detection and scanning sequence. A cloned user layout can change that sequence without rebuilding the client or relay.
 - The relay provides authenticated, guarded primitives for screen capture, pixel sampling, visual rectangle detection, OCR, window and overlay checks, input, and diagnostics. Grid and panel detection rules and scan sequencing belong to the layout.
 - Assume the user leaves the game UI untouched. Capture once at the start and after each input; a click batch uses no intermediate captures. Reuse each capture for visual, OCR, and click-safety checks. Polling takes a fresh capture for each check. Capture again after Continue.
-- For a grid click, read around the target. If no text is found, read a horizontal band around the target, then the wider grid if necessary. Keep the band tall enough for text detection and retain the panel and Confirm protection checks.
+- For a grid click, read a small area around the target. If it has no text, visually locate likely text in the surrounding band and try a bounded crop before reading the full band or grid. Retain independent panel, dialog, and Confirm checks; fall back when the visual candidate is unclear.
 - Stop if the target-area text shows an OK dialog; ask the user to dismiss it.
-- Find relevant rectangles visually before reading their text. Never OCR the full screen or game window, including for detection or click safety. The layout can request a Tesseract reading when it needs a second opinion.
+- Find relevant rectangles visually before reading their text; use bounded label reads when panel borders are ambiguous. Never OCR the full screen or game window, including for detection or click safety. The layout can request a Tesseract reading when it needs a second opinion.
 - The client exposes these primitives to the layout without exposing relay credentials. Cancel pending work and restore overlays when the layout closes or disconnects.
 - Store the scanner workflow with the layout definition so it survives cloning, import, and export. Run it in the layout JavaScript sandbox with bounded execution and only the supplied primitives.
 - The workflow returns its next primitive, arguments, and serializable state. The client supplies its result on the next step. A workflow may handle an operation failure to retry or clean up; otherwise stop. Always stop on cancellation or an unknown primitive.
@@ -53,7 +53,7 @@
 - Identify the extraction buttons as a pair of similarly sized, nearly square controls and verify their surrounding window border before choosing between candidates.
 - Reject grid candidates shorter than nine button heights; reject remaining ambiguous grids.
 - When a scaled button sample includes a one-pixel border, compare its interpolated interior to the reference. Reject unclear or changed buttons.
-- When several panel borders are visible, use the uniquely matching panel covering the extraction button and verify its contents before accepting it.
+- When panel borders are ambiguous, read a bounded area around the button and verify the panel labels and protected Confirm boundary. Never retry the button while its location is covered. For an already-open panel, check likely close controls and click only when one unique panel is verified.
 - Consider up to 256 panel candidates before rejecting a crowded scene; still reject ambiguous matches.
 - When the panel's Confirm label is not yet visible, watch the lower panel for changes between retries. Re-read text on change and once more before the fallback; never accept an unreadable panel.
 - If an extraction panel is already open, use the last detection only after verifying the current window, panel text and close control. Close it and verify the closed state before detecting the grid.
@@ -101,14 +101,15 @@
 - For an unreadable individual digit, try Tesseract single-character recognition on the original crop and accept only one digit.
 - Read visible skill names together when possible. Accept a batch name only when its text and position uniquely match a known skill and row; read uncertain rows individually.
 - Process full-screen text in bounded batches and filter unrelated visual components before comparing extraction-button candidates, including in busy game scenes.
-- Save scan timings for capture, visual checks, OCR, native detector work and input transfer, input, and pointer parking. Record each grid safety crop's time and panel OCR cache hits and misses. Record frame IDs, changed grid bands, scrollbar candidates and direction, OCR backend, and model loading and recognition time when available.
+- Save scan timings for capture, visual checks, OCR, native detector work and input transfer, input, and pointer parking. Record each grid safety crop's bounds and time, and panel OCR cache hits and misses. Record frame IDs, changed grid bands, scrollbar candidates and direction, OCR backend, and model loading and recognition time when available.
 - Adapt the first response check separately for each action: start at 200 ms, bounded to 100–2,000 ms. Poll every 200 ms until the expected response or a 5-second timeout. After three first-check successes, reduce the first delay by 50 ms; increase it when a later check succeeds.
 - Verify the expected result using the smallest useful region. Handle an unchanged value at maximum and a scrollbar at its end as valid outcomes, without assuming an unconfirmed click succeeded. Reuse panel boundaries only while its visible identity is unchanged; otherwise detect it again. Re-detect digit controls after each batch.
 - After selecting a row, verify its name in the detail area before opening extraction. If a different known skill is selected, re-read the viewport and remap the intended row once. Continue only if overlap and the next unscanned row are verified; otherwise stop. Retry an unclear selection once, then stop if it still does not match. Ask the user to move any overlay covering the click target.
 - Check the selected name in its expected portion of the detail area first, expanding to the full detail area if needed. Check panel closure at the detected Confirm label and verify that the extraction button is visible again.
 - Before an extraction click batch, verify the selected skill, enabled button, game window, and target. Check the pointer and target before each click without another capture. Allow the game to register pointer movement before clicking, and move the pointer away afterward. Stop with a diagnostic if the panel or a safety check is unclear.
 - Stop if the extraction panel is not visible in the post-click capture.
-- Close the extraction panel after reading each maximum and verify it is closed before selecting another row, scrolling, or changing page. Stop safely if the panel does not close or its close control is unclear. Also attempt to close it when detection or scanning ends, unless doing so would be unsafe.
+- If digit controls are unclear, retry their visual detection on fresh captures for up to five seconds before stopping.
+- Close the extraction panel after reading each maximum and verify it is closed before continuing. If it remains open during scanning or detection recovery, re-detect and verify the panel and retry its close button once. Stop if it remains open or the control is unclear. Attempt safe closure when detection or scanning ends.
 - Detect row spacing from the points column first; retry with a wider grid read if it is unclear.
 - If the points-column read detects an OK dialog covering the grid, stop and ask for it to be dismissed.
 - Read visible points from the row-detection OCR. Accept an unambiguous two-decimal value; read other values separately with the existing fallback.
@@ -121,7 +122,7 @@
 - Detect faint panel borders and small close controls without weakening confirmation protection. Require the top and bottom borders to reach a candidate’s right edge. Resolve competing right edges only when one is continuous and the others are clearly fragmented.
 - Allow panel side borders to extend into the background when the panel's horizontal borders independently verify its bounds.
 - Read only the panel heading and Confirm regions for click safety, falling back to the wider panel when either label is unclear. Reuse unchanged region reads.
-- Search for the close control within the panel. During recovery, prioritize likely shapes and verify the panel and control before clicking.
+- Search for the close control within the panel. During recovery, prioritize cross-shaped candidates and fall back to all candidates if none verify. Verify a unique panel and recheck it on a fresh capture before clicking.
 - Use OCR fallback on the same capture if panel text is unclear; stop if its controls remain unclear.
 - If the panel is not found after opening, recheck the extraction button and retry the click once only when it is still enabled and safe.
 - Reuse panel geometry when its fixed heading matches. Verify the selected skill when reopening it for another row.

@@ -1991,3 +1991,194 @@ func TestPanelBorderExtendsIntoBackgroundOnSavedCapture(t *testing.T) {
 		t.Fatalf("panel=%+v err=%v", panel, err)
 	}
 }
+
+func TestAmbiguousPanelCaptureCanBeSafelyVerified(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_LATEST_PANEL_CAPTURE")
+	if path == "" {
+		t.Skip("latest panel capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillRect{0, 0, 1920, 1017}
+	grid, anchor := skillRect{0, 0, 1292, 730}, skillRect{1243, 658, 1267, 680}
+	point := skillPoint{1222, 668}
+	forbidden := skillRect{995, 731, 1478, 815}
+	crop := skillRect{857, 348, 1653, 902}
+	_, borderErr := findSkillPanelRegionWithFaintFallback(img, skillPoint{}, grid, anchor, &point)
+	service := newSkillService()
+	service.genericOCR = func(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+		return genericSkillOCRForEngine(ctx, img, origin, "tesseract")
+	}
+	panelCrop, err := skillVerificationCrop(img, skillPoint{}, crop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := skillRect{1220, 666, 1225, 671}
+	proof, err := sampleSkillVerificationPatch(img, skillPoint{}, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	eligible := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, forbidden, crop, borderErr)
+	lines, _, ocrErr := service.readPanelSafetyText(context.Background(), panelCrop, skillPoint{crop.Left, crop.Top}, forbidden)
+	check := verifyPrimitiveTarget(img, skillWindow{Bounds: window}, point, patch, proof, forbidden, lines, true)
+	unsafe := verifyPrimitiveTarget(img, skillWindow{Bounds: window}, point, patch, proof, skillRect{1360, 760, 1440, 780}, lines, true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !eligible || ocrErr != nil || check != nil || unsafe == nil {
+		t.Fatalf("eligible=%v border=%v OCR=%v check=%v unsafe=%v lines=%+v", eligible, borderErr, ocrErr, check, unsafe, lines)
+	}
+}
+
+func TestRecoveryLabelsOnSavedPanelCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_RECOVERY_CAPTURE")
+	if path == "" {
+		t.Skip("recovery capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor := skillRect{1430, 477, 1454, 500}
+	region := skillRect{max(0, anchor.Left-24*(anchor.Right-anchor.Left)), max(0, anchor.Top-4*(anchor.Bottom-anchor.Top)), min(1920, anchor.Right+4*(anchor.Right-anchor.Left)), min(1017, anchor.Bottom+20*(anchor.Bottom-anchor.Top))}
+	crop, err := skillVerificationCrop(img, skillPoint{}, region)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lines, err := genericSkillOCRForEngine(context.Background(), crop, skillPoint{region.Left, region.Top}, "tesseract")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	heading, confirm, err := findSkillPanelLabels(lines)
+	if err != nil {
+		t.Fatalf("labels=%+v error=%v", lines, err)
+	}
+	protected, err := skillPanelProtection(img, skillPoint{}, heading.bounds, confirm.bounds)
+	if err != nil || protected.contains(skillPanelCenter(anchor)) {
+		t.Fatalf("protected=%+v error=%v", protected, err)
+	}
+	t.Logf("region=%+v heading=%+v confirm=%+v protected=%+v", region, heading.bounds, confirm.bounds, protected)
+}
+
+func TestRecoveryCandidateCountOnSavedCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_RECOVERY_CAPTURE")
+	if path == "" {
+		t.Skip("recovery capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillRect{0, 0, 1920, 1017}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	components, err := skillPanelComponents(img, skillPoint{}, window, func(r, g, b uint32) bool { return r >= 90*257 && g >= 90*257 && b >= 90*257 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, closeMatches := 0, 0
+	for _, c := range components {
+		b, n := c.box, c.pixels
+		w, h := b.Right-b.Left, b.Bottom-b.Top
+		if b.Left >= 640 && w >= 6 && w <= 14 && h >= 8 && h <= 17 && w*2 >= h && w <= h+2 && n >= 20 && n*4 >= w*h && n*4 <= 3*w*h {
+			count++
+			if b.Left >= 1430 && b.Right <= 1455 && b.Top >= 475 && b.Bottom <= 500 {
+				closeMatches++
+			}
+		}
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if closeMatches != 1 {
+		t.Fatalf("candidates=%d close=%d", count, closeMatches)
+	}
+	t.Logf("candidates=%d close=%d", count, closeMatches)
+}
+
+func TestRecoveryCrossFilterOnSavedCapture(t *testing.T) {
+	path := os.Getenv("ENTROPIA_SKILL_RECOVERY_CAPTURE")
+	if path == "" {
+		t.Skip("capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components, err := skillPanelComponents(img, skillPoint{}, skillRect{0, 0, 1920, 1017}, func(r, g, b uint32) bool { return r >= 90*257 && g >= 90*257 && b >= 90*257 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	total, matched, actual := 0, 0, 0
+	for _, c := range components {
+		b, n := c.box, c.pixels
+		w, h := b.Right-b.Left, b.Bottom-b.Top
+		if !(b.Left >= 640 && w >= 6 && w <= 14 && h >= 8 && h <= 17 && w*2 >= h && w <= h+2 && n >= 20 && n*4 >= w*h && n*4 <= 3*w*h) {
+			continue
+		}
+		total++
+		var grid [9]int
+		for y := b.Top; y < b.Bottom; y++ {
+			for x := b.Left; x < b.Right; x++ {
+				r, g, bl, _ := img.At(x, y).RGBA()
+				if r >= 90*257 && g >= 90*257 && bl >= 90*257 {
+					grid[((y-b.Top)*3/h)*3+(x-b.Left)*3/w]++
+				}
+			}
+		}
+		if grid[0] > 0 && grid[2] > 0 && grid[4] > 0 && grid[6] > 0 && grid[8] > 0 && grid[4] >= 2*(grid[3]+grid[5]+1) {
+			if b.Left >= 1430 && b.Right <= 1455 && b.Top >= 475 && b.Bottom <= 500 {
+				t.Logf("cross=%v bbox=%+v", grid, b)
+			}
+			matched++
+			if b.Left >= 1430 && b.Right <= 1455 && b.Top >= 475 && b.Bottom <= 500 {
+				actual++
+			}
+		}
+	}
+	if actual != 1 {
+		t.Fatalf("total=%d matched=%d actual=%d", total, matched, actual)
+	}
+	t.Logf("total=%d matched=%d actual=%d", total, matched, actual)
+}

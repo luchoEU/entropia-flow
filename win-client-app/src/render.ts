@@ -35,6 +35,7 @@ import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowData
 import { requestOverlayGeometry, requestOverlayInstance, requestRoleSwitch, requestConversationTarget } from './overlayInstanceBridge';
 import { SkillScannerUi } from './skillScannerUi';
 import { MINING_LAYOUT, MINING_LAYOUT_ID, MiningView } from './miningReader';
+import { MAP_LAYOUT, MAP_LAYOUT_ID, MiningMapView } from './miningMap';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
 import { setupLiveVoice } from './liveVoiceControl';
@@ -372,6 +373,7 @@ let _lastData: StreamWindowRenderData = {
             cssTemplate: '',
         },
         [MINING_LAYOUT_ID]: MINING_LAYOUT,
+        [MAP_LAYOUT_ID]: MAP_LAYOUT,
         [OCR_LAYOUT_ID]: {
             name: 'Entropia Flow Scanner',
             resizeMode: 'reflow',
@@ -454,6 +456,7 @@ const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefine
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
 const _miningView = new MiningView();
+const _miningMapView = new MiningMapView();
 
 function _stopScanner() {
     if (_scannerTimeoutId !== null) {
@@ -788,6 +791,7 @@ function render(s: RenderRequest): Promise<void> {
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
     if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
+    if (s.layoutId !== MAP_LAYOUT_ID || s.minimized) _miningMapView.dispose();
     if (_skillScannerLayoutId && s.layoutId !== _skillScannerLayoutId) { _skillScannerUi.dispose(); _skillScannerLayoutId = ''; }
     if ((s.minimized || conversationView !== s.layoutId) && !((initializingConversation || conversationOpenHandshake) && _layoutId === initialConversationLayoutId)) conversationController.dispose();
     conversationView = s.layoutId;
@@ -998,6 +1002,10 @@ async function renderNow(s: RenderRequest) {
     if (s.layoutId === MINING_LAYOUT_ID && !s.minimized) {
         const mining = document.querySelector<HTMLElement>('[data-mining]');
         if (mining) _miningView.mount(mining);
+    }
+    if (s.layoutId === MAP_LAYOUT_ID && !s.minimized) {
+        const map = document.querySelector<HTMLElement>('[data-map]');
+        if (map) _miningMapView.mount(map);
     }
     if (layout?.scannerWorkflow && !s.minimized) {
         if (typeof NL_OS !== 'undefined' && NL_OS === 'Windows') {

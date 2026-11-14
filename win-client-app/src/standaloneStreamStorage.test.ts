@@ -402,7 +402,7 @@ describe('standalone stream storage', () => {
         expect((state.renderData.layoutData[`overlay:${overlayId}`] as any).__backgroundType).toBe(6);
     });
 
-    it('exposes the general scanner and Mining layout on macOS', () => {
+    it('exposes the general scanner and Miner layouts on macOS', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -414,7 +414,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(ids).toEqual(['entropiaflow.client.mining', 'entropiaflow.client.ocr']);
+        expect(ids).toEqual(['entropiaflow.client.miner-map', 'entropiaflow.client.mining', 'entropiaflow.client.ocr']);
     });
     it('updates the saved read-only Variables layout to its bundled reflow mode', async () => {
         // ============================================================================

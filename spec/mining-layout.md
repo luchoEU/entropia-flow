@@ -1,11 +1,19 @@
 # Mining Layout Specification
-**Status:** Final contract for the Miner role, radar location display. | **Version:** 1.5.1 | **Last modified:** 2026-11-14
+**Status:** Final contract for the Miner role, radar location display, and map. | **Version:** 1.6.0 | **Last modified:** 2026-11-14
 
 ## Display
 
 - Offer a Mining layout under a Miner role in the Windows and macOS client layout choosers.
 - Display only the three current radar texts: location name, `LON` and its number, and `LAT` and its number. The location name and numbers can change.
 - Show `Detecting...` while initially calibrating or automatically recalibrating the radar. After a successful reading, show the three current texts. Show an unavailable placeholder for a value that cannot be read; do not present a stale or guessed value as current.
+
+## Map layout
+
+- Offer a separate Map layout under the Miner role in the Windows and macOS client layout choosers. Keep the Mining radar layout available.
+- Display the Calypso map as a tiled image with pan and zoom controls. Load the appropriate image tiles as the view changes and fit the initial view to the available map. Resize the map with its window.
+- Read the map images locally from the installed game data. Locate the game data automatically where possible and allow the user to select its location when necessary. Read the Calypso map entries from the game’s `territories_calypsosystem_*.pak` archives, including their custom encryption and compression. Do not require a pre-extracted map or bundle game assets with the client.
+- Support the game data location on Windows and on macOS when the Windows installation is accessible through a mounted drive. Show a useful unavailable state if the installation, archives, or tiles cannot be read; allow retry after the location becomes available. Keep archive access read-only and keep tile requests local.
+- Preserve the map’s tile orientation and placement. Do not show a player marker or claim a mapping to in-game coordinates until the conversion has been verified against known locations.
 
 ## Recognition
 
@@ -27,6 +35,8 @@
 - Test bounded region OCR after calibration, automatic recalibration after movement or invalid reads, recovery when the radar returns, and cleanup on close.
 - Test authenticated relay ownership, calibration and recovery, and Miner role selection, layout availability, display through the client renderer, refresh, and cleanup in new, existing and cloned client choosers. Verify capture, detection, and recognition on both platforms at supported scales and resolutions, including the Windows game.
 
+
+- Test archive decoding and integrity checks, tile selection and placement, pan and zoom, resize, missing data and recovery, and Miner Map layout selection on both clients. Verify orientation and placement using game map references.
 
 ## Related specs
 

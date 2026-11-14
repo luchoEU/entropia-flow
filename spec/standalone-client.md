@@ -93,7 +93,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 | --- | --- | --- |
 | All | Browse every available layout. | All layouts, including Default. |
 | Hunter | Follow hunting activity, skills, and loot. | Hunting, Hunter Items, Loot, Globals, Skills. |
-| Miner | Follow radar location and coordinates on Windows and macOS. | [Mining](mining-layout.md). |
+| Miner | Follow radar location and coordinates and view the local Calypso map on Windows and macOS. | [Mining](mining-layout.md). |
 | Pilot | Follow pilot activity and skills. | Skills, Received Damage. |
 | Trader | Manage owned items, auctions, trade chat, and refining calculations. | Trader Owned Items, Trader Auction, Chat Trade, Refined Calculator. |
 | Collector | Inspect inventory and its history. | Inventory, Inventory History. |

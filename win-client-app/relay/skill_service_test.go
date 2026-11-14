@@ -1881,7 +1881,7 @@ func TestGridSafetyTargetCropIsBoundedAndScaled(t *testing.T) {
 	middle := skillGridSafetyTargetRegion(grid, anchor, skillPoint{600, 300})
 	edge := skillGridSafetyTargetRegion(grid, anchor, skillPoint{1320, 705})
 	// ASSERT
-	if middle != (skillRect{340, 204, 860, 396}) || edge != (skillRect{1060, 609, 1360, 770}) {
+	if middle != (skillRect{444, 204, 756, 396}) || edge != (skillRect{1164, 609, 1360, 770}) {
 		t.Fatalf("middle=%+v edge=%+v", middle, edge)
 	}
 }
@@ -1922,7 +1922,7 @@ func TestGridSafetyTextUsesTargetAndFallsBackToBand(t *testing.T) {
 	// ACT
 	lines, err := service.readGridSafetyText(context.Background(), img, grid, anchor, skillPoint{400, 300}, timings)
 	// ASSERT
-	if err != nil || len(lines) != 1 || len(regions) != 2 || regions[0].Dx() != 400 || regions[0].Dy() != 160 || regions[1].Dx() != 1000 || regions[1].Dy() != 160 {
+	if err != nil || len(lines) != 1 || len(regions) != 2 || regions[0].Dx() != 240 || regions[0].Dy() != 160 || regions[1].Dx() != 1000 || regions[1].Dy() != 160 {
 		t.Fatalf("lines=%v regions=%v err=%v", lines, regions, err)
 	}
 	if _, ok := timings["safetyGridTargetMs"]; !ok {
@@ -2178,5 +2178,198 @@ func TestScannerBatchReportsPartialClicksWithoutRecapture(t *testing.T) {
 	result, ok := response["result"].(map[string]interface{})
 	if !ok || result["ok"] != false || result["reason"] != "pointer-moved" || result["completed"] != float64(3) || captures != 1 || mouse.clicks != 3 {
 		t.Fatalf("response=%v captures=%d clicks=%d", response, captures, mouse.clicks)
+	}
+}
+
+func TestGridSafetyUsesCompactVisualTextCandidateBeforeWideBand(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	service := newSkillService()
+	grid := skillRect{0, 0, 1000, 600}
+	anchor := skillRect{900, 500, 920, 520}
+	img := image.NewRGBA(image.Rect(0, 0, 1000, 600))
+	for i := 0; i < 6; i++ {
+		draw.Draw(img, image.Rect(230+i*10, 287, 234+i*10, 300), image.NewUniform(color.White), image.Point{}, draw.Src)
+	}
+	var regions []image.Rectangle
+	timings := map[string]float64{}
+	service.genericOCR = func(_ context.Context, crop image.Image, _ skillPoint) ([]skillOCRLine, error) {
+		regions = append(regions, crop.Bounds())
+		if len(regions) == 1 {
+			return nil, nil
+		}
+		return []skillOCRLine{{"visible text", skillRect{230, 287, 285, 300}}}, nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lines, err := service.readGridSafetyText(context.Background(), img, grid, anchor, skillPoint{800, 300}, timings)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(lines) != 1 || len(regions) != 2 || regions[1].Dx() >= 500 || regions[1].Dy() >= 160 {
+		t.Fatalf("lines=%v regions=%v err=%v", lines, regions, err)
+	}
+	if _, ok := timings["safetyGridCandidateMs"]; !ok {
+		t.Fatalf("missing candidate timing: %v", timings)
+	}
+	if timings["safetyGridCandidateMsWidth"] != float64(regions[1].Dx()) || timings["safetyGridCandidateMsHeight"] != float64(regions[1].Dy()) {
+		t.Fatalf("incorrect candidate dimensions: %v", timings)
+	}
+}
+
+func TestGridSafetyVisualCandidateWithSavedGameCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	file := os.Getenv("ENTROPIA_GRID_SAFETY_CAPTURE")
+	if file == "" {
+		t.Skip("saved game capture not supplied")
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, anchor, point := skillRect{4, 0, 1292, 730}, skillRect{1243, 657, 1266, 680}, skillPoint{1255, 669}
+	target := skillGridSafetyTargetRegion(grid, anchor, point)
+	band := skillGridSafetyBandRegion(grid, target)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	candidate, found := skillGridSafetyTextCandidate(img, skillPoint{}, band, point)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !found || !band.containsRect(candidate) || candidate == band {
+		t.Fatalf("candidate=%+v band=%+v found=%v", candidate, band, found)
+	}
+	t.Logf("target=%+v candidate=%+v band=%+v", target, candidate, band)
+	if os.Getenv("ENTROPIA_TEST_TESSERACT") != "" {
+		crop, cropErr := skillVerificationCrop(img, skillPoint{}, candidate)
+		if cropErr != nil {
+			t.Fatal(cropErr)
+		}
+		lines, ocrErr := genericSkillOCRForEngine(context.Background(), crop, skillPoint{candidate.Left, candidate.Top}, "tesseract")
+		if ocrErr != nil {
+			t.Fatal(ocrErr)
+		}
+		t.Logf("candidate OCR=%+v", lines)
+	}
+}
+
+func TestGridSafetyFallsBackWhenVisualCandidateHasNoText(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	service := newSkillService()
+	grid, anchor, point := skillRect{0, 0, 1000, 600}, skillRect{900, 500, 920, 520}, skillPoint{800, 300}
+	img := image.NewRGBA(image.Rect(0, 0, 1000, 600))
+	for i := 0; i < 6; i++ {
+		draw.Draw(img, image.Rect(230+i*10, 287, 234+i*10, 300), image.NewUniform(color.White), image.Point{}, draw.Src)
+	}
+	var regions []image.Rectangle
+	service.genericOCR = func(_ context.Context, crop image.Image, _ skillPoint) ([]skillOCRLine, error) {
+		regions = append(regions, crop.Bounds())
+		if len(regions) < 3 {
+			return nil, nil
+		}
+		return []skillOCRLine{{"OK", skillRect{790, 290, 810, 310}}}, nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	lines, err := service.readGridSafetyText(context.Background(), img, grid, anchor, point)
+	patch := skillRect{798, 298, 803, 303}
+	proof, proofErr := sampleSkillVerificationPatch(img, skillPoint{}, patch)
+	check := verifyPrimitiveTarget(img, skillWindow{Bounds: grid}, point, patch, proof, skillRect{0, 0, 1, 1}, lines, true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || proofErr != nil || len(regions) != 3 || regions[2].Dx() != 1000 || check == nil || !strings.Contains(check.Error(), "dialog") {
+		t.Fatalf("regions=%v read=%v proof=%v check=%v", regions, err, proofErr, check)
+	}
+}
+
+func TestPanelSafetyAllowsOnlyBoundedAmbiguousLabelVerification(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillRect{0, 0, 1920, 1017}
+	grid := skillRect{0, 0, 1292, 730}
+	anchor := skillRect{1243, 658, 1267, 680}
+	forbidden := skillRect{995, 731, 1478, 815}
+	crop := skillRect{900, 390, 1555, 860}
+	ambiguous := errors.New("could not uniquely identify extraction panel borders")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	valid := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, forbidden, crop, ambiguous)
+	missing := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, forbidden, crop, errSkillPanelNotFound)
+	whole := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, forbidden, window, ambiguous)
+	unprotected := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, skillRect{1, 1, 2, 2}, crop, ambiguous)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !valid || missing || whole || unprotected {
+		t.Fatalf("valid=%v missing=%v whole=%v unprotected=%v", valid, missing, whole, unprotected)
+	}
+}
+
+func TestAmbiguousPanelNeverClicksWithoutVerifiedLabelsOnSavedCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_LATEST_PANEL_CAPTURE")
+	if path == "" {
+		t.Skip("latest panel capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := skillTestPeer()
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 1920, 1017}}
+	env := &fakeCaptureEnv{game: window, current: window, focused: true}
+	mouse := &fakeSkillMouse{window: window}
+	service := newSkillService()
+	service.autoEnvironment = func(context.Context, string) skillCaptureEnvironment { return env }
+	service.newMouse = func() (skillMouse, error) { return mouse, nil }
+	service.autoCapture = func(skillRect) (image.Image, error) { return img, nil }
+	service.genericOCR = func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error) { return nil, nil }
+	service.saveScanDiagnostic = func(skillScanDiagnostic) string { return "diagnostic" }
+	id := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-hide-overlays", OverlayID: "overlay-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})
+	if response := skillTestResponse(t, owner); response["error"] != nil {
+		t.Fatal(response)
+	}
+	point, patch := (skillPoint{1222, 668}), (skillRect{1220, 666, 1225, 671})
+	proof, err := sampleSkillVerificationPatch(img, skillPoint{}, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crop := skillRect{857, 348, 1653, 902}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-click", Point: point, ProofRegion: patch, Proof: proof, Forbidden: skillRect{995, 731, 1478, 815}, SafetyRegion: &crop, Reference: skillRect{0, 0, 1292, 730}, Anchor: skillRect{1243, 658, 1267, 680}})
+	response := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-restore-overlays"})
+	_ = skillTestResponse(t, owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if response["error"] == nil || mouse.clicks != 0 {
+		t.Fatalf("response=%v clicks=%d", response, mouse.clicks)
 	}
 }

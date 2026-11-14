@@ -11,6 +11,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ func skillProgress(ctx context.Context, stage string) {
 }
 
 type skillRPC struct {
+	MapDirectory    string                 `json:"mapDirectory"`
+	MapTile         string                 `json:"mapTile"`
 	RequestID       string                 `json:"requestId"`
 	FrameID         *uint64                `json:"frameId"`
 	Action          string                 `json:"action"`
@@ -486,7 +489,7 @@ func primitiveSafetyRegion(window skillRect, point skillPoint, forbidden skillRe
 
 func skillGridSafetyTargetRegion(grid, anchor skillRect, point skillPoint) skillRect {
 	w, h := anchor.Right-anchor.Left, anchor.Bottom-anchor.Top
-	return skillRect{max(grid.Left, point.X-10*w), max(grid.Top, point.Y-4*h), min(grid.Right, point.X+10*w), min(grid.Bottom, point.Y+4*h)}
+	return skillRect{max(grid.Left, point.X-6*w), max(grid.Top, point.Y-4*h), min(grid.Right, point.X+6*w), min(grid.Bottom, point.Y+4*h)}
 }
 
 func skillGridSafetyBandRegion(grid, target skillRect) skillRect {
@@ -495,12 +498,74 @@ func skillGridSafetyBandRegion(grid, target skillRect) skillRect {
 	return skillRect{grid.Left, top, grid.Right, top + height}
 }
 
+// Find a bounded line-like group without assuming that the visual search can
+// rule out an obscuring dialog. The target is always OCRed independently.
+func skillGridSafetyTextCandidate(img image.Image, origin skillPoint, band skillRect, point skillPoint) (skillRect, bool) {
+	components, err := skillPanelComponents(img, origin, band, func(r, g, b uint32) bool {
+		return r >= 16000 && g >= 16000 && b >= 16000
+	})
+	if err != nil || len(components) > 4096 {
+		return skillRect{}, false
+	}
+	var glyphs []skillPanelComponent
+	for _, c := range components {
+		w, h := c.box.Right-c.box.Left, c.box.Bottom-c.box.Top
+		if w >= 1 && w <= 28 && h >= 4 && h <= 32 && c.pixels >= 3 {
+			glyphs = append(glyphs, c)
+		}
+	}
+	sort.Slice(glyphs, func(i, j int) bool { return glyphs[i].box.Left < glyphs[j].box.Left })
+	type group struct {
+		box   skillRect
+		count int
+	}
+	var groups []group
+	for _, c := range glyphs {
+		best := -1
+		for i := range groups {
+			g := groups[i].box
+			gap := c.box.Left - g.Right
+			if gap >= -2 && gap <= 16 && absPanel((g.Top+g.Bottom)-(c.box.Top+c.box.Bottom)) <= 12 {
+				best = i
+				break
+			}
+		}
+		if best < 0 {
+			groups = append(groups, group{box: c.box, count: 1})
+			continue
+		}
+		g := &groups[best]
+		g.box = skillRect{min(g.box.Left, c.box.Left), min(g.box.Top, c.box.Top), max(g.box.Right, c.box.Right), max(g.box.Bottom, c.box.Bottom)}
+		g.count++
+	}
+	var best skillRect
+	bestDistance := int(^uint(0) >> 1)
+	for _, g := range groups {
+		if g.count < 3 || g.box.Right-g.box.Left < 20 {
+			continue
+		}
+		b := skillRect{max(band.Left, g.box.Left-12), max(band.Top, g.box.Top-16), min(band.Right, g.box.Right+12), min(band.Bottom, g.box.Bottom+16)}
+		if b == band || (b.Right-b.Left)*(b.Bottom-b.Top) >= (band.Right-band.Left)*(band.Bottom-band.Top)/2 {
+			continue
+		}
+		d := absPanel((b.Left+b.Right)/2-point.X) + absPanel((b.Top+b.Bottom)/2-point.Y)
+		if d < bestDistance {
+			best, bestDistance = b, d
+		}
+	}
+	return best, bestDistance != int(^uint(0)>>1)
+}
+
 func (s *skillService) readGridSafetyText(ctx context.Context, img image.Image, region, anchor skillRect, point skillPoint, diagnostics ...map[string]float64) ([]skillOCRLine, error) {
 	read := func(img image.Image, origin skillPoint, key string) ([]skillOCRLine, error) {
 		started := time.Now()
 		lines, _, err := s.readSafetyText(ctx, img, origin, false)
 		if len(diagnostics) > 0 {
 			diagnostics[0][key] = float64(time.Since(started).Microseconds()) / 1000
+			diagnostics[0][key+"Left"] = float64(origin.X)
+			diagnostics[0][key+"Top"] = float64(origin.Y)
+			diagnostics[0][key+"Width"] = float64(img.Bounds().Dx())
+			diagnostics[0][key+"Height"] = float64(img.Bounds().Dy())
 		}
 		return lines, err
 	}
@@ -515,6 +580,16 @@ func (s *skillService) readGridSafetyText(ctx context.Context, img image.Image, 
 	}
 	band := skillGridSafetyBandRegion(region, target)
 	if band != target && band != region {
+		if candidate, ok := skillGridSafetyTextCandidate(img, skillPoint{region.Left, region.Top}, band, point); ok {
+			crop, err = skillVerificationCrop(img, skillPoint{region.Left, region.Top}, candidate)
+			if err != nil {
+				return nil, err
+			}
+			lines, err = read(crop, skillPoint{candidate.Left, candidate.Top}, "safetyGridCandidateMs")
+			if err != nil || len(lines) > 0 {
+				return lines, err
+			}
+		}
 		crop, err = skillVerificationCrop(img, skillPoint{region.Left, region.Top}, band)
 		if err != nil {
 			return nil, err
@@ -658,6 +733,19 @@ func primitivePanelSafetyRegion(img image.Image, window, reference, anchor, forb
 	return true, expanded, nil
 }
 
+// Ambiguous borders may be checked using the independently read panel labels
+// and confirmation boundary; the caller must still run verifyPrimitiveTarget.
+func primitiveCanVerifyAmbiguousPanel(window, reference, anchor, forbidden, crop skillRect, err error) bool {
+	if err == nil || errors.Is(err, errSkillPanelNotFound) {
+		return false
+	}
+	message := err.Error()
+	if !strings.Contains(message, "uniquely identify extraction panel") && !strings.Contains(message, "too many possible extraction") {
+		return false
+	}
+	return window.containsRect(reference) && reference.containsRect(anchor) && window.containsRect(crop) && crop != window && crop.containsRect(forbidden) && (forbidden.Right-forbidden.Left)*(forbidden.Bottom-forbidden.Top) > 100
+}
+
 func primitiveVerifyGridReference(img image.Image, window, reference, anchor skillRect) error {
 	if !window.containsRect(reference) || !reference.containsRect(anchor) {
 		return fmt.Errorf("grid reference could not be verified")
@@ -794,6 +882,16 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		return
 	}
 	switch request.Action {
+	case "map-list", "map-tile":
+		go func() {
+			wanted := ""
+			if request.Action == "map-tile" {
+				wanted = request.MapTile
+			}
+			result, err := mapEntries(request.MapDirectory, wanted)
+			skillRespond(owner, request.RequestID, result, err)
+		}()
+		return
 	case "mining-calibrate", "mining-read":
 		go s.handleMining(owner, request)
 		return
@@ -965,6 +1063,12 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 						return findSkillPanelNearPoint(image, origin, grid, anchor, request.Point)
 					})
 					safetyRegion = expandedSafetyRegion
+					if primitiveCanVerifyAmbiguousPanel(session.window.Bounds, request.Reference, request.Anchor, request.Forbidden, safetyRegion, safetyErr) {
+						// Label OCR and verifyPrimitiveTarget below must independently establish
+						// the real protected boundary before any click is sent.
+						panelFound, safetyErr = true, nil
+						timings["safetyPanelLabelFallback"] = 1
+					}
 					if safetyErr == nil && !panelFound {
 						safetyErr = s.verifyGridReference(img, session.window.Bounds, request.Reference, request.Anchor)
 					}
