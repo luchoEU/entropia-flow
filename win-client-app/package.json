@@ -1,11 +1,11 @@
 {
   "name": "entropia-flow-client",
-  "version": "0.2.0-dev.274",
+  "version": "0.2.0-dev.276",
   "description": "Entropia Flow Client",
   "main": "index.js",
   "scripts": {
     "build-stream": "node script/build-stream.js",
-    "build-relay": "cd relay && rsrc -ico app.ico && go build -buildvcs=false -ldflags=\"-s -w\" .",
+    "build-relay": "node script/build-relays.js",
     "build-login": "node script/build-login.js",
     "mac-dev": "node script/mac-dev.js",
     "build": "webpack",

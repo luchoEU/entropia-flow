@@ -252,6 +252,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/script/build-job.ps1](win-client-app/script/build-job.ps1) | Windows job-object process-tree management |
 | [win-client-app/script/build-job.test.js](win-client-app/script/build-job.test.js) | Windows job-object descendant cancellation coverage |
 | [win-client-app/script/build-worker.js](win-client-app/script/build-worker.js) | Isolated Windows package worker |
+| [win-client-app/script/build-relays.js](win-client-app/script/build-relays.js) | Explicit x64 and ARM64 relay builds |
 | [win-client-app/script/build-worker.test.js](win-client-app/script/build-worker.test.js) | Snapshot worker isolation test |
 | [win-client-app/script/snapshot.js](win-client-app/script/snapshot.js) | Isolated build source snapshot creation |
 | [win-client-app/script/neutralino-deps.js](win-client-app/script/neutralino-deps.js) | Verify and record pinned Neutralino files |

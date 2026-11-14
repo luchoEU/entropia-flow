@@ -17,10 +17,15 @@ describe('Windows update archive', () => {
             put('package.json', JSON.stringify({ version: '0.0.0-test' }));
             put('update-manifest.json', JSON.stringify({ applicationId: 'test', version: 'old', resourcesURL: 'http://localhost:9147/dist/resources_old.neu', binaryVersion: '1', binaryURL: 'http://localhost:9147/dist/old.zip' }));
             put('src/const.ts', "const clientBinaryVersion = '1';");
-            put('dist/EntropiaFlowClient/EntropiaFlowClient-win_x64.exe'); put('dist/EntropiaFlowClient/resources.neu');
-            put('relay/EntropiaFlowClient-relay.exe'); put('relay/login/host.exe');
-            for (const file of rapid) put('relay/rapidocr/' + file);
-            for (const file of ['tesseract.exe', 'libtesseract-5.dll', 'libleptonica-6.dll', 'libadditional.dll', 'tessdata/eng.traineddata']) put('relay/' + file);
+            const pe = machine => { const bytes = Buffer.alloc(128); bytes.write('MZ'); bytes.writeUInt32LE(64, 0x3c); bytes.writeUInt32LE(0x4550, 64); bytes.writeUInt16LE(machine, 68); return bytes; };
+            put('dist/EntropiaFlowClient/EntropiaFlowClient-win_x64.exe', pe(0x8664)); put('dist/EntropiaFlowClient/resources.neu');
+            put('relay/EntropiaFlowClient-relay-amd64.exe', pe(0x8664));
+            put('relay/EntropiaFlowClient-relay-arm64.exe', pe(0xaa64));
+            for (const name of ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll']) put(`relay/login/${name}`);
+            put('relay/login/AccountLogin.exe', pe(0x8664));
+            put('relay/login/WebView2Loader.dll', pe(0x8664));
+            for (const file of rapid) put('relay/rapidocr/' + file, /ArmDetector|arm64\.dll/.test(file) ? pe(0xaa64) : /\.exe$/.test(file) ? pe(0x8664) : 'test');
+            for (const file of ['tesseract.exe', 'libtesseract-5.dll', 'libleptonica-6.dll', 'libadditional.dll', 'tessdata/eng.traineddata']) put('relay/' + file, /\.(exe|dll)$/.test(file) ? pe(0x8664) : 'test');
             fs.mkdirSync(path.join(dir, 'script'), { recursive: true });
             fs.copyFileSync(path.join(__dirname, 'zip.js'), path.join(dir, 'script/zip.js'));
             fs.cpSync(path.dirname(require.resolve('adm-zip/package.json')), path.join(dir, 'node_modules/adm-zip'), { recursive: true });
@@ -29,13 +34,27 @@ describe('Windows update archive', () => {
             // ============================================================================
             execFileSync('node', [path.join(dir, 'script/zip.js')], { cwd: dir, stdio: 'pipe' });
             const zip = new AdmZip(path.join(dir, 'dist/EntropiaFlowClient_v0.0.0-test.zip'));
+            const arm = new AdmZip(path.join(dir, 'dist/EntropiaFlowClient_v0.0.0-test-arm64.zip'));
+            const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'update-manifest.json')));
             fs.rmSync(path.join(dir, 'relay/rapidocr/RapidOcrWorker.exe'));
             let workerFailed = false;
             try { execFileSync('node', [path.join(dir, 'script/zip.js')], { cwd: dir, stdio: 'pipe' }); } catch { workerFailed = true; }
-            put('relay/rapidocr/RapidOcrWorker.exe');
+            put('relay/rapidocr/RapidOcrWorker.exe', pe(0x8664));
             fs.rmSync(path.join(dir, 'relay/tessdata/eng.traineddata'));
             let failed = false;
             try { execFileSync('node', [path.join(dir, 'script/zip.js')], { cwd: dir, stdio: 'pipe' }); } catch { failed = true; }
+            put('relay/tessdata/eng.traineddata');
+            put('relay/EntropiaFlowClient-relay-arm64.exe', pe(0x8664));
+            let wrongArchitectureFailed = false;
+            try { execFileSync('node', [path.join(dir, 'script/zip.js')], { cwd: dir, stdio: 'pipe' }); } catch { wrongArchitectureFailed = true; }
+            put('relay/EntropiaFlowClient-relay-arm64.exe', pe(0xaa64));
+            fs.rmSync(path.join(dir, 'relay/login/Microsoft.Web.WebView2.Core.dll'));
+            let missingLoginFailed = false;
+            try { execFileSync('node', [path.join(dir, 'script/zip.js')], { cwd: dir, stdio: 'pipe' }); } catch { missingLoginFailed = true; }
+            put('relay/login/Microsoft.Web.WebView2.Core.dll');
+            put('relay/login/AccountLogin.exe', pe(0x014c));
+            let incompatibleLoginFailed = false;
+            try { execFileSync('node', [path.join(dir, 'script/zip.js')], { cwd: dir, stdio: 'pipe' }); } catch { incompatibleLoginFailed = true; }
             // ============================================================================
             // ASSERT
             // ============================================================================
@@ -43,8 +62,14 @@ describe('Windows update archive', () => {
             expect(zip.getEntry('relay/rapidocr/RapidOcrWorker.exe')).toBeTruthy();
             expect(zip.getEntry('relay/rapidocr/RapidOcrArmDetector.exe')).toBeTruthy();
             expect(zip.getEntry('relay/rapidocr/onnxruntime-arm64.dll')).toBeTruthy();
+            expect(zip.readFile('relay/EntropiaFlowClient-relay.exe').readUInt16LE(68)).toBe(0x8664);
+            expect(arm.readFile('relay/EntropiaFlowClient-relay.exe').readUInt16LE(68)).toBe(0xaa64);
+            expect(manifest.binaryURLs.arm64).toEndWith('-arm64.zip');
             expect(workerFailed).toBe(true);
             expect(failed).toBe(true);
+            expect(wrongArchitectureFailed).toBe(true);
+            expect(missingLoginFailed).toBe(true);
+            expect(incompatibleLoginFailed).toBe(true);
         } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
 });

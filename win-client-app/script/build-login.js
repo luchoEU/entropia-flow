@@ -31,7 +31,7 @@ async function main() {
     }
     const csc = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
     execFileSync(csc, [
-        '/nologo', '/target:exe', '/langversion:5', `/out:${path.join(output, 'AccountLogin.exe')}`,
+        '/nologo', '/target:exe', '/platform:x64', '/langversion:5', `/out:${path.join(output, 'AccountLogin.exe')}`,
         '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Web.Extensions.dll',
         `/reference:${path.join(output, 'Microsoft.Web.WebView2.Core.dll')}`,
         `/reference:${path.join(output, 'Microsoft.Web.WebView2.WinForms.dll')}`,

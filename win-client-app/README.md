@@ -99,7 +99,7 @@ The Mac sign-in window also offers an optional native credential form with **Loa
 
 ### Relay for production
 
-1. `go build -ldflags="-s -w" .`
+1. From `win-client-app`, run `npm run build-relay` to build Windows x64 and ARM64 relays.
 
 ## Neutralino: client frontend
 
@@ -132,7 +132,7 @@ The Mac sign-in window also offers an optional native credential form with **Loa
 
 1. `npm run pack`
 
-1. This will create `dist\EntropiaFlowClient.zip`
+1. This creates versioned `-x64.zip` and `-arm64.zip` packages and a legacy x64-compatible ZIP for older updaters. The ARM64 package uses native ARM64 for the relay and detector and x64 emulation for other bundled components. Before installing an update, the client checks that its relay can run on the native Windows architecture, including when the update uses a legacy single-URL manifest.
 
 ## Remote Build from macOS
 

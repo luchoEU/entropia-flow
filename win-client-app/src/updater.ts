@@ -13,6 +13,45 @@ interface UpdateManifest {
     resourcesURL: string;
     binaryVersion: string;
     binaryURL: string;
+    binaryURLs?: { x64?: string; arm64?: string };
+}
+
+export function selectBinaryUrl(manifest: UpdateManifest, architecture: string): string {
+    if (!manifest.binaryURLs) return manifest.binaryURL;
+    const arch = architecture.trim().toLowerCase();
+    if (arch !== 'x64' && arch !== 'arm64') throw new Error('Unsupported Windows architecture');
+    const url = manifest.binaryURLs[arch];
+    if (!url) throw new Error('No update package for this Windows architecture');
+    return url;
+}
+
+type WindowsArchitecture = 'x64' | 'arm64';
+
+export function verifyWindowsRelay(data: ArrayBuffer, architecture: WindowsArchitecture): void {
+    const view = new DataView(data);
+    const invalid = () => { throw new Error('Update package is incompatible with this Windows machine'); };
+    if (view.byteLength < 64 || view.getUint16(0, true) !== 0x5a4d) return invalid();
+    const offset = view.getUint32(0x3c, true);
+    if (offset > view.byteLength - 6 || view.getUint32(offset, true) !== 0x4550) return invalid();
+    const machine = view.getUint16(offset + 4, true);
+    if (machine !== 0x8664 && !(architecture === 'arm64' && machine === 0xaa64)) invalid();
+}
+
+async function detectWindowsArchitecture(): Promise<WindowsArchitecture> {
+    // GetNativeSystemInfo and .NET OSArchitecture can report x64 under ARM emulation.
+    // IsWow64Process2 returns the native machine even for an emulated process.
+    const script = `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class EFArch { [DllImport("kernel32.dll")] public static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine); }'; $p=[uint16]0; $n=[uint16]0; if (-not [EFArch]::IsWow64Process2([System.Diagnostics.Process]::GetCurrentProcess().Handle,[ref]$p,[ref]$n)) { exit 1 }; switch ($n) { 34404 { 'x64' } 43620 { 'arm64' } default { exit 1 } }`;
+    const encoded = btoa(Array.from(script, character => `${character}\0`).join(''));
+    const result = await bounded(Neutralino.os.execCommand(`powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`), 15000, 'Unsupported Windows architecture');
+    if (result.exitCode !== 0) throw new Error('Unsupported Windows architecture');
+    const architecture = result.stdOut.trim().toLowerCase();
+    if (architecture !== 'x64' && architecture !== 'arm64') throw new Error('Unsupported Windows architecture');
+    return architecture;
+}
+
+export async function binaryUpdateUrl(manifest: UpdateManifest): Promise<string> {
+    if (!manifest.binaryURLs) return manifest.binaryURL;
+    return selectBinaryUrl(manifest, await detectWindowsArchitecture());
 }
 
 type UpdateStatus =
@@ -109,8 +148,11 @@ async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise
             minWidth: 400, minHeight: 116, center: true, alwaysOnTop: true, hidden: false,
             exitProcessOnClose: false,
         } as any, clientSettings)), operationMs, 'Could not open update progress');
-        const prepared = await prepareBinaryUpdate(manifest.binaryURL, safeProgress);
+        const architecture = await detectWindowsArchitecture();
+        const prepared = await prepareBinaryUpdate(selectBinaryUrl(manifest, architecture), safeProgress);
         workDir = prepared.workDir;
+        const relay = await bounded(Neutralino.filesystem.readBinaryFile(`${prepared.extractDir}\\relay\\EntropiaFlowClient-relay.exe`), operationMs, 'Update package is incompatible with this Windows machine');
+        verifyWindowsRelay(relay, architecture);
         const appDir = NL_PATH.replace(/\//g, '\\').replace(/\\+$/, '');
         const installer = `${workDir}\\install.ps1`;
         const ready = `${workDir}\\installer-ready`;
@@ -181,7 +223,9 @@ async function downloadAndInstallBinaryUpdate(manifest: UpdateManifest): Promise
             'Update download or extraction stalled. Please retry.', 'Could not start the update download. Please retry.',
             'Download or package verification failed. Check the update server and retry.', 'Could not report update progress',
             'Could not prepare installation', 'Could not start installation', 'Could not confirm installation',
-            'Could not open update progress', 'Could not read update settings', 'Could not save update settings']);
+            'Could not open update progress', 'Could not read update settings', 'Could not save update settings',
+            'Unsupported Windows architecture', 'No update package for this Windows architecture',
+            'Update package is incompatible with this Windows machine']);
         const message = error instanceof Error && allowed.has(error.message) ? error.message : 'The update could not be prepared. Check the update server and retry.';
         await safeProgress(0, `Failed: ${message}`).catch(() => {});
         await reportUpdateFailure(`${message}\n\n${handoffStarted ? 'Restart the client and retry.' : 'The current application remains available.'}`).catch(() => {});
