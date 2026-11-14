@@ -1,9 +1,29 @@
 import { describe, expect, it } from 'bun:test';
-import { isRoleIndependentBuiltin } from './menuLayout';
+import { isRoleIndependentBuiltin, nextLayoutCycle } from './menuLayout';
 import skills from '../../chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json';
 import { buildMenuData, resolveAvailableLayout, resolveChooserLayout, replaceRemoteLayouts, canRefreshMenu, MENU_LAYOUT_ID, MENU_HTML_TEMPLATE, MENU_CSS_TEMPLATE, resolveManagementAction, resolveDesignAction, runManagementAction, resizeMenuViewport, normalizeChooserControls, chooserSettingsChoices, LayoutTargetTracker } from './menuLayout';
 
 describe('layout menu rendering', () => {
+    it('cycles the selected role using its eligible favorites', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layouts = { a: { name: 'Alpha', roles: ['hunter'] }, b: { name: 'Beta', roles: ['hunter'] }, c: { name: 'Charlie', roles: ['trader'] } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const none = nextLayoutCycle({ layouts, favorites: {} }, 'hunter', 'b');
+        const one = nextLayoutCycle({ layouts, favorites: { hunter: ['a'] } }, 'hunter', 'b');
+        const multiple = nextLayoutCycle({ layouts, favorites: { hunter: ['b', 'a', 'c', 'missing'] } }, 'hunter', 'c');
+        const other = nextLayoutCycle({ layouts, favorites: { hunter: ['a', 'b'] } }, 'trader', 'c');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(none).toEqual({ visible: true, next: 'a' });
+        expect(one).toEqual({ visible: false, next: undefined });
+        expect(multiple).toEqual({ visible: true, next: 'a' });
+        expect(other).toEqual({ visible: true, next: 'c' });
+    });
     it('allows automatic role sync only after the current target is announced', () => {
         // ============================================================================
         // ARRANGE

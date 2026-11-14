@@ -19,7 +19,7 @@ import { initialReflowViewport, type ViewportSize } from './windowSizePreference
 import { copyTextToClipboard, interpolate } from "./utils";
 import { STORE_WINDOW } from "./const";
 import { WindowData } from "./windows";
-import { UNAVAILABLE_LAYOUT_ID, WAITING_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, LayoutTargetTracker, resolveAvailableLayout, resolveChooserLayout, isChooserDefinition, isRoleIndependentBuiltin, replaceRemoteLayouts } from "./menuLayout";
+import { UNAVAILABLE_LAYOUT_ID, WAITING_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, LayoutTargetTracker, resolveAvailableLayout, resolveChooserLayout, isChooserDefinition, isRoleIndependentBuiltin, replaceRemoteLayouts, nextLayoutCycle } from "./menuLayout";
 import { Mouse } from "./mouse";
 import { setupWindowHoverControls, sizeIndicatorText, setMacResizeMode, setMacOriginalSize } from "./windowHoverControls";
 import { setupWindowBackgroundControls, updateBackgroundControlVisibility } from "./windowBackgroundControls";
@@ -66,7 +66,7 @@ async function synchronizeOverlayRole(): Promise<void> {
             await sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: 'activeOverlayRole', value: role }, 'chrome-extension');
             _roleBinding = binding;
         }
-        if (_overlayRole !== role) _overlayRole = role;
+        if (_overlayRole !== role) { _overlayRole = role; updateNextLayoutControl(); }
         _roleFailureReported = false;
     } catch (error) {
         console.error('Could not switch overlay role', error);
@@ -514,6 +514,10 @@ let stopBackgroundFavoritesWatch: (() => void) | undefined;
 let displayedLayoutId = '';
 let overviewOpening = false;
 
+function updateNextLayoutControl() {
+    if (nextButton) nextButton.hidden = _availability.waiting || !nextLayoutCycle(_lastData, _overlayRole, _layoutId).visible;
+}
+
 function updateOverviewControl() {
     if (!overviewButton) return;
     const state = overviewControlState(displayedLayoutId, _layoutIdList, _standaloneMenu, _availability.waiting, !!_lastData.layouts[displayedLayoutId]?.readonly);
@@ -615,14 +619,12 @@ function receive(delta: any, snapshot = false) {
         .filter(([k,]) => !k.startsWith(PREFIX_LAYOUT_ID) || k === OCR_LAYOUT_ID)
         .map(([id,]) => id)
         .filter(k => k !== OCR_LAYOUT_ID);
-
+    updateNextLayoutControl();
 }
 
 function nextLayout() {
-    const index = _layoutIdList.indexOf(_layoutId);
-    if (index === -1) return;
-    const nextIndex = (index + 1) % _layoutIdList.length;
-    const nextLayoutId = _layoutIdList[nextIndex];
+    const { next: nextLayoutId } = nextLayoutCycle(_lastData, _overlayRole, _layoutId);
+    if (!nextLayoutId || _availability.waiting) return;
     const transform = document.querySelector<HTMLElement>('#stream .layout-root')?.style.transform ?? '';
     const match = /^scale\(([\d.]+)\)$/.exec(transform);
     _nextLayoutSizing = { layoutId: nextLayoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: match ? Number(match[1]) : 1, macSelection: NL_OS === 'Darwin' };

@@ -177,6 +177,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         .filter(([k,]) => !k.startsWith(PREFIX_LAYOUT_ID) || k === OCR_LAYOUT_ID || k === SKILL_SCANNER_LAYOUT_ID)
         .filter(([id, l]) => {
             if (managing || activeRole === 'all') return true;
+            if (l.roles?.length) return l.roles.includes(activeRole);
             if (id === 'entropiaflow.default') return false;
             if (['entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.loot', 'entropiaflow.globals'].includes(id)) return activeRole === 'hunter';
             if (id === 'entropiaflow.skills') return activeRole === 'hunter' || activeRole === 'pilot';
@@ -185,7 +186,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
             if (['entropiaflow.inventory', 'entropiaflow.history'].includes(id)) return activeRole === 'collector';
             if (['entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner'].includes(id)) return activeRole === 'tools';
             if (['entropiaflow.chooser', 'entropiaflow.variables', 'entropiaflow.layout-definition', 'entropiaflow.layout-conversation', 'entropiaflow.backgrounds', 'entropiaflow.design-systems'].includes(id)) return activeRole === 'design';
-            return l.roles?.length ? l.roles.includes(activeRole) : activeRole === 'tools';
+            return activeRole === 'tools';
         })
         .filter(([id]) => !managing || !id.startsWith(PREFIX_LAYOUT_ID))
         .map(([id, l]) => ({ id, name: BUILTIN_LAYOUT_IDS.has(id) ? l.name.replace(/^Entropia Flow\s+/, '') : l.name, author: BUILTIN_LAYOUT_IDS.has(id) ? 'Entropia Flow' : l.author || '', description: l.description || '', readonly: !!l.readonly }))
@@ -218,6 +219,17 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
         menuWidth: hasMenuSize ? Math.round(menuSize!.width) : undefined,
         menuHeight: hasMenuSize ? Math.round(menuSize!.height) : undefined };
 
+}
+
+/** Select from the same role and ordering as the chooser, independent of its search. */
+export function nextLayoutCycle(data: MenuDataInput, role: string, current: string): { visible: boolean; next: string | undefined } {
+    const layouts = buildMenuData({ activeRole: role, searchQuery: '' }, data).layouts;
+    const favorites = layouts.filter(layout => layout.isFav);
+    if (favorites.length === 1) return { visible: false, next: undefined };
+    const cycle = favorites.length ? favorites : layouts;
+    if (!cycle.length) return { visible: false, next: undefined };
+    const index = cycle.findIndex(layout => layout.id === current);
+    return { visible: true, next: cycle[(index + 1) % cycle.length].id };
 }
 
 export function resolveManagementAction(
