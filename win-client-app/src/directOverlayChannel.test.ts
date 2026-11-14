@@ -628,3 +628,69 @@ describe('direct overlay channel', () => {
         channel.stop();
     });
 });
+
+describe('comparison after an uncertain command', () => {
+    async function arrange() {
+        const socket = new FakeSocket(); let id = 0;
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => String(++id));
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: 'overlay-1' }); await Promise.resolve();
+        socket.receive({ type: 'stream-snapshot', from: 'main', data: { subscriptionId: '2', epoch: 'a', sequence: 1, snapshot: {} } });
+        const earlier = channel.send('change-state', {}, 'chrome-extension')!;
+        socket.receive({ type: 'main-disconnected', from: 'main' });
+        await earlier.catch(() => {});
+        return { socket, channel };
+    }
+    it('reproduces an unknown outcome for the earlier command', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { channel } = await arrange();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const unknown = channel.outcomeUnknown;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(unknown).toBe(true);
+        channel.stop();
+    });
+    it('sends a comparison without resolving or repeating the earlier command', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { socket, channel } = await arrange();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const comparison = channel.sendIndependentComparison({ id: 'hunt', requestId: 'request' })!;
+        const sent = socket.sent.filter(item => item.type === 'overlay-command');
+        socket.receive({ type: 'overlay-command-result', from: 'main', data: { id: '4', ok: true } });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(comparison).resolves.toBeUndefined();
+        expect(sent.map(item => item.data.type)).toEqual(['change-state', 'open-layout-diff']);
+        expect(channel.outcomeUnknown).toBe(true);
+        await expect(channel.send('change-state', {}, 'chrome-extension')!).rejects.toThrow('unknown outcome');
+        channel.stop();
+    });
+    it('allows a new comparison to use storage while disconnected', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { socket, channel } = await arrange();
+        socket.close();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const comparison = channel.sendIndependentComparison({ id: 'hunt', requestId: 'request' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(comparison).toBeUndefined();
+        expect(channel.outcomeUnknown).toBe(true);
+        channel.stop();
+    });
+});

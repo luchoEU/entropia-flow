@@ -210,7 +210,6 @@ export class DirectOverlayChannel {
 
     /** Comparison launch is independent of snapshot subscription ordering. */
     sendIndependentComparison(payload: unknown): Promise<void> | undefined {
-        if (this.uncertain) return Promise.reject(new Error('A previous direct command has an unknown outcome. Reconnect before opening a comparison.'));
         if (!this.authenticated || this.socket?.readyState !== 1) return undefined;
         return this.sendCommand('open-layout-diff', payload, 'entropia-flow-client');
     }

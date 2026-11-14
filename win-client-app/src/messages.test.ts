@@ -82,6 +82,27 @@ describe('window message queue', () => {
             expect(JSON.parse(writes[0].value)).toEqual({ type: 'open-layout-diff', payload, to: 'entropia-flow-client' });
         } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
     });
+    it('does not retry an independent comparison after its direct outcome becomes unknown', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        const writes: unknown[] = []; let sent = 0;
+        (globalThis as any).Neutralino = { storage: { setData: async (...args: unknown[]) => { writes.push(args); } } };
+        setOverlayDirectChannel({ sendIndependentComparison: () => { sent++; return Promise.reject(new Error('The direct command outcome is unknown.')); } } as any);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = sendComparisonOpen({ id: 'hunt', requestId: '11111111-1111-4111-8111-111111111111' });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            await expect(result).rejects.toThrow('outcome is unknown');
+            expect(sent).toBe(1);
+            expect(writes).toEqual([]);
+        } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
     it('identifies role and focus messages without logging their payloads', async () => {
         // ============================================================================
         // ARRANGE
