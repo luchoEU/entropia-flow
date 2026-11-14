@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "name": "Entropia Flow Variables",
+  "name": "Variables",
   "author": "Entropia Flow",
   "lastModified": 0,
   "description": "Search current stream variables, their sources, values, schemas, and descriptions.",

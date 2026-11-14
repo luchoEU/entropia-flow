@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "name": "Entropia Flow Inventory History",
+  "name": "Inventory History",
   "author": "Entropia Flow",
   "lastModified": 0,
   "description": "Inspect recorded inventory changes and transfers.",

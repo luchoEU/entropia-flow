@@ -8,6 +8,24 @@ import { usesCommonVariables } from './data'
 import { STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 
 describe('default stream layouts', () => {
+    it('gives every bundled layout a clean name and Entropia Flow author', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const state = createInitialStreamState()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const layouts = Object.values(state.layouts)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layouts.length).toBeGreaterThan(0)
+        for (const layout of layouts) {
+            expect(layout.author).toBe('Entropia Flow')
+            expect(layout.name).not.toMatch(/^Entropia Flow(?:\s|$)/i)
+        }
+    })
     it('calculates a chooser using standard navigation variables and layout state', () => {
         // ============================================================================
         // ARRANGE

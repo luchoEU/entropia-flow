@@ -11,6 +11,26 @@ import { StreamDataBuilder } from './streamDataBuilder'
 import { LEGACY_TRADER_FORMULA_SOURCE } from '../../stream/defaultTraderInventoryModule'
 import { PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_HTML } from '../../stream/chooserTemplate'
 
+it('refreshes saved built-in metadata without changing editable copies', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = createInitialStreamState()
+    const old = { ...state.layouts['entropiaflow.history'], name: 'Entropia Flow Inventory History', author: 'Old', stared: true }
+    state.layouts['entropiaflow.history'] = old
+    state.layouts.copy = { ...old, readonly: false, author: 'Player' }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(loaded.layouts['entropiaflow.history']).toMatchObject({ name: 'Inventory History', author: 'Entropia Flow', stared: true })
+    expect(loaded.layouts.copy).toMatchObject({ name: 'Entropia Flow Inventory History', author: 'Player' })
+})
+
 it('persists the one-time Trader module upgrade', async () => {
     // ============================================================================
     // ARRANGE

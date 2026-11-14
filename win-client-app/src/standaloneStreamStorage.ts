@@ -237,7 +237,7 @@ class StandaloneStreamStorage {
                 const saved = existing.layouts[id];
                 if (!saved?.readonly) continue;
                 if (id === SKILL_SCANNER_LAYOUT_ID && (saved.scannerWorkflow !== builtin.scannerWorkflow || saved.author !== builtin.author)) changed = true;
-                existing.layouts[id] = { ...saved, ...(id === CONVERSATION_LAYOUT_ID ? { name: builtin.name } : {}), resizeMode: builtin.resizeMode ?? saved.resizeMode, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
+                existing.layouts[id] = { ...saved, name: builtin.name, author: builtin.author, resizeMode: builtin.resizeMode ?? saved.resizeMode, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources,
                     ...(id === SKILL_SCANNER_LAYOUT_ID ? { scannerWorkflow: builtin.scannerWorkflow, author: builtin.author } : {}) };
             }

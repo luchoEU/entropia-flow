@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "name": "Entropia Flow Received Damage",
+  "name": "Received Damage",
   "author": "Entropia Flow",
   "lastModified": 0,
   "description": "Live vehicle damage, hit timing, and peak hit counter.",

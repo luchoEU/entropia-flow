@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "name": "Entropia Flow Globals",
-  "author": "Lucho MUCHO Ireton",
+  "name": "Globals",
+  "author": "Entropia Flow",
   "lastModified": 1782674882686,
   "dependencies": [
     "gameLogEvents",

@@ -227,6 +227,10 @@ class AtomStorageBridge implements IApiStorage {
       changed = initializeHunterItemsModule(stream) || changed
       changed = initializeVariablesCatalogModule(stream) || changed
       changed = initializeCrafterStatusModule(stream) || changed
+      for (const [id, builtin] of Object.entries(createInitialStreamState().layouts)) {
+        const saved = stream.layouts?.[id]
+        if (saved?.readonly) stream.layouts[id] = { ...saved, name: builtin.name, author: builtin.author }
+      }
       for (const id of ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.default', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', 'entropiaflow.refined']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
@@ -234,7 +238,7 @@ class AtomStorageBridge implements IApiStorage {
       }
       if (stream.layouts?.[id]?.readonly) {
         const builtin = createInitialStreamState().layouts[id]
-        stream.layouts[id] = { ...stream.layouts[id], htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources, resizeMode: builtin.resizeMode }
+        stream.layouts[id] = { ...stream.layouts[id], name: builtin.name, author: builtin.author, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources, resizeMode: builtin.resizeMode }
       }
       }
       if (changed) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)

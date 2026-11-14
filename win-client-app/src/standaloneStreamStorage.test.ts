@@ -20,6 +20,31 @@ function makeStorage() {
 }
 
 describe('standalone stream storage', () => {
+    it('uses bundled names and authors for built-ins while preserving copies', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area, false, 'Windows');
+        const stream = await storage.loadStream();
+        stream.layouts['entropiaflow.hunt'].name = 'Entropia Flow Hunting';
+        stream.layouts['entropiaflow.hunt'].author = 'Old author';
+        stream.layouts.copy = { ...stream.layouts['entropiaflow.hunt'], readonly: false, name: 'Entropia Flow Copy', author: 'Player' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = await storage.loadStream();
+        const bundled = [...Object.entries(restored.layouts).filter(([id]) => id !== 'copy').map(([, layout]) => layout), ...storage.clientLayoutNavigation];
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const layout of bundled) {
+            expect(layout.author).toBe('Entropia Flow');
+            expect(layout.name).not.toMatch(/^Entropia Flow(?:\s|$)/i);
+        }
+        expect(restored.layouts.copy).toMatchObject({ name: 'Entropia Flow Copy', author: 'Player' });
+    });
     it('updates the unmodified current chooser sizing without changing a copy', async () => {
         // ============================================================================
         // ARRANGE
@@ -597,7 +622,7 @@ describe('standalone stream storage', () => {
         // ASSERT
         // ============================================================================
         expect(loaded.layouts['entropiaflow.layout-conversation']).toMatchObject({ readonly: true, resizeMode: 'reflow' });
-        expect(loaded.layouts['entropiaflow.hunt'].name).toBe('Saved hunting');
+        expect(loaded.layouts['entropiaflow.hunt'].name).toBe('Hunting');
         expect(JSON.stringify(chooser)).toContain('entropiaflow.layout-conversation');
     });
     it('keeps the design systems layout editable and respects permanent deletion', async () => {
@@ -627,7 +652,7 @@ describe('standalone stream storage', () => {
         expect(clone.readonly).toBe(false);
         expect(clone.htmlTemplate).toContain('data-stream-action="design-select"');
         expect(afterDeletion.layouts[DESIGN_LAYOUT_ID]).toBeUndefined();
-        expect(restored.layouts['entropiaflow.hunt'].name).toBe('Saved hunting');
+        expect(restored.layouts['entropiaflow.hunt'].name).toBe('Hunting');
         expect(chooser.layouts).toHaveLength(1);
         expect(chooser.layouts[0]).toMatchObject({ id: DESIGN_LAYOUT_ID, author: 'Entropia Flow', isFav: true });
         expect(restored.layouts[DESIGN_LAYOUT_ID].cssTemplate).not.toContain('#entropia-flow-client-menu');
@@ -761,7 +786,7 @@ describe('standalone stream storage', () => {
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-conversation']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.received-damage']).toBeDefined();
-        expect(reloaded.layouts['entropiaflow.default'].name).toBe('Local edit');
+        expect(reloaded.layouts['entropiaflow.default'].name).toBe('Default');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
     });
 

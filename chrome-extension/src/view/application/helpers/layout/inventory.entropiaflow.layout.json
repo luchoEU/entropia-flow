@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "name": "Entropia Flow Inventory",
+  "name": "Inventory",
   "author": "Entropia Flow",
   "lastModified": 0,
   "description": "Search the latest inventory by item name or container.",
