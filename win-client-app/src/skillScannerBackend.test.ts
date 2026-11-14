@@ -760,3 +760,20 @@ it('captures a fresh frame when a response poll starts', async () => {
     // ============================================================================
     expect(frames).toEqual([1, 2]);
 });
+
+it('records digit counts in scan timing diagnostics', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const events: any[] = [];
+    const channel = { async open() {}, async request(action: string) { if (action === 'primitive-hide-overlays') return { window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } } }; return {}; }, close() {} } as unknown as SkillScannerChannel;
+    const source = `var n=workflowState.n||0; if(n===0)return {action:'hideOverlays',state:{n:1}}; if(n===1)return {action:'step',args:{label:'Rechecking extraction controls',freshFrame:true,digitCounts:{initial:1,final:2,rechecked:2}},state:{n:2}}; return {done:true};`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await runWindowsSkillWorkflow(channel, 'overlay-1', source, new AbortController().signal, executeLayoutJavaScript, undefined, undefined, undefined, undefined, undefined, undefined, true, event => events.push(event));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(events.find(event => event.action === 'digit-counts')?.observation).toEqual({ initial: 1, final: 2, rechecked: 2 });
+});

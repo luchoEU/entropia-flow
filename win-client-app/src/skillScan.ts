@@ -801,7 +801,21 @@ if(s.phase==='panelTitle'||s.phase==='panelTitleFallback'){
  s.anchorRegion={left:Math.max(s.window.bounds.left,s.panel.heading.left-10),top:Math.max(s.window.bounds.top,s.panel.heading.top-3),right:Math.min(s.window.bounds.right,s.panel.close.right+3),bottom:Math.min(s.panel.confirm.top,s.panel.heading.bottom+3)};return act('sample','rememberPanelAnchor',{region:s.anchorRegion,stride:3});
 }
 if(s.phase==='rememberPanelAnchor'){s.panelAnchor=r.rgb;return panelReady();}
-function panelReady(){s.digitIndex=0;s.digitText='';if(!s.batchStarted){s.batchStarted=true;s.initialDigitCount=s.panel.pairs.length;s.batchRemaining=10;s.clicks=10;return proof(s.panel.increment,s.panel.forbidden,'preparePanel');}if(s.panel.pairs.length!==s.initialDigitCount)throw new Error('Digit count changed during the click batch; maximum cannot be verified');s.valueStarted=typeof workflowNow==='number'?workflowNow:0;s.valueWaitMs=0;return act('step','valueStableBaseline',{label:'Checking extraction value',reuseFrame:true});}
+function panelReady(){
+ s.digitIndex=0;s.digitText='';
+ if(!s.batchStarted){s.batchStarted=true;s.initialDigitCount=s.panel.pairs.length;s.batchRemaining=10;s.clicks=10;return proof(s.panel.increment,s.panel.forbidden,'preparePanel');}
+ var count=s.panel.pairs.length;
+ if(!s.digitCountRechecking){
+  s.finalDigitCount=count;
+  if(count!==s.initialDigitCount){s.digitCountRechecking=true;return act('step','digitCountRecheck',{label:'Rechecking extraction controls',freshFrame:true,digitCounts:{initial:s.initialDigitCount,final:count}});}
+ }else if(count!==s.finalDigitCount){s.recheckedDigitCount=count;return act('step','digitCountMismatch',{label:'Extraction controls unclear',reuseFrame:true,digitCounts:{initial:s.initialDigitCount,final:s.finalDigitCount,rechecked:count}});}
+ var counts={initial:s.initialDigitCount,final:s.finalDigitCount};if(s.digitCountRechecking)counts.rechecked=count;
+ s.valueStarted=typeof workflowNow==='number'?workflowNow:0;s.valueWaitMs=0;
+ return act('step','valueStableBaseline',{label:'Checking extraction value',reuseFrame:true,digitCounts:counts});
+}
+if(s.phase==='digitCountMismatch')throw new Error('Digit count unclear: initial '+s.initialDigitCount+', final '+s.finalDigitCount+', rechecked '+s.recheckedDigitCount);
+if(s.phase==='digitCountRecheck'){var p=s.panel;s.quickPanel=true;s.sub={step:'white',panelRegion:p.rectangle,heading:p.heading,close:p.close,confirm:p.confirm,forbidden:p.forbidden,search:p.search};return act('components','panel',{region:p.search,colorFilter:{minRed:90,minGreen:90,minBlue:90}});}
+
 function readFast(){var p=s.panel.value,w=s.window.bounds;s.phase='fastValue';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,p.left-4),top:Math.max(w.top,p.top-4),right:Math.min(w.right,p.right+4),bottom:Math.min(w.bottom,p.bottom+4)},numeric:true},recover:true};}
 if(s.phase==='fastValue'){var fast=String(r.text||'').trim();if(numeric(fast)&&fast.length===s.panel.pairs.length){s.digitText=fast;s.phase='value';}else s.phase='readDigit';}
 if(s.phase==='readDigit'){
@@ -844,7 +858,7 @@ if(s.phase==='verifyClosed'){var c=s.panel.confirm,w=s.window.bounds;return act(
 if(s.phase==='closedText'){
  var stillOpen=false;for(var i=0;i<(r.lines||[]).length;i++)if(clean(r.lines[i].text)==='confirm')stillOpen=true;
  if(stillOpen){if(s.closeAttempts>=2)throw new Error('Extraction panel did not close after retry');s.closeAttempts++;s.closing=true;s.sub={step:'hidden',grid:s.grid.rectangle,button:s.grid.buttons.right};s.pending={window:s.window};return act('wait','panel',0);}
- s.clicks=0;s.batchStarted=false;s.batchRemaining=0;s.initialDigitCount=0;s.sub={region:s.grid.buttons.right,reference:REFERENCE};return act('wait','closedButton',0);
+ s.clicks=0;s.batchStarted=false;s.batchRemaining=0;s.initialDigitCount=0;s.finalDigitCount=0;s.digitCountRechecking=false;s.sub={region:s.grid.buttons.right,reference:REFERENCE};return act('wait','closedButton',0);
 }
 if(s.phase==='pageTopScrolled'){s.sub={grid:s.grid};return act('wait','rows',0);}
 if(s.phase==='scrolled'){s.pendingScrolls--;if(s.pendingScrolls>0)return proof(s.scroll.point,dummy(),'scrolled','scroll');s.sub={grid:s.grid};return act('wait','rows',0);}

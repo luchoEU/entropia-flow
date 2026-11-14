@@ -221,10 +221,16 @@ export async function runWindowsSkillWorkflow(channel: SkillScannerChannel, over
         },
         step: async (value, operationSignal) => {
             operationSignal.throwIfAborted();
-            const detail = value && typeof value === 'object' ? value as { label?: unknown; reuseFrame?: unknown; freshFrame?: unknown } : undefined;
+            const detail = value && typeof value === 'object' ? value as { label?: unknown; reuseFrame?: unknown; freshFrame?: unknown; digitCounts?: unknown } : undefined;
             const label = detail ? detail.label : value;
             if (typeof label !== 'string' || !label.trim() || label.length > 160 || /[\r\n]/.test(label) || (detail && ((detail.reuseFrame === true) === (detail.freshFrame === true)))) throw new Error('Invalid scanner step');
             if (detail?.freshFrame === true) nextFrame(label); else showStep(label);
+            if (detail?.digitCounts && typeof detail.digitCounts === 'object') {
+                const counts = detail.digitCounts as Record<string, unknown>;
+                const observation: Record<string, number> = {};
+                for (const key of ['initial', 'final', 'rechecked']) if (Number.isInteger(counts[key]) && (counts[key] as number) > 0 && (counts[key] as number) <= 16) observation[key] = counts[key] as number;
+                if (Object.keys(observation).length) onTiming({ action: 'digit-counts', startedAt: new Date().toISOString(), frameId: currentFrame(), outcome: 'ok', observation });
+            }
             return null;
         },
     }, signal, evaluate, { window }, action => { const label = ({ findGrid: 'Detecting skill grid', readRows: 'Reading page and rows', selectSkill: 'Selecting skill', verifySelected: 'Verifying selected skill', openPanel: 'Opening extraction panel', findPanel: 'Waiting for extraction panel', readValue: 'Reading extraction value', increment: 'Increasing extraction value', closePanel: 'Closing extraction panel', scroll: 'Scrolling', nextPage: 'Changing page' } as Record<string, string>)[action]; if (label) onStep(label); }), onDiagnostic, pause, resumed, genericOnly ? currentFrame : undefined);

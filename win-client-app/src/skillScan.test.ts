@@ -1861,15 +1861,47 @@ it('clicks ten times before OCR even when the value has already stopped changing
     expect(valueReads).toBe(1);
 });
 
-it('stops if the digit count changes during the click batch', async () => {
+it('rechecks a changed digit count on a fresh capture before reading the value', async () => {
+    // ============================================================================
     // ARRANGE
-    const state = { phase: 'panel', quickPanel: true, clicks: 10, batchStarted: true, initialDigitCount: 2, sub: {} };
-    const prefix = `if(workflowState.phase==='test')return {action:'sample',args:{},state:${JSON.stringify(state)}};\nfunction panelMachine(){return {done:true,result:{pairs:[{},{},{}]}};}\n`;
-    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    // ============================================================================
+    const panel = { search: { left: 880, top: 510, right: 980, bottom: 580 }, value: { left: 914, top: 554, right: 975, bottom: 568 }, pairs: [{}, {}, {}] };
+    const state = { phase: 'panel', quickPanel: true, clicks: 10, batchStarted: true, initialDigitCount: 2, sub: {}, panel };
+    const source = `function panelMachine(){return {done:true,result:${JSON.stringify(panel)}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const steps: any[] = [];
+    const operations = { components: async () => ({}), step: async (v: any) => { steps.push(v); if (v.label === 'Checking extraction value') throw new Error('ready to read'); } };
+    // ============================================================================
     // ACT
-    const run = runSkillLayoutWorkflow(source, { sample: async () => ({}) }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
     // ASSERT
-    await expect(run).rejects.toThrow('Digit count changed during the click batch');
+    // ============================================================================
+    await expect(run).rejects.toThrow('ready to read');
+    expect(steps).toContainEqual({ label: 'Rechecking extraction controls', freshFrame: true, digitCounts: { initial: 2, final: 3 } });
+    expect(steps).toContainEqual({ label: 'Checking extraction value', reuseFrame: true, digitCounts: { initial: 2, final: 3, rechecked: 3 } });
+});
+
+it('records inconsistent digit counts and stops before reading or clicking', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const panel = { search: { left: 880, top: 510, right: 980, bottom: 580 }, pairs: [{}, {}, {}] };
+    const state = { phase: 'panel', quickPanel: true, clicks: 10, batchStarted: true, initialDigitCount: 2, sub: {}, panel };
+    const source = `function panelMachine(s){return {done:true,result:{search:{left:880,top:510,right:980,bottom:580},pairs:s.step==='white'?[{},{}]:[{},{},{}]}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const steps: any[] = []; let clicks = 0, reads = 0;
+    const ops = { components: async () => ({}), step: async (v: any) => { steps.push(v); }, click: async () => { clicks++; }, ocr: async () => { reads++; } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('Digit count unclear: initial 2, final 3, rechecked 2');
+    expect(steps).toContainEqual({ label: 'Extraction controls unclear', reuseFrame: true, digitCounts: { initial: 2, final: 3, rechecked: 2 } });
+    expect(clicks).toBe(0);
+    expect(reads).toBe(0);
 });
 
 it('continues a partially completed click batch without repeating completed clicks', async () => {
