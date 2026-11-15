@@ -1,4 +1,5 @@
 import { HunterSessionReset } from './hunterSessionReset'
+import { CraftingTracker } from './craftingTracker'
 import { highlightOverviewCode, overviewRows, legacyModuleReferences } from './overviewVariables'
 import { legacyDerivedBindings } from '../background/client/sharedFormulaModules'
 import { executeDirectJavaScript } from '../background/client/formulaJavaScript'
@@ -35,6 +36,7 @@ class StandaloneStream {
     private readonly gameLog: GameLogHistory
     private profiledAvatar = ''
     private readonly hunterSession: HunterSessionReset
+    private readonly craftingTracker?: CraftingTracker
 
     constructor(
         private readonly api: IApiStorage,
@@ -50,6 +52,13 @@ class StandaloneStream {
     ) {
         this.gameLog = new GameLogHistory(timing, 1000, true)
         const gameLog = this.gameLog
+        if (api.loadCraftingSession && api.saveCraftingSession && api.loadCrafterState) {
+            this.craftingTracker = new CraftingTracker({
+                loadCraftingSession: () => api.loadCraftingSession!(), saveCraftingSession: state => api.saveCraftingSession!(state),
+                loadCrafterState: () => api.loadCrafterState!(), loadItems: () => api.loadItems(), loadLast: () => api.loadLast(),
+            })
+            gameLog.subscribeOnChanged(async data => { try { await this.craftingTracker!.observe(data.kills) } catch { /* Tracking errors are shown by the layout. */ } })
+        }
         if (gameLogStorage) gameLog.subscribeOnChanged(async data => {
             const started = performance.now()
             try { await gameLogStorage.set(data) }
@@ -83,16 +92,21 @@ class StandaloneStream {
         this.builder.addBuilder(new BackgroundVariablesBuilder(getLogoUrl))
         this.builder.addBuilder(new LayoutVariablesBuilder())
         this.builder.addBuilder(gameLogBuilder)
+        if (this.craftingTracker) this.builder.addBuilder(this.craftingTracker)
         this.builder.addTemporalBuilder(gameLogBuilder)
         this.builder.trustedPlainContext = true
         this.builder.trackInventorySources(() => JSON.stringify([this.inventory.getRevision(), this.settings.getRevision()]), typeof this.inventory.hasExclusiveHistory === 'function' ? { isSafe: () => this.inventory.hasExclusiveHistory(), isVerified: () => typeof this.inventory.hasVerifiedHistory === 'function' && this.inventory.hasVerifiedHistory(), markExposed: () => this.inventory.markHistoryExposed() } : undefined)
         this.builder.sendClientData = send
-        this.parser.onLines = lines => gameLog.onLines(lines)
+        this.parser.onLines = async lines => {
+            await gameLog.onLines(lines)
+            try { await this.craftingTracker?.observe(gameLog.getGameLog().kills) } catch { /* Tracking errors are shown by the layout. */ }
+        }
     }
 
     async initialize(): Promise<void> {
         const savedLog = await this.gameLogStorage?.get()
         if (this.gameLogStorage) await this.gameLog.attachJournal(this.gameLogStorage.createJournal(this.timing), savedLog)
+        await this.craftingTracker?.initialize(this.gameLog.getGameLog().kills)
         await this.builder.updateState(undefined!)
         await this.builder.loadFavorites()
     }
@@ -277,6 +291,10 @@ class StandaloneStream {
 
     async changeOverlayState(id: string, key: string | Record<string, any>, value: any, timing?: import('./itemActionTiming').ItemActionTiming, localOnly = false): Promise<void> {
         await this.builder.changeOverlayState(id, key, value, timing, true, localOnly, true)
+        const selected = typeof key === 'string' ? key === 'crafterSelected' ? value : undefined : key.crafterSelected
+        if (typeof selected === 'string' && selected) try { await this.craftingTracker?.select(selected, this.gameLog.getGameLog().kills) } catch { /* Blueprint navigation remains available. */ }
+        const screen = typeof key === 'string' ? key === 'craftingScreenReading' ? value : undefined : key.craftingScreenReading
+        if (screen && typeof screen === 'object') await this.craftingTracker?.acceptScreen(screen, this.gameLog.getGameLog().kills)
     }
 
     async confirmOverlayState(id: string, definitionId: string, key: string, value: unknown): Promise<void> {
@@ -288,7 +306,11 @@ class StandaloneStream {
 
     async changeState(layoutId: string, key: string | Record<string, any>, value: any): Promise<void> {
         await this.builder.changeState(key, value, layoutId)
+        const selected = typeof key === 'string' ? key === 'crafterSelected' ? value : undefined : key.crafterSelected
+        if (layoutId === 'entropiaflow.crafter' && typeof selected === 'string' && selected) try { await this.craftingTracker?.select(selected, this.gameLog.getGameLog().kills) } catch { /* Blueprint navigation remains available. */ }
     }
+
+    async flushCraftingGroups(): Promise<void> { try { await this.craftingTracker?.observe(this.gameLog.getGameLog().kills) } catch { /* The tracking error is visible in Crafting. */ } }
 
     async resetHunterSession(owner: string): Promise<void> { await this.hunterSession.reset(owner) }
     async undoHunterSession(owner: string): Promise<void> { await this.hunterSession.undo(owner) }
@@ -309,6 +331,7 @@ class StandaloneStream {
         try {
             await this.settings.setLast(latest)
             await this.gameLog.clearSession()
+            try { await this.craftingTracker?.reset([]) } catch { /* A tracking failure must not prevent the shared reset. */ }
         } catch (error) {
             try {
                 await this.settings.setLast(previous)

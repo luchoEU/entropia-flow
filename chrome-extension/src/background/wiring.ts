@@ -1,4 +1,5 @@
 import { HunterSessionReset } from '../stream/hunterSessionReset'
+import { CraftingTracker } from '../stream/craftingTracker'
 import { markItemActionTiming, type ItemActionTiming } from '../stream/itemActionTiming'
 import { itemActionError } from '../stream/traderFavorites'
 import { OverlayCommandQueue } from '../stream/overlayCommandQueue'
@@ -117,6 +118,10 @@ async function wiring(
     // game log
     const gameLogParser = new GameLogParser()
     const gameLogHistory = new GameLogHistory()
+    const craftingTracker = apiStorage.loadCraftingSession && apiStorage.saveCraftingSession && apiStorage.loadCrafterState ? new CraftingTracker({
+        loadCraftingSession: () => apiStorage.loadCraftingSession!(), saveCraftingSession: state => apiStorage.saveCraftingSession!(state),
+        loadCrafterState: () => apiStorage.loadCrafterState!(), loadItems: () => apiStorage.loadItems(), loadLast: () => apiStorage.loadLast(),
+    }) : undefined
 
     // stream
     const streamDataBuilder = new StreamDataBuilder(apiStorage)
@@ -189,6 +194,7 @@ async function wiring(
                 const { requestId, action } = msg.data ?? {}
                 if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
                 try {
+                    if (typeof action?.type === 'string' && (action.type === 'markup' || action.type.startsWith('crafter-'))) try { await craftingTracker?.observe(gameLogHistory.getGameLog().kills) } catch { /* The tracking error is visible in Crafting. */ }
                     markItemActionTiming(action?.timing, 'queue-start')
                     if (action?.type === 'session-reset') { await hunterSession.reset(String(action.name ?? ''))
                     } else if (action?.type === 'session-undo') { await hunterSession.undo(String(action.name ?? ''))
@@ -270,6 +276,10 @@ async function wiring(
                         await streamDataBuilder.registerOverlay(overlayId, layoutId)
                         await streamDataBuilder.changeOverlayState(overlayId, key, value, undefined, false, localOnly === true)
                     } else await streamDataBuilder.changeState(key, value, layoutId)
+                    const selected = typeof key === 'string' ? key === 'crafterSelected' ? value : undefined : key?.crafterSelected
+                    if (layoutId === 'entropiaflow.crafter' && typeof selected === 'string' && selected) try { await craftingTracker?.select(selected, gameLogHistory.getGameLog().kills) } catch { /* Blueprint navigation remains available. */ }
+                    const screen = typeof key === 'string' ? key === 'craftingScreenReading' ? value : undefined : key?.craftingScreenReading
+                    if (layoutId === 'entropiaflow.crafting' && screen && typeof screen === 'object') await craftingTracker?.acceptScreen(screen, gameLogHistory.getGameLog().kills)
                 } catch (error) {
                     failed = true
                     failure = (error instanceof Error ? error.message : String(error)) || 'Overlay state update failed'
@@ -360,6 +370,7 @@ async function wiring(
     streamDataBuilder.addBuilder(backgroundBuilder)
     streamDataBuilder.addBuilder(layoutBuilder)
     streamDataBuilder.addBuilder(gameLogBuilder)
+    if (craftingTracker) streamDataBuilder.addBuilder(craftingTracker)
     streamDataBuilder.addTemporalBuilder(gameLogBuilder)
     await streamDataBuilder.updateState(undefined!)
     streamDataBuilder.trustedPlainContext = true
@@ -383,10 +394,15 @@ async function wiring(
         })
     }
     apiStorage.setCrafterQueueChanged?.(refreshCrafterQueue)
-    gameLogParser.onLines = (lines) => gameLogHistory.onLines(lines)
+    gameLogParser.onLines = async lines => {
+        await gameLogHistory.onLines(lines)
+        try { await craftingTracker?.observe(gameLogHistory.getGameLog().kills) } catch { /* Tracking errors are shown by the layout. */ }
+    }
     const gameLog = await gameLogStorage.get()
     await gameLogHistory.attachJournal(gameLogStorage.createJournal(), gameLog)
+    await craftingTracker?.initialize(gameLogHistory.getGameLog().kills)
     gameLogHistory.subscribeOnChanged(async (gameLog) => {
+        try { await craftingTracker?.observe(gameLog.kills) } catch { /* Tracking errors are shown by the layout. */ }
         await gameLogStorage.set(gameLog)
         await viewStateManager.setGameLog(gameLog)
     })
@@ -427,7 +443,7 @@ async function wiring(
             try {
                 await viewSettings.setLast(m.last)
                 if (m.tag) await inventoryStorage.tag(m.last, m.tag)
-                if (m.tag?.last) await gameLogHistory.clearSession()
+                if (m.tag?.last) { await gameLogHistory.clearSession(); try { await craftingTracker?.reset([]) } catch { /* A tracking failure must not prevent the shared reset. */ } }
                 await viewStateManager.reload()
                 return m.requestId === undefined ? undefined : { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
             } catch (error) {
@@ -454,10 +470,12 @@ async function wiring(
         },
         [MSG_NAME_CHANGE_LAYOUT_STATE]: async (m: { key: string, value: any, layoutId?: string, localOnly?: boolean }) => {
             await streamDataBuilder.changeState(m.key, m.value, m.layoutId, m.localOnly === true)
+            if (m.layoutId === 'entropiaflow.crafter' && m.key === 'crafterSelected' && typeof m.value === 'string' && m.value) try { await craftingTracker?.select(m.value, gameLogHistory.getGameLog().kills) } catch { /* Blueprint navigation remains available. */ }
         },
         [MSG_NAME_TRADER_ACTION]: async (m: { action: { type: string, name?: string, value?: string, unit?: string, timing?: ItemActionTiming }, requestId: number }) => {
             try {
                 if (m.action.type.startsWith('crafter-')) {
+                    try { await craftingTracker?.observe(gameLogHistory.getGameLog().kills) } catch { /* The tracking error is visible in Crafting. */ }
                     const action = m.action
                     const name = action.name ?? ''
                     if (action.type === 'crafter-markup') {

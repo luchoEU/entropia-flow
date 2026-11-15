@@ -61,6 +61,7 @@ interface StreamPublisher {
     setOverlayBackground?(id: string, background: number): Promise<void>;
     resetSession(): Promise<void>;
     resetHunterSession?(owner: string): Promise<void>;
+    flushCraftingGroups?(): Promise<void>;
     undoHunterSession?(owner: string): Promise<void>;
     onGameLog(message: string): Promise<boolean | void>;
 }
@@ -372,6 +373,7 @@ class StandaloneStreamRuntime {
                 } else await this.publisher.setBackground(payload.layoutId, payload.backgroundType);
                 await this.refreshDesignStyles(); break;
             case 'hunter-item-action':
+                if (typeof payload.type === 'string' && (payload.type === 'markup' || payload.type.startsWith('crafter-'))) await this.publisher.flushCraftingGroups?.();
                 if (payload.type === 'session-reset' || payload.type === 'session-undo') {
                     const action = payload.type === 'session-reset' ? this.publisher.resetHunterSession : this.publisher.undoHunterSession;
                     if (!action) throw new Error('Session reset is unavailable');

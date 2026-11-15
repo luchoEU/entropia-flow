@@ -53,7 +53,16 @@ Quick-reference index of all documentation files in the project.
 | [spec/inventory-layout.md](spec/inventory-layout.md) | Inventory layout filtering |
 | [spec/variables-layout.md](spec/variables-layout.md) | Variables layout filtering and cloning |
 | [spec/refined-layout.md](spec/refined-layout.md) | Refined calculator editing and refresh behavior |
-| [spec/crafter-layout.md](spec/crafter-layout.md) | Crafter blueprint and recipe layout |
+| [spec/craft-blueprint-layout.md](spec/craft-blueprint-layout.md) | Blueprint and recipe layout |
+| [spec/crafting-layout.md](spec/crafting-layout.md) | Crafting session layout and click costs |
+| [chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json) | Built-in Crafting overlay definition |
+| [chrome-extension/src/stream/craftingSession.ts](chrome-extension/src/stream/craftingSession.ts) | Crafting click recording and session totals |
+| [chrome-extension/src/stream/craftingLayout.test.ts](chrome-extension/src/stream/craftingLayout.test.ts) | Crafting overlay calculation and navigation coverage |
+| [win-client-app/relay/crafting_screen.go](win-client-app/relay/crafting_screen.go) | Optional construction screen OCR |
+| [win-client-app/relay/crafting_screen_test.go](win-client-app/relay/crafting_screen_test.go) | Construction screen OCR parsing coverage |
+| [chrome-extension/src/stream/craftingTracker.ts](chrome-extension/src/stream/craftingTracker.ts) | Serialized crafting session tracking and persistence |
+| [chrome-extension/src/stream/craftingTracker.test.ts](chrome-extension/src/stream/craftingTracker.test.ts) | Crafting tracking and restart coverage |
+| [chrome-extension/src/stream/craftingSession.test.ts](chrome-extension/src/stream/craftingSession.test.ts) | Crafting click cost and outcome coverage |
 | [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Layout Definition built-in layout behavior |
 | [spec/layout-conversation-layout.md](spec/layout-conversation-layout.md) | Customization chat built-in layout behavior |
 | [spec/layout-diff-layout.md](spec/layout-diff-layout.md) | Layout diff comparison behavior |
@@ -528,7 +537,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/activity/activityVirtualization.test.tsx](chrome-extension/src/view/components/activity/activityVirtualization.test.tsx) | Activity table virtualization coverage for collapsed and expanded states |
 | [chrome-extension/src/view/application/state/role.test.ts](chrome-extension/src/view/application/state/role.test.ts) | Role model coverage including Fishing |
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
-| [chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json) | Built-in Crafter blueprint and recipe layout |
+| [chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json) | Built-in Blueprint and recipe layout |
 | [chrome-extension/src/stream/crafterStorage.ts](chrome-extension/src/stream/crafterStorage.ts) | Shared Crafter layout data, recipe loading, and mutations |
 | [chrome-extension/src/stream/crafterRecipeQueue.ts](chrome-extension/src/stream/crafterRecipeQueue.ts) | Overlay recipe queue interest, status, and retry controls |
 | [chrome-extension/src/stream/crafterRecipeQueue.test.ts](chrome-extension/src/stream/crafterRecipeQueue.test.ts) | Recipe queue overlay state and lifecycle tests |

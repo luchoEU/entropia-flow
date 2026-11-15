@@ -1012,7 +1012,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(21);
+        expect(Object.keys(initial.layouts)).toHaveLength(22);
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-conversation']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.received-damage']).toBeDefined();

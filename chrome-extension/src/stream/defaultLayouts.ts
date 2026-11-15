@@ -16,6 +16,7 @@ import variablesLayout from '../view/application/helpers/layout/variables.entrop
 import historyLayout from '../view/application/helpers/layout/history.entropiaflow.layout.json'
 import inventoryLayout from '../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import crafterLayout from '../view/application/helpers/layout/crafter.entropiaflow.layout.json'
+import craftingLayout from '../view/application/helpers/layout/crafting.entropiaflow.layout.json'
 import refinedLayout from '../view/application/helpers/layout/refined.entropiaflow.layout.json'
 import receivedDamageLayout from '../view/application/helpers/layout/received-damage.entropiaflow.layout.json'
 import skillsLayout from '../view/application/helpers/layout/skills.entropiaflow.layout.json'
@@ -63,6 +64,7 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.variables': loadBuiltinLayout(variablesLayout as StreamExportLayout),
             'entropiaflow.refined': loadBuiltinLayout(refinedLayout),
             'entropiaflow.crafter': loadBuiltinLayout(crafterLayout as StreamExportLayout),
+            'entropiaflow.crafting': loadBuiltinLayout(craftingLayout as StreamExportLayout),
             'entropiaflow.history': loadBuiltinLayout(historyLayout),
         },
         trashLayouts: {},

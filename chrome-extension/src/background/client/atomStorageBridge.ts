@@ -42,6 +42,8 @@ import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTra
 class AtomStorageBridge implements IApiStorage {
   readonly traderSourceMode = 'extension' as const
   private markupWrites: Promise<void> = Promise.resolve()
+  async loadCraftingSession(): Promise<import('../../stream/craftingSession').CraftingSessionState | undefined> { return LOCAL_STORAGE.get('crafting-session') }
+  async saveCraftingSession(state: import('../../stream/craftingSession').CraftingSessionState): Promise<void> { await LOCAL_STORAGE.set('crafting-session', state) }
   private readonly recipes = new CrafterRecipeQueue(async (name, isManual) => {
     if (!isManual()) {
       const blueprints = await withCrafterBlueprintLock(() => LOCAL_STORAGE.get('craft-blueprints')) ?? {}

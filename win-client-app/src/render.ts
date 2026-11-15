@@ -208,6 +208,18 @@ const layoutActions = createLayoutManagementActions({
     },
 });
 async function dispatchStreamAction(action: LayoutManagementAction): Promise<any> {
+    if (action.type === 'crafting-read') {
+        const { SkillScannerChannel } = await import('./skillScannerChannel');
+        const overlayId = _overlayId, layoutId = _layoutId;
+        const channel = new SkillScannerChannel();
+        try {
+            await channel.open(new AbortController().signal);
+            const reading = await channel.request('crafting-read');
+            if (overlayId !== _overlayId || layoutId !== _layoutId) throw new Error('The Crafting layout changed while the screen was being read.');
+            await sendMessageToMain('change-state', { overlayId, layoutId, key: 'craftingScreenReading', value: reading }, 'chrome-extension');
+        } finally { channel.close(); }
+        return;
+    }
     if (!handlesLayoutManagementAction(action.type)) return sendHunterItemAction(action);
     await layoutActions.execute(action, action.type === 'layout-definition' ? Number(NL_PID) : overlayOriginPid);
 }

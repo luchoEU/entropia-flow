@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+# Version 0.2.0-dev.290 - [Unreleased]
+
+### Added
+- Add a Crafting overlay with click costs, returns, success rate, and optional construction-screen recognition.
+
+### Changed
+- Rename the Crafter overlay to Blueprint and share its selection with Crafting.
+
+### Fixed
+- Restore Hunting calculations and refresh status using shared module data.
+
 # Version 0.2.0-dev.119 - [Unreleased]
 
 ### Added

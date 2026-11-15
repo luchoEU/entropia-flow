@@ -1,6 +1,7 @@
 [
   {"id":"entropiaflow.default","file":"default.entropiaflow.layout.json"},
   {"id":"entropiaflow.hunt","file":"hunt.entropiaflow.layout.json"},
+  {"id":"entropiaflow.crafting","file":"crafting.entropiaflow.layout.json"},
   {"id":"entropiaflow.hunter-items","file":"hunter-items.entropiaflow.layout.json"},
   {"id":"entropiaflow.trader-owned-items","file":"trader-owned-items.entropiaflow.layout.json"},
   {"id":"entropiaflow.chat-trade","file":"chat-trade.entropiaflow.layout.json"},

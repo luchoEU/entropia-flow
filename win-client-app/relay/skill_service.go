@@ -902,6 +902,9 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			skillRespond(owner, request.RequestID, result, err)
 		}()
 		return
+	case "crafting-read":
+		go s.handleCraftingRead(owner, request)
+		return
 	case "mining-calibrate", "mining-read":
 		go s.handleMining(owner, request)
 		return

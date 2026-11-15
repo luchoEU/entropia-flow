@@ -1,18 +1,19 @@
-# Crafter Layout Specification
-**Status:** Final contract for the Crafter layout. | **Version:** 1.1.0 | **Last modified:** 2026-11-15
+# Blueprint Layout Specification
+**Status:** Final contract for the Blueprint layout. | **Version:** 2.0.0 | **Last modified:** 2026-11-15
 
 ## Contract
 
-- Provide a Crafter layout in the layout chooser under the Crafter role.
+- Provide a Blueprint layout in the layout chooser under the Crafter role.
 - Base blueprint discovery and details on the [Crafter role](crafter.md), using the same catalog, inventory, favorites, recipe overrides, and item data.
 - Provide blueprint search, owned and all-blueprint scopes, favorites filtering, sorting, ownership quantities, and selection. Show catalog and inventory loading, unavailable, and stale states without presenting unknown quantities as zero.
+- Share the latest selected blueprint with Crafting while keeping the Blueprint overlay's navigation and filters local.
 - Show the selected blueprint's metadata, effective recipe, ingredient availability, locations, markup and costs, material-limited attempts, and executable attempts when known. Support location selection and explicit remaining uses for limited blueprints.
 - Support shared favorite and markup changes, recipe editing, material and product details, and navigation through craftable ingredients. Persist shared edits as in the Crafter role and keep layout navigation and filter state independent between overlays.
 - Do not include the residue calculator, crafting sessions, or Google Sheets budgets and their actions in this layout.
 - Keep the layout usable when catalog, inventory, or recipe data is unavailable; offer retry where supported. Preserve the current selection and input during data refresh.
-- Crafter layouts can automatically queue missing recipes in the filtered blueprint list. Use custom or cached recipes when available; show each queued, loading, or failed recipe and offer retry. Remove no-longer-listed items from the queue, retain completed results, and preserve filters, selection, and scroll.
+- Blueprint layouts can automatically queue missing recipes in the filtered blueprint list. Use custom or cached recipes when available; show each queued, loading, or failed recipe and offer retry. Remove no-longer-listed items from the queue, retain completed results, and preserve filters, selection, and scroll.
 - Download at most three recipes at once across the client and deduplicate requests for the same blueprint. Save results against the latest data without overwriting concurrent loads or edits; retain cached data on failure. Support standalone and extension-connected clients, multiple overlays, and manual loads.
-- Expose the queue and per-blueprint states to editable Crafter layouts and document them in the authoring reference. A layout enables automatic loading for its blueprint list through the supported queue markers.
+- Expose the queue and per-blueprint states to editable Blueprint layouts and document them in the authoring reference. A layout enables automatic loading for its blueprint list through the supported queue markers.
 - Derive the Crafter source availability message from raw loading facts through the editable `crafterStatus` module; preserve compatibility for layouts using the earlier unqualified error name.
 
 ## Validation
@@ -24,5 +25,6 @@
 
 ## Related specs
 
+- [Crafting layout](crafting-layout.md)
 - [Crafter role](crafter.md)
 - [Stream layouts](stream-layout.md)

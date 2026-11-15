@@ -48,6 +48,13 @@ class StandaloneStreamStorage {
     private readonly notifiedTrades = new Set<string>();
     constructor(private readonly area: IStorageArea, private readonly development = developmentClient, private readonly platform = typeof NL_OS === 'undefined' ? '' : NL_OS) {}
 
+    async loadCraftingSession(): Promise<import('../../chrome-extension/src/stream/craftingSession').CraftingSessionState | undefined> {
+        return this.area.get('crafting-session');
+    }
+    async saveCraftingSession(state: import('../../chrome-extension/src/stream/craftingSession').CraftingSessionState): Promise<void> {
+        await this.mutate(() => this.area.set('crafting-session', state), 'crafting-session');
+    }
+
     get clientLayoutNavigation() {
         const layouts = [{ id: 'entropiaflow.client.mining', name: 'Mining', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }, { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }];
         if (this.platform === 'Windows') layouts.push({ id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true });
@@ -287,7 +294,7 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = undefined;
                 }
             }
-            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
+            for (const id of [LAYOUT_DIFF_ID, 'entropiaflow.backgrounds', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', DEFINITION_LAYOUT_ID, CONVERSATION_LAYOUT_ID]) {
                 if (!existing.layouts[id] && !existing.trashLayouts?.[id]) {
                     existing.layouts[id] = defaults.layouts[id];
                     changed = true;

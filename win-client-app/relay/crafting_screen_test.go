@@ -1,0 +1,83 @@
+package main
+
+import (
+	"image"
+	"testing"
+)
+
+func TestCraftingOCRImageFitsEngine(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 3840, 2160))
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result := craftingOCRImage(img)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if result.Bounds().Dx()*result.Bounds().Dy() > 4_000_000 || result.Bounds().Dx() <= 0 || result.Bounds().Dy() <= 0 {
+		t.Fatalf("unexpected image bounds: %v", result.Bounds())
+	}
+}
+
+func TestParseCraftingScreen(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"}, {text: "Generic Leather Texture Blueprint"}, {text: "132 Success 0.07"}, {text: "129 Near Success 0.03"}, {text: "122 Failed 0.00"}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || got.Blueprint != "Generic Leather Texture Blueprint" || len(got.Results) != 3 {
+		t.Fatalf("reading %#v, error %v", got, err)
+	}
+	outcomes := map[int]string{}
+	for _, row := range got.Results {
+		outcomes[row.Number] = row.Outcome
+	}
+	if outcomes[132] != "success" || outcomes[129] != "near success" || outcomes[122] != "failed" {
+		t.Fatalf("outcomes %#v", outcomes)
+	}
+}
+func TestParseCraftingScreenRejectsAmbiguity(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"}, {text: "A Blueprint"}, {text: "B Blueprint"}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatal("ambiguous blueprint accepted")
+	}
+}
+
+func TestParseCraftingScreenCombinesSeparateColumns(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"}, {text: "A Blueprint"},
+		{text: "12", bounds: skillRect{Left: 10, Top: 100, Right: 20, Bottom: 110}},
+		{text: "Near Success", bounds: skillRect{Left: 30, Top: 100, Right: 100, Bottom: 110}},
+		{text: "0.03", bounds: skillRect{Left: 110, Top: 100, Right: 140, Bottom: 110}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(got.Results) != 1 || got.Results[0].Number != 12 || got.Results[0].Outcome != "near success" {
+		t.Fatalf("reading %#v, error %v", got, err)
+	}
+}

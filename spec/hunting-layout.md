@@ -1,12 +1,12 @@
 # Hunting Layout Specification
-**Status:** Final contract for hunting layout calculation and presentation. | **Version:** 3.1.8 | **Last modified:** 2026-11-07
+**Status:** Final contract for hunting layout calculation and presentation. | **Version:** 3.1.9 | **Last modified:** 2026-11-15
 
 ## Contract
 
 - Build the centered inventory status message from primitive inputs in the layout or a shared module, using RefreshManager's wording. Show a live countdown when scheduled and useful status or error text otherwise.
-- Show the latest variable refresh duration in milliseconds in the Hunting layout; show “unavailable” when no measurement exists. Update the value with each refresh and display zero correctly.
 - Hunting updates remain responsive during sustained sessions. Measure time from game-log receipt through calculation, publication, and visible overlay update, and prevent delays from growing as the session progresses.
 - Test sustained representative game-log activity, compare early and later update latency, and verify values remain correct.
+- Read hunting histories and inventory timestamps from the shared game-log and current-inventory modules.
 - Aggregate hunting histories without repeated full scans. Preserve all calculated values, unavailable states, and last-kill and DPS behavior.
 - Compare results across representative and boundary cases and measure signed-in macOS performance.
 

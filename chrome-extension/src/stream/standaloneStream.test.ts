@@ -14,6 +14,39 @@ import { renderHtmlTemplate } from './template'
 import { serialize, deserialize } from 'v8'
 
 describe('standalone stream publisher', () => {
+    it('shares Blueprint selection and records loot with its original cost', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = {}
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], showMarkup: false, c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        Object.assign(api, {
+            loadOverlay: async () => undefined, saveOverlay: async () => {},
+            loadCraftingSession: async () => values.crafting,
+            saveCraftingSession: async (state: any) => { values.crafting = state },
+            loadCrafterState: async () => ({ catalog: ['A'], favorites: [], blueprints: { A: { web: { blueprint: { data: { value: { item: { name: 'Product' }, materials: [{ name: 'Ore', quantity: 2, value: 0.1 }] } } } } } } }),
+        })
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        await stream.initialize()
+        await stream.registerOverlay('blueprint', 'entropiaflow.crafter')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.changeOverlayState('blueprint', 'crafterSelected', 'A')
+        await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Product x (1) Value: 0.30 PED')
+        const recordedBeforeSwitch = values.crafting.clicks.length
+        await stream.changeOverlayState('blueprint', 'crafterSelected', 'B')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(values.crafting.selected).toBe('B')
+        expect(recordedBeforeSwitch).toBe(1)
+        expect(values.crafting.clicks).toEqual([expect.objectContaining({ blueprint: 'A', cost: 0.2, loot: 0.3, outcome: 'success' })])
+    })
     it('revokes owned inventory tracking before returning mutable overview data', async () => {
         // ============================================================================
         // ARRANGE
