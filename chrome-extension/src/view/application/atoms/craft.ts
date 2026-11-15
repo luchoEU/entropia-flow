@@ -20,11 +20,11 @@ import * as Sort from '../helpers/craftSort'
 import { multiIncludes } from '../../../common/filter'
 import { WebLoadResponse } from '../../../web/loader'
 import { BlueprintWebData } from '../../../web/state'
-import { IWebSource } from '../../../web/sources'
-import { renameNewBlueprintName } from '../../../web/rename'
+import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
+import messages from '../../services/api/messages'
 import { rawInventoryItemsAtom } from './inventory'
 import { itemsMapAtom } from './items'
-import { traderStorage } from './traderStorage'
+import { flushCrafterBlueprintWrites, traderStorage } from './traderStorage'
 
 /**
  * Base atom for all blueprints
@@ -1301,18 +1301,22 @@ export const loadCraftBlueprintAtom = atom(null, async (get, set, bpName: string
   }
   update({ loading: { source: 'Blueprint sources' } })
   try {
-    const { loadFromWebMultiple } = await import('../../../web/loader')
-    const renamedBpName = renameNewBlueprintName(bpName)
-    const names = renamedBpName !== bpName ? [bpName, renamedBpName] : [bpName]
-    for await (const r of loadFromWebMultiple(names, (source: IWebSource, name: string) => source.loadBlueprint(name))) {
-      if (renamedBpName !== bpName && r.data?.value.name === renamedBpName) {
-        r.data.value.name = bpName
-        r.data.value.item.name = itemNameFromBpName(bpName)
+    await flushCrafterBlueprintWrites()
+    let response: Awaited<ReturnType<typeof messages.saveTraderActionConfirmed>>
+    for (let attempt = 0; ; attempt++) {
+      try { response = await messages.saveTraderActionConfirmed({ type: 'crafter-recipe-load', name: bpName }); break }
+      catch (error) {
+        if (attempt >= 4 || !(error instanceof Error) || error.message !== 'The background is not connected') throw error
+        await new Promise(resolve => setTimeout(resolve, 250))
       }
-      update(r)
     }
+    const recipe = response?.recipe as WebLoadResponse<BlueprintWebData> | undefined
+    if (!recipe?.data) throw new Error('Blueprint unavailable. Retry.')
+    update(recipe)
   } catch (error) {
-    update({ errors: [{ message: error instanceof Error ? error.message : 'Blueprint unavailable', href: '' }] })
+    let saved: WebLoadResponse<BlueprintWebData> | undefined
+    try { saved = (await LOCAL_STORAGE.get('craft-blueprints'))?.[bpName]?.web?.blueprint } catch { /* Keep the original error. */ }
+    update(saved?.errors?.length ? saved : { errors: [{ message: error instanceof Error ? error.message : 'Blueprint unavailable', href: '' }] })
   } finally {
     const requests = new Set(get(blueprintRequestsAtom))
     requests.delete(bpName)

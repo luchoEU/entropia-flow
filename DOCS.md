@@ -88,6 +88,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/traderItemActions.ts](chrome-extension/src/stream/traderItemActions.ts) | Shared Trader preference and item action validation |
 | [chrome-extension/src/stream/traderItemActions.test.ts](chrome-extension/src/stream/traderItemActions.test.ts) | Trader preference and item action coverage |
 | [chrome-extension/src/view/application/atoms/traderStorage.ts](chrome-extension/src/view/application/atoms/traderStorage.ts) | Trader preference synchronization with the background |
+| [chrome-extension/src/view/application/atoms/traderStorage.test.ts](chrome-extension/src/view/application/atoms/traderStorage.test.ts) | Concurrent Crafter blueprint storage tests |
 | [chrome-extension/src/view/application/helpers/traderEnrichment.ts](chrome-extension/src/view/application/helpers/traderEnrichment.ts) | Shared Trader owned-item enrichment pipeline |
 | [chrome-extension/src/stream/chatTradeNotifications.ts](chrome-extension/src/stream/chatTradeNotifications.ts) | Shared Chat Trade notification updates |
 | [chrome-extension/src/stream/chatTradeNotifications.test.ts](chrome-extension/src/stream/chatTradeNotifications.test.ts) | Chat Trade notification update coverage |
@@ -528,6 +529,9 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
 | [chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json) | Built-in Crafter blueprint and recipe layout |
 | [chrome-extension/src/stream/crafterStorage.ts](chrome-extension/src/stream/crafterStorage.ts) | Shared Crafter layout data, recipe loading, and mutations |
+| [chrome-extension/src/stream/crafterRecipeQueue.ts](chrome-extension/src/stream/crafterRecipeQueue.ts) | Overlay recipe queue interest, status, and retry controls |
+| [chrome-extension/src/stream/crafterRecipeQueue.test.ts](chrome-extension/src/stream/crafterRecipeQueue.test.ts) | Recipe queue overlay state and lifecycle tests |
+| [win-client-app/src/crafterQueueRender.test.ts](win-client-app/src/crafterQueueRender.test.ts) | Native Crafter queue rendering and navigation tests |
 | [chrome-extension/src/background/client/streamDataBuilder.ts](chrome-extension/src/background/client/streamDataBuilder.ts) | Shared stream computation, standalone design styles, and layout result validation |
 | [chrome-extension/src/stream/compactCopy.ts](chrome-extension/src/stream/compactCopy.ts) | Compact transport and lossless restoration of large Definition copy values |
 | [chrome-extension/src/stream/compactCopy.test.ts](chrome-extension/src/stream/compactCopy.test.ts) | Large Definition copy value round-trip coverage |

@@ -2,30 +2,139 @@ import type IStorageArea from '../chrome/IStorageArea'
 import { validateRecipe } from '../view/application/helpers/crafterDetail'
 import { loadBlueprintList } from '../web/nexus.background'
 import { renameNewBlueprintName } from '../web/rename'
+export { selectMissingCrafterRecipes } from './crafterRecipeQueue'
 
 export type CrafterAction = { type: string; name: string; value?: string }
 
+let localBlueprintWrites: Promise<void> = Promise.resolve()
+/** Use a cross-window lock when available; the fallback serializes this process. */
+export function withCrafterBlueprintLock<T>(operation: () => Promise<T>): Promise<T> {
+    if (typeof navigator !== 'undefined' && navigator.locks) return navigator.locks.request('entropia-flow-crafter-blueprints', operation)
+    const result = localBlueprintWrites.then(operation)
+    localBlueprintWrites = result.then(() => {}, () => {})
+    return result
+}
+
+/** Apply only the view's edits to the newest shared state, preserving unrelated updates. */
+export function mergeCrafterBlueprintEdits(before: any, edited: any, latest: any): any {
+    const object = (value: any) => value !== null && typeof value === 'object' && !Array.isArray(value)
+    if (JSON.stringify(before) === JSON.stringify(edited)) return latest
+    if (!object(edited)) return edited
+    const original = object(before) ? before : {}
+    const result = object(latest) ? { ...latest } : {}
+    for (const key of new Set([...Object.keys(original), ...Object.keys(edited)])) {
+        if (!Object.prototype.hasOwnProperty.call(edited, key)) { delete result[key]; continue }
+        if (JSON.stringify(original[key]) === JSON.stringify(edited[key])) continue
+        Object.defineProperty(result, key, { value: mergeCrafterBlueprintEdits(original[key], edited[key], result[key]), enumerable: true, configurable: true, writable: true })
+    }
+    return result
+}
+
+export function parseCrafterQueueAction(action: CrafterAction): { owner: string; names: string[] } {
+    const owner = typeof action.name === 'string' ? action.name.trim() : ''
+    if (!/^[a-f0-9-]{36}$/i.test(owner)) throw new Error('Invalid recipe queue owner.')
+    let names: unknown
+    try { names = JSON.parse(action.value ?? '') } catch { throw new Error('Invalid recipe queue.') }
+    if (!Array.isArray(names) || names.length > 50000 || names.some(name => typeof name !== 'string' || !name.trim() || name.length > 500)) throw new Error('Invalid recipe queue.')
+    return { owner, names: names.map(name => name.trim()) }
+}
+
+type RecipeJob = { name: string; owners: Set<string>; manual: boolean; started: boolean; promise: Promise<void>; resolve: () => void; reject: (error: unknown) => void }
 /** Share pending requests and bound the number of actual recipe downloads. */
 export class CrafterRecipeQueue {
-    private readonly pending = new Map<string, Promise<void>>()
-    private readonly waiting: (() => void)[] = []
+    private readonly pending = new Map<string, RecipeJob>()
+    private readonly failed = new Set<string>()
+    private readonly interests = new Map<string, Set<string>>()
+    private readonly leases = new Map<string, ReturnType<typeof setTimeout>>()
+    private readonly waiting: RecipeJob[] = []
     private active = 0
-    constructor(private readonly fetch: (name: string) => Promise<void>, private readonly limit = 3) {}
+    private changed: () => void = () => {}
+    constructor(private readonly fetch: (name: string, isManual: () => boolean) => Promise<void>, private readonly limit = 3) {}
+    onChange(callback: () => void): void { this.changed = callback }
+    snapshot(): Record<string, 'queued' | 'loading' | 'failed'> {
+        return Object.fromEntries([...Array.from(this.failed, name => [name, 'failed'] as const), ...[...this.pending].map(([name, job]) => [name, job.started ? 'loading' : 'queued'] as const)])
+    }
+    reconcile(blueprints: Record<string, any>): void {
+        let changed = false
+        for (const name of this.failed) {
+            const local = blueprints[name]?.user?.materials
+            const web = blueprints[name]?.web?.blueprint
+            const materials = web?.data?.value?.materials
+            if (Array.isArray(local) && local.length || Array.isArray(materials) && materials.length && !web?.errors?.length) {
+                this.failed.delete(name); changed = true
+            }
+        }
+        if (changed) this.notify()
+    }
     load(name: string): Promise<void> {
+        this.failed.delete(name)
+        const job = this.ensure(name)
+        job.manual = true
+        this.pump()
+        return job.promise
+    }
+    replace(owner: string, names: string[]): void {
+        const previous = this.interests.get(owner) ?? new Set<string>()
+        const next = new Set(names)
+        const lease = this.leases.get(owner)
+        if (lease) clearTimeout(lease)
+        this.leases.delete(owner)
+        if (next.size) {
+            const timer = setTimeout(() => this.replace(owner, []), 30000)
+            ;(timer as any).unref?.()
+            this.leases.set(owner, timer)
+        }
+        if (next.size) this.interests.set(owner, next); else this.interests.delete(owner)
+        for (const name of previous) if (!next.has(name)) {
+            const job = this.pending.get(name)
+            if (!job) continue
+            job.owners.delete(owner)
+            if (!job.started && !job.manual && !job.owners.size) {
+                this.pending.delete(name)
+                const index = this.waiting.indexOf(job)
+                if (index >= 0) this.waiting.splice(index, 1)
+                job.resolve()
+            }
+        }
+        for (const name of next) {
+            if (this.failed.has(name)) continue
+            if (previous.has(name) && !this.pending.has(name)) continue
+            const job = this.ensure(name)
+            job.owners.add(owner)
+            void job.promise.catch(() => {})
+        }
+        this.notify()
+        this.pump()
+    }
+    private ensure(name: string): RecipeJob {
         const existing = this.pending.get(name)
         if (existing) return existing
-        const work = new Promise<void>((resolve, reject) => {
-            this.waiting.push(() => {
-                this.active++
-                Promise.resolve().then(() => this.fetch(name)).then(resolve, reject).finally(() => { this.active--; this.pump() })
-            })
-        })
-        this.pending.set(name, work)
-        void work.finally(() => { if (this.pending.get(name) === work) this.pending.delete(name) }).catch(() => {})
-        this.pump()
-        return work
+        let resolve!: () => void, reject!: (error: unknown) => void
+        const promise = new Promise<void>((ok, fail) => { resolve = ok; reject = fail })
+        const job: RecipeJob = { name, owners: new Set(), manual: false, started: false, promise, resolve, reject }
+        this.pending.set(name, job)
+        this.waiting.push(job)
+        this.notify()
+        return job
     }
-    private pump(): void { while (this.active < this.limit && this.waiting.length) this.waiting.shift()!() }
+    private notify(): void { try { this.changed() } catch { /* Observers do not affect downloads. */ } }
+    private pump(): void {
+        while (this.active < this.limit && this.waiting.length) {
+            const job = this.waiting.shift()!
+            job.started = true
+            this.active++
+            this.notify()
+            const finish = (error?: unknown) => {
+                this.active--
+                if (this.pending.get(job.name) === job) this.pending.delete(job.name)
+                if (error !== undefined) this.failed.add(job.name)
+                this.notify()
+                this.pump()
+                if (error === undefined) job.resolve(); else job.reject(error)
+            }
+            void Promise.resolve().then(() => this.fetch(job.name, () => job.manual)).then(() => finish(), error => finish(error ?? new Error('Recipe load failed.')))
+        }
+    }
 }
 
 export async function fetchCrafterRecipe(name: string): Promise<any> {

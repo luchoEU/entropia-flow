@@ -178,6 +178,23 @@ class StandaloneStreamRuntime {
         }, this.inventoryManager, this.viewSettings, (stage, duration) => {
             if (this.active && generation === this.generation) recordLayoutTiming(stage, duration);
         }, this.onOperation, this.abort.signal, true);
+        let crafterRefreshPending = false, crafterRefreshDirty = false;
+        const refreshCrafterQueue = () => {
+            crafterRefreshDirty = true;
+            if (crafterRefreshPending) return;
+            crafterRefreshPending = true;
+            void Promise.resolve().then(async () => {
+                while (crafterRefreshDirty && this.active && generation === this.generation) {
+                    crafterRefreshDirty = false;
+                    await this.publisher?.refreshCrafter?.();
+                    await this.tick(true);
+                }
+            }).catch(error => { crafterRefreshDirty = false; console.error('Could not refresh recipe queue', error); }).finally(() => {
+                crafterRefreshPending = false;
+                if (crafterRefreshDirty && this.active && generation === this.generation) refreshCrafterQueue();
+            });
+        };
+        this.api.setCrafterQueueChanged?.(refreshCrafterQueue);
         this.publisher.setOverlaySaveFailure?.(error => this.onOverlaySaveFailure?.(streamFailureDiagnostic(error)));
         this.publisher.setAccountState?.(this.accountState);
         this.onStage?.('Loading saved layouts, favorites, and game log');
@@ -627,6 +644,7 @@ class StandaloneStreamRuntime {
 
     async stop(): Promise<void> {
         const publisher = this.publisher;
+        this.api.setCrafterQueueChanged?.(() => {});
         this.active = false;
         this.initialized = false;
         this.releaseInitialization?.();

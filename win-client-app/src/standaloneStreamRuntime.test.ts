@@ -1237,6 +1237,33 @@ describe('standalone stream runtime', () => {
         expect(authors).toEqual(['Full Avatar Name', 'Full Avatar Name', '', '']);
     });
 
+    it('publishes recipe queue changes and detaches after stopping', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let listener = () => {}, refreshes = 0, release!: () => void, entered!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { entered = resolve; });
+        const api = { loadStream: async () => ({ layouts: {} }), setCrafterQueueChanged: (value: () => void) => { listener = value; } };
+        const publisher = { initialize: async () => {}, tick: async () => true, refreshCrafter: async () => { if (++refreshes === 1) { entered(); await gate; } }, setUsedLayouts: () => {} };
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api as any, {} as any, async () => {});
+        await runtime.start();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        listener(); await started; listener(); listener(); release();
+        for (let i = 0; i < 40 && refreshes < 2; i++) await new Promise(resolve => setTimeout(resolve, 0));
+        await runtime.stop();
+        const before = refreshes;
+        listener();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toBe(2);
+        expect(refreshes).toBe(before);
+    });
+
     it('assigns the verified avatar as author and rejects signed-out requests', async () => {
         // ============================================================================
         // ARRANGE

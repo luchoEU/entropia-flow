@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { CrafterRecipeQueue, storeCrafterRecipe } from '../../chrome-extension/src/stream/crafterStorage';
+import { CrafterRecipeQueue, mergeCrafterBlueprintEdits, selectMissingCrafterRecipes, storeCrafterRecipe } from '../../chrome-extension/src/stream/crafterStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { StreamDataBuilder } from '../../chrome-extension/src/background/client/streamDataBuilder';
 import { LEGACY_TRADER_FORMULA_SOURCE } from '../../chrome-extension/src/stream/defaultTraderInventoryModule';
@@ -47,6 +47,152 @@ it('limits concurrent recipe downloads and deduplicates names', async () => {
     expect(first).toEqual(['a', 'b', 'c']);
     expect(started).toEqual(['a', 'b', 'c', 'd']);
     expect(maximum).toBe(3);
+});
+
+it('cancels only unstarted recipes no longer needed by any list', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const started: string[] = [], releases = new Map<string, () => void>();
+    const queue = new CrafterRecipeQueue(async name => {
+        started.push(name);
+        await new Promise<void>(resolve => releases.set(name, resolve));
+    }, 1);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    queue.replace('first', ['a', 'b', 'c']);
+    queue.replace('second', ['c']);
+    await Promise.resolve();
+    const before = queue.snapshot();
+    queue.replace('first', []);
+    releases.get('a')!();
+    while (!releases.has('c')) await new Promise(resolve => setTimeout(resolve, 0));
+    releases.get('c')!();
+    while (Object.keys(queue.snapshot()).length) await new Promise(resolve => setTimeout(resolve, 0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(before).toEqual({ a: 'loading', b: 'queued', c: 'queued' });
+    expect(started).toEqual(['a', 'c']);
+});
+
+it('queues only distinct recipes that have no materials or recorded failure', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const blueprints = {
+        custom: { user: { materials: [{ name: 'Ore', quantity: '1' }] } },
+        loaded: { web: { blueprint: { data: { value: { materials: [{ name: 'Ore', quantity: 1 }] } } } } },
+        failed: { web: { blueprint: { errors: [{ message: 'offline' }] } } },
+        incomplete: { web: { blueprint: { data: { value: { materials: [] } } } } },
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const missing = selectMissingCrafterRecipes(blueprints, ['custom', 'loaded', 'failed', 'incomplete', 'new', 'new']);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(missing).toEqual(['incomplete', 'new']);
+});
+
+it('retains a failed queue state until an explicit retry succeeds', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let calls = 0;
+    const queue = new CrafterRecipeQueue(async () => { if (++calls === 1) throw new Error('offline'); });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    queue.replace('list', ['A']);
+    while (queue.snapshot().A !== 'failed') await new Promise(resolve => setTimeout(resolve, 0));
+    queue.replace('list', ['A']);
+    const beforeRetry = calls;
+    await queue.load('A');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    queue.replace('list', []);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(beforeRetry).toBe(1);
+    expect(calls).toBe(2);
+    expect(queue.snapshot()).toEqual({});
+});
+
+it('clears a failed queue state when a valid recipe is saved elsewhere', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const queue = new CrafterRecipeQueue(async () => { throw new Error('offline'); });
+    queue.replace('list', ['A']);
+    while (queue.snapshot().A !== 'failed') await new Promise(resolve => setTimeout(resolve, 0));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    queue.reconcile({ A: { user: { materials: [{ name: 'Ore', quantity: '1' }] } } });
+    queue.replace('list', []);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(queue.snapshot()).toEqual({});
+});
+
+it('honors a manual load that joins an automatic request before it is skipped', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let release!: () => void, entered!: () => void, fetched = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const queue = new CrafterRecipeQueue(async (_name, isManual) => { entered(); await gate; if (isManual()) fetched++; });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    queue.replace('list', ['A']);
+    await started;
+    const manual = queue.load('A');
+    release(); await manual;
+    queue.replace('list', []);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(fetched).toBe(1);
+});
+
+it('merges view edits with recipes loaded by another process', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const before = { A: { user: { notes: 'old' } } };
+    const edited = { A: { user: { notes: 'new' } } };
+    const latest = { A: { user: { notes: 'old' }, web: { blueprint: { data: 'recipe' } } }, B: { web: { blueprint: { data: 'other' } } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const merged = mergeCrafterBlueprintEdits(before, edited, latest);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(merged).toEqual({ A: { user: { notes: 'new' }, web: { blueprint: { data: 'recipe' } } }, B: { web: { blueprint: { data: 'other' } } } });
+});
+
+it('applies intentional blueprint deletions without deleting concurrent recipes', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const before = { A: { user: { notes: 'remove' } }, B: { user: { notes: 'keep' } } };
+    const edited = { B: { user: { notes: 'keep' } } };
+    const latest = { ...before, C: { web: { blueprint: { data: 'new' } } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const merged = mergeCrafterBlueprintEdits(before, edited, latest);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(merged).toEqual({ B: before.B, C: latest.C });
 });
 
 it('stores a downloaded recipe without losing newer blueprint edits', async () => {

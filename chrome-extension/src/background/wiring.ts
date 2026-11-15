@@ -219,7 +219,7 @@ async function wiring(
                     } else if (typeof action?.type === 'string' && action.type.startsWith('crafter-')) {
                         if (!apiStorage.saveCrafterAction) throw new Error('Crafter actions are unavailable')
                         try { await apiStorage.saveCrafterAction(action) } finally {
-                            await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') ? 'craft-blueprints' : 'craft-stared')
+                            await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') || action.type === 'crafter-queue-set' ? 'craft-blueprints' : 'craft-stared')
                         }
                     } else if (typeof action?.type === 'string' && action.type.startsWith('trader-')) {
                         if (!apiStorage.saveTraderAction) throw new Error('Trader actions are unavailable')
@@ -229,7 +229,7 @@ async function wiring(
                     } else throw new Error('Invalid Hunter item action')
                     const published = await streamDataBuilder.tick()
                     if (published) markItemActionTiming(action?.timing, 'publication')
-                    await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)
+                    if (action.type !== 'crafter-queue-set') await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)
                     const hidden = action?.type === 'trader-refresh' && typeof action.name === 'string' && apiStorage.loadTraderState ? (await apiStorage.loadTraderState())?.hidden?.name?.includes(action.name) : undefined
                     await webSocketClient.send('hunter-item-action-result', { requestId, ...(typeof hidden === 'boolean' ? { hidden } : {}) })
                 } catch (error) {
@@ -365,6 +365,23 @@ async function wiring(
     streamDataBuilder.onDataChanged = async (variables, renderData) => {
         await viewStateManager.setStreamVariablesAndData(variables, renderData)
     }
+    let crafterQueueDirty = false, crafterQueuePending = false
+    const refreshCrafterQueue = () => {
+        crafterQueueDirty = true
+        if (crafterQueuePending) return
+        crafterQueuePending = true
+        void Promise.resolve().then(async () => {
+            while (crafterQueueDirty) {
+                crafterQueueDirty = false
+                await streamDataBuilder.updateState('craft-blueprints')
+                await streamDataBuilder.publishThroughCurrentRevision()
+            }
+        }).catch(error => { crafterQueueDirty = false; console.error('Could not refresh recipe queue', error) }).finally(() => {
+            crafterQueuePending = false
+            if (crafterQueueDirty) refreshCrafterQueue()
+        })
+    }
+    apiStorage.setCrafterQueueChanged?.(refreshCrafterQueue)
     gameLogParser.onLines = (lines) => gameLogHistory.onLines(lines)
     const gameLog = await gameLogStorage.get()
     await gameLogHistory.attachJournal(gameLogStorage.createJournal(), gameLog)
@@ -456,11 +473,12 @@ async function wiring(
                         try { await apiStorage.loadCrafterMaterial(name, action.unit) } finally { await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS) }
                     } else {
                         if (!apiStorage.saveCrafterAction) throw new Error('Crafter actions are unavailable')
-                        try { await apiStorage.saveCrafterAction({ ...action, name }) } finally { await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') ? 'craft-blueprints' : 'craft-stared') }
+                        try { await apiStorage.saveCrafterAction({ ...action, name }) } finally { await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') || action.type === 'crafter-queue-set' ? 'craft-blueprints' : 'craft-stared') }
                     }
                     await streamDataBuilder.tick()
-                    await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)
-                    return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
+                    if (action.type !== 'crafter-queue-set') await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)
+                    const recipe = (action.type === 'crafter-recipe-load' || action.type === 'crafter-recipe-ensure') ? (await apiStorage.loadCrafterState?.())?.blueprints?.[name]?.web?.blueprint : undefined
+                    return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, ...(recipe ? { recipe } : {}) }
                 }
                 if (!apiStorage.saveTraderAction) throw new Error('Trader actions are unavailable')
                 markItemActionTiming(m.action.timing, 'delivery')

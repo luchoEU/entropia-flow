@@ -15,6 +15,7 @@ import { OwnedPending } from './ownedPending'
 import { startItemActionTiming, paintItemActionTiming, beginMarkupEditorRender, finishMarkupEditorRender, measureMarkupRender, measureMarkupSizing } from './itemActionTiming'
 import { itemActionError } from './traderFavorites'
 import { layoutResize, nextLayoutResize, macLayoutSelectionResize, macStableResize } from './layoutResize'
+import { CrafterRecipeQueueView } from './crafterRecipeQueue'
 
 const patch = init([
     attributesModule,
@@ -49,6 +50,7 @@ let lastOwnedSingle: StreamRenderSingle | undefined;
 let lastOwnedView: string | object | undefined;
 const crafterPendingLoads = new Map<string, number>()
 const crafterCatalogRequested = new Set<string>()
+let crafterRecipeQueue: CrafterRecipeQueueView | undefined
 
 export async function render(single: StreamRenderSingle, dispatchOnClick: (action: string) => void, scale?: number, minSize?: StreamRenderSize, saveMarkup?: (name: string, value: string, unit: string) => Promise<void>, userSize?: StreamRenderSize, previousSize?: StreamRenderSize, nextLayout?: { viewport: StreamRenderSize, scale: number }, previousRequest?: StreamRenderSize, fitViewport = false, macSelectionBounds?: StreamRenderSize | null, stableMacZoom?: number, hunterAction?: (action: { type: string, name: string, value?: string, unit?: string, timing?: import('./itemActionTiming').ItemActionTiming }) => Promise<void | { hidden?: boolean }>, liveMacResize = false, macContentBounds?: StreamRenderSize): Promise<StreamRenderSize | null> {
     if (isRendering) {
@@ -208,6 +210,11 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
 
         measureMarkupRender('focus-scroll', () => restoreLayoutSearch(streamElement!, searchState));
         setupLayoutSearch(streamElement);
+        if (previousView !== view) { crafterRecipeQueue?.close(); crafterRecipeQueue = undefined; }
+        if (hunterAction && streamElement.querySelector('[data-crafter-queue]')) {
+            crafterRecipeQueue ??= new CrafterRecipeQueueView(action => hunterAction(action), message => dispatchOnClick('set-input:' + JSON.stringify({ key: 'streamActionError', value: message })));
+            crafterRecipeQueue.update(streamElement, single.data.crafterSource as any);
+        } else { crafterRecipeQueue?.close(); crafterRecipeQueue = undefined; }
         observeLayoutOverflow(streamElement);
         measureMarkupRender('focus-scroll', () => { if (previousRoot === streamElement && previousView === view) restoreReplacementFocus(streamElement!, focused); });
         showHunterUndo(streamElement, String(view));

@@ -12,7 +12,7 @@
 - Keep the layout usable when catalog, inventory, or recipe data is unavailable; offer retry where supported. Preserve the current selection and input during data refresh.
 - Crafter layouts can automatically queue missing recipes in the filtered blueprint list. Use custom or cached recipes when available; show each queued, loading, or failed recipe and offer retry. Remove no-longer-listed items from the queue, retain completed results, and preserve filters, selection, and scroll.
 - Download at most three recipes at once across the client and deduplicate requests for the same blueprint. Save results against the latest data without overwriting concurrent loads or edits; retain cached data on failure. Support standalone and extension-connected clients, multiple overlays, and manual loads.
-- Expose the queue and per-blueprint states to layouts and document them in the authoring reference. The selected user-owned Crafter copy enables automatic loading for its list.
+- Expose the queue and per-blueprint states to editable Crafter layouts and document them in the authoring reference. A layout enables automatic loading for its blueprint list through the supported queue markers.
 - Derive the Crafter source availability message from raw loading facts through the editable `crafterStatus` module; preserve compatibility for layouts using the earlier unqualified error name.
 
 ## Validation

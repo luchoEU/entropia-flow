@@ -127,6 +127,25 @@ describe('full', () => {
         expect(failure).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 2, error: 'Save failed' })
     })
 
+    test('returns the saved recipe to a Crafter view', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        await doWiring()
+        const recipe = { data: { value: { name: 'A', materials: [{ name: 'Ore', quantity: 1 }] } } }
+        ;(apiStorage as any).saveCrafterAction = jest.fn().mockResolvedValue(undefined)
+        ;(apiStorage as any).loadCrafterState = jest.fn().mockResolvedValue({ catalog: [], favorites: [], blueprints: { A: { web: { blueprint: recipe } } } })
+        const handler = viewPortManager.handlers[MSG_NAME_TRADER_ACTION]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await handler({ action: { type: 'crafter-recipe-load', name: 'A' }, requestId: 27 })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 27, recipe })
+    })
+
     test('returns the saved name criterion after a Trader refresh', async () => {
         // ============================================================================
         // ARRANGE

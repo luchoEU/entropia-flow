@@ -1,4 +1,4 @@
-import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe } from '../../chrome-extension/src/stream/crafterStorage';
+import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe, parseCrafterQueueAction, selectMissingCrafterRecipes } from '../../chrome-extension/src/stream/crafterStorage';
 import { LAYOUT_DIFF_ID, layoutDiffLayout } from './layoutDiffLayout';
 import { DiagnosticQueue, type Step } from '../../chrome-extension/src/stream/queueDiagnostics';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
@@ -37,7 +37,11 @@ class StandaloneStreamStorage {
     readonly cacheSafeLayoutSources = [definitionSystemLayout().formulaJavaScript];
     readonly traderSourceMode = 'standalone' as const;
     private readonly mutations = new DiagnosticQueue('standalone-storage');
-    private readonly recipes = new CrafterRecipeQueue(async name => {
+    private readonly recipes = new CrafterRecipeQueue(async (name, isManual) => {
+        if (!isManual()) {
+            const blueprints = await this.area.get('craft-blueprints') ?? {};
+            if (!isManual() && !selectMissingCrafterRecipes(blueprints, [name]).length) return;
+        }
         const result = await fetchCrafterRecipe(name);
         await this.mutate(() => storeCrafterRecipe(this.area, name, result), 'crafter-recipe-save');
     });
@@ -74,7 +78,13 @@ class StandaloneStreamStorage {
 
     async loadTradeNotifications() { return (await this.area.get('jotai-v1-trade'))?.notifications ?? []; }
 
-    async loadCrafterState() { return loadCrafterState(this.area); }
+    async loadCrafterState(): Promise<(NonNullable<Awaited<ReturnType<typeof loadCrafterState>>> & { recipeLoads?: Record<string, 'queued' | 'loading' | 'failed'> }) | undefined> {
+        const state = await loadCrafterState(this.area);
+        if (state) this.recipes.reconcile(state.blueprints);
+        const recipeLoads = this.recipes.snapshot();
+        return Object.keys(recipeLoads).length ? { ...(state ?? { catalog: [], refreshedAt: undefined, catalogError: undefined, blueprints: {}, favorites: [] }), recipeLoads } : state;
+    }
+    setCrafterQueueChanged(callback: () => void): void { this.recipes.onChange(callback); }
 
     async loadCrafterMaterial(name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<void> {
         await this.mutate(async () => {
@@ -89,6 +99,15 @@ class StandaloneStreamStorage {
     }
 
     async saveCrafterAction(action: CrafterAction): Promise<void> {
+        if (action.type === 'crafter-queue-set') {
+            const { owner, names } = parseCrafterQueueAction(action);
+            await this.mutate(async () => {
+                const blueprints = await this.area.get('craft-blueprints') ?? {};
+                this.recipes.reconcile(blueprints);
+                this.recipes.replace(owner, selectMissingCrafterRecipes(blueprints, names));
+            }, 'crafter-queue');
+            return;
+        }
         if (action.type === 'crafter-recipe-load' || action.type === 'crafter-recipe-ensure') {
             const name = typeof action.name === 'string' ? action.name.trim() : '';
             if (!name) throw new Error('Blueprint name is required.');

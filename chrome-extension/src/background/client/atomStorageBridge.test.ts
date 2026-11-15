@@ -306,6 +306,77 @@ it('downloads three recipes concurrently and preserves all results and edits', a
     } finally { request.mockRestore() }
 })
 
+it('exposes queue state and removes filtered-out work before it starts', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const loader = await import('../../web/loader')
+    const releases = new Map<string, () => void>(), started: string[] = []
+    const request = jest.spyOn(loader, 'loadFromWebMultiple').mockImplementation(async function* (names: string[]) {
+        const name = names[0]; started.push(name)
+        await new Promise<void>(resolve => releases.set(name, resolve))
+        yield { data: { value: { item: { name }, materials: [{ name: 'Ore', quantity: 1 }] } } } as any
+    })
+    const stored: Record<string, any> = { 'craft-blueprints': {}, 'craft-webData': { simpleBlueprintList: ['A', 'B', 'C', 'D'] } }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockImplementation(async (key: string) => stored[key])
+    ;(LOCAL_STORAGE.set as jest.Mock).mockImplementation(async (key: string, value: unknown) => { stored[key] = value })
+    const changed = jest.fn(), owner = '11111111-1111-4111-8111-111111111111'
+    storage.setCrafterQueueChanged(changed)
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.saveCrafterAction({ type: 'crafter-queue-set', name: owner, value: JSON.stringify(['A', 'B', 'C', 'D']) })
+        while (started.length < 3) await new Promise(resolve => setTimeout(resolve, 0))
+        const state = await storage.loadCrafterState()
+        await storage.saveCrafterAction({ type: 'crafter-queue-set', name: owner, value: JSON.stringify(['A', 'B', 'C']) })
+        for (const name of ['A', 'B', 'C']) releases.get(name)!()
+        while (Object.values((await storage.loadCrafterState())?.recipeLoads ?? {}).some(value => value !== 'failed')) await new Promise(resolve => setTimeout(resolve, 0))
+        await storage.saveCrafterAction({ type: 'crafter-queue-set', name: owner, value: '[]' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(state?.recipeLoads).toEqual({ A: 'loading', B: 'loading', C: 'loading', D: 'queued' })
+        expect(started).toEqual(['A', 'B', 'C'])
+        expect(changed).toHaveBeenCalled()
+        expect(Object.keys(stored['craft-blueprints']).sort()).toEqual(['A', 'B', 'C'])
+    } finally { storage.setCrafterQueueChanged(() => {}); request.mockRestore() }
+})
+
+it('does not automatically repeat failed downloads and allows an explicit retry', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const loader = await import('../../web/loader')
+    let calls = 0
+    const request = jest.spyOn(loader, 'loadFromWebMultiple').mockImplementation(async function* () {
+        if (++calls === 1) yield { errors: [{ message: 'offline', href: '' }] }
+        else yield { data: { value: { item: { name: 'A' }, materials: [{ name: 'Ore', quantity: 1 }] } } } as any
+    })
+    const stored: Record<string, any> = { 'craft-blueprints': {}, 'craft-webData': { simpleBlueprintList: ['A'] } }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockImplementation(async (key: string) => stored[key])
+    ;(LOCAL_STORAGE.set as jest.Mock).mockImplementation(async (key: string, value: unknown) => { stored[key] = value })
+    const owner = '44444444-4444-4444-8444-444444444444', action = { type: 'crafter-queue-set', name: owner, value: '["A"]' }
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.saveCrafterAction(action)
+        while (Object.values((await storage.loadCrafterState())?.recipeLoads ?? {}).some(value => value !== 'failed')) await new Promise(resolve => setTimeout(resolve, 0))
+        await storage.saveCrafterAction(action)
+        const beforeRetry = calls
+        await storage.saveCrafterAction({ type: 'crafter-recipe-load', name: 'A' })
+        await storage.saveCrafterAction({ ...action, value: '[]' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRetry).toBe(1)
+        expect(calls).toBe(2)
+        expect(stored['craft-blueprints'].A.web.blueprint.data.value.materials).toHaveLength(1)
+        expect(stored['craft-blueprints'].A.web.blueprint.errors).toBeUndefined()
+    } finally { request.mockRestore() }
+})
+
 it('retains a cached recipe and its edits when a Crafter refresh fails', async () => {
     // ============================================================================
     // ARRANGE

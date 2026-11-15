@@ -14,12 +14,14 @@ const groundingInstruction = 'Base factual claims on retrieved definitions. Dist
 // Runtime authoring contract: keep in sync with layoutSearch and layoutClick.
 const interactionReference = {
     id: 'overlay-interactions', name: 'Overlay inputs and local search', version: 'current application runtime',
-    description: 'State inputs, immediate local filtering, matching, redraws and persistence',
+    description: 'State inputs, local filtering, and Crafter recipe queue',
     content: `A text input or textarea with data-state-input="key" sends its value to per-overlay state on input. Normal state updates can trigger layout recalculation and rendering; they do not themselves refresh inventory. Adding data-local-state="true" requests state persistence without a recalculation in standalone mode.
 
 For immediate overlay-local filtering, place data-search-scope on a container, data-search-input on an input inside it, and data-search-row on each row to filter. On input the overlay immediately hides nonmatching rows; it trims the query and performs a locale-aware case-insensitive substring match against each row's entire textContent. Render all candidate rows rather than filtering them in the formula. Numeric cells and button text also participate; this mechanism has no name-only selector. Do not claim it implements name-only matching if rows contain other text.
 
-Example: <div data-search-scope><input type="search" data-search-input data-state-input="search" data-local-state="true" value="{{search}}"><table><tbody>{{#rows}}<tr data-search-row><td>{{name}}</td></tr>{{/rows}}</tbody></table></div>. Clearing the input (including the native search clear control) fires input and shows all rows. A data-click state update alone does not immediately clear the DOM input or reapply the filter. Search value, focus and caret are retained across redraws of the same overlay and the filter is reapplied. For persistence, expose the saved state as the input value when the overlay is reopened; keep query state independent per overlay. Search does not calculate filtered totals or hide the table when all rows are hidden. It applies to the client renderer; verify support in other rendering surfaces. No timing measurements are implied.`,
+Example: <div data-search-scope><input type="search" data-search-input data-state-input="search" data-local-state="true" value="{{search}}"><table><tbody>{{#rows}}<tr data-search-row><td>{{name}}</td></tr>{{/rows}}</tbody></table></div>. Clearing the input (including the native search clear control) fires input and shows all rows. A data-click state update alone does not immediately clear the DOM input or reapply the filter. Search value, focus and caret are retained across redraws of the same overlay and the filter is reapplied. For persistence, expose the saved state as the input value when the overlay is reopened; keep query state independent per overlay. Search does not calculate filtered totals or hide the table when all rows are hidden. It applies to the client renderer; verify support in other rendering surfaces. No timing measurements are implied.
+
+Crafter recipe queue: add data-crafter-queue to the list container, data-crafter-queue-name="{{name}}" to each blueprint row, and an empty data-crafter-queue-status element inside each row. The runtime requests missing recipes for the visible list, deduplicates names across overlays, and runs at most three downloads concurrently. Rows show Queued or Loading; a failed recipe shows a Retry recipe button using crafter-recipe-load. Style .crafter-recipe-spinner with a rotating CSS animation if desired. The existing crafter-recipe-ensure action can still load a selected recipe. Filtering, navigating away, or closing removes interest in rows that are no longer listed; downloads already running may finish. The runtime uses cached or locally overridden materials and does not automatically retry errors. Recipe data and errors are in crafterSource.blueprints[name], and active states are in crafterSource.recipeLoads[name]. Do not implement this by repeatedly clicking hidden buttons.`,
 };
 
 function searchScore(query: string, text: string): number {
@@ -121,6 +123,9 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
                 let response: any = round.response;
                 try {
                     response = JSON.parse(response);
+                    delete response.instructions;
+                    delete response.tools;
+                    delete response.system_instruction;
                     if (Array.isArray(response.output)) response.output = response.output.filter((item: any) => item.type !== 'reasoning');
                 } catch { /* Retain a non-JSON response for diagnosis. */ }
                 return { round: round.round, status: round.status, startedAt: round.startedAt, durationMs: round.durationMs, response };

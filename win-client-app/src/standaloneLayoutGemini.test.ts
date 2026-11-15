@@ -152,7 +152,7 @@ describe('standalone layout Gemini generator', () => {
         const records = new Map<string, string>();
         (globalThis as any).NL_OS = 'Linux';
         (globalThis as any).Neutralino = { storage: { getData: async (key: string) => records.get(key), getKeys: async () => [...records.keys()], setData: async (key: string, value: string) => { records.set(key, value); } } };
-        globalThis.fetch = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"explanation":"Done"}' }] } }] }))) as typeof fetch;
+        globalThis.fetch = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"explanation":"Done"}' }] } }], instructions: 'repeated system instructions', tools: [{ name: 'repeated-tool-definition' }] }))) as typeof fetch;
         try {
             // ============================================================================
             // ACT
@@ -167,6 +167,8 @@ describe('standalone layout Gemini generator', () => {
             expect(value).toContain('Done');
             expect(value).not.toContain('older private context');
             expect(value).not.toContain('secret-key');
+            expect(value).not.toContain('repeated system instructions');
+            expect(value).not.toContain('repeated-tool-definition');
             expect(records.size).toBe(1);
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; (globalThis as any).NL_OS = originalOs; }
     });
@@ -371,6 +373,7 @@ describe('definition lookup', () => {
         // ============================================================================
         const references = await lookup('find_definitions', { kind: 'reference', query: 'immediate local filter input' });
         const reference = await lookup('get_definition', { kind: 'reference', id: 'overlay-interactions' });
+        const recipeReferences = await lookup('find_definitions', { kind: 'reference', query: 'crafter-recipe-load' });
         const examples = await lookup('find_definitions', { kind: 'layout', query: 'local data-search-input' });
         const missing = await lookup('find_definitions', { kind: 'reference', query: 'unfindablexyz' });
         // ============================================================================
@@ -379,6 +382,9 @@ describe('definition lookup', () => {
         expect(references).toEqual([expect.objectContaining({ id: 'overlay-interactions' })]);
         expect(JSON.stringify(reference)).toContain('entire textContent');
         expect(JSON.stringify(reference)).toContain('no name-only selector');
+        expect(recipeReferences).toEqual([expect.objectContaining({ id: 'overlay-interactions' })]);
+        expect(JSON.stringify(reference)).toContain('data-crafter-queue-name');
+        expect(JSON.stringify(reference)).toContain('three downloads concurrently');
         expect(examples).toEqual([expect.objectContaining({ id: 'inventory' })]);
         expect(JSON.stringify(examples)).not.toContain('private-live-value');
         expect(missing).toEqual([]);

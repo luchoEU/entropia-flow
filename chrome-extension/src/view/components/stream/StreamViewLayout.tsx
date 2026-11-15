@@ -9,6 +9,7 @@ import { renderHunterItems } from '../../../stream/hunterItemsView'
 import { renderTraderAuction } from '../../../stream/traderAuctionView'
 import { setupOwnedVirtual } from '../../../stream/ownedVirtual'
 import { OwnedPending } from '../../../stream/ownedPending'
+import { CrafterRecipeQueueView } from '../../../stream/crafterRecipeQueue'
 import { startItemActionTiming, paintItemActionTiming } from '../../../stream/itemActionTiming'
 import messagesApi from '../../services/api/messages'
 import StreamViewDiv from "../../../stream/StreamViewDiv"
@@ -49,12 +50,15 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
     const previousLayout = useRef<string | undefined>(undefined);
     const crafterCatalogRequested = useRef(false);
     const crafterPendingLoads = useRef(0);
+    const crafterRecipeQueue = useRef<CrafterRecipeQueueView | null>(null);
+
+    useEffect(() => () => { crafterRecipeQueue.current?.close(); crafterRecipeQueue.current = null; }, []);
 
     useLayoutEffect(() => {
         const shadow = shadowRootRef.current?.shadowRoot;
         const root = shadow?.getElementById(id);
         if (!root || !shadow) return;
-        if (previousLayout.current !== layoutId) { resetPendingLayoutState(root); previousLayout.current = layoutId; crafterCatalogRequested.current = false; }
+        if (previousLayout.current !== layoutId) { resetPendingLayoutState(root); previousLayout.current = layoutId; crafterCatalogRequested.current = false; crafterRecipeQueue.current?.close(); crafterRecipeQueue.current = null; }
         const generation = current.current.generation;
         const showCrafterLoading = () => {
             const status = root.querySelector<HTMLElement>('[data-crafter-loading]');
@@ -119,6 +123,10 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
         });
         const catalogTrigger = root.querySelector<HTMLButtonElement>('[data-crafter-autoload]');
         if (catalogTrigger && !crafterCatalogRequested.current) { crafterCatalogRequested.current = true; catalogTrigger.click(); }
+        if (root.querySelector('[data-crafter-queue]')) {
+            crafterRecipeQueue.current ??= new CrafterRecipeQueueView(action => runAction(action), message => send('set-input:' + JSON.stringify({ key: 'streamActionError', value: message })));
+            crafterRecipeQueue.current.update(root, single.data.crafterSource as any);
+        } else { crafterRecipeQueue.current?.close(); crafterRecipeQueue.current = null; }
         const hunterRoot = root.querySelector<HTMLElement>('[data-hunter-items]');
         if (hunterRoot) renderHunterItems(hunterRoot, layoutId, single.data, async action => { await runAction(action) }, value => send(`set:hunterItemsState=${value}`));
         const traderRoot = root.querySelector<HTMLElement>('[data-trader-auction]');

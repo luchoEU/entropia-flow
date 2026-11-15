@@ -18,10 +18,22 @@ import messages from '../../services/api/messages'
 import sheets from '../../services/api/sheets/sheets'
 import { loadFromWeb, loadFromWebMultiple } from '../../../web/loader'
 
-jest.mock('../../services/api/messages', () => ({ __esModule: true, default: { requestBlueprintList: jest.fn(() => true), requestRefresh: jest.fn(() => true), retryWebSocket: jest.fn() } }))
+jest.mock('../../services/api/messages', () => ({ __esModule: true, default: { requestBlueprintList: jest.fn(() => true), requestRefresh: jest.fn(() => true), retryWebSocket: jest.fn(), saveTraderActionConfirmed: jest.fn() } }))
 jest.mock('../../../web/loader', () => ({ loadFromWebMultiple: jest.fn(), loadFromWeb: jest.fn() }))
 jest.mock('../../services/api/sheets/sheets', () => ({ __esModule: true, default: { loadBudgetSheet: jest.fn() } }))
-beforeEach(() => { jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ measureText: (text: string) => ({ width: text.length * 7 }) } as any) })
+beforeEach(() => {
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ measureText: (text: string) => ({ width: text.length * 7 }) } as any)
+    const values: Record<string, unknown> = {}
+    ;(chrome.storage.local.get as jest.Mock).mockImplementation((key: string, callback: (value: unknown) => void) => callback({ [key]: values[key] }))
+    ;(chrome.storage.local.set as jest.Mock).mockImplementation((items: Record<string, unknown>, callback: () => void) => { Object.assign(values, items); callback?.() })
+    jest.mocked(messages.saveTraderActionConfirmed).mockImplementation(async action => {
+        if (action.type !== 'crafter-recipe-load') return undefined
+        let recipe: any
+        for await (const response of loadFromWebMultiple([action.name], (() => Promise.resolve({} as any)))) if (response.data || response.errors) recipe = response
+        if (recipe?.errors) throw new Error(recipe.errors[0].message)
+        return { recipe }
+    })
+})
 afterEach(async () => { await act(async () => {}); cleanup(); localStorage.clear(); jest.clearAllMocks(); jest.restoreAllMocks() })
 
 function setup(path = '/dashboard') {

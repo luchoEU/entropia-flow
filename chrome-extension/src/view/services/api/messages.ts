@@ -7,7 +7,7 @@ import { traceId } from "../../../common/trace"
 
 let messagesClient: ChromeMessagesClient
 let nextActionRequestId = 0
-const pendingActions = new Map<number, (error?: string, hidden?: boolean) => void>()
+const pendingActions = new Map<number, (error?: string, hidden?: boolean, recipe?: unknown) => void>()
 
 function initMessageClient(refreshViewHandler: PortHandler, dispatchHandler: PortHandler, notificationHandler: PortHandler, blueprintListHandler: PortHandler) {
     messagesClient = new ChromeMessagesClient(
@@ -18,7 +18,7 @@ function initMessageClient(refreshViewHandler: PortHandler, dispatchHandler: Por
             [MSG_NAME_NOTIFICATION_VIEW]: notificationHandler,
             [MSG_NAME_BLUEPRINT_LIST]: blueprintListHandler,
             [MSG_NAME_STREAM_ACTION_RESULT]: async (message: any) => {
-                pendingActions.get(message.requestId)?.(message.error, message.hidden)
+                pendingActions.get(message.requestId)?.(message.error, message.hidden, message.recipe)
             }
         }
     )
@@ -75,10 +75,10 @@ function requestConfirmed<T = void>(name: string, data: object, timeoutMs = 1000
     return new Promise((resolve, reject) => {
         const requestId = ++nextActionRequestId
         const timer = setTimeout(() => { pendingActions.delete(requestId); reject(new Error('The background did not confirm the action')) }, timeoutMs)
-        pendingActions.set(requestId, (error, hidden) => {
+        pendingActions.set(requestId, (error, hidden, recipe) => {
             clearTimeout(timer)
             pendingActions.delete(requestId)
-            if (error) reject(new Error(error)); else resolve((typeof hidden === 'boolean' ? { hidden } : undefined) as T)
+            if (error) reject(new Error(error)); else resolve(((typeof hidden === 'boolean' || recipe !== undefined) ? { ...(typeof hidden === 'boolean' ? { hidden } : {}), ...(recipe !== undefined ? { recipe } : {}) } : undefined) as T)
         })
         if (!messagesClient?.sendConnected(name, { ...data, requestId })) {
             clearTimeout(timer)
@@ -96,7 +96,7 @@ function saveTraderFavoriteConfirmed(name: string, favorite: boolean): Promise<v
     return requestConfirmed(MSG_NAME_TRADER_FAVORITE, { name, favorite })
 }
 
-function saveTraderActionConfirmed(action: { type: string, name: string, value?: string, unit?: string }): Promise<{ hidden?: boolean } | undefined> {
+function saveTraderActionConfirmed(action: { type: string, name: string, value?: string, unit?: string }): Promise<{ hidden?: boolean; recipe?: unknown } | undefined> {
     const networkLoad = ['crafter-catalog-refresh', 'crafter-recipe-load', 'crafter-recipe-ensure', 'crafter-material-load'].includes(action.type)
     return requestConfirmed(MSG_NAME_TRADER_ACTION, { action }, networkLoad ? 120000 : 10000)
 }

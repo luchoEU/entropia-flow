@@ -75,7 +75,8 @@ interface IApiStorage {
     loadCrafterMaterial?(name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<void>
     saveCrafterItemAction?(action: { type: string; name: string; value?: string; unit?: string }): Promise<void>
     saveCrafterAction?(action: { type: string; name: string; value?: string }): Promise<void>
-    loadCrafterState?(): Promise<{ catalog: string[], refreshedAt?: number, blueprints: Record<string, any>, favorites: string[] } | undefined>
+    loadCrafterState?(): Promise<{ catalog: string[], refreshedAt?: number, blueprints: Record<string, any>, favorites: string[], recipeLoads?: Record<string, 'queued' | 'loading' | 'failed'> } | undefined>
+    setCrafterQueueChanged?(callback: () => void): void
     saveTraderAction?(action: import('../../stream/traderItemActions').TraderItemAction): Promise<void>
     saveTraderFavorite?(name: string, favorite: boolean): Promise<void>
     saveRefinedMarkup?(name: string, value: string, unit: string): Promise<void>

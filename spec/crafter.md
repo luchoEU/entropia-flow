@@ -104,7 +104,7 @@ Derive a Crafter row model containing canonical name, ownership state, owned qua
 
 Catalog state includes load status, error, and last successful refresh time while accepting the persisted `simpleBlueprintList` shape. Crafter requests catalog loading when needed, including when the background startup flag is disabled; retry requests and success/error responses use the background/view messaging boundary. The last successful list is retained on failure. The timestamp of a cache without one is unknown until a successful refresh.
 
-`loadCraftBlueprintAtom` loads details, deduplicates concurrent requests, preserves cached data, and stores visible errors. `reloadBlueprintAtom` issues a load, and favoriting a catalog-only name creates a shared blueprint entry for Legacy.
+`loadCraftBlueprintAtom` loads details through the shared recipe queue, which limits concurrent downloads across the Crafter role and overlays to three. It deduplicates concurrent requests, preserves cached data, and stores visible errors. `reloadBlueprintAtom` issues a load, and favoriting a catalog-only name creates a shared blueprint entry for Legacy.
 
 ## Expanded blueprint details
 

@@ -205,6 +205,32 @@ it('requests the catalog once when a Crafter preview has no cached catalog', asy
     expect(messages.saveTraderActionConfirmed).toHaveBeenCalledTimes(1)
 })
 
+it('queues visible Crafter rows and exposes an individual retry', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => '33333333-3333-4333-8333-333333333333' })
+    const layout = { name: 'Test Crafter', backgroundType: 0, htmlTemplate: '<div data-crafter-queue><div data-crafter-queue-name="A"><span data-crafter-queue-status></span></div><div data-crafter-queue-name="B"><span data-crafter-queue-status></span></div></div>', cssTemplate: '' }
+    const source = { blueprints: { B: { web: { blueprint: { errors: [{ message: 'offline' }] } } } }, recipeLoads: { A: 'loading' } }
+    const { container, rerender, unmount } = render(<StreamViewLayout id="preview-recipes" layoutId="crafter-copy" single={{ layout, data: { crafterSource: source } } as any} />)
+    const shadow = container.firstElementChild!.shadowRoot!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith(expect.objectContaining({ type: 'crafter-queue-set', value: '["A"]' })))
+    fireEvent.click(shadow.querySelector<HTMLButtonElement>('[data-crafter-queue-name="B"] button')!)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(shadow.querySelector('[data-crafter-queue-name="A"] [data-crafter-queue-status]')?.textContent).toContain('Loading')
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith({ type: 'crafter-recipe-load', name: 'B' }))
+    rerender(<StreamViewLayout id="preview-recipes" layoutId="crafter-copy" single={{ layout, data: { crafterSource: { ...source, recipeLoads: { A: 'queued' } } } } as any} />)
+    expect(shadow.querySelector('[data-crafter-queue-name="A"] [data-crafter-queue-status]')?.textContent).toContain('Queued')
+    unmount()
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith(expect.objectContaining({ type: 'crafter-queue-set', value: '[]' })))
+})
+
 it('edits the rendered Crafter recipe without exposing its serialized draft', async () => {
     // ============================================================================
     // ARRANGE

@@ -3659,6 +3659,26 @@ test('supplies the Crafter source only when a layout requests it', async () => {
     expect(result.renderData.commonData.crafterSource.catalog).toEqual(['Widget Blueprint'])
 })
 
+test('publishes the current per-blueprint queue state', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const storage = new MockApiStorage() as any
+    storage.loadCrafterState = jest.fn().mockResolvedValue({ catalog: ['A'], favorites: [], blueprints: {}, recipeLoads: { A: 'loading', B: 'queued' } })
+    const builder = new StreamDataBuilder(storage) as any
+    await builder.updateState(undefined)
+    const layouts = { crafter: { name: 'Crafter', author: '', lastModified: 0, htmlTemplate: '{{state}}', formulaJavaScript: 'return { state: crafterSource.recipeLoads.A };' } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(layouts)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.renderData.commonData.crafterSource.recipeLoads).toEqual({ A: 'loading', B: 'queued' })
+    expect(result.renderData.layoutData.crafter.state).toBe('loading')
+})
+
 test('invalidates stream data when shared Crafter records change', async () => {
     // ============================================================================
     // ARRANGE

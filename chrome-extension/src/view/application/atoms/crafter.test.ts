@@ -4,8 +4,14 @@ import { crafterCatalogStatusAtom, receiveCrafterCatalogAtom, requestCrafterCata
 import messages from '../../services/api/messages'
 import { loadFromWebMultiple } from '../../../web/loader'
 
-jest.mock('../../services/api/messages', () => ({ __esModule: true, default: { requestBlueprintList: jest.fn(() => true) } }))
+jest.mock('../../services/api/messages', () => ({ __esModule: true, default: { requestBlueprintList: jest.fn(() => true), saveTraderActionConfirmed: jest.fn() } }))
 jest.mock('../../../web/loader', () => ({ loadFromWebMultiple: jest.fn() }))
+
+beforeEach(() => {
+    const values: Record<string, unknown> = {}
+    ;(chrome.storage.local.get as jest.Mock).mockImplementation((key: string, callback: (value: unknown) => void) => callback({ [key]: values[key] }))
+    ;(chrome.storage.local.set as jest.Mock).mockImplementation((items: Record<string, unknown>, callback: () => void) => { Object.assign(values, items); callback?.() })
+})
 
 it('retains catalog cache on errors and actually requests again on retry', () => {
     // ============================================================================
@@ -36,11 +42,10 @@ it('preserves a cached recipe while refresh fails and deduplicates concurrent lo
     store.set(blueprintsAtom, { 'Basic Blueprint': { web: { blueprint: { data: cached } } } })
     let release!: () => void
     const wait = new Promise<void>(resolve => { release = resolve })
-    jest.mocked(loadFromWebMultiple).mockImplementation((async function* () {
-        yield { loading: { source: 'Test' } }
+    jest.mocked(messages.saveTraderActionConfirmed).mockImplementation(async () => {
         await wait
-        yield { errors: [{ message: 'Offline', href: '' }] }
-    }) as any)
+        throw new Error('Offline')
+    })
     // ============================================================================
     // ACT
     // ============================================================================
@@ -51,7 +56,9 @@ it('preserves a cached recipe while refresh fails and deduplicates concurrent lo
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(loadFromWebMultiple).toHaveBeenCalledTimes(1)
+    expect(messages.saveTraderActionConfirmed).toHaveBeenCalledTimes(1)
+    expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith({ type: 'crafter-recipe-load', name: 'Basic Blueprint' })
+    expect(loadFromWebMultiple).not.toHaveBeenCalled()
     const result = store.get(blueprintsAtom)['Basic Blueprint'].web!.blueprint
     expect(result.data).toEqual(cached)
     expect(result.loading).toBeUndefined()
