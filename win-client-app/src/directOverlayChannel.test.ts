@@ -424,6 +424,44 @@ describe('direct overlay channel', () => {
         channel.stop();
     });
 
+    it('reconnects past recovery waiters without replaying the uncertain command', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const first = new FakeSocket(), second = new FakeSocket(), sockets = [first, second];
+        let id = 0, fenceCalls = 0;
+        const never = new Promise<void>(() => {});
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => sockets.shift() as unknown as WebSocket,
+            () => {}, () => String(++id), () => ++fenceCalls === 1 ? Promise.resolve() : never);
+        channel.start(); await Promise.resolve(); await Promise.resolve(); first.onopen?.({});
+        first.receive({ type: 'authenticated', clientId: 'overlay-1' }); await Promise.resolve();
+        first.receive({ type: 'stream-snapshot', from: 'main', data: { subscriptionId: '2', epoch: 'a', sequence: 1, snapshot: {} } });
+        const original = channel.send('change-state', { value: 'first' }, 'chrome-extension')!;
+        first.close();
+        await expect(original).rejects.toThrow('outcome is unknown');
+        const waiting = channel.waitForRecovery();
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        channel.stop();
+        await expect(waiting).rejects.toThrow('recovery');
+        channel.start(); await Promise.resolve(); await Promise.resolve(); second.onopen?.({});
+        second.receive({ type: 'authenticated', clientId: 'overlay-4' }); await Promise.resolve();
+        const subscription = second.sent.find(message => message.type === 'stream-subscribe');
+        const recovered = channel.waitForRecovery();
+        second.receive({ type: 'stream-snapshot', from: 'main', data: { subscriptionId: subscription?.data.subscriptionId, epoch: 'a', sequence: 1, snapshot: {} } });
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(recovered).resolves.toBeUndefined();
+        expect(channel.ready).toBe(true);
+        expect(fenceCalls).toBe(1);
+        expect(second.sent.filter(message => message.type === 'overlay-command')).toEqual([]);
+        channel.stop();
+    });
+
     it('ignores credentials from a stopped connection attempt', async () => {
         // ============================================================================
         // ARRANGE

@@ -39,6 +39,7 @@ export class DirectOverlayChannel {
     private diagnosticWindowId?: string;
     private handshakeReports = 0;
     private readonly transitionWaiters: Array<() => void> = [];
+    private readonly recoveryWaiters = new Set<() => void>();
     private clientId = '';
     private connectionStep = 'not-started';
     private connectionFailure?: string;
@@ -169,6 +170,16 @@ export class DirectOverlayChannel {
         this.handshakeEvent('fence-cycle', typeof openingTraceId === 'string' && /^[a-f0-9-]{36}$/i.test(openingTraceId) ? openingTraceId : undefined);
     }
     waitForTransition(): Promise<void> { return this.transition ? new Promise(resolve => this.transitionWaiters.push(resolve)) : Promise.resolve(); }
+    /** Later commands wait for a matching recovery snapshot, never replaying the uncertain command. */
+    waitForRecovery(): Promise<void> {
+        if (!this.uncertain) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            const finish = () => { clearTimeout(timer); this.recoveryWaiters.delete(finish); if (!this.uncertain) resolve(); else reject(new Error('Connection recovery is still pending. Try again after reconnecting.')); };
+            const timer = setTimeout(finish, 30000);
+            this.recoveryWaiters.add(finish);
+            if (this.stopped) finish();
+        });
+    }
     /** A storage-only command must be drained by main before subsequent direct commands. */
     resynchronizeAfter(fence: Promise<void>): void {
         const socket = this.socket;
@@ -200,7 +211,7 @@ export class DirectOverlayChannel {
         return true;
     }
     start(): void { if (!this.stopped) return; this.stopped = false; void this.open(++this.generation); }
-    stop(): void { this.stopped = true; ++this.generation; if (this.retry) clearTimeout(this.retry); this.retry = undefined; this.socket?.close(); this.disconnect(); }
+    stop(): void { this.stopped = true; ++this.generation; if (this.retry) clearTimeout(this.retry); this.retry = undefined; this.socket?.close(); this.disconnect(); for (const finish of this.recoveryWaiters) finish(); }
 
     /** Undefined means nothing was sent and the caller may safely use storage. */
     send(type: string, payload: unknown, to: string, onSent?: () => void): Promise<void> | undefined {
@@ -335,6 +346,7 @@ export class DirectOverlayChannel {
         }
         this.handshakeEvent('snapshot-received');
         this.onSnapshot(value.snapshot); this.synced = true; this.uncertain = false; this.endTransition();
+        for (const finish of this.recoveryWaiters) finish();
     }
     private subscribe(socket: WebSocket, suppliedFence?: Promise<void>): void {
         const priorFence = this.transition ? this.transitionFence : undefined;
@@ -353,7 +365,9 @@ export class DirectOverlayChannel {
         this.handshakeTimer = setTimeout(() => { if (this.transition && this.transitionGeneration === generation) this.handshakeEvent('pending'); }, 5000);
         this.transitionTimer = setTimeout(() => { if (this.socket === socket && this.transition && this.transitionGeneration === generation) { this.handshakeEvent('timeout'); socket.close(); } }, 20000);
         let fence: Promise<void>;
-        try { fence = priorFence ?? suppliedFence ?? this.beforeSubscribe(); this.transitionFence = fence; } catch { socket.close(); return; }
+        // An uncertain command was already sent after its earlier queue entries.
+        // Later entries are waiting for recovery and must not become this fence.
+        try { fence = priorFence ?? suppliedFence ?? (this.uncertain ? Promise.resolve() : this.beforeSubscribe()); this.transitionFence = fence; } catch { socket.close(); return; }
         void fence.then(() => {
             if (this.socket !== socket || socket.readyState !== 1 || !this.authenticated || this.transitionGeneration !== generation) return;
             this.handshakeEvent('fence-complete');

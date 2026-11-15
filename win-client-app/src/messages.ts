@@ -100,6 +100,10 @@ function sendMessageToMain(type: string, payload: any, to: string = 'entropia-fl
         }
         mark('target-queue-started');
         if (earlyDirect) { await earlyDirect; stage('acknowledged'); return; }
+        if (overlayDirectChannel?.outcomeUnknown && overlayDirectChannel.waitForRecovery) {
+            stage('recovery-wait');
+            await overlayDirectChannel.waitForRecovery();
+        }
         const beforeFence = overlayDirectChannel?.isBeforeTransitionFence?.(sequence) ?? false;
         const identifyFallback = type === 'identify' && to === 'entropia-flow-client' && !!overlayDirectChannel?.transitioning;
         if (overlayDirectChannel?.transitioning && !beforeFence && !identifyFallback) { stage('transition-wait'); delivery('sender-transition-wait'); overlayDirectChannel.noteTransitionWait?.(sequence, traceId); await overlayDirectChannel.waitForTransition(); }

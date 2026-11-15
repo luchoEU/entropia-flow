@@ -493,22 +493,33 @@ describe('window message queue', () => {
         try { await expect(result).rejects.toThrow('outcome is unknown'); expect(writes).toEqual([]); }
         finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
     });
-    it('does not send a later storage-only command while a direct outcome is unknown', async () => {
+    it('waits for recovery before sending later commands without replaying the uncertain command', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const previous = (globalThis as any).Neutralino;
         const writes: string[] = [];
         (globalThis as any).Neutralino = { storage: { setData: async (key: string) => { writes.push(key); } } };
-        setOverlayDirectChannel({ outcomeUnknown: true } as any);
+        let recover!: () => void;
+        const recovery = new Promise<void>(resolve => { recover = resolve; });
+        let uncertain = true;
+        setOverlayDirectChannel({ get outcomeUnknown() { return uncertain; }, waitForRecovery: async () => { await recovery; uncertain = false; }, resynchronizeAfter: () => {} } as any);
         // ============================================================================
         // ACT
         // ============================================================================
         const result = sendMessageToMain('overview-data', { value: 'later' });
+        const next = sendMessageToMain('overview-data', { value: 'last' });
         // ============================================================================
         // ASSERT
         // ============================================================================
-        try { await expect(result).rejects.toThrow('unknown outcome'); expect(writes).toEqual([]); }
+        try {
+            await Promise.resolve(); await Promise.resolve();
+            expect(writes).toEqual([]);
+            recover();
+            await expect(result).resolves.toBeUndefined();
+            await expect(next).resolves.toBeUndefined();
+            expect(writes).toHaveLength(2);
+        }
         finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
     });
     it('writes rapid actions in their original order', async () => {

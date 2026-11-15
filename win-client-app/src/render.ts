@@ -640,6 +640,7 @@ function nextLayout() {
 
 let overlayDisplayed = false;
 let overlayChanged = false;
+let recoveryErrorReported = false;
 function changeState(keyOrUpdates: string | Record<string, any>, value?: any, timing?: import('../../chrome-extension/src/stream/itemActionTiming').ItemActionTiming, localOnly = false) {
     overlayChanged = true;
     const started = performance.now();
@@ -659,7 +660,15 @@ function changeState(keyOrUpdates: string | Record<string, any>, value?: any, ti
     }
     _lastActionLayoutId = undefined;
     void sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: keyOrUpdates, value, ...(timing ? { timing } : {}), ...(localOnly ? { localOnly: true } : {}) }, 'chrome-extension')
-        .catch(error => { if (preview && definitionPreview?.data === preview) { definitionPreview = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); } void showPopupError('Layout action failed', String(error), 'overlay'); });
+        .then(() => { recoveryErrorReported = false; })
+        .catch(error => {
+            if (preview && definitionPreview?.data === preview) { definitionPreview = undefined; void render({ layoutId: _layoutId, minimized: _minimized }); }
+            const detail = String(error);
+            const recovery = /outcome is unknown|unknown outcome|Connection recovery is still pending/i.test(detail);
+            if (recovery && recoveryErrorReported) return;
+            if (recovery) recoveryErrorReported = true;
+            void showPopupError('Layout action failed', recovery ? 'The connection is recovering. The previous change may have been applied. Wait for reconnection, then check the layout before trying it again.' : detail, 'overlay');
+        });
 }
 
 function dispatchOnClick(action: string) {
