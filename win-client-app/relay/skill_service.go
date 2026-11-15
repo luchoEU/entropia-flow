@@ -29,6 +29,7 @@ func skillProgress(ctx context.Context, stage string) {
 }
 
 type skillRPC struct {
+	MapID           string                 `json:"mapId"`
 	MapDirectory    string                 `json:"mapDirectory"`
 	MapTile         string                 `json:"mapTile"`
 	RequestID       string                 `json:"requestId"`
@@ -882,13 +883,22 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		return
 	}
 	switch request.Action {
-	case "map-list", "map-tile":
+	case "map-catalog", "map-list", "map-tile":
 		go func() {
 			wanted := ""
 			if request.Action == "map-tile" {
 				wanted = request.MapTile
 			}
-			result, err := mapEntries(request.MapDirectory, wanted)
+			if request.Action == "map-catalog" {
+				result, err := mapCatalog(request.MapDirectory)
+				skillRespond(owner, request.RequestID, result, err)
+				return
+			}
+			prefix := request.MapID
+			if prefix == "" {
+				prefix = mapPrefix
+			}
+			result, err := mapEntriesFor(request.MapDirectory, prefix, wanted)
 			skillRespond(owner, request.RequestID, result, err)
 		}()
 		return

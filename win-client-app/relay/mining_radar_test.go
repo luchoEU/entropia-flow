@@ -1455,8 +1455,8 @@ func TestMiningSingleOCRCombinesThreeCrops(t *testing.T) {
 		calls++
 		return []skillOCRLine{
 			{text: "Calypso", bounds: skillRect{344, 35, 504, 75}},
-			{text: "LON 72021", bounds: skillRect{44, 140, 264, 180}},
-			{text: "LAT 71120", bounds: skillRect{44, 244, 264, 284}},
+			{text: "LON72021", bounds: skillRect{44, 140, 264, 180}},
+			{text: "LAT71120", bounds: skillRect{44, 244, 264, 284}},
 		}, "output", nil
 	}
 	// ============================================================================
@@ -1536,5 +1536,51 @@ func TestMiningCalibrationReportsElapsedTimeOnFailure(t *testing.T) {
 	// ============================================================================
 	if response["error"] == nil || report.Error == "" || report.Time.IsZero() || report.ElapsedMs < 0 {
 		t.Fatalf("unexpected calibration response or timing: %v %+v", response, report)
+	}
+}
+
+func TestMiningCoordinatesAllowJoinedLabels(t *testing.T) {
+	// ARRANGE
+	cases := []struct {
+		input, expected string
+		index           int
+	}{{"LON37440", "LON 37440", 1}, {"lat 23967", "LAT 23967", 2}}
+	// ACT / ASSERT
+	for _, c := range cases {
+		got, err := reconcileMiningCoordinate(c.input, "", c.index)
+		if err != nil || got != c.expected {
+			t.Fatalf("%q: got %q, %v", c.input, got, err)
+		}
+	}
+}
+
+func TestMiningAmbiguousCandidatesAreRecorded(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/mining-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := img.Bounds()
+	duplicate := image.NewRGBA(image.Rect(0, 0, b.Dx()*2, b.Dy()))
+	draw.Draw(duplicate, image.Rect(0, 0, b.Dx(), b.Dy()), img, b.Min, draw.Src)
+	draw.Draw(duplicate, image.Rect(b.Dx(), 0, b.Dx()*2, b.Dy()), img, b.Min, draw.Src)
+	report := &miningDiagnostic{Action: "calibration"}
+	ctx := context.WithValue(context.Background(), miningDiagnosticKey{}, report)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err = findMiningRadarInterior(ctx, duplicate)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !errors.Is(err, errMiningRadarAmbiguous) || len(report.Candidates) != 2 || report.Candidates[0].Pixels == 0 {
+		t.Fatalf("err=%v candidates=%+v", err, report.Candidates)
 	}
 }

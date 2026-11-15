@@ -107,3 +107,43 @@ func TestMapRejectsCorruptTile(t *testing.T) {
 		t.Fatal("corrupted tile was accepted")
 	}
 }
+
+func TestMapCatalogSeparatesMaps(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	dir := t.TempDir()
+	paths := []string{"territories/arkadia/maps/planetarkadiasurface/", "territories/mindark/maps/space/"}
+	f, err := os.Create(filepath.Join(dir, "territories_other_01.pak"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	for i, path := range paths {
+		w, e := z.Create(path + "x1/01_01.jpg")
+		if e != nil {
+			t.Fatal(e)
+		}
+		_, _ = w.Write([]byte{byte('a' + i)})
+	}
+	_ = z.Close()
+	_ = f.Close()
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	catalog, err := mapCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = mapEntriesFor(dir, paths[1], "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tile, err := mapEntriesFor(dir, paths[1], "x1/01_01.jpg")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if len(catalog) != 2 || err != nil || tile != base64.StdEncoding.EncodeToString([]byte("b")) {
+		t.Fatalf("catalog=%v tile=%v err=%v", catalog, tile, err)
+	}
+}

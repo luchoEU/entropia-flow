@@ -76,7 +76,7 @@ func mapArchives(dir string) ([]string, error) {
 		var paths []string
 		entries, _ := os.ReadDir(d)
 		for _, e := range entries {
-			if !e.IsDir() && strings.HasPrefix(e.Name(), "territories_calypsosystem_") && strings.HasSuffix(e.Name(), ".pak") {
+			if !e.IsDir() && strings.HasPrefix(e.Name(), "territories_") && strings.HasSuffix(e.Name(), ".pak") {
 				paths = append(paths, filepath.Join(d, e.Name()))
 			}
 		}
@@ -85,7 +85,7 @@ func mapArchives(dir string) ([]string, error) {
 			return paths, nil
 		}
 	}
-	return nil, fmt.Errorf("Calypso game archives not found. Choose the game's data folder and retry.")
+	return nil, fmt.Errorf("Game archives not found. Choose the game's data folder and retry.")
 }
 
 var mapIndex = struct {
@@ -94,6 +94,13 @@ var mapIndex = struct {
 }{entries: make(map[string]map[string]string)}
 
 func mapEntries(dir, wanted string) (interface{}, error) {
+	return mapEntriesFor(dir, mapPrefix, wanted)
+}
+
+func mapEntriesFor(dir, prefix, wanted string) (interface{}, error) {
+	if !strings.HasPrefix(prefix, "territories/") || !strings.Contains(prefix, "/maps/") || strings.Contains(prefix, "..") || !strings.HasSuffix(prefix, "/") {
+		return nil, fmt.Errorf("invalid map")
+	}
 	archives, err := mapArchives(dir)
 	if err != nil {
 		return nil, err
@@ -102,7 +109,7 @@ func mapEntries(dir, wanted string) (interface{}, error) {
 		return nil, fmt.Errorf("invalid map tile")
 	}
 	names := map[string]string{}
-	cacheKey := filepath.Dir(archives[0])
+	cacheKey := filepath.Dir(archives[0]) + "|" + prefix
 	if wanted != "" {
 		mapIndex.Lock()
 		archive := mapIndex.entries[cacheKey][wanted]
@@ -118,7 +125,7 @@ func mapEntries(dir, wanted string) (interface{}, error) {
 			return nil, fmt.Errorf("cannot read game archive: %w", e)
 		}
 		for _, f := range z.File {
-			name := strings.TrimPrefix(f.Name, mapPrefix)
+			name := strings.TrimPrefix(f.Name, prefix)
 			if name == f.Name || !mapTileName.MatchString(name) {
 				continue
 			}
@@ -180,7 +187,39 @@ func mapEntries(dir, wanted string) (interface{}, error) {
 	mapIndex.entries[cacheKey] = names
 	mapIndex.Unlock()
 	if len(list) == 0 {
-		return nil, fmt.Errorf("Calypso map tiles not found in game archives")
+		return nil, fmt.Errorf("Map tiles not found in game archives")
 	}
 	return list, nil
+}
+
+// mapCatalog discovers map roots without reading or extracting tile data.
+func mapCatalog(dir string) ([]string, error) {
+	archives, err := mapArchives(dir)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]bool{}
+	for _, p := range archives {
+		z, e := zip.OpenReader(p)
+		if e != nil {
+			return nil, fmt.Errorf("cannot read game archive: %w", e)
+		}
+		for _, f := range z.File {
+			i := strings.LastIndex(f.Name, "/x")
+			if i < 0 || !mapTileName.MatchString(f.Name[i+1:]) {
+				continue
+			}
+			prefix := f.Name[:i+1]
+			if strings.HasPrefix(prefix, "territories/") && strings.Contains(prefix, "/maps/") && !strings.Contains(prefix, "..") {
+				found[prefix] = true
+			}
+		}
+		z.Close()
+	}
+	result := make([]string, 0, len(found))
+	for p := range found {
+		result = append(result, p)
+	}
+	sort.Strings(result)
+	return result, nil
 }

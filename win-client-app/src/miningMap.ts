@@ -11,12 +11,18 @@ type Channel = Pick<SkillScannerChannel, 'open'|'request'|'close'>;
 export function parseMapTiles(names: string[]): Tile[] {
     return names.flatMap(name => { const m = /^x(1|2|4|8|16|64|128)\/(\d{2})_(\d{2})\.jpg$/.exec(name); if (!m) return []; const level=Number(m[1]), x=Number(m[2]), y=Number(m[3]); return x>0 && y>0 && x<=level && y<=level ? [{name,level,x,y}] : []; });
 }
+const mapAliases: Record<string, string> = { calypso: '02_calypso', arkadia: 'planetarkadiasurface', 'arkadia underground': 'planetarkadiaunderground', 'arkadia moon': 'planetarkadiamoon', cyrene: '01_cyrene', rocktropia: 'rocktropia', 'next island': 'next_island', toulan: 'beladcom', monria: '05_monria', 'ancient greece': 'ancient_greece', aris: '06_aris', space: 'space', 'dsec 9': 'dsec_9', hell: 'hell', 'secret island': 'secret_island', 'crystal palace': '03_crystal_palace', foma: '01_asteroid' };
+export function resolveMiningMap(location: string, catalog: string[]): string | undefined {
+ const key = location.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' '); const alias = mapAliases[key];
+ const matches = catalog.filter(path => { const leaf = path.replace(/\/$/, '').split('/').pop() ?? ''; return alias ? leaf.toLowerCase() === alias : leaf.toLowerCase().replace(/^\d+_/, '').replace(/[_-]+/g, ' ') === key; });
+ return matches.length === 1 ? matches[0] : undefined;
+}
 export class MiningMapView {
-    private root?: HTMLElement; private channel?: Channel; private controller?: AbortController; private tiles: Tile[]=[]; private images = new Map<string, string>(); private pending = new Set<string>(); private scale=1; private left=0; private top=0; private observer?: ResizeObserver; private generation=0; private loadedPath='';
+    private root?: HTMLElement; private channel?: Channel; private controller?: AbortController; private tiles: Tile[]=[]; private images = new Map<string, string>(); private pending = new Set<string>(); private scale=1; private left=0; private top=0; private observer?: ResizeObserver; private generation=0; private loadedPath=''; private mapId=''; private location=''; private automatic=false;
     constructor(private readonly createChannel: () => Channel = () => new SkillScannerChannel()) {}
     mount(root: HTMLElement) {
         if (this.root === root) return;
-        this.dispose(); this.root=root; const viewport=root.querySelector<HTMLElement>('[data-map-viewport]')!;
+        this.dispose(); this.root=root; this.automatic=!!root.closest('[data-mining]'); const viewport=root.querySelector<HTMLElement>('[data-map-viewport]')!;
         root.querySelector<HTMLButtonElement>('[data-map-source]')!.onclick=()=>{ const settings=root.querySelector<HTMLElement>('[data-map-settings]')!; settings.hidden=!settings.hidden; };
         root.querySelector<HTMLButtonElement>('[data-map-retry]')!.onclick=()=>void this.load();
         root.querySelector<HTMLButtonElement>('[data-map-browse]')!.onclick=()=>{ void Neutralino.os.showFolderDialog('Select Entropia Universe game data folder').then(path=>{ if(path && this.root===root) root.querySelector<HTMLInputElement>('[data-map-path]')!.value=path; }).catch(()=>{}); };
@@ -31,12 +37,13 @@ export class MiningMapView {
         if (typeof ResizeObserver !== 'undefined') {this.observer=new ResizeObserver(()=>this.paint());this.observer.observe(viewport)}
         void this.load();
     }
+    setLocation(location?: string) { const next=location?.trim() ?? ''; if(this.location===next)return; this.location=next; if(this.root && this.automatic)void this.load(); }
     dispose(){this.generation++;this.controller?.abort();this.channel?.close();this.observer?.disconnect();this.controller=undefined;this.channel=undefined;this.observer=undefined;this.root=undefined;this.tiles=[];this.images.clear();this.pending.clear()}
     private async load(){
         const root=this.root; if(!root)return; const gen=++this.generation; this.controller?.abort(); this.channel?.close(); this.images.clear();this.pending.clear();this.tiles=[];
-        const status=root.querySelector<HTMLElement>('[data-map-status]')!;status.textContent='Loading map…';
+        const status=root.querySelector<HTMLElement>('[data-map-status]')!; root.querySelector<HTMLElement>('[data-map-plane]')!.replaceChildren(); this.mapId=''; if (this.automatic && !this.location) { status.textContent='Waiting for radar location…'; return; } status.textContent='Loading map…';
         const controller=new AbortController();this.controller=controller; this.loadedPath=this.path(); const channel=this.createChannel();this.channel=channel;
-        try { await channel.open(controller.signal); const names=await channel.request('map-list',{mapDirectory:this.loadedPath}); if(!Array.isArray(names))throw new Error('Invalid map index'); const tiles=parseMapTiles(names); if(!tiles.length)throw new Error('No Calypso map tiles found'); if(gen!==this.generation)return; this.tiles=tiles;status.textContent='';root.querySelector<HTMLElement>('[data-map-settings]')!.hidden=true;this.fit(); }
+        try { await channel.open(controller.signal); if (this.automatic) { const catalog=await channel.request('map-catalog',{mapDirectory:this.loadedPath}); if(gen!==this.generation)return; if(!Array.isArray(catalog))throw new Error('Invalid map catalog'); const map=resolveMiningMap(this.location,catalog); if(!map)throw new Error(`No unambiguous map for ${this.location}`); this.mapId=map; } const names=await channel.request('map-list',{mapDirectory:this.loadedPath,mapId:this.mapId}); if(!Array.isArray(names))throw new Error('Invalid map index'); const tiles=parseMapTiles(names); if(!tiles.length)throw new Error('No map tiles found'); if(gen!==this.generation)return; this.tiles=tiles;status.textContent='';root.querySelector<HTMLElement>('[data-map-settings]')!.hidden=true;this.fit(); }
         catch(e){if(gen!==this.generation)return;status.textContent=`Map unavailable: ${e instanceof Error?e.message:'Could not read game files'}`;root.querySelector<HTMLElement>('[data-map-settings]')!.hidden=false;}
     }
     private path(){return this.root?.querySelector<HTMLInputElement>('[data-map-path]')?.value.trim()??''}
@@ -49,5 +56,5 @@ export class MiningMapView {
         const selected=this.tiles.filter(t=>t.level===level && this.left+this.scale*t.x/level>0 && this.left+this.scale*(t.x-1)/level<v.clientWidth && this.top+this.scale*(1-(t.y-1)/level)>0 && this.top+this.scale*(1-t.y/level)<v.clientHeight);
         plane.replaceChildren();for(const t of selected){const img=document.createElement('img');img.draggable=false;img.style.left=`${100*(t.x-1)/level}%`;img.style.top=`${100*(1-t.y/level)}%`;img.style.width=`${100/level}%`;img.style.height=`${100/level}%`;const src=this.images.get(t.name);if(src)img.src=src;else this.fetch(t.name);plane.append(img)}
     }
-    private fetch(name:string){if(this.pending.has(name)||!this.channel)return;this.pending.add(name);const gen=this.generation;void this.channel.request('map-tile',{mapDirectory:this.loadedPath,mapTile:name}).then(data=>{if(gen!==this.generation)return;if(typeof data==='string'){this.images.set(name,`data:image/jpeg;base64,${data}`);this.pending.delete(name);this.paint()}}).catch(()=>{if(gen!==this.generation)return;this.pending.delete(name);if(this.root)this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Some map tiles could not be read. Use Game files to retry.'})}
+    private fetch(name:string){if(this.pending.has(name)||!this.channel)return;this.pending.add(name);const gen=this.generation;void this.channel.request('map-tile',{mapDirectory:this.loadedPath,mapId:this.mapId,mapTile:name}).then(data=>{if(gen!==this.generation)return;if(typeof data==='string'){this.images.set(name,`data:image/jpeg;base64,${data}`);this.pending.delete(name);this.paint()}}).catch(()=>{if(gen!==this.generation)return;this.pending.delete(name);if(this.root)this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Some map tiles could not be read. Use Game files to retry.'})}
 }

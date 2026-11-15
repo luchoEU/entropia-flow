@@ -90,7 +90,11 @@ func findMiningRadarInterior(ctx context.Context, img image.Image) (image.Rectan
 			}
 			rw, rh := maxX-minX+1, maxY-minY+1
 			if rw >= 100 && rh >= 100 && rw*100/rh >= 70 && rw*100/rh <= 140 && len(queue) > rw*rh/5 && miningRadarShape(queue, w, minX, minY, rw, rh) {
-				candidates = append(candidates, image.Rect(b.Min.X+minX, b.Min.Y+minY, b.Min.X+maxX+1, b.Min.Y+maxY+1))
+				rect := image.Rect(b.Min.X+minX, b.Min.Y+minY, b.Min.X+maxX+1, b.Min.Y+maxY+1)
+				candidates = append(candidates, rect)
+				if report := miningReport(ctx); report != nil && report.Action == "calibration" {
+					report.Candidates = append(report.Candidates, miningCandidate{Bounds: rect, Pixels: len(queue)})
+				}
 			}
 		}
 	}
@@ -194,17 +198,28 @@ func verifyMiningRadarGeometryContext(ctx context.Context, img image.Image, orig
 	return nil
 }
 
-func validMiningCoordinate(text string, index int) bool {
-	fields := strings.Fields(text)
-	if index < 1 || index > 2 || len(fields) != 2 || !strings.EqualFold(fields[0], []string{"", "LON", "LAT"}[index]) || fields[1] == "" {
-		return false
+func normalizeMiningCoordinate(text string, index int) string {
+	if index < 1 || index > 2 {
+		return ""
 	}
-	for _, ch := range fields[1] {
+	text = strings.ToUpper(strings.TrimSpace(text))
+	label := []string{"", "LON", "LAT"}[index]
+	if !strings.HasPrefix(text, label) {
+		return ""
+	}
+	digits := strings.TrimSpace(text[len(label):])
+	if digits == "" {
+		return ""
+	}
+	for _, ch := range digits {
 		if ch < '0' || ch > '9' {
-			return false
+			return ""
 		}
 	}
-	return true
+	return label + " " + digits
+}
+func validMiningCoordinate(text string, index int) bool {
+	return normalizeMiningCoordinate(text, index) != ""
 }
 
 // OCR can split one label into separate blocks; join only nearby, aligned blocks.
@@ -313,17 +328,15 @@ func recognizeMiningText(ctx context.Context, img image.Image, index, center, to
 }
 
 func reconcileMiningCoordinate(first, contrast string, index int) (string, error) {
-	firstValid, contrastValid := validMiningCoordinate(first, index), validMiningCoordinate(contrast, index)
-	if firstValid && contrastValid && strings.Fields(first)[1] != strings.Fields(contrast)[1] {
+	firstValue, contrastValue := normalizeMiningCoordinate(first, index), normalizeMiningCoordinate(contrast, index)
+	if firstValue != "" && contrastValue != "" && firstValue != contrastValue {
 		return "", fmt.Errorf("coordinate readings disagree")
 	}
-	if firstValid {
-		fields := strings.Fields(first)
-		return strings.ToUpper(fields[0]) + " " + fields[1], nil
+	if firstValue != "" {
+		return firstValue, nil
 	}
-	if contrastValid {
-		fields := strings.Fields(contrast)
-		return strings.ToUpper(fields[0]) + " " + fields[1], nil
+	if contrastValue != "" {
+		return contrastValue, nil
 	}
 	return "", fmt.Errorf("coordinate text is unclear")
 }
@@ -388,7 +401,11 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 				break
 			}
 			report.Stage = "detecting radar"
+			candidateStart := len(report.Candidates)
 			regions, detectErr := findMiningRadarContext(ctx, img)
+			for i := candidateStart; i < len(report.Candidates); i++ {
+				report.Candidates[i].Bounds = report.Candidates[i].Bounds.Add(bounds.Min.Sub(img.Bounds().Min))
+			}
 			if errors.Is(detectErr, errMiningRadarAmbiguous) {
 				err = detectErr
 				break

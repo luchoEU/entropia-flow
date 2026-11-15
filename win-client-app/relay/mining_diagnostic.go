@@ -22,16 +22,21 @@ type miningDiagnosticCapture struct {
 	Bounds image.Rectangle `json:"bounds"`
 	image  image.Image
 }
+type miningCandidate struct {
+	Bounds image.Rectangle `json:"bounds"`
+	Pixels int             `json:"pixels"`
+}
 type miningDiagnostic struct {
-	Time      time.Time                 `json:"time"`
-	ElapsedMs float64                   `json:"elapsedMs"`
-	Action    string                    `json:"action"`
-	Stage     string                    `json:"stage"`
-	Error     string                    `json:"error,omitempty"`
-	Regions   *miningRegions            `json:"regions,omitempty"`
-	Values    map[string]string         `json:"values,omitempty"`
-	OCR       map[string]string         `json:"ocr,omitempty"`
-	Captures  []miningDiagnosticCapture `json:"captures,omitempty"`
+	Time       time.Time                 `json:"time"`
+	ElapsedMs  float64                   `json:"elapsedMs"`
+	Action     string                    `json:"action"`
+	Stage      string                    `json:"stage"`
+	Error      string                    `json:"error,omitempty"`
+	Regions    *miningRegions            `json:"regions,omitempty"`
+	Values     map[string]string         `json:"values,omitempty"`
+	OCR        map[string]string         `json:"ocr,omitempty"`
+	Candidates []miningCandidate         `json:"candidates,omitempty"`
+	Captures   []miningDiagnosticCapture `json:"captures,omitempty"`
 }
 
 func miningReport(ctx context.Context) *miningDiagnostic {
@@ -145,10 +150,16 @@ func writeMiningDiagnostic(dir string, report miningDiagnostic) (string, error) 
 		if err := writeMiningDiagnosticPNG(filepath.Join(dir, fmt.Sprintf("capture-%d.png", i)), img); err != nil {
 			return "", err
 		}
-		if report.Regions != nil {
+		if report.Regions != nil || len(report.Candidates) > 0 {
 			annotated := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
 			draw.Draw(annotated, annotated.Bounds(), img, img.Bounds().Min, draw.Src)
-			regions := []image.Rectangle{report.Regions.Radar, report.Regions.Location, report.Regions.Longitude, report.Regions.Latitude}
+			regions := []image.Rectangle{}
+			if report.Regions != nil {
+				regions = append(regions, report.Regions.Radar, report.Regions.Location, report.Regions.Longitude, report.Regions.Latitude)
+			}
+			for _, candidate := range report.Candidates {
+				regions = append(regions, candidate.Bounds)
+			}
 			colors := []color.RGBA{{255, 0, 0, 255}, {255, 255, 0, 255}, {0, 255, 255, 255}, {255, 0, 255, 255}}
 			for j, region := range regions {
 				r := region.Sub(capture.Bounds.Min).Intersect(annotated.Bounds())
@@ -156,12 +167,12 @@ func writeMiningDiagnostic(dir string, report miningDiagnostic) (string, error) 
 					continue
 				}
 				for x := r.Min.X; x < r.Max.X; x++ {
-					annotated.Set(x, r.Min.Y, colors[j])
-					annotated.Set(x, r.Max.Y-1, colors[j])
+					annotated.Set(x, r.Min.Y, colors[j%len(colors)])
+					annotated.Set(x, r.Max.Y-1, colors[j%len(colors)])
 				}
 				for y := r.Min.Y; y < r.Max.Y; y++ {
-					annotated.Set(r.Min.X, y, colors[j])
-					annotated.Set(r.Max.X-1, y, colors[j])
+					annotated.Set(r.Min.X, y, colors[j%len(colors)])
+					annotated.Set(r.Max.X-1, y, colors[j%len(colors)])
 				}
 			}
 			if err := writeMiningDiagnosticPNG(filepath.Join(dir, fmt.Sprintf("annotated-%d.png", i)), annotated); err != nil {

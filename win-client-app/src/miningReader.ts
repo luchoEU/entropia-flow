@@ -63,7 +63,7 @@ function miningDelay(signal: AbortSignal): Promise<void> {
 
 /** Owns the authenticated connection and stops immediately when unmounted. */
 export class MiningView {
-    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal) => Promise<void> = miningDelay) {}
+    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal) => Promise<void> = miningDelay, private readonly onLocation: (location?: string) => void = () => {}) {}
     private controller?: AbortController;
     private root?: HTMLElement;
     private reading?: MiningReading;
@@ -77,7 +77,7 @@ export class MiningView {
         this.controller = controller;
         void this.start(controller.signal);
     }
-    dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.reading = undefined; }
+    dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.reading = undefined; this.onLocation(undefined); }
     private paint(): void {
         for (const [key, value] of Object.entries({ location: this.reading?.location, longitude: this.reading?.longitude, latitude: this.reading?.latitude })) {
             const element = this.root?.querySelector(`[data-mining-${key}]`) as HTMLElement | null | undefined;
@@ -91,7 +91,7 @@ export class MiningView {
         try {
             await runMiningReader({
                 calibrate: async () => {
-                    this.detecting = true; this.reading = undefined; this.paint();
+                    this.detecting = true; this.reading = undefined; this.onLocation(undefined); this.paint();
                     close();
                     const created = await this.createChannel();
                     signal.throwIfAborted();
@@ -101,7 +101,7 @@ export class MiningView {
                     return { location: null, longitude: null, latitude: null };
                 },
                 read: async () => await channel!.request('mining-read') as MiningReading,
-            }, signal, value => { this.detecting = false; this.reading = value; this.paint(); }, this.delay);
+            }, signal, value => { this.detecting = false; this.reading = value; this.onLocation(value?.location); this.paint(); }, this.delay);
         } finally { close(); signal.removeEventListener('abort', close); }
     }
 }

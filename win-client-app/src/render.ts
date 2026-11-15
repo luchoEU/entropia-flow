@@ -455,8 +455,8 @@ let _lastOcrText = '';
 const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefined' && NL_OS === 'Windows');
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
-const _miningView = new MiningView();
 const _miningMapView = new MiningMapView();
+const _miningView = new MiningView(undefined, undefined, location => _miningMapView.setLocation(location));
 
 function _stopScanner() {
     if (_scannerTimeoutId !== null) {

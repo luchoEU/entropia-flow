@@ -7,7 +7,6 @@ import (
 	"image/color"
 	"image/draw"
 	"runtime"
-	"strings"
 	"time"
 
 	xdraw "golang.org/x/image/draw"
@@ -78,8 +77,7 @@ func recognizeMiningRegions(ctx context.Context, crops []image.Image, center, to
 				if value != "" {
 					return nil, fmt.Errorf("coordinate text is ambiguous")
 				}
-				parts := strings.Fields(line.text)
-				value = strings.ToUpper(parts[0]) + " " + parts[1]
+				value = normalizeMiningCoordinate(line.text, i)
 			}
 		}
 		if value == "" {
