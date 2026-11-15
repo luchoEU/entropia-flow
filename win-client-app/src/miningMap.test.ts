@@ -243,3 +243,47 @@ it('tracks the approximate ARIS position through zoom and hides invalid readings
         expect(marker.hidden).toBe(true);
     } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
 });
+
+it('uses the shared coordinate mapping for Calypso and other maps', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previous = (globalThis as any).document;
+    (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    const catalog = ['territories/calypsosystem/maps/02_calypso/', 'territories/cyrene/maps/01_cyrene/'];
+    const tiles = ['x16/04_05.jpg', 'x16/05_05.jpg', 'x16/03_02.jpg'];
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'map-catalog' ? catalog : action === 'map-list' ? tiles : 'YWJj' });
+    const view = new MiningMapView(channel as any, async () => '');
+    const marker = root.querySelector<HTMLElement>('[data-map-marker]')!;
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.mount(root);
+        view.setReading({ location: 'Calypso', longitude: 'LON 65536', latitude: 'LAT 81920' });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const a = { hidden: marker.hidden, left: parseFloat(marker.style.left), top: parseFloat(marker.style.top) };
+        view.setReading({ location: 'Calypso', longitude: 'LON 49152', latitude: 'LAT 32768' });
+        const b = { hidden: marker.hidden, left: parseFloat(marker.style.left), top: parseFloat(marker.style.top) };
+        view.setReading({ location: 'Cyrene', longitude: 'LON 65536', latitude: 'LAT 81920' });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const other = { hidden: marker.hidden, left: parseFloat(marker.style.left), top: parseFloat(marker.style.top) };
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(a.hidden).toBe(false);
+        expect(b.hidden).toBe(false);
+        expect(a.left - b.left).toBeCloseTo(142.5);
+        expect(b.top - a.top).toBeCloseTo(427.5);
+        expect(other.hidden).toBe(false);
+        expect(other.left).toBeCloseTo(a.left);
+        expect(other.top).toBeCloseTo(a.top);
+    } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
+});

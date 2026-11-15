@@ -1,5 +1,5 @@
 # Mining Layout Specification
-**Status:** Final contract for the Miner role, radar location display, and map. | **Version:** 2.5.0 | **Last modified:** 2026-11-15
+**Status:** Final contract for the Miner role, radar location display, and map. | **Version:** 2.6.0 | **Last modified:** 2026-11-15
 
 ## Display
 
@@ -14,8 +14,8 @@
 - Show the selected map as a tiled image with pan and zoom controls. Load tiles as the view changes, fit the initial view, and resize the map with its window. When the location cannot be matched or its map is unavailable, explain the state and do not show a previous map as current.
 - Read the map images locally from the installed game data. Locate game data automatically by default. In client settings, allow a saved game-data folder override and a return to automatic discovery. Apply changes to open Mining overlays and report invalid or inaccessible folders. Do not offer folder selection in the overlay. Discover available maps and read their entries from the game archives, including their custom encryption and compression. Do not require a pre-extracted map or bundle game assets with the client.
 - Support the game data location on Windows and on macOS when the Windows installation is accessible through a mounted drive. Show a useful unavailable state if the installation, archives, or tiles cannot be read; allow retry after the location becomes available. Keep archive access read-only and keep tile requests local.
-- Preserve tile orientation and placement. On ARIS, show a `+` at the current radar coordinates using the approximate mapping: one x64 tile represents 4,096 LON and 4,096 LAT, with `(0, 0)` at the full tile grid’s lower-left corner. Update the marker as readings change and keep it aligned during pan, zoom, and resize. Hide it when readings are unavailable, outside the map, or the selected map is not ARIS.
-- Treat the ARIS mapping as approximate until checked against an in-game position. Do not show markers on other maps without a verified conversion.
+- Preserve tile orientation and placement. Show a `+` at the current radar coordinates on every selected map: one x64 tile represents 4,096 LON and 4,096 LAT, with `(0, 0)` at the full tile grid’s lower-left corner. Update the marker as readings change and keep it aligned during pan, zoom, and resize. Hide it when readings are unavailable or outside the available map.
+- The shared conversion is based on supplied ARIS and Calypso calibration points. Treat it as approximate on maps not checked in-game.
 
 ## Recognition
 
@@ -40,7 +40,7 @@
 - Test bounded region OCR after calibration, automatic recalibration after movement or invalid reads, recovery when the radar returns, and cleanup on close.
 - Test authenticated relay ownership, calibration and recovery, and Miner role selection, layout availability, display through the client renderer, refresh, and cleanup in new, existing and cloned client choosers. Verify capture, detection, and recognition on both platforms at supported scales and resolutions, including the Windows game.
 
-- Verify the ARIS marker against the supplied calibration points and an in-game position, including updates, pan, zoom, resize, invalid readings, and other maps.
+- Verify the marker against the supplied ARIS and Calypso points and additional in-game locations, including updates, pan, zoom, resize, invalid readings, and multiple maps.
 - Test map discovery, radar-driven map selection and changes, unknown and ambiguous locations, missing maps and recovery, automatic discovery, settings overrides and reset, changes in open overlays, archive decoding and integrity checks, tile selection and placement, pan and zoom, resize, and the combined Mining layout on both clients. Verify overlay dragging, map panning, and map controls. Verify orientation and placement using game map references.
 
 ## Related specs

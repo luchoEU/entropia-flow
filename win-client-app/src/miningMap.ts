@@ -61,7 +61,7 @@ export class MiningMapView {
     private paintMarker() {
         const marker=this.root?.querySelector<HTMLElement>('[data-map-marker]'); if(!marker)return;
         const lon=/^LON\s+(\d+)$/i.exec(this.reading?.longitude ?? ''), lat=/^LAT\s+(\d+)$/i.exec(this.reading?.latitude ?? '');
-        if(this.mapId !== 'territories/calypsosystem/maps/06_aris/' || !lon || !lat || !this.tiles.length) { marker.hidden=true; return; }
+        if(!this.mapId || !lon || !lat || !this.tiles.length) { marker.hidden=true; return; }
         const x=Number(lon[1])/262144, y=Number(lat[1])/262144;
         const level=Math.max(...this.tiles.map(t=>t.level)), tiles=this.tiles.filter(t=>t.level===level);
         const inside=tiles.some(t=>x >= (t.x-1)/level && x <= t.x/level && y >= (t.y-1)/level && y <= t.y/level);

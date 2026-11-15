@@ -100,7 +100,7 @@ The Mac sign-in window also offers an optional native credential form with **Loa
 
 ### Mining radar live check
 
-The ARIS map shows an approximate `+` at the current radar coordinates. The mapping is based on calibration points and still needs an in-game accuracy check.
+Mining maps show a `+` at the current radar coordinates using the shared tile conversion. The conversion uses ARIS and Calypso calibration points; other maps have not yet been checked in-game.
 
 The Mining layout saves local calibration and read diagnostics under `diagnostics/mining-calibration` and `diagnostics/mining-read`. Calibration `timings.json` retains the five most recent attempt start times, elapsed milliseconds, and outcomes across restarts. The latest attempt replaces the preceding files in each directory; `mining-calibration-failure` and `mining-read-failure` retain the latest failures across successful retries. JSON reports include the stage, detected regions, raw OCR output, recognized values, and errors; screenshots include the captured screen or radar frame and annotated regions where detection succeeded (red: radar, yellow: location, cyan: longitude, magenta: latitude). Captures can include other visible screen content.
 
