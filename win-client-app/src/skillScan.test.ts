@@ -621,12 +621,12 @@ it('uses an unambiguous column reading and falls back for unclear rows', async (
     const line = (text: string, i: number) => ({ text, bounds: { left: 260, top: i * 50 + 10, right: 310, bottom: i * 50 + 20 } });
     const previousPoints = [line('9,402.73', 0), line('9,134.9', 1), line('8,451.38', 2), line('8,451.38', 2), line('100', 3), line('.25', 3)];
     const reads: number[] = [];
-    const operations = { wait: async () => null, ocr: async (input: unknown) => { const top = (input as { region: { top: number } }).region.top; reads.push(top); return { text: ['9,134.96', '8,451.38', '100.25'][top / 50 - 1] }; } };
+    const operations = { wait: async () => null, ocr: async (input: unknown) => { const top = (input as { region: { top: number } }).region.top; reads.push(top); return { text: ['9,402.73', '9,134.96', '8,451.38', '100.25'][top / 50] }; } };
     // ACT
     const result = await runSkillLayoutWorkflow(SKILL_READ_VIEW_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript, { rows, catalog, batch, previousPoints }) as Array<{ points: string }>;
     // ASSERT
     expect(result.map(row => row.points)).toEqual(['9,402.73', '9,134.96', '8,451.38', '100.25']);
-    expect(reads).toEqual([50, 100, 150]);
+    expect(reads).toEqual([0, 50, 50, 100, 100, 150, 150]);
 });
 
 it('falls back for integers, partial decimals, and leading zeros', async () => {
@@ -642,7 +642,7 @@ it('falls back for integers, partial decimals, and leading zeros', async () => {
     const result = await runSkillLayoutWorkflow(SKILL_READ_VIEW_WORKFLOW, operations, new AbortController().signal, executeLayoutJavaScript, { rows, catalog, batch, previousPoints: lines }) as Array<{ points: string }>;
     // ASSERT
     expect(result.map(row => row.points)).toEqual(['16', '95.1', '120']);
-    expect(reads).toEqual([0, 50, 100]);
+    expect(reads).toEqual([0, 0, 50, 50, 100, 100]);
 });
 
 it('reuses uniquely matched batch names and reads ambiguous rows individually', async () => {
@@ -694,7 +694,7 @@ it('skips points OCR for already recorded rows while retaining viewport names', 
     // ============================================================================
     expect(result.map(row => row.name)).toEqual(['Aim', 'Agility']);
     expect(result[1].points).toBe('100.25');
-    expect(pointReads).toEqual([50]);
+    expect(pointReads).toEqual([50, 50]);
 });
 
 it('matches the captured long skill name against the complete catalog within the execution limit', async () => {
@@ -1102,7 +1102,8 @@ function pageMachine(){return {done:true,result:{point:{x:1043,y:121}}};}
         restoreOverlays: async () => ({}), wait: async () => null, step: async () => null,
         page: async (n: unknown) => { pages.push(n as number); }, sample: async () => ({ rgb: String(revision) }),
         ocr: async (input: unknown) => {
-            const a = input as { numeric?: boolean; region: { left: number; top: number } };
+            const a = input as { numeric?: boolean; engine?: string; region: { left: number; top: number } };
+            if (a.engine === 'rapid') return { text: value };
             if (a.region.top < 130) return { text: `${page}/14`, lines: [{ text: `${page}/14`, bounds }] };
             if (a.numeric) return { text: a.region.left < 930 ? value[0] : value[1] };
             if (a.region.left === 0) return { lines: [] };
@@ -1170,7 +1171,7 @@ function pageMachine(){throw new Error('Unexpected page advance');}
     await expect(run).rejects.toThrow('recorded');
     expect(increments).toBe(10);
     expect(recorded?.maximum).toBe('10');
-    expect(fullReads).toBe(1);
+    expect(fullReads).toBe(2);
     expect(digitReads).toBe(0);
     expect(componentReads).toBe(1);
     expect(titleReads).toBe(2);
@@ -1209,13 +1210,13 @@ it('waits after input and records the value after ten clicks', async () => {
     await expect(secondRun).rejects.toThrow('next action');
     // ASSERT
     expect(waits).toEqual([800]);
-    expect(delayedWaits).toEqual([0]);
+    expect(delayedWaits).toEqual([0, 0]);
     expect(steps).toEqual(['Closing extraction panel']);
 
     const maximumWaits: number[] = [], maximumSteps: string[] = [];
     const maximumRun = runSkillLayoutWorkflow(second, {
         wait: async (n: unknown) => { maximumWaits.push(n as number); },
-        ocr: async (input: unknown) => { const area = (input as { region: { left: number; right: number } }).region; return { text: area.right - area.left > 30 ? '01' : area.left < 930 ? '0' : '1' }; },
+        ocr: async (input: unknown) => { const value = input as { engine?: string; region: { left: number; right: number } }; if (value.engine === 'rapid') return { text: '11' }; const area = value.region; return { text: area.right - area.left > 30 ? '01' : area.left < 930 ? '0' : '1' }; },
         step: async (label: unknown) => { if (label === 'Closing extraction panel') { maximumSteps.push(label as string); throw new Error('close after recheck'); } },
     }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     await expect(maximumRun).rejects.toThrow('close after recheck');
@@ -2404,4 +2405,62 @@ it('refuses two verified panels after filtering cross-shaped recovery candidates
     // ============================================================================
     await expect(run).rejects.toThrow('Multiple extraction panels');
     expect(clicks).toBe(0);
+});
+
+it('uses a double-size RapidOCR reading and Tesseract to resolve a 1 or 7 disagreement', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'value', digitText: '17', panel: { pairs: [{}, {}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: {left:40,top:10,right:50,bottom:20}, forbidden: {left:0,top:0,right:1,bottom:1} }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const calls: any[] = [];
+    const operations = { ocr: async (args: any) => { calls.push(args); return { text: args.engine === 'rapid' ? '11' : '17' }; }, wait: async () => null, step: async () => { throw new Error('verified'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('verified');
+    expect(calls.map(c => [c.engine, c.scale])).toEqual([['rapid', 2], ['tesseract', 2]]);
+});
+
+it('verifies points containing 1 or 7 and rejects unresolved OCR disagreement', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const bounds = { left: 250, top: 0, right: 320, bottom: 45 };
+    const state = { step: 'points', index: 0, rows: [{ pointsRegion: bounds, position: { x: 100, y: 25 } }], name: 'Aim', result: [] };
+    const calls: any[] = [];
+    const primitives = { ocr: async (input: any) => { calls.push(input); return { text: input.engine === 'rapid' ? '77.12' : '71.17' }; } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const source = `if(workflowState.step==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + SKILL_READ_VIEW_WORKFLOW;
+    let first = true;
+    const result = runSkillLayoutWorkflow(source, { ocr: async (input: any) => { if (first) { first = false; return { text: '17.12' }; } return primitives.ocr(input); } }, new AbortController().signal, executeLayoutJavaScript, { step: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('Skill points OCR disagreed: 17.12 / 77.12 / 71.17');
+    expect(calls.map(c => [c.engine, c.scale])).toEqual([['rapid', 2], ['tesseract', 2]]);
+});
+
+it('skips Tesseract when the double-size reading agrees and rejects three different values', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'value', digitText: '17', panel: { pairs: [{}, {}], value: { left: 10, top: 10, right: 30, bottom: 20 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const calls: string[] = [];
+    const run = (rapid: string, tie: string) => runSkillLayoutWorkflow(source, { ocr: async (args: any) => { calls.push(args.engine); return { text: args.engine === 'rapid' ? rapid : tie }; }, wait: async () => null, step: async () => { throw new Error('closing'); } }, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(run('17', '')).rejects.toThrow('closing');
+    expect(calls).toEqual(['rapid']);
+    calls.length = 0;
+    await expect(run('11', '71')).rejects.toThrow('Extraction value OCR disagreed: 17 / 11 / 71');
+    expect(calls).toEqual(['rapid', 'tesseract']);
 });

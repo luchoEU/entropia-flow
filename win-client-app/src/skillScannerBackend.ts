@@ -89,8 +89,8 @@ export async function withScannerPrimitives<T>(channel: SkillScannerChannel, ove
         };
         const ocr = async (args: unknown, operationSignal: AbortSignal) => {
             if (!args || typeof args !== 'object') throw new Error('Invalid OCR request');
-            const value = args as { region?: unknown; numeric?: unknown; engine?: unknown; singleCharacter?: unknown };
-            return request('primitive-ocr', { region: value.region ?? args, numeric: value.numeric === true, engine: value.engine, ...(value.singleCharacter === true ? { singleCharacter: true } : {}) }, operationSignal);
+            const value = args as { region?: unknown; numeric?: unknown; engine?: unknown; singleCharacter?: unknown; scale?: unknown; diagnostic?: unknown; candidate?: unknown };
+            return request('primitive-ocr', { region: value.region ?? args, numeric: value.numeric === true, engine: value.engine, ...(value.singleCharacter === true ? { singleCharacter: true } : {}), ...(value.scale === 2 ? { scale: 2 } : {}) }, operationSignal);
         };
         const bindRegions = async (args: unknown, operationSignal: AbortSignal) => {
             if (!args || typeof args !== 'object') throw new Error('Invalid scanner region request');
@@ -179,6 +179,7 @@ export function scannerTimingObservation(action: string, args: unknown, result: 
         const lines = (result as { lines?: Array<{ text?: unknown; bounds?: unknown }> }).lines;
         return { region: input.region, expected: typeof input.expected === 'string' ? input.expected.slice(0, 160) : '', lines: Array.isArray(lines) ? lines.slice(0, 8).filter(line => line && typeof line.text === 'string').map(line => ({ text: (line.text as string).slice(0, 160), bounds: line.bounds })) : [] };
     }
+    if (action === 'ocr' && input.diagnostic === 'numeric-verification') return { region: input.region, engine: (args as any).engine, scale: (args as any).scale, candidate: typeof (args as any).candidate === 'string' ? (args as any).candidate.slice(0, 32) : '', text: typeof (result as any)?.text === 'string' ? (result as any).text.slice(0, 32) : '' };
     if (action === 'scroll' && input.point && typeof input.delta === 'number') return { point: input.point, delta: input.delta };
     if (action !== 'components' || input.colorFilter?.maxSpread !== 35 || !input.region || !result || typeof result !== 'object') return undefined;
     const components = (result as { components?: Array<{ bounds?: { left: number; top: number; right: number; bottom: number }; pixels?: number }> }).components;

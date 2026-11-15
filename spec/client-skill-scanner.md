@@ -1,5 +1,5 @@
 # Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.15.2 | **Last modified:** 2026-11-14
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.15.3 | **Last modified:** 2026-11-15
 
 ## Layouts
 
@@ -98,6 +98,7 @@
 - Start on page 1; if another page is open, use the previous-page arrow and verify each page change. For every row on pages 1 through 7, read its name and points and select it. For the first skill, skip the selection click only when its name exactly matches the selected-skill detail. If the right-hand extraction button is disabled, record an empty maximum. If enabled, open the panel and locate the upper arrow of the current leftmost digit, including when the number of digits changes. Click the detected arrow ten times in one batch with no capture or OCR between clicks, then capture and read the displayed maximum. If the digit count changes, re-detect the controls on a fresh capture and verify the final value; stop if the count remains unclear. Stop with a diagnostic if the button, arrow, response, or value is unclear. Wait for the interface to respond before reading or advancing.
 - On overlapping viewports, identify previously recorded skills for continuity without reading their points again. Still reject duplicate skills on different pages.
 - Read the complete extraction value in one OCR request when clear. If the result is uncertain or does not match the detected digit count, read individual digits with the existing fallbacks.
+- Verify skill points and extraction values containing 1 or 7 with RapidOCR at double size on the same capture. If readings differ, use double-size Tesseract and accept a reading only when two agree; otherwise stop and record the candidates.
 - For an unreadable individual digit, try Tesseract single-character recognition on the original crop and accept only one digit.
 - Read visible skill names together when possible. Accept a batch name only when its text and position uniquely match a known skill and row; read uncertain rows individually.
 - Process full-screen text in bounded batches and filter unrelated visual components before comparing extraction-button candidates, including in busy game scenes.

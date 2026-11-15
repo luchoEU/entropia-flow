@@ -492,6 +492,8 @@ it('passes layout-selected pixel and component parameters to the relay', async (
         await primitives.ocr({ region, engine: 'tesseract' }, new AbortController().signal);
         await primitives.edges({ region, axis: 'vertical', threshold: 15, coverage: 90, offset: 2 }, new AbortController().signal);
         await primitives.ocr({ region, engine: 'tesseract', numeric: true, singleCharacter: true }, new AbortController().signal);
+        await primitives.ocr({ region, engine: 'rapid', numeric: true, scale: 2 }, new AbortController().signal);
+        await primitives.ocr({ region, engine: 'tesseract', numeric: true, scale: 2 }, new AbortController().signal);
     });
     // ============================================================================
     // ASSERT
@@ -501,6 +503,8 @@ it('passes layout-selected pixel and component parameters to the relay', async (
     expect(calls[3]).toEqual({ action: 'primitive-ocr', data: { region, numeric: false, engine: 'tesseract' } });
     expect(calls[4]).toEqual({ action: 'primitive-edges', data: { region, axis: 'vertical', threshold: 15, coverage: 90, offset: 2 } });
     expect(calls[5]).toEqual({ action: 'primitive-ocr', data: { region, numeric: true, engine: 'tesseract', singleCharacter: true } });
+    expect(calls[6]).toEqual({ action: 'primitive-ocr', data: { region, numeric: true, engine: 'rapid', scale: 2 } });
+    expect(calls[7]).toEqual({ action: 'primitive-ocr', data: { region, numeric: true, engine: 'tesseract', scale: 2 } });
 });
 
 it('exposes generic input and explicit overlay visibility to the layout', async () => {

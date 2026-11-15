@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kbinani/screenshot"
+	"golang.org/x/image/draw"
 )
 
 type skillVisionCalibration struct {
@@ -297,6 +298,30 @@ func (s *skillVision) recognizePoints(ctx context.Context, r skillRect) (string,
 }
 
 // recognizeSkillImage recognizes an isolated screen region using RapidOCR.
+// recognizeSkillDoubleSize provides independent bounded numeric readings.
+func recognizeSkillDoubleSize(ctx context.Context, img image.Image, engine string) (string, error) {
+	b := img.Bounds()
+	scaled := image.NewRGBA(image.Rect(0, 0, b.Dx()*2, b.Dy()*2))
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, b, draw.Over, nil)
+	if engine == "tesseract" {
+		value, err := runSkillTesseract(ctx, scaled, "7", true, false)
+		return strings.Join(strings.Fields(value), ""), err
+	}
+	lines, _, err := runRapidSkillOCR(ctx, scaled)
+	if err != nil {
+		return "", err
+	}
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].bounds.Left < lines[j].bounds.Left })
+	var values []string
+	for i, line := range lines {
+		if i > 0 && line.bounds.Left < lines[i-1].bounds.Right && line.bounds.Top < lines[i-1].bounds.Bottom && lines[i-1].bounds.Top < line.bounds.Bottom {
+			return "", fmt.Errorf("overlapping RapidOCR numeric readings are uncertain")
+		}
+		values = append(values, line.text)
+	}
+	return strings.Join(strings.Fields(strings.Join(values, "")), ""), nil
+}
+
 func recognizeSkillImage(ctx context.Context, img image.Image, numeric bool) (string, error) {
 	text, err := recognizeSkillImageRapid(ctx, img, numeric)
 	if ctx.Err() != nil {
