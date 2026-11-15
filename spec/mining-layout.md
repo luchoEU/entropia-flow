@@ -1,5 +1,5 @@
 # Mining Layout Specification
-**Status:** Final contract for the Miner role, radar location display, and map. | **Version:** 2.6.0 | **Last modified:** 2026-11-15
+**Status:** Final contract for the Miner role, radar location display, and map. | **Version:** 2.7.0 | **Last modified:** 2026-11-15
 
 ## Display
 
@@ -11,7 +11,7 @@
 ## Map
 
 - Automatically select the map from the current radar location. Support Calypso, Arkadia, Cyrene, ROCKtropia, Next Island, Toulan, Monria, Arkadia Underground, Ancient Greece, ARIS, Setesh, Space, and other maps available in the installed game data. Resolve known location names to their maps; do not guess when the location is unknown or ambiguous.
-- Show the selected map as a tiled image with pan and zoom controls. Load tiles as the view changes, fit the initial view, and resize the map with its window. When the location cannot be matched or its map is unavailable, explain the state and do not show a previous map as current.
+- Show the selected map as a tiled image with pan and zoom controls. When zooming with the pointer, keep the map location under it fixed; keyboard-activated zoom uses the viewport center. Load tiles as the view changes, fit the initial view, and resize the map with its window. When the location cannot be matched or its map is unavailable, explain the state and do not show a previous map as current.
 - Read the map images locally from the installed game data. Locate game data automatically by default. In client settings, allow a saved game-data folder override and a return to automatic discovery. Apply changes to open Mining overlays and report invalid or inaccessible folders. Do not offer folder selection in the overlay. Discover available maps and read their entries from the game archives, including their custom encryption and compression. Do not require a pre-extracted map or bundle game assets with the client.
 - Support the game data location on Windows and on macOS when the Windows installation is accessible through a mounted drive. Show a useful unavailable state if the installation, archives, or tiles cannot be read; allow retry after the location becomes available. Keep archive access read-only and keep tile requests local.
 - Preserve tile orientation and placement. Show a `+` at the current radar coordinates on every selected map: one x64 tile represents 4,096 LON and 4,096 LAT, with `(0, 0)` at the full tile grid’s lower-left corner. Update the marker as readings change and keep it aligned during pan, zoom, and resize. Hide it when readings are unavailable or outside the available map.
@@ -41,7 +41,7 @@
 - Test authenticated relay ownership, calibration and recovery, and Miner role selection, layout availability, display through the client renderer, refresh, and cleanup in new, existing and cloned client choosers. Verify capture, detection, and recognition on both platforms at supported scales and resolutions, including the Windows game.
 
 - Verify the marker against the supplied ARIS and Calypso points and additional in-game locations, including updates, pan, zoom, resize, invalid readings, and multiple maps.
-- Test map discovery, radar-driven map selection and changes, unknown and ambiguous locations, missing maps and recovery, automatic discovery, settings overrides and reset, changes in open overlays, archive decoding and integrity checks, tile selection and placement, pan and zoom, resize, and the combined Mining layout on both clients. Verify overlay dragging, map panning, and map controls. Verify orientation and placement using game map references.
+- Test map discovery, radar-driven map selection and changes, unknown and ambiguous locations, missing maps and recovery, automatic discovery, settings overrides and reset, changes in open overlays, archive decoding and integrity checks, tile selection and placement, cursor-anchored zoom on tiles and empty areas, keyboard zoom, pan, resize, and the combined Mining layout on both clients. Verify overlay dragging, map panning, and map controls. Verify orientation and placement using game map references.
 
 ## Related specs
 

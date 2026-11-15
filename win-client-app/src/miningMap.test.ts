@@ -287,3 +287,77 @@ it('uses the shared coordinate mapping for Calypso and other maps', async () => 
         expect(other.top).toBeCloseTo(a.top);
     } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
 });
+
+it('distinguishes tile-relative wheel offsets from viewport coordinates', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const viewportLeft = 100, cursorX = 250, tileOffsetX = 20;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const viewportX = cursorX - viewportLeft;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(viewportX).toBe(150);
+    expect(tileOffsetX).not.toBe(viewportX);
+});
+
+it('keeps the map point under the cursor during wheel and button zoom', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<main>${MAP_LAYOUT.htmlTemplate}</main>`);
+    const previous = (globalThis as any).document;
+    (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]') as HTMLElement;
+    const plane = root.querySelector('[data-map-plane]') as HTMLElement;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    viewport.getBoundingClientRect = () => ({ left:100, top:200, right:700, bottom:800, width:600, height:600, x:100, y:200, toJSON() {} });
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'map-list' ? ['x1/01_01.jpg'] : 'YWJj' });
+    const view = new MiningMapView(channel as any, async () => '');
+    const at = (x: number, y: number) => {
+        const match = /translate\(([-.\d]+)px,([-.\d]+)px\)/.exec(plane.style.transform)!;
+        const scale = parseFloat(plane.style.width);
+        return [(x - Number(match[1])) / scale, (y - Number(match[2])) / scale];
+    };
+    try {
+        view.mount(root);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const point = [150, 200];
+        const before = at(...point as [number, number]);
+        const tile = plane.querySelector('img')!;
+        const wheel = new dom.window.WheelEvent('wheel', { bubbles:true, cancelable:true, clientX:250, clientY:400, deltaY:-1 });
+        Object.defineProperty(wheel, 'offsetX', { value:20 });
+        Object.defineProperty(wheel, 'offsetY', { value:30 });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        tile.dispatchEvent(wheel);
+        const afterWheel = at(...point as [number, number]);
+        root.querySelector<HTMLButtonElement>('[data-map-zoom-out]')!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles:true, detail:1, clientX:250, clientY:400 }));
+        const afterButton = at(...point as [number, number]);
+        const centerBefore = at(300, 300);
+        root.querySelector<HTMLButtonElement>('[data-map-zoom-in]')!.click();
+        const centerAfter = at(300, 300);
+        const emptyBefore = at(450, 250);
+        viewport.dispatchEvent(new dom.window.WheelEvent('wheel', { bubbles:true, cancelable:true, clientX:550, clientY:450, deltaY:1 }));
+        const emptyAfter = at(450, 250);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(afterWheel[0]).toBeCloseTo(before[0]);
+        expect(afterWheel[1]).toBeCloseTo(before[1]);
+        expect(afterButton[0]).toBeCloseTo(before[0]);
+        expect(afterButton[1]).toBeCloseTo(before[1]);
+        expect(centerAfter[0]).toBeCloseTo(centerBefore[0]);
+        expect(centerAfter[1]).toBeCloseTo(centerBefore[1]);
+        expect(emptyAfter[0]).toBeCloseTo(emptyBefore[0]);
+        expect(emptyAfter[1]).toBeCloseTo(emptyBefore[1]);
+    } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
+});

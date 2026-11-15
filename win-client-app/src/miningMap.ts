@@ -27,9 +27,15 @@ export class MiningMapView {
         const reading=this.reading; this.dispose(); this.reading=reading; this.root=root; this.automatic=!!root.closest('[data-mining]'); const viewport=root.querySelector<HTMLElement>('[data-map-viewport]')!;
         root.querySelector<HTMLButtonElement>('[data-map-retry]')!.onclick=()=>void this.load();
         root.querySelector<HTMLButtonElement>('[data-map-fit]')!.onclick=()=>this.fit();
-        root.querySelector<HTMLButtonElement>('[data-map-zoom-in]')!.onclick=()=>this.zoom(2);
-        root.querySelector<HTMLButtonElement>('[data-map-zoom-out]')!.onclick=()=>this.zoom(.5);
-        viewport.onwheel=e=>{e.preventDefault();this.zoom(e.deltaY<0?1.5:1/1.5,e.offsetX,e.offsetY)};
+        const zoomAtPointer = (factor: number, e: MouseEvent) => {
+            const rect = viewport.getBoundingClientRect();
+            const x = (e.clientX - rect.left) * (rect.width ? viewport.clientWidth / rect.width : 1);
+            const y = (e.clientY - rect.top) * (rect.height ? viewport.clientHeight / rect.height : 1);
+            this.zoom(factor, x, y);
+        };
+        root.querySelector<HTMLButtonElement>('[data-map-zoom-in]')!.onclick=e=>e.detail ? zoomAtPointer(2,e) : this.zoom(2);
+        root.querySelector<HTMLButtonElement>('[data-map-zoom-out]')!.onclick=e=>e.detail ? zoomAtPointer(.5,e) : this.zoom(.5);
+        viewport.onwheel=e=>{e.preventDefault();if(e.deltaY)zoomAtPointer(e.deltaY<0?1.5:1/1.5,e)};
         let drag: {x:number;y:number;left:number;top:number}|undefined;
         viewport.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,left:this.left,top:this.top};viewport.setPointerCapture(e.pointerId)};
         viewport.onpointermove=e=>{if(drag){this.left=drag.left+e.clientX-drag.x;this.top=drag.top+e.clientY-drag.y;this.paint()}};
