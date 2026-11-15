@@ -856,3 +856,19 @@ it('recalculates a Crafter material markup draft without changing shared data', 
     expect(canceled.crafterMU).toBe('0.24')
     expect(metadata.Ore.markup.value).toBe('120')
 })
+
+it('loads the promoted Hunt layout resize mode and purpose', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const id = 'entropiaflow.hunt'
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const layout = createInitialStreamState().layouts[id]
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(layout.resizeMode).toBe('scale')
+    expect(layout.purpose).toBe('normal')
+})

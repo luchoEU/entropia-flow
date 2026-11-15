@@ -6,7 +6,7 @@
 - Offer one Mining layout with radar readings and a map under the Miner role on Windows and macOS.
 - Provide an accessible drag handle to move the overlay. Dragging the map pans it.
 - Display only the three current radar texts: location name, `LON` and its number, and `LAT` and its number. The location name and numbers can change.
-- Show `Detecting...` while initially calibrating or automatically recalibrating the radar. After a successful reading, show the three current texts. Show an unavailable placeholder for a value that cannot be read; do not present a stale or guessed value as current.
+- Show `Detecting...` with an elapsed timer while initially calibrating or automatically recalibrating the radar; reset the timer for each calibration attempt. After a successful reading, show the three current texts. Show an unavailable placeholder for a value that cannot be read; do not present a stale or guessed value as current.
 
 ## Map
 

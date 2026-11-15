@@ -134,6 +134,7 @@ The Definition displays each layout's purpose and lets users set it on editable 
 
 ### Promote a clone to built-in source
 
+- Built-in JSON definitions accept the supported resize modes and purposes when loaded into the typed stream state. Definitions produced by source promotion remain valid inputs to client and extension builds.
 - Distinguish a development client from a release client using an explicit build or launch configuration. A version string, inspector setting, or user-editable preference alone does not grant development capabilities. Release clients neither offer nor execute source promotion.
 - Cloning records the root layout ID in development and release clients, including the extension. Cloning a clone retains that root across restarts. In a development standalone client, show **Cloned from** in the layout Definition with the root layout's identity. Layout exports and built-in source definitions do not include clone ancestry.
 - In a development client connected to a writable project checkout, offer **Replace built-in source** in the Definition of an editable clone. When its recorded root is a supported built-in, use that root as the target without asking the user to select it. Existing clones without a known supported built-in root remain eligible for explicit target selection. List only built-in targets whose source representation can be updated safely, and explain when a target or checkout is unavailable.
