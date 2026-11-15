@@ -38,6 +38,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/mining_single_ocr.go](win-client-app/relay/mining_single_ocr.go) | Single-pass Mining OCR composition |
 | [win-client-app/relay/mining_radar_test.go](win-client-app/relay/mining_radar_test.go) | Radar detection regression coverage |
 | [win-client-app/relay/testdata/mining-radar.png](win-client-app/relay/testdata/mining-radar.png) | Radar reference capture for detection tests |
+| [win-client-app/relay/testdata/mining-aris-radar.png](win-client-app/relay/testdata/mining-aris-radar.png) | Cropped ARIS radar reference for calibration tests |
 | [win-client-app/src/miningReader.ts](win-client-app/src/miningReader.ts) | Mining reading validation and recalibration loop |
 | [win-client-app/src/miningReader.test.ts](win-client-app/src/miningReader.test.ts) | Mining reading and recovery tests |
 | [spec/stream.md](spec/stream.md) | Inventory history stream data and stream actions |

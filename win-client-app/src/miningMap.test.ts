@@ -16,6 +16,7 @@ describe('Miner map', () => {
         // ASSERT
         // ============================================================================
         expect(aris).toBe(catalog[0]);
+        expect(resolveMiningMap('ARIS.', catalog)).toBe(catalog[0]);
         expect(resolveMiningMap('Arkadia Underground', catalog)).toBe(catalog[1]);
         expect(resolveMiningMap('Space', catalog)).toBe(catalog[2]);
         expect(resolveMiningMap('unknown', catalog)).toBeUndefined();
@@ -147,5 +148,98 @@ it('switches maps on radar changes and clears an unknown location', async () => 
         expect(requested).toEqual(catalog);
         expect(root.querySelector('[data-map-plane]')?.children.length).toBe(0);
         expect(root.querySelector('[data-map-status]')?.textContent).toContain('No unambiguous map');
+    } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
+});
+
+it('reloads an open map when the saved game data folder changes', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<main>${MAP_LAYOUT.htmlTemplate}</main>`);
+    const previous = (globalThis as any).document;
+    (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    let directory = '';
+    const paths: string[] = [];
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string, data: any) => {
+        if (action === 'map-list') { paths.push(data.mapDirectory); return ['x1/01_01.jpg']; }
+        return 'YWJj';
+    } });
+    const view = new MiningMapView(channel as any, async () => directory);
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.mount(root);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        directory = '/game/data';
+        await new Promise(resolve => setTimeout(resolve, 2100));
+        directory = '';
+        await new Promise(resolve => setTimeout(resolve, 2100));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(paths).toEqual(['', '/game/data', '']);
+        expect(root.querySelector('[data-map-source], [data-map-path], [data-map-browse]')).toBeNull();
+    } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
+});
+
+it('tracks the approximate ARIS position through zoom and hides invalid readings', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previous = (globalThis as any).document;
+    (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    const aris = 'territories/calypsosystem/maps/06_aris/';
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'map-catalog' ? [aris] : action === 'map-list' ? ['x16/02_01.jpg', 'x16/02_02.jpg', 'x16/03_01.jpg', 'x16/03_02.jpg'] : 'YWJj' });
+    const view = new MiningMapView(channel as any, async () => '');
+    const reading = { location: 'ARIS', longitude: 'LON 32768', latitude: 'LAT 24576' };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.mount(root);
+        view.setReading(reading);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const marker = root.querySelector<HTMLElement>('[data-map-marker]')!;
+        const before = { left: parseFloat(marker.style.left), top: parseFloat(marker.style.top), hidden: marker.hidden };
+        root.querySelector<HTMLButtonElement>('[data-map-zoom-in]')!.click();
+        const after = { left: parseFloat(marker.style.left), top: parseFloat(marker.style.top) };
+        view.setReading({ ...reading, longitude: 'LON 40960', latitude: 'LAT 0' });
+        const pointB = { left: parseFloat(marker.style.left), top: parseFloat(marker.style.top), hidden: marker.hidden };
+        viewport.setPointerCapture = () => {};
+        viewport.onpointerdown!({ clientX: 10, clientY: 10, pointerId: 1 } as PointerEvent);
+        viewport.onpointermove!({ clientX: 22, clientY: 19 } as PointerEvent);
+        const panned = { left: parseFloat(marker.style.left), top: parseFloat(marker.style.top) };
+        view.setReading({ ...reading, longitude: 'LON 999999' });
+        const outside = marker.hidden;
+        view.setReading(undefined);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before.hidden).toBe(false);
+        expect(before.left).toBeCloseTo(300);
+        expect(before.top).toBeCloseTo(157.5);
+        expect(after.left).toBeCloseTo(300);
+        expect(after.top).toBeCloseTo(15);
+        expect(pointB.hidden).toBe(false);
+        expect(pointB.left).toBeCloseTo(585);
+        expect(pointB.top).toBeCloseTo(870);
+        expect(panned.left).toBeCloseTo(pointB.left + 12);
+        expect(panned.top).toBeCloseTo(pointB.top + 9);
+        expect(outside).toBe(true);
+        expect(marker.hidden).toBe(true);
     } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
 });

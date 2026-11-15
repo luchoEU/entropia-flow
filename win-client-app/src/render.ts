@@ -456,7 +456,7 @@ const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefine
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
 const _miningMapView = new MiningMapView();
-const _miningView = new MiningView(undefined, undefined, location => _miningMapView.setLocation(location));
+const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading));
 
 function _stopScanner() {
     if (_scannerTimeoutId !== null) {

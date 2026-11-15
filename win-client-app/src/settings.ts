@@ -324,6 +324,8 @@ function updateUrlDisplay(url: string) {
 async function loadClientSettings() {
     try {
         const settings = await readClientSettings();
+        const gameDataDisplay = document.getElementById('gameDataDirectory');
+        if (gameDataDisplay) gameDataDisplay.textContent = settings.gameDataDirectory || 'Automatic detection';
         if (!providerSettingsEdited) {
             selectedProvider = settings.chatProvider ?? 'gemini'; chatProvider.value = selectedProvider;
             void displayProvider(selectedProvider);
@@ -435,3 +437,18 @@ devToolsCheckbox?.addEventListener('change', async () => {
         console.warn('Failed to save DevTools setting', err);
     }
 });
+
+const gameDataDisplay = document.getElementById('gameDataDirectory');
+const gameDataStatus = document.getElementById('gameDataDirectoryStatus');
+async function saveGameDataDirectory(path: string) {
+    try {
+        const settings = await readClientSettings();
+        await saveClientSettings({ ...settings, gameDataDirectory: path });
+        if (gameDataDisplay) gameDataDisplay.textContent = path || 'Automatic detection';
+        if (gameDataStatus) gameDataStatus.textContent = '';
+    } catch { if (gameDataStatus) gameDataStatus.textContent = 'Could not save the game data setting. Try again.'; }
+}
+document.getElementById('selectGameDataDirectory')?.addEventListener('click', () => {
+    void Neutralino.os.showFolderDialog('Select Entropia Universe game data folder').then(path => { if (path) return saveGameDataDirectory(path); }).catch(() => { if (gameDataStatus) gameDataStatus.textContent = 'Could not open the folder chooser.'; });
+});
+document.getElementById('resetGameDataDirectory')?.addEventListener('click', () => { void saveGameDataDirectory(''); });

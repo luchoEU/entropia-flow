@@ -38,7 +38,7 @@ export const MINING_LAYOUT_ID = 'entropiaflow.client.mining';
 export const MINING_LAYOUT = {
     name: 'Mining', resizeMode: 'reflow' as const,
     htmlTemplate: `<div class="mining flow-text" data-mining><div class="mining-header"><span class="mining-drag" data-flow-drag-handle title="Drag to move" aria-label="Drag to move">⠿</span><div data-mining-location>--</div><div data-mining-longitude>--</div><div data-mining-latitude>--</div></div>${MAP_LAYOUT.htmlTemplate}</div>`,
-    cssTemplate: `${MAP_LAYOUT.cssTemplate} .mining{box-sizing:border-box;width:100%;height:100%;padding-top:28px;display:flex;flex-direction:column;font-size:18px}.mining-header{display:flex;align-items:center;gap:12px;padding:4px 8px;flex-wrap:wrap}.mining-drag{cursor:move;user-select:none}.mining .miner-map{flex:1;min-height:0}.mining .miner-map-toolbar{top:8px}.mining .miner-map-source{top:42px}.mining .miner-map-status{top:48px}`,
+    cssTemplate: `${MAP_LAYOUT.cssTemplate} .mining{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;font-size:18px}.mining-header{display:flex;align-items:center;gap:12px;padding:4px 8px;flex-wrap:wrap}.mining-drag{cursor:move;user-select:none}.mining .miner-map{flex:1;min-height:0}.mining .miner-map-toolbar{top:8px}.mining .miner-map-status{top:48px}`,
 };
 
 type MiningChannel = {
@@ -63,7 +63,7 @@ function miningDelay(signal: AbortSignal): Promise<void> {
 
 /** Owns the authenticated connection and stops immediately when unmounted. */
 export class MiningView {
-    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal) => Promise<void> = miningDelay, private readonly onLocation: (location?: string) => void = () => {}) {}
+    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}) {}
     private controller?: AbortController;
     private root?: HTMLElement;
     private reading?: MiningReading;
@@ -77,7 +77,7 @@ export class MiningView {
         this.controller = controller;
         void this.start(controller.signal);
     }
-    dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.reading = undefined; this.onLocation(undefined); }
+    dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.reading = undefined; this.onReading(undefined); }
     private paint(): void {
         for (const [key, value] of Object.entries({ location: this.reading?.location, longitude: this.reading?.longitude, latitude: this.reading?.latitude })) {
             const element = this.root?.querySelector(`[data-mining-${key}]`) as HTMLElement | null | undefined;
@@ -91,7 +91,7 @@ export class MiningView {
         try {
             await runMiningReader({
                 calibrate: async () => {
-                    this.detecting = true; this.reading = undefined; this.onLocation(undefined); this.paint();
+                    this.detecting = true; this.reading = undefined; this.onReading(undefined); this.paint();
                     close();
                     const created = await this.createChannel();
                     signal.throwIfAborted();
@@ -101,7 +101,7 @@ export class MiningView {
                     return { location: null, longitude: null, latitude: null };
                 },
                 read: async () => await channel!.request('mining-read') as MiningReading,
-            }, signal, value => { this.detecting = false; this.reading = value; this.onLocation(value?.location); this.paint(); }, this.delay);
+            }, signal, value => { this.detecting = false; this.reading = value; this.onReading(value); this.paint(); }, this.delay);
         } finally { close(); signal.removeEventListener('abort', close); }
     }
 }

@@ -11,6 +11,7 @@ interface ClientSettings {
     updateDismissed?: UpdateDismissed;
     devManifestUrl?: string;
     devToolsEnabled?: boolean;
+    gameDataDirectory?: string;
     chooserLayoutId?: string;
     conversationLayoutId?: string;
     definitionLayoutId?: string;
@@ -42,6 +43,7 @@ function normalizeClientSettings(settings?: Partial<ClientSettings> | null): Cli
         ...DEFAULT_CLIENT_SETTINGS,
         ...(settings ?? {}),
         devToolsEnabled: settings?.devToolsEnabled === true,
+        gameDataDirectory: typeof settings?.gameDataDirectory === 'string' ? settings.gameDataDirectory.trim() : '',
         chooserLayoutId: typeof settings?.chooserLayoutId === 'string' ? settings.chooserLayoutId : '',
         conversationLayoutId: typeof settings?.conversationLayoutId === 'string' ? settings.conversationLayoutId : '',
         definitionLayoutId: typeof settings?.definitionLayoutId === 'string' ? settings.definitionLayoutId : '',

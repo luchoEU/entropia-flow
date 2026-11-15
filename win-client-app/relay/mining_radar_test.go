@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -564,7 +565,20 @@ func TestMiningRelayReadsReferenceWithLocalOCR(t *testing.T) {
 	// ACT
 	// ============================================================================
 	service.handle(owner, skillRPC{RequestID: id, Action: "mining-calibrate"})
-	calibration := skillTestResponse(t, owner)
+	var calibration map[string]interface{}
+	select {
+	case data := <-owner.queue:
+		var response struct {
+			Type string                 `json:"type"`
+			Data map[string]interface{} `json:"data"`
+		}
+		if err := json.Unmarshal(data, &response); err != nil || response.Type != "skill_scan_response" {
+			t.Fatalf("invalid calibration response: %s (%v)", data, err)
+		}
+		calibration = response.Data
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for calibration response")
+	}
 	service.handle(owner, skillRPC{RequestID: id, Action: "mining-read"})
 	var reading map[string]interface{}
 	select {
@@ -670,6 +684,9 @@ func TestMiningCalibrationRejectsAmbiguityAcrossDisplays(t *testing.T) {
 	service := newSkillService()
 	service.saveMiningDiagnostic = nil
 	service.miningBatchOCR = nil
+	service.miningOCR = func(_ context.Context, _ image.Image, i, _, _ int) (string, error) {
+		return []string{"Calypso", "LON 72021", "LAT 71120"}[i], nil
+	}
 	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{first, second} }
 	service.miningCapture = func(region image.Rectangle) (image.Image, error) {
 		img := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
@@ -1582,5 +1599,155 @@ func TestMiningAmbiguousCandidatesAreRecorded(t *testing.T) {
 	// ============================================================================
 	if !errors.Is(err, errMiningRadarAmbiguous) || len(report.Candidates) != 2 || report.Candidates[0].Pixels == 0 {
 		t.Fatalf("err=%v candidates=%+v", err, report.Candidates)
+	}
+}
+
+func TestMiningArisRadarFullBoundary(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	file, err := os.Open("testdata/mining-aris-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	img, err := png.Decode(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	regions, err := findMiningRadar(img)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regions.Radar.Min.X > 125 || regions.Radar.Max.X < 325 || regions.Radar.Min.Y > 75 || regions.Radar.Max.Y < 270 {
+		t.Fatalf("partial radar: %+v", regions.Radar)
+	}
+	if !image.Pt(230, 34).In(regions.Location) || !image.Pt(165, 318).In(regions.Longitude) || !image.Pt(300, 318).In(regions.Latitude) {
+		t.Fatalf("text crops do not cover ARIS and coordinates: %+v", regions)
+	}
+}
+
+func TestMiningArisCandidateText(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skipf("local OCR unavailable: %v", err)
+	}
+	f, err := os.Open("testdata/mining-aris-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regions, err := findMiningRadar(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err = validateMiningCandidate(context.Background(), img, regions, nil, recognizeMiningText)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatalf("ARIS text did not validate: %v; regions=%+v", err, regions)
+	}
+}
+
+func TestMiningCalibrationSelectsCandidateWithValidText(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/mining-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fixture, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, h := fixture.Bounds().Dx(), fixture.Bounds().Dy()
+	bounds := image.Rect(0, 0, w*2, h)
+	svc := newSkillService()
+	svc.saveMiningDiagnostic = nil
+	svc.miningBatchOCR = nil
+	svc.miningDisplays = func() []image.Rectangle { return []image.Rectangle{bounds} }
+	svc.miningCapture = func(_ image.Rectangle) (image.Image, error) {
+		img := image.NewRGBA(bounds)
+		draw.Draw(img, image.Rect(0, 0, w, h), fixture, fixture.Bounds().Min, draw.Src)
+		draw.Draw(img, image.Rect(w, 0, 2*w, h), fixture, fixture.Bounds().Min, draw.Src)
+		return img, nil
+	}
+	candidates := 0
+	svc.miningOCR = func(_ context.Context, _ image.Image, i, _, _ int) (string, error) {
+		if i == 0 {
+			candidates++
+			if candidates == 1 {
+				return "", fmt.Errorf("no location")
+			}
+		}
+		return []string{"Calypso", "LON 72021", "LAT 71120"}[i], nil
+	}
+	owner := skillTestPeer()
+	defer svc.closeOwner(owner)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	svc.handle(owner, skillRPC{RequestID: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", Action: "mining-calibrate"})
+	result := skillTestResponse(t, owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if result["error"] != nil || candidates != 2 {
+		t.Fatalf("candidate validation failed: %v, candidates %d", result, candidates)
+	}
+}
+
+func TestMiningArisCaptureReadsAfterCalibration(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if _, err := exec.LookPath(tesseractPath()); err != nil {
+		t.Skipf("local OCR unavailable: %v", err)
+	}
+	f, err := os.Open("testdata/mining-aris-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regions, err := findMiningRadar(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture := func(r image.Rectangle) (image.Image, error) {
+		dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+		draw.Draw(dst, dst.Bounds(), img, r.Min, draw.Src)
+		return dst, nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	values, err := readMiningFromCapture(context.Background(), miningCalibration{Regions: regions}, img.Bounds(), capture, recognizeMiningText)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || strings.Trim(values["location"], " .") != "ARIS" || values["longitude"] != "LON 36044" || values["latitude"] != "LAT 19715" {
+		t.Fatalf("readings %v, error %v", values, err)
 	}
 }

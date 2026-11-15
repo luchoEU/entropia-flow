@@ -66,6 +66,12 @@
                 Log Watcher Status: <span id="logPathStatus">Initializing</span>
             </p>
         </div>
+        <div class="setting">
+            <label>Entropia Universe game data</label>
+            <p id="gameDataDirectory">Automatic detection</p>
+            <p><button type="button" id="selectGameDataDirectory">Choose folder</button> <button type="button" id="resetGameDataDirectory">Use automatic detection</button></p>
+            <p id="gameDataDirectoryStatus" class="info" role="status" aria-live="polite"></p>
+        </div>
         <div class='setting'>
             <label for="wsPort">Entropia Flow Client Relay</label>
             Port: <input type="number" id="wsPort" min="1025" max="65535" placeholder="Port" /></span>

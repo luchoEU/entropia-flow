@@ -23,21 +23,47 @@ type miningRegions struct {
 }
 
 // findMiningRadarInterior locates a unique, approximately circular green interior.
-func findMiningRadarInterior(ctx context.Context, img image.Image) (image.Rectangle, error) {
+func findMiningRadarCandidates(ctx context.Context, img image.Image) ([]image.Rectangle, error) {
 	if err := ctx.Err(); err != nil {
-		return image.Rectangle{}, err
+		return nil, err
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w < 100 || h < 100 {
-		return image.Rectangle{}, fmt.Errorf("radar unavailable")
+		return nil, fmt.Errorf("radar unavailable")
+	}
+	// Bridge narrow compass markings and range rings without requiring one
+	// uninterrupted green component. Keep the operation bounded to the capture.
+	green := make([]bool, w*h)
+	for y := 0; y < h; y++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for x := 0; x < w; x++ {
+			r, g, blue, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			green[y*w+x] = g >= 7000 && g >= r*12/10 && g >= blue*11/10
+		}
+	}
+	bridged := make([]bool, w*h)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			for dy := -2; dy <= 2 && !bridged[y*w+x]; dy++ {
+				for dx := -2; dx <= 2; dx++ {
+					nx, ny := x+dx, y+dy
+					if nx >= 0 && nx < w && ny >= 0 && ny < h && green[ny*w+nx] {
+						bridged[y*w+x] = true
+						break
+					}
+				}
+			}
+		}
 	}
 	visited := make([]bool, w*h)
 	var candidates []image.Rectangle
 	var queue []int
 	for y := 0; y < h; y++ {
 		if err := ctx.Err(); err != nil {
-			return image.Rectangle{}, err
+			return nil, err
 		}
 		for x := 0; x < w; x++ {
 			i := y*w + x
@@ -45,8 +71,7 @@ func findMiningRadarInterior(ctx context.Context, img image.Image) (image.Rectan
 				continue
 			}
 			visited[i] = true
-			r, g, blue, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
-			if g < 7000 || g < r*12/10 || g < blue*11/10 {
+			if !bridged[i] {
 				continue
 			}
 			queue = append(queue[:0], i)
@@ -54,7 +79,7 @@ func findMiningRadarInterior(ctx context.Context, img image.Image) (image.Rectan
 			for n := 0; n < len(queue); n++ {
 				if n%4096 == 0 {
 					if err := ctx.Err(); err != nil {
-						return image.Rectangle{}, err
+						return nil, err
 					}
 				}
 				p := queue[n]
@@ -69,8 +94,7 @@ func findMiningRadarInterior(ctx context.Context, img image.Image) (image.Rectan
 						continue
 					}
 					visited[j] = true
-					rr, gg, bb, _ := img.At(b.Min.X+nx, b.Min.Y+ny).RGBA()
-					if gg < 7000 || gg < rr*12/10 || gg < bb*11/10 {
+					if !bridged[j] {
 						continue
 					}
 					queue = append(queue, j)
@@ -91,12 +115,32 @@ func findMiningRadarInterior(ctx context.Context, img image.Image) (image.Rectan
 			rw, rh := maxX-minX+1, maxY-minY+1
 			if rw >= 100 && rh >= 100 && rw*100/rh >= 70 && rw*100/rh <= 140 && len(queue) > rw*rh/5 && miningRadarShape(queue, w, minX, minY, rw, rh) {
 				rect := image.Rect(b.Min.X+minX, b.Min.Y+minY, b.Min.X+maxX+1, b.Min.Y+maxY+1)
+				if minX > 0 {
+					rect.Min.X += 2
+				}
+				if minY > 0 {
+					rect.Min.Y += 2
+				}
+				if maxX < w-1 {
+					rect.Max.X -= 2
+				}
+				if maxY < h-1 {
+					rect.Max.Y -= 2
+				}
 				candidates = append(candidates, rect)
 				if report := miningReport(ctx); report != nil && report.Action == "calibration" {
 					report.Candidates = append(report.Candidates, miningCandidate{Bounds: rect, Pixels: len(queue)})
 				}
 			}
 		}
+	}
+	return candidates, nil
+}
+
+func findMiningRadarInterior(ctx context.Context, img image.Image) (image.Rectangle, error) {
+	candidates, err := findMiningRadarCandidates(ctx, img)
+	if err != nil {
+		return image.Rectangle{}, err
 	}
 	if len(candidates) > 1 {
 		return image.Rectangle{}, errMiningRadarAmbiguous
@@ -143,6 +187,10 @@ func findMiningRadarContext(ctx context.Context, img image.Image) (miningRegions
 	if err != nil {
 		return miningRegions{}, err
 	}
+	return miningRegionsForRadar(b, r)
+}
+
+func miningRegionsForRadar(b, r image.Rectangle) (miningRegions, error) {
 	width, height := r.Dx(), r.Dy()
 	mid := (r.Min.X + r.Max.X) / 2
 	result := miningRegions{Radar: r, Location: image.Rect(mid-width, r.Min.Y-height/5, mid+width, r.Min.Y-height/20), Longitude: image.Rect(r.Min.X-width/8, r.Max.Y+height/20, mid, r.Max.Y+height/4), Latitude: image.Rect(mid, r.Max.Y+height/20, r.Max.X+width/8, r.Max.Y+height/4)}
@@ -402,15 +450,27 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 			}
 			report.Stage = "detecting radar"
 			candidateStart := len(report.Candidates)
-			regions, detectErr := findMiningRadarContext(ctx, img)
+			candidates, detectErr := findMiningRadarCandidates(ctx, img)
 			for i := candidateStart; i < len(report.Candidates); i++ {
 				report.Candidates[i].Bounds = report.Candidates[i].Bounds.Add(bounds.Min.Sub(img.Bounds().Min))
 			}
-			if errors.Is(detectErr, errMiningRadarAmbiguous) {
+			if detectErr != nil {
 				err = detectErr
 				break
 			}
-			if detectErr == nil {
+			if len(candidates) > 8 {
+				err = errMiningRadarAmbiguous
+				break
+			}
+			for _, candidate := range candidates {
+				regions, regionErr := miningRegionsForRadar(img.Bounds(), candidate)
+				if regionErr != nil {
+					continue
+				}
+				report.Stage = "validating radar text"
+				if validateMiningCandidate(ctx, img, regions, s.miningBatchOCR, s.miningOCR) != nil {
+					continue
+				}
 				offset := bounds.Min.Sub(img.Bounds().Min)
 				regions.Radar = regions.Radar.Add(offset)
 				regions.Location = regions.Location.Add(offset)
@@ -455,6 +515,38 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 	if ctx.Err() == nil {
 		skillRespond(owner, request.RequestID, result, err)
 	}
+}
+
+// Validate each candidate against bounded OCR before choosing a calibration.
+func validateMiningCandidate(ctx context.Context, img image.Image, regions miningRegions, batch miningSingleOCR, ocr func(context.Context, image.Image, int, int, int) (string, error)) error {
+	crops := make([]image.Image, 0, 3)
+	for _, region := range []image.Rectangle{regions.Location, regions.Longitude, regions.Latitude} {
+		crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
+		draw.Draw(crop, crop.Bounds(), img, region.Min, draw.Src)
+		crops = append(crops, crop)
+	}
+	center := (regions.Radar.Min.X+regions.Radar.Max.X)/2 - regions.Location.Min.X
+	tolerance := regions.Radar.Dx() / 8
+	if batch != nil {
+		_, err := recognizeMiningRegions(context.WithValue(ctx, miningDiagnosticKey{}, (*miningDiagnostic)(nil)), crops, center, tolerance, batch)
+		return err
+	}
+	if ocr == nil {
+		return fmt.Errorf("mining OCR unavailable")
+	}
+	for i, crop := range crops {
+		text, err := ocr(ctx, crop, i, center, tolerance)
+		if err != nil {
+			return err
+		}
+		if i == 0 && strings.TrimSpace(text) == "" {
+			return fmt.Errorf("location text is unavailable")
+		}
+		if i > 0 && !validMiningCoordinate(text, i) {
+			return fmt.Errorf("coordinate text is unclear")
+		}
+	}
+	return nil
 }
 
 func (s *skillService) readMiningCalibration(ctx context.Context, calibration miningCalibration) (map[string]string, error) {

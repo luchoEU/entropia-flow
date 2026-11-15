@@ -34,6 +34,7 @@ This will check for Git, Node.js, Go, Neutralino CLI, and rsrc — and offer to 
 - Automatically restarts the local relay after three consecutive failed WebSocket connections (three seconds between attempts); a successful connection resets the failure count
 - The main client and overlays exchange stream snapshots and eligible commands through an authenticated loopback relay channel. A protected per-session token is shared by the current OS user; it does not isolate mutually untrusted processes running as that same user. The channel reconnects with a full snapshot and keeps storage as a fallback. Some control and result-key protocols continue to use storage.
 - In extension-connected mode, direct synchronization requires an extension that advertises the ordered state-publication capability. Older extensions remain on the storage path until they are updated.
+- Settings can override the automatically detected Entropia Universe game-data folder for mining maps, or restore automatic detection.
 - Optional DevTools inspector toggle in Settings for debugging
 - Settings can store or clear a Gemini API key, select separate chat/editing and compatible Live voice models, and open Google AI Studio.
 - Operating mode selection in Settings; switching modes restarts the client. In standalone mode, the tray offers account sign-in when needed, and Settings shows inventory refresh for an active session. Sign-in closes automatically after verification and a 15-second password-prompt grace period. Standalone account sign-in uses the existing WebView2 Runtime and requires Windows validation.
@@ -98,6 +99,8 @@ The Mac sign-in window also offers an optional native credential form with **Loa
 1. `go run .`
 
 ### Mining radar live check
+
+The ARIS map shows an approximate `+` at the current radar coordinates. The mapping is based on calibration points and still needs an in-game accuracy check.
 
 The Mining layout saves local calibration and read diagnostics under `diagnostics/mining-calibration` and `diagnostics/mining-read`. Calibration `timings.json` retains the five most recent attempt start times, elapsed milliseconds, and outcomes across restarts. The latest attempt replaces the preceding files in each directory; `mining-calibration-failure` and `mining-read-failure` retain the latest failures across successful retries. JSON reports include the stage, detected regions, raw OCR output, recognized values, and errors; screenshots include the captured screen or radar frame and annotated regions where detection succeeded (red: radar, yellow: location, cyan: longitude, magenta: latitude). Captures can include other visible screen content.
 
