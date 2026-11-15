@@ -25,6 +25,7 @@ type miningDiagnosticCapture struct {
 type miningCandidate struct {
 	Bounds image.Rectangle `json:"bounds"`
 	Pixels int             `json:"pixels"`
+	Error  string          `json:"error,omitempty"`
 }
 type miningDiagnostic struct {
 	Time       time.Time                 `json:"time"`

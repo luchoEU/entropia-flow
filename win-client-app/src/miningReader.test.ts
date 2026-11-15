@@ -152,3 +152,25 @@ it('shows Detecting while calibration is in progress', async () => {
     expect(during).toEqual(['Detecting...']);
     expect(after).toEqual(['Calypso', 'LON 72021', 'LAT 71120']);
 });
+
+it('starts readings at 500 ms intervals without overlapping slow reads', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const controller = new AbortController();
+    let clock = 0, reads = 0;
+    const waits: number[] = [], starts: number[] = [];
+    const adapter = {
+        calibrate: async () => ({ location: 1, longitude: 2, latitude: 3 }),
+        read: async () => { starts.push(clock); clock += ++reads === 1 ? 200 : 700; return { location:'ARIS', longitude:'LON 1', latitude:'LAT 2' }; },
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await runMiningReader(adapter, controller.signal, () => { if (reads === 3) controller.abort(); }, async (_signal, ms) => { waits.push(ms); clock += ms; }, () => clock);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(starts).toEqual([0, 500, 1200]);
+    expect(waits).toEqual([300, 0]);
+});

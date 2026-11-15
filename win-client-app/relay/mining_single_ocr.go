@@ -7,12 +7,14 @@ import (
 	"image/color"
 	"image/draw"
 	"runtime"
+	"strings"
 	"time"
 
 	xdraw "golang.org/x/image/draw"
 )
 
 type miningSingleOCRKey struct{}
+type miningNumberOCRKey struct{}
 type miningSingleOCR func(context.Context, image.Image) ([]skillOCRLine, string, error)
 
 func miningPlatformOCR() miningSingleOCR {
@@ -86,4 +88,143 @@ func recognizeMiningRegions(ctx context.Context, crops []image.Image, center, to
 		values = append(values, value)
 	}
 	return values, nil
+}
+
+// Locate the gap after the calibrated three-letter coordinate label.
+func miningCoordinateDigits(img image.Image, region image.Rectangle, text string) (image.Rectangle, error) {
+	if region.Empty() || !region.In(img.Bounds()) {
+		return image.Rectangle{}, fmt.Errorf("coordinate region unavailable")
+	}
+	normalized := normalizeMiningCoordinate(text, 1)
+	if normalized == "" {
+		normalized = normalizeMiningCoordinate(text, 2)
+	}
+	if normalized == "" {
+		return image.Rectangle{}, fmt.Errorf("coordinate label unclear")
+	}
+	digits := len(normalized) - 4
+	type run struct{ left, right int }
+	var runs []run
+	for x := region.Min.X; x < region.Max.X; x++ {
+		count := 0
+		for y := region.Min.Y; y < region.Max.Y; y++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if r > 35000 && g > 35000 && b > 35000 {
+				count++
+			}
+		}
+		if count >= 2 {
+			if len(runs) == 0 || runs[len(runs)-1].right < x {
+				runs = append(runs, run{x, x + 1})
+			} else {
+				runs[len(runs)-1].right = x + 1
+			}
+		}
+	}
+	if len(runs) < 2 {
+		return image.Rectangle{}, fmt.Errorf("coordinate digits cannot be separated")
+	}
+	first, last := runs[0].left, runs[len(runs)-1].right
+	target := float64(first) + float64(last-first)*3/float64(3+digits)
+	best, bestScore := -1, -1.0
+	for i := 1; i < len(runs); i++ {
+		gap := runs[i].left - runs[i-1].right
+		mid := float64(runs[i].left+runs[i-1].right) / 2
+		dist := mid - target
+		if dist < 0 {
+			dist = -dist
+		}
+		if gap < 2 || dist > float64(last-first)*.2 {
+			continue
+		}
+		score := float64(gap) / (1 + dist)
+		if score > bestScore {
+			best, bestScore = i, score
+		}
+	}
+	if best < 0 {
+		return image.Rectangle{}, fmt.Errorf("coordinate digits cannot be separated")
+	}
+	start := (runs[best-1].right + runs[best].left) / 2
+	return image.Rect(start, region.Min.Y, region.Max.X, region.Max.Y), nil
+}
+
+// Read each calibrated field independently from the same captured frame.
+func recognizeMiningReading(ctx context.Context, crops []image.Image, center, tolerance int, ocr miningSingleOCR) ([]string, error) {
+	if len(crops) != 3 {
+		return nil, fmt.Errorf("invalid mining crop count")
+	}
+	const scale, pad = 2, 24
+	values := make([]string, 0, 3)
+	for i, crop := range crops {
+		if crop == nil || crop.Bounds().Empty() {
+			return nil, fmt.Errorf("empty mining crop")
+		}
+		bounds := image.Rect(0, 0, crop.Bounds().Dx()*scale+2*pad, crop.Bounds().Dy()*scale+2*pad)
+		sheet := image.NewRGBA(bounds)
+		draw.Draw(sheet, bounds, image.NewUniform(color.White), image.Point{}, draw.Src)
+		xdraw.CatmullRom.Scale(sheet, image.Rect(pad, pad, bounds.Max.X-pad, bounds.Max.Y-pad), crop, crop.Bounds(), draw.Src, nil)
+		started := time.Now()
+		lines, raw, err := ocr(ctx, sheet)
+		if report := miningReport(ctx); report != nil {
+			if report.OCR == nil {
+				report.OCR = map[string]string{}
+			}
+			name := []string{"location", "longitude", "latitude"}[i]
+			report.OCR[name+"RapidOCR"] = raw
+			report.OCR[name+"ElapsedMs"] = fmt.Sprintf("%.1f", float64(time.Since(started).Microseconds())/1000)
+			report.capture("ocr-"+name, sheet.Bounds(), sheet)
+		}
+		if err != nil {
+			return nil, err
+		}
+		for j := range lines {
+			b := lines[j].bounds
+			lines[j].bounds = skillRect{(b.Left - pad) / scale, (b.Top - pad) / scale, (b.Right - pad) / scale, (b.Bottom - pad) / scale}
+		}
+		if i == 0 {
+			location, e := selectMiningLocation(lines, crop.Bounds().Dx(), center, tolerance)
+			if e != nil {
+				return nil, e
+			}
+			values = append(values, location)
+			continue
+		}
+		var number string
+		for _, line := range combineMiningLocationLines(lines, crop.Bounds().Dx()) {
+			text := strings.Join(strings.Fields(line.text), "")
+			if text == "" {
+				continue
+			}
+			valid := true
+			for _, ch := range text {
+				if ch < '0' || ch > '9' {
+					valid = false
+					break
+				}
+			}
+			if !valid {
+				return nil, fmt.Errorf("coordinate digits unclear")
+			}
+			if number != "" {
+				return nil, fmt.Errorf("coordinate digits ambiguous")
+			}
+			number = text
+		}
+		if number == "" {
+			return nil, fmt.Errorf("coordinate digits unavailable")
+		}
+		values = append(values, []string{"", "LON ", "LAT "}[i]+number)
+	}
+	return values, nil
+}
+
+func prepareMiningDigits(img image.Image) image.Image {
+	source := miningTextImageThreshold(img, 35000)
+	b := source.Bounds()
+	const scale, pad = 4, 16
+	dst := image.NewRGBA(image.Rect(0, 0, b.Dx()*scale+2*pad, b.Dy()*scale+2*pad))
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	xdraw.CatmullRom.Scale(dst, image.Rect(pad, pad, dst.Bounds().Dx()-pad, dst.Bounds().Dy()-pad), source, b, draw.Src, nil)
+	return dst
 }

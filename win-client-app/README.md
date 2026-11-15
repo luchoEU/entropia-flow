@@ -100,6 +100,8 @@ The Mac sign-in window also offers an optional native credential form with **Loa
 
 ### Mining radar live check
 
+On Windows, Mining targets a reading every 500 ms using separate OCR calls for the location and the two calibrated number-only regions. Readings do not overlap, so slower OCR limits the actual update rate.
+
 Mining maps keep the location under the pointer fixed when zooming and show a `+` at the current radar coordinates using the shared tile conversion. The conversion uses ARIS and Calypso calibration points; other maps have not yet been checked in-game.
 
 The Mining layout saves local calibration and read diagnostics under `diagnostics/mining-calibration` and `diagnostics/mining-read`. Calibration `timings.json` retains the five most recent attempt start times, elapsed milliseconds, and outcomes across restarts. The latest attempt replaces the preceding files in each directory; `mining-calibration-failure` and `mining-read-failure` retain the latest failures across successful retries. JSON reports include the stage, detected regions, raw OCR output, recognized values, and errors; screenshots include the captured screen or radar frame and annotated regions where detection succeeded (red: radar, yellow: location, cyan: longitude, magenta: latitude). Captures can include other visible screen content.

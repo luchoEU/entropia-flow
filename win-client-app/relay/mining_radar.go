@@ -16,10 +16,12 @@ import (
 var errMiningRadarAmbiguous = errors.New("radar detection is ambiguous")
 
 type miningRegions struct {
-	Radar     image.Rectangle
-	Location  image.Rectangle
-	Longitude image.Rectangle
-	Latitude  image.Rectangle
+	Radar           image.Rectangle
+	Location        image.Rectangle
+	Longitude       image.Rectangle
+	Latitude        image.Rectangle
+	LongitudeNumber image.Rectangle
+	LatitudeNumber  image.Rectangle
 }
 
 // findMiningRadarInterior locates a unique, approximately circular green interior.
@@ -462,13 +464,16 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 				err = errMiningRadarAmbiguous
 				break
 			}
-			for _, candidate := range candidates {
+			for candidateIndex, candidate := range candidates {
 				regions, regionErr := miningRegionsForRadar(img.Bounds(), candidate)
 				if regionErr != nil {
+					report.Candidates[candidateStart+candidateIndex].Error = regionErr.Error()
 					continue
 				}
 				report.Stage = "validating radar text"
-				if validateMiningCandidate(ctx, img, regions, s.miningBatchOCR, s.miningOCR) != nil {
+				regions, regionErr = calibrateMiningCandidate(ctx, img, regions, s.miningBatchOCR, s.miningOCR)
+				if regionErr != nil {
+					report.Candidates[candidateStart+candidateIndex].Error = regionErr.Error()
 					continue
 				}
 				offset := bounds.Min.Sub(img.Bounds().Min)
@@ -476,6 +481,8 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 				regions.Location = regions.Location.Add(offset)
 				regions.Longitude = regions.Longitude.Add(offset)
 				regions.Latitude = regions.Latitude.Add(offset)
+				regions.LongitudeNumber = regions.LongitudeNumber.Add(offset)
+				regions.LatitudeNumber = regions.LatitudeNumber.Add(offset)
 				matches = append(matches, miningCalibration{display, regions})
 				report.Regions = &regions
 			}
@@ -519,6 +526,11 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 
 // Validate each candidate against bounded OCR before choosing a calibration.
 func validateMiningCandidate(ctx context.Context, img image.Image, regions miningRegions, batch miningSingleOCR, ocr func(context.Context, image.Image, int, int, int) (string, error)) error {
+	_, err := calibrateMiningCandidate(ctx, img, regions, batch, ocr)
+	return err
+}
+
+func calibrateMiningCandidate(ctx context.Context, img image.Image, regions miningRegions, batch miningSingleOCR, ocr func(context.Context, image.Image, int, int, int) (string, error)) (miningRegions, error) {
 	crops := make([]image.Image, 0, 3)
 	for _, region := range []image.Rectangle{regions.Location, regions.Longitude, regions.Latitude} {
 		crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
@@ -527,26 +539,56 @@ func validateMiningCandidate(ctx context.Context, img image.Image, regions minin
 	}
 	center := (regions.Radar.Min.X+regions.Radar.Max.X)/2 - regions.Location.Min.X
 	tolerance := regions.Radar.Dx() / 8
+	var values []string
 	if batch != nil {
-		_, err := recognizeMiningRegions(context.WithValue(ctx, miningDiagnosticKey{}, (*miningDiagnostic)(nil)), crops, center, tolerance, batch)
-		return err
-	}
-	if ocr == nil {
-		return fmt.Errorf("mining OCR unavailable")
-	}
-	for i, crop := range crops {
-		text, err := ocr(ctx, crop, i, center, tolerance)
+		var err error
+		values, err = recognizeMiningRegions(context.WithValue(ctx, miningDiagnosticKey{}, (*miningDiagnostic)(nil)), crops, center, tolerance, batch)
 		if err != nil {
-			return err
+			return regions, err
 		}
-		if i == 0 && strings.TrimSpace(text) == "" {
-			return fmt.Errorf("location text is unavailable")
+	} else {
+		if ocr == nil {
+			return regions, fmt.Errorf("mining OCR unavailable")
 		}
-		if i > 0 && !validMiningCoordinate(text, i) {
-			return fmt.Errorf("coordinate text is unclear")
+		for i, crop := range crops {
+			text, err := ocr(ctx, crop, i, center, tolerance)
+			if err != nil {
+				return regions, err
+			}
+			if i == 0 && strings.TrimSpace(text) == "" {
+				return regions, fmt.Errorf("location text is unavailable")
+			}
+			if i > 0 && !validMiningCoordinate(text, i) {
+				return regions, fmt.Errorf("coordinate text is unclear")
+			}
+			values = append(values, text)
 		}
 	}
-	return nil
+	var err error
+	regions.LongitudeNumber, err = miningCoordinateDigits(img, regions.Longitude, values[1])
+	if err != nil {
+		return regions, err
+	}
+	regions.LatitudeNumber, err = miningCoordinateDigits(img, regions.Latitude, values[2])
+	if err != nil {
+		return regions, err
+	}
+	if batch != nil {
+		numberCrops := make([]image.Image, 0, 3)
+		for _, region := range []image.Rectangle{regions.Location, regions.LongitudeNumber, regions.LatitudeNumber} {
+			crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
+			draw.Draw(crop, crop.Bounds(), img, region.Min, draw.Src)
+			numberCrops = append(numberCrops, crop)
+		}
+		verified, verifyErr := recognizeMiningReading(context.WithValue(ctx, miningDiagnosticKey{}, (*miningDiagnostic)(nil)), numberCrops, center, tolerance, batch)
+		if verifyErr != nil {
+			return regions, fmt.Errorf("number-only calibration failed: %w", verifyErr)
+		}
+		if verified[1] != normalizeMiningCoordinate(values[1], 1) || verified[2] != normalizeMiningCoordinate(values[2], 2) {
+			return regions, fmt.Errorf("number-only calibration disagrees with labeled coordinates")
+		}
+	}
+	return regions, nil
 }
 
 func (s *skillService) readMiningCalibration(ctx context.Context, calibration miningCalibration) (map[string]string, error) {
@@ -556,6 +598,9 @@ func (s *skillService) readMiningCalibration(ctx context.Context, calibration mi
 	}
 	if s.miningBatchOCR != nil {
 		ctx = context.WithValue(ctx, miningSingleOCRKey{}, s.miningBatchOCR)
+	}
+	if s.miningNumberOCR != nil {
+		ctx = context.WithValue(ctx, miningNumberOCRKey{}, s.miningNumberOCR)
 	}
 	return readMiningFromCapture(ctx, calibration, displays[calibration.Display], s.miningCapture, s.miningOCR)
 }
@@ -596,12 +641,27 @@ func readMiningFromCapture(ctx context.Context, calibration miningCalibration, b
 		return nil, err
 	}
 	var values []string
+	if r.LongitudeNumber.Empty() != r.LatitudeNumber.Empty() {
+		return nil, fmt.Errorf("incomplete calibrated coordinate regions")
+	}
+	numberOnly := !r.LongitudeNumber.Empty() && !r.LatitudeNumber.Empty()
+	if numberOnly && (!r.LongitudeNumber.In(r.Longitude) || !r.LatitudeNumber.In(r.Latitude)) {
+		return nil, fmt.Errorf("invalid calibrated coordinate regions")
+	}
 	if single, ok := ctx.Value(miningSingleOCRKey{}).(miningSingleOCR); ok {
 		if report != nil {
 			report.Stage = "reading radar text"
 		}
-		crops := []image.Image{crop(r.Location), crop(r.Longitude), crop(r.Latitude)}
-		values, err = recognizeMiningRegions(ctx, crops, (r.Radar.Min.X+r.Radar.Max.X)/2-r.Location.Min.X, r.Radar.Dx()/8, single)
+		longitude, latitude := r.Longitude, r.Latitude
+		if numberOnly {
+			longitude, latitude = r.LongitudeNumber, r.LatitudeNumber
+		}
+		crops := []image.Image{crop(r.Location), crop(longitude), crop(latitude)}
+		if numberOnly {
+			values, err = recognizeMiningReading(ctx, crops, (r.Radar.Min.X+r.Radar.Max.X)/2-r.Location.Min.X, r.Radar.Dx()/8, single)
+		} else {
+			values, err = recognizeMiningRegions(ctx, crops, (r.Radar.Min.X+r.Radar.Max.X)/2-r.Location.Min.X, r.Radar.Dx()/8, single)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -610,7 +670,11 @@ func readMiningFromCapture(ctx context.Context, calibration miningCalibration, b
 		}
 	} else {
 		values = make([]string, 0, 3)
-		for i, region := range []image.Rectangle{r.Location, r.Longitude, r.Latitude} {
+		longitude, latitude := r.Longitude, r.Latitude
+		if numberOnly {
+			longitude, latitude = r.LongitudeNumber, r.LatitudeNumber
+		}
+		for i, region := range []image.Rectangle{r.Location, longitude, latitude} {
 			if err = ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -618,7 +682,29 @@ func readMiningFromCapture(ctx context.Context, calibration miningCalibration, b
 				report.Stage = "reading " + []string{"location", "longitude", "latitude"}[i]
 			}
 			center := (r.Radar.Min.X+r.Radar.Max.X)/2 - r.Location.Min.X
-			value, readErr := ocr(ctx, crop(region), i, center, r.Radar.Dx()/8)
+			var value string
+			var readErr error
+			if numberOnly && i > 0 {
+				if numberOCR, ok := ctx.Value(miningNumberOCRKey{}).(func(context.Context, image.Image, int) (string, error)); ok {
+					value, readErr = numberOCR(ctx, crop(region), i)
+				} else {
+					value, readErr = runSkillTesseract(ctx, prepareMiningDigits(crop(region)), "7", true, false)
+				}
+				value = strings.TrimSpace(value)
+				if report != nil {
+					if report.OCR == nil {
+						report.OCR = map[string]string{}
+					}
+					report.OCR[[]string{"", "longitudeDigits", "latitudeDigits"}[i]] = value
+				}
+				if value == "" || strings.IndexFunc(value, func(ch rune) bool { return ch < '0' || ch > '9' }) >= 0 {
+					readErr = fmt.Errorf("coordinate digits unclear")
+				} else {
+					value = []string{"", "LON ", "LAT "}[i] + value
+				}
+			} else {
+				value, readErr = ocr(ctx, crop(region), i, center, r.Radar.Dx()/8)
+			}
 			if readErr != nil {
 				return nil, readErr
 			}

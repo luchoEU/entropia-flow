@@ -17,12 +17,14 @@ export function validateMiningReading(value: MiningReading): MiningReading | und
 }
 
 /** A failed or ambiguous reading clears the output and forces a new calibration. */
-export async function runMiningReader(adapter: MiningAdapter, signal: AbortSignal, publish: (reading?: MiningReading) => void, delay: (signal: AbortSignal) => Promise<void>): Promise<void> {
+export async function runMiningReader(adapter: MiningAdapter, signal: AbortSignal, publish: (reading?: MiningReading) => void, delay: (signal: AbortSignal, ms: number) => Promise<void>, now: () => number = () => performance.now()): Promise<void> {
     let regions: MiningRegions | undefined;
     while (!signal.aborted) {
+        let started: number | undefined;
         try {
             regions ??= await adapter.calibrate(signal);
             signal.throwIfAborted();
+            started = now();
             const reading = validateMiningReading(await adapter.read(regions, signal));
             if (!reading) throw new Error('Radar reading is unclear');
             if (!signal.aborted) publish(reading);
@@ -30,7 +32,7 @@ export async function runMiningReader(adapter: MiningAdapter, signal: AbortSigna
             regions = undefined;
             if (!signal.aborted) publish(undefined);
         }
-        if (!signal.aborted) await delay(signal).catch(() => {});
+        if (!signal.aborted) await delay(signal, started === undefined ? 500 : Math.max(0, 500 - (now() - started))).catch(() => {});
     }
 }
 
@@ -52,9 +54,9 @@ async function newMiningChannel(): Promise<MiningChannel> {
     return new SkillScannerChannel();
 }
 
-function miningDelay(signal: AbortSignal): Promise<void> {
+function miningDelay(signal: AbortSignal, ms: number): Promise<void> {
     return new Promise<void>(resolve => {
-        const timer = setTimeout(done, 1500);
+        const timer = setTimeout(done, ms);
         function done() { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); }
         signal.addEventListener('abort', done, { once: true });
         if (signal.aborted) done();
@@ -63,7 +65,7 @@ function miningDelay(signal: AbortSignal): Promise<void> {
 
 /** Owns the authenticated connection and stops immediately when unmounted. */
 export class MiningView {
-    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}) {}
+    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}) {}
     private controller?: AbortController;
     private root?: HTMLElement;
     private reading?: MiningReading;
