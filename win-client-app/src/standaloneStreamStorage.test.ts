@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { CrafterRecipeQueue, storeCrafterRecipe } from '../../chrome-extension/src/stream/crafterStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
 import { StreamDataBuilder } from '../../chrome-extension/src/background/client/streamDataBuilder';
 import { LEGACY_TRADER_FORMULA_SOURCE } from '../../chrome-extension/src/stream/defaultTraderInventoryModule';
@@ -18,6 +19,55 @@ function makeStorage() {
         clear: async () => { records.clear(); },
     };
 }
+
+it('limits concurrent recipe downloads and deduplicates names', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let active = 0, maximum = 0;
+    const started: string[] = [], releases = new Map<string, () => void>();
+    const queue = new CrafterRecipeQueue(async name => {
+        started.push(name); maximum = Math.max(maximum, ++active);
+        await new Promise<void>(resolve => releases.set(name, resolve));
+        active--;
+    });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const requests = ['a', 'b', 'c', 'd', 'a'].map(name => queue.load(name));
+    await Promise.resolve();
+    const first = [...started];
+    releases.get('a')!();
+    while (!releases.has('d')) await new Promise(resolve => setTimeout(resolve, 0));
+    for (const name of ['b', 'c', 'd']) releases.get(name)!();
+    await Promise.all(requests);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first).toEqual(['a', 'b', 'c']);
+    expect(started).toEqual(['a', 'b', 'c', 'd']);
+    expect(maximum).toBe(3);
+});
+
+it('stores a downloaded recipe without losing newer blueprint edits', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    await area.set('craft-blueprints', { Widget: { user: { materials: [{ name: 'Ore', quantity: '2' }] } }, Other: { user: { notes: 'keep' } } });
+    const result = { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', quantity: 1 }] } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await storeCrafterRecipe(area, 'Widget', result);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    const saved = await area.get('craft-blueprints') as any;
+    expect(saved.Widget.user.materials[0].quantity).toBe('2');
+    expect(saved.Widget.web.blueprint.data.value.materials[0].quantity).toBe(1);
+    expect(saved.Other.user.notes).toBe('keep');
+});
 
 describe('standalone stream storage', () => {
     it('uses bundled names and authors for built-ins while preserving copies', async () => {

@@ -1,4 +1,4 @@
-import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction } from '../../chrome-extension/src/stream/crafterStorage';
+import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe } from '../../chrome-extension/src/stream/crafterStorage';
 import { LAYOUT_DIFF_ID, layoutDiffLayout } from './layoutDiffLayout';
 import { DiagnosticQueue, type Step } from '../../chrome-extension/src/stream/queueDiagnostics';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
@@ -37,6 +37,10 @@ class StandaloneStreamStorage {
     readonly cacheSafeLayoutSources = [definitionSystemLayout().formulaJavaScript];
     readonly traderSourceMode = 'standalone' as const;
     private readonly mutations = new DiagnosticQueue('standalone-storage');
+    private readonly recipes = new CrafterRecipeQueue(async name => {
+        const result = await fetchCrafterRecipe(name);
+        await this.mutate(() => storeCrafterRecipe(this.area, name, result), 'crafter-recipe-save');
+    });
     private readonly notifiedTrades = new Set<string>();
     constructor(private readonly area: IStorageArea, private readonly development = developmentClient, private readonly platform = typeof NL_OS === 'undefined' ? '' : NL_OS) {}
 
@@ -85,6 +89,15 @@ class StandaloneStreamStorage {
     }
 
     async saveCrafterAction(action: CrafterAction): Promise<void> {
+        if (action.type === 'crafter-recipe-load' || action.type === 'crafter-recipe-ensure') {
+            const name = typeof action.name === 'string' ? action.name.trim() : '';
+            if (!name) throw new Error('Blueprint name is required.');
+            if (action.type === 'crafter-recipe-ensure') {
+                const existing = (await this.area.get('craft-blueprints'))?.[name]?.web?.blueprint;
+                if (existing?.data || existing?.errors || existing?.loading) return;
+            }
+            return this.recipes.load(name);
+        }
         await this.mutate(() => saveCrafterAction(this.area, action), 'crafter-action');
     }
 

@@ -1,6 +1,6 @@
 import { callOpenAI } from './openaiChat';
 import { buildStandaloneLayoutPrompt } from './standaloneLayoutPrompt';
-import { writeDebug } from './layoutDebug';
+import { writeDebug, updateRequestDebug } from './layoutDebug';
 import { callGemini, callGeminiWithTools, GeminiApiError, type GeminiMessage } from '../../chrome-extension/src/view/services/geminiService';
 import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import type { DesignSystem } from './overlayDesignSystems';
@@ -99,7 +99,7 @@ function definitionLookup(sources: LookupSources) {
 
 /** Construct a generator using type descriptions, never live stream values. */
 function createLayoutGenerator(apiKey: string, model: string, variableTypes: string, design?: DesignSystem, sources?: LookupSources, provider: 'gemini' | 'openai' = 'gemini'): GenerateLayout {
-    return async (layout, conversation, input, signal, layoutId, correlationId) => {
+    return async (layout, conversation, input, signal, layoutId, correlationId, submittedAt) => {
         if (design?.customComponents && Object.keys(design.customComponents).length) throw new Error('Custom component definitions require approval before they can be sent to the model provider.');
         const earlier = conversation.slice(0, -1).filter(message => message.role !== 'system');
         const preceding = earlier[earlier.length - 1];
@@ -116,8 +116,20 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
         const snapshot = { layoutId, model, correlationId, time: Date.now(), status: 'pending', history, input };
         let writes = Promise.resolve();
         const record = (value: unknown) => {
-            writes = writes.then(() => writeDebug(layoutId, 'editing', requestId, value, apiKey, true)).catch(() => { console.error('Could not save layout editing diagnostics.'); });
-            return writes;
+            const diagnostic = value as any;
+            const compactRounds = (diagnostic.rounds ?? []).filter((round: any) => round.response !== undefined).map((round: any) => {
+                let response: any = round.response;
+                try {
+                    response = JSON.parse(response);
+                    if (Array.isArray(response.output)) response.output = response.output.filter((item: any) => item.type !== 'reasoning');
+                } catch { /* Retain a non-JSON response for diagnosis. */ }
+                return { round: round.round, status: round.status, startedAt: round.startedAt, durationMs: round.durationMs, response };
+            });
+            const body = (diagnostic.rounds ?? []).find((round: any) => round.request)?.request ?? {};
+            const settings = Object.fromEntries(['generationConfig', 'generation_config', 'temperature', 'top_p', 'max_output_tokens', 'reasoning', 'text', 'tool_choice'].filter(key => body[key] !== undefined).map(key => [key, body[key]]));
+            const compact = { model, provider, settings, time: snapshot.time, status: diagnostic.status, stage: diagnostic.stage, request: diagnostic.request, error: diagnostic.error, toolExchanges: diagnostic.toolExchanges, rounds: compactRounds, ...(compactRounds.length ? {} : { response: diagnostic.response }) };
+            writes = writes.then(() => correlationId ? updateRequestDebug(layoutId, correlationId, 'main', `attempt-${requestId}`, compact, submittedAt ?? snapshot.time, apiKey) : writeDebug(layoutId, 'editing', requestId, value, apiKey, true)).catch(() => { console.error('Could not save layout editing diagnostics.'); });
+            return correlationId ? Promise.resolve() : writes;
         };
         await record({ ...snapshot, stage: 'request' });
         let stage = 'request';

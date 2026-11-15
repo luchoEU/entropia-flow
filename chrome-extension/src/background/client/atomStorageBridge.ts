@@ -21,7 +21,7 @@ import { createInitialStreamState, upgradeNavigationChooser } from '../../stream
 import { initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from '../../stream/defaultFormulaModules'
 import { updateChatTradeNotifications } from '../../stream/chatTradeNotifications'
 import { TraderItemAction, updateTraderPreference, updateTraderItem } from '../../stream/traderItemActions'
-import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction } from '../../stream/crafterStorage'
+import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe } from '../../stream/crafterStorage'
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../stream/traderFavorites'
 
 /**
@@ -42,6 +42,12 @@ import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTra
 class AtomStorageBridge implements IApiStorage {
   readonly traderSourceMode = 'extension' as const
   private markupWrites: Promise<void> = Promise.resolve()
+  private readonly recipes = new CrafterRecipeQueue(async name => {
+    const result = await fetchCrafterRecipe(name)
+    const write = this.markupWrites.then(() => storeCrafterRecipe(LOCAL_STORAGE, name, result))
+    this.markupWrites = write.catch(() => {})
+    await write
+  })
 
   async loadTradeNotifications() { return (await LOCAL_STORAGE.get('jotai-v1-trade'))?.notifications ?? [] }
 
@@ -72,6 +78,15 @@ class AtomStorageBridge implements IApiStorage {
   }
 
   async saveCrafterAction(action: CrafterAction): Promise<void> {
+    if (action.type === 'crafter-recipe-load' || action.type === 'crafter-recipe-ensure') {
+      const name = typeof action.name === 'string' ? action.name.trim() : ''
+      if (!name) throw new Error('Blueprint name is required.')
+      const blueprints = await LOCAL_STORAGE.get('craft-blueprints')
+      if (blueprints === undefined) throw new Error('Open the extension to make your Crafter data available, then retry.')
+      const existing = blueprints[name]?.web?.blueprint
+      if (action.type === 'crafter-recipe-ensure' && (existing?.data || existing?.errors || existing?.loading)) return
+      return this.recipes.load(name)
+    }
     const write = this.markupWrites.then(async () => {
       if (action.type !== 'crafter-catalog-refresh') {
         const blueprints = await LOCAL_STORAGE.get('craft-blueprints')

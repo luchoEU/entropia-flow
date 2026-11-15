@@ -5,6 +5,57 @@ import { renameNewBlueprintName } from '../web/rename'
 
 export type CrafterAction = { type: string; name: string; value?: string }
 
+/** Share pending requests and bound the number of actual recipe downloads. */
+export class CrafterRecipeQueue {
+    private readonly pending = new Map<string, Promise<void>>()
+    private readonly waiting: (() => void)[] = []
+    private active = 0
+    constructor(private readonly fetch: (name: string) => Promise<void>, private readonly limit = 3) {}
+    load(name: string): Promise<void> {
+        const existing = this.pending.get(name)
+        if (existing) return existing
+        const work = new Promise<void>((resolve, reject) => {
+            this.waiting.push(() => {
+                this.active++
+                Promise.resolve().then(() => this.fetch(name)).then(resolve, reject).finally(() => { this.active--; this.pump() })
+            })
+        })
+        this.pending.set(name, work)
+        void work.finally(() => { if (this.pending.get(name) === work) this.pending.delete(name) }).catch(() => {})
+        this.pump()
+        return work
+    }
+    private pump(): void { while (this.active < this.limit && this.waiting.length) this.waiting.shift()!() }
+}
+
+export async function fetchCrafterRecipe(name: string): Promise<any> {
+    const { loadFromWebMultiple } = await import('../web/loader')
+    const renamed = renameNewBlueprintName(name)
+    const names = renamed === name ? [name] : [name, renamed]
+    let result: any = {}
+    try {
+        for await (const response of loadFromWebMultiple(names, (source, requested) => source.loadBlueprint(requested))) {
+            if (response.data || response.errors) result = response
+        }
+    } catch (error) {
+        result = { errors: [{ message: error instanceof Error ? error.message : 'Blueprint unavailable.', href: '' }] }
+    }
+    return result
+}
+
+/** Call under the same storage lock used by recipe and favorite edits. */
+export async function storeCrafterRecipe(area: IStorageArea, name: string, result: any): Promise<void> {
+    const blueprints = await area.get('craft-blueprints') ?? {}
+    const current = blueprints[name] ?? {}
+    const previous = current.web?.blueprint
+    if (!result.data) {
+        await area.set('craft-blueprints', { ...blueprints, [name]: { ...current, web: { ...current.web, blueprint: { data: previous?.data, errors: result.errors ?? [{ message: 'Blueprint unavailable.', href: '' }] } } } })
+        throw new Error('Blueprint unavailable. Retry.')
+    }
+    const value = { ...result.data.value, name, item: { ...result.data.value.item, name: name.split('Blueprint')[0].trim() } }
+    await area.set('craft-blueprints', { ...blueprints, [name]: { ...current, web: { ...current.web, blueprint: { data: { ...result.data, value } } } } })
+}
+
 /** Read only data needed by the layout; sessions and budgets remain private to the role. */
 export async function loadCrafterState(area: IStorageArea) {
     const [web, blueprints, favorites] = await Promise.all([
@@ -50,26 +101,7 @@ export async function saveCrafterAction(area: IStorageArea, action: CrafterActio
             const existing = (await area.get('craft-blueprints'))?.[name]?.web?.blueprint
             if (existing?.data || existing?.errors || existing?.loading) return
         }
-        const { loadFromWebMultiple } = await import('../web/loader')
-        const renamed = renameNewBlueprintName(name)
-        const names = renamed === name ? [name] : [name, renamed]
-        let result: any = {}
-        try {
-            for await (const response of loadFromWebMultiple(names, (source, requested) => source.loadBlueprint(requested))) {
-                if (response.data || response.errors) result = response
-            }
-        } catch (error) {
-            result = { errors: [{ message: error instanceof Error ? error.message : 'Blueprint unavailable.', href: '' }] }
-        }
-        const blueprints = await area.get('craft-blueprints') ?? {}
-        const current = blueprints[name] ?? {}
-        const previous = current.web?.blueprint
-        if (!result.data) {
-            await area.set('craft-blueprints', { ...blueprints, [name]: { ...current, web: { ...current.web, blueprint: { data: previous?.data, errors: result.errors ?? [{ message: 'Blueprint unavailable.', href: '' }] } } } })
-            throw new Error('Blueprint unavailable. Retry.')
-        }
-        const value = { ...result.data.value, name, item: { ...result.data.value.item, name: name.split('Blueprint')[0].trim() } }
-        await area.set('craft-blueprints', { ...blueprints, [name]: { ...current, web: { ...current.web, blueprint: { data: { ...result.data, value } } } } })
+        await storeCrafterRecipe(area, name, await fetchCrafterRecipe(name))
         return
     }
     if (action.type !== 'crafter-recipe-save' && action.type !== 'crafter-recipe-reset') throw new Error('Invalid Crafter action.')

@@ -1,5 +1,5 @@
 # Crafter Layout Specification
-**Status:** Final contract for the Crafter layout. | **Version:** 1.0.0 | **Last modified:** 2026-11-11
+**Status:** Final contract for the Crafter layout. | **Version:** 1.1.0 | **Last modified:** 2026-11-15
 
 ## Contract
 
@@ -10,12 +10,16 @@
 - Support shared favorite and markup changes, recipe editing, material and product details, and navigation through craftable ingredients. Persist shared edits as in the Crafter role and keep layout navigation and filter state independent between overlays.
 - Do not include the residue calculator, crafting sessions, or Google Sheets budgets and their actions in this layout.
 - Keep the layout usable when catalog, inventory, or recipe data is unavailable; offer retry where supported. Preserve the current selection and input during data refresh.
+- Crafter layouts can automatically queue missing recipes in the filtered blueprint list. Use custom or cached recipes when available; show each queued, loading, or failed recipe and offer retry. Remove no-longer-listed items from the queue, retain completed results, and preserve filters, selection, and scroll.
+- Download at most three recipes at once across the client and deduplicate requests for the same blueprint. Save results against the latest data without overwriting concurrent loads or edits; retain cached data on failure. Support standalone and extension-connected clients, multiple overlays, and manual loads.
+- Expose the queue and per-blueprint states to layouts and document them in the authoring reference. The selected user-owned Crafter copy enables automatic loading for its list.
 - Derive the Crafter source availability message from raw loading facts through the editable `crafterStatus` module; preserve compatibility for layouts using the earlier unqualified error name.
 
 ## Validation
 
 - Verify blueprint scopes, search, sorting, favorites, selection, unavailable states, recipe calculations, locations, and limited uses against the Crafter role behavior.
 - Verify shared edits persist and appear in the Crafter role, navigation and filters remain independent between overlays, and refreshes preserve active input.
+- Test parallel downloads, the three-request limit, deduplication, safe concurrent saves, retries, filter changes, multiple overlays, and navigation in both client modes.
 - Verify residue, session, and budget controls are absent.
 
 ## Related specs

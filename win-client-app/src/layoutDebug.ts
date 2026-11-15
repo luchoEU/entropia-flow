@@ -66,6 +66,33 @@ async function removeDiagnostic(name: string): Promise<void> {
     else await Neutralino.storage.setData(name, null!);
 }
 let diagnosticFailureReported = false;
+type RequestLog = { record: Record<string, any>; writes: Promise<void>; submittedAt: number; session: Promise<string> };
+const requestLogs = new Map<string, RequestLog>();
+
+/** Each window owns one file for a request; queued writes merge its independent stages. */
+function updateRequestDebug(id: string, requestId: string, source: 'main' | 'chat', section: string, value: unknown, submittedAt = Date.now(), secret = ''): Promise<void> {
+    const identity = `${id}:${requestId}:${source}`;
+    let entry = requestLogs.get(identity);
+    if (!entry) {
+        const session = (async () => {
+            let marker = '';
+            try { marker = await Neutralino.storage.getData(`ldc_${await hash(id)}`) || ''; }
+            catch (error) { if (!['NE_ST_NOSTKEX', 'NE_ST_NOSTDIR'].includes((error as { code?: string })?.code ?? '')) throw error; }
+            return hash(`${id}:${marker}`);
+        })();
+        entry = { record: { requestId, source }, writes: Promise.resolve(), submittedAt, session };
+        requestLogs.set(identity, entry);
+        if (requestLogs.size > 512) requestLogs.delete(requestLogs.keys().next().value!);
+    }
+    const current = entry;
+    current.submittedAt = Math.min(current.submittedAt, submittedAt);
+    current.record[section] = JSON.parse(sanitize(value, secret, true));
+    current.writes = current.writes.catch(() => {}).then(async () => {
+        current.record.sessionId = await current.session;
+        await writeDebug(id, 'activity', `request-${requestId}-${source}`, current.record, '', true, current.submittedAt);
+    });
+    return current.writes;
+}
 async function writeDebug(id: string, category: string, item: string, value: unknown, secret = '', preserveFullText = false, submittedAt?: number): Promise<void> {
     try {
         const name = await key(id, category, item);
@@ -150,4 +177,4 @@ const diagnosticStore = {
         catch (error) { if (!['NE_FS_NOPAT', 'NE_ST_NOSTKEX', 'ENOENT'].includes((error as { code?: string })?.code ?? '')) throw error; }
     },
 };
-export { diagnosticStore, writeDebug, readDebug, clearDebug, clearConversationDebug, clearVoiceDebug, sanitize, prefix as layoutDebugPrefix };
+export { diagnosticStore, writeDebug, updateRequestDebug, readDebug, clearDebug, clearConversationDebug, clearVoiceDebug, sanitize, prefix as layoutDebugPrefix };

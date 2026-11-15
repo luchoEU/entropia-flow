@@ -267,6 +267,45 @@ it('validates and saves Crafter recipe edits without removing other blueprint da
     expect(saved['Widget Blueprint']).toEqual({ chain: 'parent', web: { cached: true }, user: { materials: [{ name: 'Ore', quantity: '2' }] } })
 })
 
+it('downloads three recipes concurrently and preserves all results and edits', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const loader = await import('../../web/loader')
+    const releases = new Map<string, () => void>()
+    const started: string[] = []
+    let active = 0, maxActive = 0
+    const request = jest.spyOn(loader, 'loadFromWebMultiple').mockImplementation(async function* (names: string[]) {
+        const name = names[0]; started.push(name); maxActive = Math.max(maxActive, ++active)
+        await new Promise<void>(resolve => releases.set(name, resolve))
+        active--
+        yield { data: { value: { item: { name }, materials: [] } } } as any
+    })
+    const stored: Record<string, any> = { 'craft-blueprints': { A: { user: { materials: [{ name: 'Ore', quantity: '2' }] } } } }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockImplementation(async (key: string) => stored[key])
+    ;(LOCAL_STORAGE.set as jest.Mock).mockImplementation(async (key: string, value: unknown) => { stored[key] = value })
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = ['A', 'B', 'C', 'D', 'A'].map(name => storage.saveCrafterAction({ type: 'crafter-recipe-load', name }))
+        while (started.length < 3) await new Promise(resolve => setTimeout(resolve, 0))
+        const first = [...started]
+        releases.get('A')!()
+        while (!releases.has('D')) await new Promise(resolve => setTimeout(resolve, 0))
+        for (const name of ['B', 'C', 'D']) releases.get(name)!()
+        await Promise.all(pending)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first).toEqual(['A', 'B', 'C'])
+        expect(started).toEqual(['A', 'B', 'C', 'D'])
+        expect(maxActive).toBe(3)
+        expect(Object.keys(stored['craft-blueprints']).sort()).toEqual(['A', 'B', 'C', 'D'])
+        expect(stored['craft-blueprints'].A.user.materials[0].quantity).toBe('2')
+    } finally { request.mockRestore() }
+})
+
 it('retains a cached recipe and its edits when a Crafter refresh fails', async () => {
     // ============================================================================
     // ARRANGE

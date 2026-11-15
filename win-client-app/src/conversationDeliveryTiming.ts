@@ -1,4 +1,4 @@
-import { writeDebug } from './layoutDebug';
+import { updateRequestDebug } from './layoutDebug';
 
 type DeliveryPath = 'direct' | 'storage';
 type EventDetails = { at: number; path?: DeliveryPath; count?: number; outcome?: string };
@@ -23,7 +23,6 @@ export function recordConversationDelivery(payload: any, event: string, details:
     const current = group;
     group.timer = setTimeout(() => {
         current.timer = undefined;
-        const record = { source: 'conversation delivery', requestId, origin, events: { ...current.events } };
-        current.writes = current.writes.then(() => writeDebug(payload.id, 'activity', `delivery-${requestId}-${origin}`, record, '', false, payload.timing.submittedAt)).catch(() => {});
+        current.writes = current.writes.then(() => updateRequestDebug(payload.id, requestId, origin === 'sender' || origin === 'display' ? 'chat' : 'main', `delivery-${origin}`, { ...current.events }, payload.timing.submittedAt)).catch(() => {});
     }, 100);
 }

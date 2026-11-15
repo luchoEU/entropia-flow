@@ -40,7 +40,7 @@ describe('window message queue', () => {
         const ready = new Promise<void>(resolve => { started = resolve; }); let messages = 0;
         (globalThis as any).NL_OS = 'Linux';
         (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { getData: async () => undefined, setData: async (key: string, value: string) => {
-            if (key.startsWith('ld_')) { try { const record = JSON.parse(value); if (record.source === 'conversation delivery') diagnostics.push(record); } catch {} return; }
+            if (key.startsWith('ld_')) { try { const record = JSON.parse(value); if (record.source === 'chat') diagnostics.push(record); } catch {} return; }
             if (key.startsWith('message-') && ++messages === 1) { started(); await blocked; }
         } } };
         setOverlayDirectChannel();
@@ -57,9 +57,9 @@ describe('window message queue', () => {
             // ASSERT
             // ============================================================================
             const trace = diagnostics.find(item => item.requestId === payload.timing.requestId);
-            expect(trace.events['sender-enqueued'].count).toBeGreaterThanOrEqual(1);
-            expect(trace.events['sender-queue-start'].at).toBeGreaterThanOrEqual(trace.events['sender-enqueued'].at);
-            expect(trace.events['sender-storage-complete'].path).toBe('storage');
+            expect(trace['delivery-sender']['sender-enqueued'].count).toBeGreaterThanOrEqual(1);
+            expect(trace['delivery-sender']['sender-queue-start'].at).toBeGreaterThanOrEqual(trace['delivery-sender']['sender-enqueued'].at);
+            expect(trace['delivery-sender']['sender-storage-complete'].path).toBe('storage');
             expect(JSON.stringify(trace)).not.toContain('private');
         } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
     });

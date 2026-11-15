@@ -746,6 +746,15 @@ async function processWindowMessage(message: any, key: string): Promise<void> {
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
                         const key = itemActionResultKey(requestId);
                         if (operatingMode === 'standalone') {
+                            if (action?.type === 'crafter-recipe-load' || action?.type === 'crafter-recipe-ensure') {
+                                void (async () => {
+                                    try {
+                                        if (!standaloneStream || !await standaloneStream.command('hunter-item-action', action)) throw new Error('Backend is unavailable');
+                                        await Neutralino.storage.setData(key, JSON.stringify({ ok: true }));
+                                    } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: itemActionError(error) })); }
+                                })().catch(error => console.error('Could not report recipe action', error));
+                                break;
+                            }
                             try {
                                 markItemActionTiming(action?.timing, 'queue-start');
                                 if (!standaloneStream || !await standaloneStream.command('hunter-item-action', action)) throw new Error('Backend is unavailable');

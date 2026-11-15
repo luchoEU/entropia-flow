@@ -1,7 +1,44 @@
 import { describe, expect, it } from 'bun:test';
-import { diagnosticStore, sanitize, writeDebug, readDebug, clearDebug, clearVoiceDebug, clearConversationDebug } from './layoutDebug';
+import { diagnosticStore, sanitize, writeDebug, updateRequestDebug, readDebug, clearDebug, clearVoiceDebug, clearConversationDebug } from './layoutDebug';
 
 describe('layout diagnostics', () => {
+    it('merges each process request and starts a new session after clearing', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const data = new Map<string, string>();
+        (globalThis as any).NL_OS = 'Linux';
+        (globalThis as any).Neutralino = { storage: {
+            getData: async (key: string) => data.get(key), getKeys: async () => [...data.keys()],
+            setData: async (key: string, value: string | null) => { if (value === null) data.delete(key); else data.set(key, value); },
+        } };
+        const id = 'two-file-layout', requestId = crypto.randomUUID(), submittedAt = Date.now() - 1000;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await Promise.all([
+                updateRequestDebug(id, requestId, 'main', 'request', { input: 'Change it' }, submittedAt),
+                updateRequestDebug(id, requestId, 'main', 'timing', { elapsed: 10 }, submittedAt),
+                updateRequestDebug(id, requestId, 'chat', 'rendering', { elapsed: 12 }, submittedAt),
+            ]);
+            const before = await readDebug(id);
+            await clearConversationDebug(id);
+            await updateRequestDebug(id, requestId, 'main', 'late', { value: true }, submittedAt);
+            const afterClear = await readDebug(id);
+            await updateRequestDebug(id, crypto.randomUUID(), 'main', 'request', { input: 'Next' }, Date.now() + 1);
+            const next = await readDebug(id);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(before).toHaveLength(2);
+            expect(before.find(item => item.value.source === 'main')?.value).toMatchObject({ request: { input: 'Change it' }, timing: { elapsed: 10 } });
+            expect(before[0].value.sessionId).toBe(before[1].value.sessionId);
+            expect(afterClear).toEqual([]);
+            expect(next[0].value.sessionId).not.toBe(before[0].value.sessionId);
+        } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
     it('moves legacy diagnostics into the chat directory', async () => {
         // ============================================================================
         // ARRANGE

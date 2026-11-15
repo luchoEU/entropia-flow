@@ -144,6 +144,32 @@ describe('standalone layout Gemini generator', () => {
         }
     });
 
+    it('records only the current request data in a correlated diagnostic', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino, originalOs = (globalThis as any).NL_OS;
+        const records = new Map<string, string>();
+        (globalThis as any).NL_OS = 'Linux';
+        (globalThis as any).Neutralino = { storage: { getData: async (key: string) => records.get(key), getKeys: async () => [...records.keys()], setData: async (key: string, value: string) => { records.set(key, value); } } };
+        globalThis.fetch = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"explanation":"Done"}' }] } }] }))) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await createLayoutGenerator('secret-key', 'model', '')({ name: 'Layout', author: '', lastModified: 0 }, [{ role: 'user', text: 'older private context' }, { role: 'user', text: 'current' }], 'current', new AbortController().signal, 'correlated-layout', '11111111-1111-4111-8111-111111111113', Date.now());
+            for (let i = 0; i < 100 && ![...records.values()].some(value => value.includes('completed')); i++) await new Promise(resolve => setTimeout(resolve, 2));
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const value = [...records.values()][0];
+            expect(value).toContain('completed');
+            expect(value).toContain('Done');
+            expect(value).not.toContain('older private context');
+            expect(value).not.toContain('secret-key');
+            expect(records.size).toBe(1);
+        } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; (globalThis as any).NL_OS = originalOs; }
+    });
     it('records the actual editing prompt and history without the API key', async () => {
         // ============================================================================
         // ARRANGE

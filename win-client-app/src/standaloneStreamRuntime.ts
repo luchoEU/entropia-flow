@@ -2,7 +2,7 @@ import { recordConversationDelivery } from './conversationDeliveryTiming';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import type { OverviewVariable } from '../../chrome-extension/src/stream/overviewVariables';
 import { readClientSettings } from './clientSettings';
-import { writeDebug, clearConversationDebug } from './layoutDebug';
+import { updateRequestDebug, clearConversationDebug } from './layoutDebug';
 import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
@@ -292,19 +292,18 @@ class StandaloneStreamRuntime {
                     this.voiceEdits.delete(`layout:${payload.id}`);
                     const epoch = this.conversationEpoch.get(payload.id) ?? 0;
                     const timing = { requestId: typeof payload.timing?.requestId === 'string' ? payload.timing.requestId : crypto.randomUUID(), submittedAt: typeof payload.timing?.submittedAt === 'number' ? payload.timing.submittedAt : receivedAt, receivedAt, retry: payload.retry === true, stages: {} as Record<string, number>, outcome: undefined as string | undefined, action: undefined as string | undefined };
-                    const activityId = crypto.randomUUID(); const activity = { source: 'typed', time: Date.now(), request: payload.input, status: 'pending' };
                     void (async () => {
                         const request = agent!.send(payload.input, payload.retry === true, timing).then(result => ({ result, finishedAt: Date.now() }));
                         void request.then(({ finishedAt }) => {
                             if ((this.conversationEpoch.get(payload.id) ?? 0) !== epoch) return;
-                            return writeDebug(payload.id, 'activity', `timing-${timing.requestId}`, { source: 'request timing', ...timing, finishedAt, deliveryMs: Math.max(0, timing.receivedAt - timing.submittedAt), processingTotalMs: finishedAt - timing.receivedAt }).catch(() => {});
+                            return updateRequestDebug(payload.id, timing.requestId, 'main', 'timing', { ...timing, finishedAt, deliveryMs: Math.max(0, timing.receivedAt - timing.submittedAt), processingTotalMs: finishedAt - timing.receivedAt }, timing.submittedAt).catch(() => {});
                         });
                         const settings = await readClientSettings();
                         const secret = (settings.chatProvider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey) ?? '';
-                        await writeDebug(payload.id, 'activity', activityId, activity, secret).catch(() => {});
+                        await updateRequestDebug(payload.id, timing.requestId, 'main', 'request', { input: payload.input, time: receivedAt }, timing.submittedAt, secret).catch(() => {});
                         const { result } = await request;
                         if ((this.conversationEpoch.get(payload.id) ?? 0) !== epoch) return;
-                        await writeDebug(payload.id, 'activity', activityId, { ...activity, status: result ? 'completed' : 'failed or interrupted', result: result?.explanation }, secret).catch(() => {});
+                        await updateRequestDebug(payload.id, timing.requestId, 'main', 'outcome', { status: result ? 'completed' : 'failed or interrupted', result: result?.explanation }, timing.submittedAt, secret).catch(() => {});
                     })();
                 }
                 return true;

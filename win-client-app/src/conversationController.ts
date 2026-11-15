@@ -2,7 +2,7 @@ import { recordConversationDelivery } from './conversationDeliveryTiming';
 import { setupLiveVoice } from './liveVoiceControl';
 import { readClientSettings, saveClientSettings } from './clientSettings';
 import { checkAlternatives, type ProbeResult } from './geminiRecovery';
-import { writeDebug } from './layoutDebug';
+import { updateRequestDebug } from './layoutDebug';
 import type { StandaloneStreamStorage } from './standaloneStreamStorage';
 import type { layoutVersionDiff } from '../../chrome-extension/src/stream/layoutVersionDiff';
 
@@ -312,7 +312,7 @@ export class ConversationController {
             this.renderMessages(root, messages, error, !!id);
             if (finished?.requestId) {
                 const renderedAt = Date.now();
-                void writeDebug(id, 'activity', `display-${finished.requestId}`, { source: 'response rendering', requestId: finished.requestId, submittedAt: finished.started, renderedAt, totalMs: renderedAt - finished.started, outcome: error ? 'failed' : 'completed' }).catch(() => {});
+                void updateRequestDebug(id, finished.requestId, 'chat', 'rendering', { submittedAt: finished.started, renderedAt, totalMs: renderedAt - finished.started, outcome: error ? 'failed' : 'completed' }, finished.started).catch(() => {});
             }
             this.syncVoice();
             if (id) this.api.ready?.(id, layout ? undefined : 'This layout is no longer available.');

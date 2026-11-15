@@ -1,12 +1,12 @@
 import { historyIntent } from './conversationalHistory';
-import { writeDebug } from './layoutDebug';
+import { writeDebug, updateRequestDebug } from './layoutDebug';
 import { readClientSettings } from './clientSettings';
 import type { StreamSavedLayout } from '../../chrome-extension/src/stream/data';
 import type { StandaloneStreamStorage } from './standaloneStreamStorage';
 
 type ConversationMessage = { role: 'user' | 'assistant' | 'system'; text: string };
 type AgentResult = { explanation: string; action?: 'undo' | 'redo'; changes?: Partial<StreamSavedLayout>; edits?: { field: 'formulaJavaScript' | 'htmlTemplate' | 'cssTemplate'; oldText: string; newText: string }[]; changeMessage?: string; unfulfilledEdit?: boolean };
-type GenerateLayout = (layout: StreamSavedLayout, conversation: ConversationMessage[], input: string, signal: AbortSignal, layoutId: string, requestId?: string) => Promise<AgentResult>;
+type GenerateLayout = (layout: StreamSavedLayout, conversation: ConversationMessage[], input: string, signal: AbortSignal, layoutId: string, requestId?: string, submittedAt?: number) => Promise<AgentResult>;
 type RequestTiming = { requestId: string; submittedAt: number; receivedAt: number; retry: boolean; stages: Record<string, number>; action?: string; outcome?: string };
 type AgentStatus = 'updating' | 'ready' | 'error';
 
@@ -79,10 +79,10 @@ class StandaloneLayoutAgent {
             const intent = historyIntent(input);
             mark('request');
             if (!intent) this.status('updating', 'request');
-            let result: AgentResult = intent ? { action: intent, explanation: intent === 'undo' ? 'Undone.' : 'Redone.' } : await this.generate(layout, conversation, input, abort.signal, this.id, timing?.requestId);
+            let result: AgentResult = intent ? { action: intent, explanation: intent === 'undo' ? 'Undone.' : 'Redone.' } : await this.generate(layout, conversation, input, abort.signal, this.id, timing?.requestId, timing?.submittedAt);
             if (current() && result.unfulfilledEdit === true && !result.action && !result.changes && !result.edits) {
                 const retryInput = 'Please make the requested edit using the available change format, or explain the specific blocker.';
-                result = await this.generate(layout, [...conversation, { role: 'assistant', text: result.explanation }, { role: 'user', text: retryInput }], retryInput, abort.signal, this.id, timing?.requestId);
+                result = await this.generate(layout, [...conversation, { role: 'assistant', text: result.explanation }, { role: 'user', text: retryInput }], retryInput, abort.signal, this.id, timing?.requestId, timing?.submittedAt);
             }
             if (!current()) return;
             if (typeof result.explanation !== 'string' || (result.action && (result.changes || result.edits))) throw new Error('Invalid agent response');
@@ -133,7 +133,10 @@ class StandaloneLayoutAgent {
                 try {
                     const settings = await readClientSettings();
                     const failure = error as { code?: unknown; status?: unknown };
-                    await writeDebug(this.id, 'activity', crypto.randomUUID(), { time: Date.now(), source: 'agent', model: settings.chatProvider === 'openai' ? settings.openaiModel : settings.geminiModel, stage, status: 'failed', error: { name: error instanceof Error ? error.name : 'Error', message, code: failure?.code, status: failure?.status } }, (settings.chatProvider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey) ?? '');
+                    const value = { time: Date.now(), source: 'agent', model: settings.chatProvider === 'openai' ? settings.openaiModel : settings.geminiModel, stage, status: 'failed', error: { name: error instanceof Error ? error.name : 'Error', message, code: failure?.code, status: failure?.status } };
+                    const secret = (settings.chatProvider === 'openai' ? settings.openaiApiKey : settings.geminiApiKey) ?? '';
+                    if (timing) await updateRequestDebug(this.id, timing.requestId, 'main', 'failure', value, timing.submittedAt, secret);
+                    else await writeDebug(this.id, 'activity', crypto.randomUUID(), value, secret);
                 } catch { diagnosticFailed = true; console.error('Could not save layout failure diagnostics.'); }
                 const failure = error as { code?: unknown };
                 const settings = await readClientSettings();
