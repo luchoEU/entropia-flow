@@ -1,3 +1,5 @@
+import { MAP_LAYOUT } from './miningMap';
+
 export interface MiningRegions { location: unknown; longitude: unknown; latitude: unknown }
 export interface MiningReading { location: string; longitude: string; latitude: string }
 export interface MiningAdapter {
@@ -35,8 +37,8 @@ export async function runMiningReader(adapter: MiningAdapter, signal: AbortSigna
 export const MINING_LAYOUT_ID = 'entropiaflow.client.mining';
 export const MINING_LAYOUT = {
     name: 'Mining', resizeMode: 'reflow' as const,
-    htmlTemplate: '<div class="mining flow-text" data-mining><div data-mining-location>--</div><div data-mining-longitude>--</div><div data-mining-latitude>--</div></div>',
-    cssTemplate: '.mining{box-sizing:border-box;width:100%;height:100%;padding:28px 12px 8px;display:flex;flex-direction:column;justify-content:center;gap:6px;font-size:18px}',
+    htmlTemplate: `<div class="mining flow-text" data-mining><div class="mining-header"><span class="mining-drag" data-flow-drag-handle title="Drag to move" aria-label="Drag to move">⠿</span><div data-mining-location>--</div><div data-mining-longitude>--</div><div data-mining-latitude>--</div></div>${MAP_LAYOUT.htmlTemplate}</div>`,
+    cssTemplate: `${MAP_LAYOUT.cssTemplate} .mining{box-sizing:border-box;width:100%;height:100%;padding-top:28px;display:flex;flex-direction:column;font-size:18px}.mining-header{display:flex;align-items:center;gap:12px;padding:4px 8px;flex-wrap:wrap}.mining-drag{cursor:move;user-select:none}.mining .miner-map{flex:1;min-height:0}.mining .miner-map-toolbar{top:8px}.mining .miner-map-source{top:42px}.mining .miner-map-status{top:48px}`,
 };
 
 type MiningChannel = {

@@ -1,15 +1,14 @@
 # Mining Layout Specification
-**Status:** Final contract for the Miner role, radar location display, and map. | **Version:** 1.6.0 | **Last modified:** 2026-11-14
+**Status:** Final contract for the Miner role, radar location display, and map. | **Version:** 2.0.0 | **Last modified:** 2026-11-15
 
 ## Display
 
-- Offer a Mining layout under a Miner role in the Windows and macOS client layout choosers.
+- Offer one Mining layout with radar readings and a map under the Miner role on Windows and macOS.
+- Provide an accessible drag handle to move the overlay. Dragging the map pans it.
 - Display only the three current radar texts: location name, `LON` and its number, and `LAT` and its number. The location name and numbers can change.
 - Show `Detecting...` while initially calibrating or automatically recalibrating the radar. After a successful reading, show the three current texts. Show an unavailable placeholder for a value that cannot be read; do not present a stale or guessed value as current.
 
-## Map layout
-
-- Offer a separate Map layout under the Miner role in the Windows and macOS client layout choosers. Keep the Mining radar layout available.
+## Map
 - Display the Calypso map as a tiled image with pan and zoom controls. Load the appropriate image tiles as the view changes and fit the initial view to the available map. Resize the map with its window.
 - Read the map images locally from the installed game data. Locate the game data automatically where possible and allow the user to select its location when necessary. Read the Calypso map entries from the game’s `territories_calypsosystem_*.pak` archives, including their custom encryption and compression. Do not require a pre-extracted map or bundle game assets with the client.
 - Support the game data location on Windows and on macOS when the Windows installation is accessible through a mounted drive. Show a useful unavailable state if the installation, archives, or tiles cannot be read; allow retry after the location becomes available. Keep archive access read-only and keep tile requests local.
@@ -36,7 +35,7 @@
 - Test authenticated relay ownership, calibration and recovery, and Miner role selection, layout availability, display through the client renderer, refresh, and cleanup in new, existing and cloned client choosers. Verify capture, detection, and recognition on both platforms at supported scales and resolutions, including the Windows game.
 
 
-- Test archive decoding and integrity checks, tile selection and placement, pan and zoom, resize, missing data and recovery, and Miner Map layout selection on both clients. Verify orientation and placement using game map references.
+- Test archive decoding and integrity checks, tile selection and placement, pan and zoom, resize, missing data and recovery, and the combined Mining layout on both clients. Verify overlay dragging, map panning, and map controls. Verify orientation and placement using game map references.
 
 ## Related specs
 

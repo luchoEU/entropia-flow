@@ -791,7 +791,7 @@ function render(s: RenderRequest): Promise<void> {
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
     if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
-    if (s.layoutId !== MAP_LAYOUT_ID || s.minimized) _miningMapView.dispose();
+    if ((s.layoutId !== MAP_LAYOUT_ID && s.layoutId !== MINING_LAYOUT_ID) || s.minimized) _miningMapView.dispose();
     if (_skillScannerLayoutId && s.layoutId !== _skillScannerLayoutId) { _skillScannerUi.dispose(); _skillScannerLayoutId = ''; }
     if ((s.minimized || conversationView !== s.layoutId) && !((initializingConversation || conversationOpenHandshake) && _layoutId === initialConversationLayoutId)) conversationController.dispose();
     conversationView = s.layoutId;
@@ -1003,7 +1003,7 @@ async function renderNow(s: RenderRequest) {
         const mining = document.querySelector<HTMLElement>('[data-mining]');
         if (mining) _miningView.mount(mining);
     }
-    if (s.layoutId === MAP_LAYOUT_ID && !s.minimized) {
+    if ((s.layoutId === MAP_LAYOUT_ID || s.layoutId === MINING_LAYOUT_ID) && !s.minimized) {
         const map = document.querySelector<HTMLElement>('[data-map]');
         if (map) _miningMapView.mount(map);
     }

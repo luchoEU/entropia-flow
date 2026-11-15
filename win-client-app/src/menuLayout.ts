@@ -176,7 +176,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
     const showFav = true;
 
     const layouts = Object.entries(data.layouts)
-        .filter(([k,]) => !k.startsWith(PREFIX_LAYOUT_ID) || k === OCR_LAYOUT_ID || k === SKILL_SCANNER_LAYOUT_ID || k === MINING_LAYOUT_ID || k === MAP_LAYOUT_ID)
+        .filter(([k,]) => !k.startsWith(PREFIX_LAYOUT_ID) || k === OCR_LAYOUT_ID || k === SKILL_SCANNER_LAYOUT_ID || k === MINING_LAYOUT_ID)
         .filter(([id, l]) => {
             if (managing || activeRole === 'all') return true;
             if (l.roles?.length) return l.roles.includes(activeRole);

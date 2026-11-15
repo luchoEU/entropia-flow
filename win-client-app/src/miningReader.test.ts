@@ -100,7 +100,7 @@ it('displays live readings, clears failures, recalibrates, and closes its connec
     });
     const view = new MiningView(async () => channel(), wait);
     const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-    const text = () => Array.from(root.children).map((child: Element) => child.textContent);
+    const text = () => Array.from(root.querySelectorAll('[data-mining-location], [data-mining-longitude], [data-mining-latitude]')).map((child: Element) => child.textContent);
     // ============================================================================
     // ACT
     // ============================================================================
@@ -141,10 +141,10 @@ it('shows Detecting while calibration is in progress', async () => {
     // ============================================================================
     view.mount(root);
     for (let i = 0; i < 10; i++) await Promise.resolve();
-    const during = Array.from(root.children).filter((el: any) => !el.hidden).map(el => el.textContent);
+    const during = Array.from(root.querySelectorAll('[data-mining-location], [data-mining-longitude], [data-mining-latitude]')).filter((el: any) => !el.hidden).map(el => el.textContent);
     finish();
     for (let i = 0; i < 20; i++) await Promise.resolve();
-    const after = Array.from(root.children).filter((el: any) => !el.hidden).map(el => el.textContent);
+    const after = Array.from(root.querySelectorAll('[data-mining-location], [data-mining-longitude], [data-mining-latitude]')).filter((el: any) => !el.hidden).map(el => el.textContent);
     view.dispose();
     // ============================================================================
     // ASSERT

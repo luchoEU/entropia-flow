@@ -17,12 +17,33 @@ describe('Miner map', () => {
         // ============================================================================
         expect(tiles).toEqual([{ name: 'x4/01_02.jpg', level: 4, x: 1, y: 2 }]);
     });
-    it('offers the map in the Miner chooser', () => {
+    it('places the map and drag handle with the radar readings', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const { MINING_LAYOUT } = await import('./miningReader');
+        const dom = new JSDOM(MINING_LAYOUT.htmlTemplate);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const root = dom.window.document.querySelector('[data-mining]');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(root?.querySelector('[data-flow-drag-handle]')?.getAttribute('aria-label')).toBe('Drag to move');
+        expect(root?.querySelector('[data-map-viewport]')).toBeTruthy();
+        expect(root?.querySelector('[data-mining-location]')).toBeTruthy();
+        expect(root?.querySelector('[data-mining-longitude]')).toBeTruthy();
+        expect(root?.querySelector('[data-mining-latitude]')).toBeTruthy();
+        dom.window.close();
+    });
+    it('offers the combined Mining layout in the Miner chooser', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const state = { activeRole: 'miner', searchQuery: '' } as any;
-        const data = { layouts: { 'entropiaflow.client.miner-map': { name: 'Map' } } };
+        const data = { layouts: { 'entropiaflow.client.miner-map': { name: 'Map' }, 'entropiaflow.client.mining': { name: 'Mining' } } };
         // ============================================================================
         // ACT
         // ============================================================================
@@ -30,7 +51,8 @@ describe('Miner map', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(JSON.stringify(result)).toContain('entropiaflow.client.miner-map');
+        expect(JSON.stringify(result)).toContain('entropiaflow.client.mining');
+        expect(JSON.stringify(result)).not.toContain('entropiaflow.client.miner-map');
     });
 });
 

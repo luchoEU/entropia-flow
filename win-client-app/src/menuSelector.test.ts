@@ -1071,10 +1071,10 @@ describe('layout menu rendering', () => {
             await render(renderData, () => {});
             view.mount(document.querySelector<HTMLElement>('[data-mining]')!);
             for (let i = 0; i < 20; i++) await Promise.resolve();
-            const before = Array.from(document.querySelector('[data-mining]')!.children).map(element => element.textContent);
+            const before = Array.from(document.querySelectorAll('[data-mining-location], [data-mining-longitude], [data-mining-latitude]')).map(element => element.textContent);
             await render(renderData, () => {});
             view.mount(document.querySelector<HTMLElement>('[data-mining]')!);
-            const after = Array.from(document.querySelector('[data-mining]')!.children).map(element => element.textContent);
+            const after = Array.from(document.querySelectorAll('[data-mining-location], [data-mining-longitude], [data-mining-latitude]')).map(element => element.textContent);
             view.dispose();
             // ========================================================================
             // ASSERT
