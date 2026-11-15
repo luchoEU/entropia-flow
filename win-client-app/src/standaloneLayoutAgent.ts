@@ -10,6 +10,16 @@ type GenerateLayout = (layout: StreamSavedLayout, conversation: ConversationMess
 type RequestTiming = { requestId: string; submittedAt: number; receivedAt: number; retry: boolean; stages: Record<string, number>; action?: string; outcome?: string };
 type AgentStatus = 'updating' | 'ready' | 'error';
 
+function changeFormatError(result: AgentResult): string | undefined {
+    const changes = result.changes;
+    if (changes && (Object.prototype.hasOwnProperty.call(changes, 'changeMessage') || Object.prototype.hasOwnProperty.call(changes, 'edits'))) {
+        return 'changeMessage and edits must be at the top level alongside explanation, not inside changes.';
+    }
+    if ((changes || result.edits !== undefined) && (typeof result.changeMessage !== 'string' || !result.changeMessage.trim() || result.changeMessage.length > 100 || /[\r\n]/.test(result.changeMessage))) {
+        return 'A top-level changeMessage of 1 to 100 characters on one line is required.';
+    }
+}
+
 /** Coordinates one layout's agent requests and ignores interrupted results. */
 class StandaloneLayoutAgent {
     private generation = 0;
@@ -85,6 +95,13 @@ class StandaloneLayoutAgent {
                 result = await this.generate(layout, [...conversation, { role: 'assistant', text: result.explanation }, { role: 'user', text: retryInput }], retryInput, abort.signal, this.id, timing?.requestId, timing?.submittedAt);
             }
             if (!current()) return;
+            const formatError = changeFormatError(result);
+            if (formatError) {
+                const retryInput = `The response format is invalid: ${formatError} Place changeMessage and edits at the top level alongside explanation. Return the corrected JSON.`;
+                result = await this.generate(layout, [...conversation, { role: 'assistant', text: JSON.stringify(result) }, { role: 'user', text: retryInput }], retryInput, abort.signal, this.id, timing?.requestId, timing?.submittedAt);
+                if (!current()) return;
+                if (changeFormatError(result)) throw new Error('The model could not produce a valid change response. Please retry.');
+            }
             if (typeof result.explanation !== 'string' || (result.action && (result.changes || result.edits))) throw new Error('Invalid agent response');
             if (result.edits !== undefined) {
                 if (!Array.isArray(result.edits) || !result.edits.length) throw new Error('Invalid targeted edits');

@@ -3,6 +3,46 @@ import { StandaloneLayoutAgent } from './standaloneLayoutAgent';
 import { buildStandaloneLayoutPrompt } from './standaloneLayoutPrompt';
 
 describe('standalone layout agent', () => {
+    it('asks the model to correct misplaced change fields and applies the corrected edit once', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let messages: any[] = []; const contexts: any[] = [], applied: any[] = [];
+        const malformed = { explanation: 'Done', changes: { changeMessage: 'Update text', edits: [{ field: 'htmlTemplate', oldText: 'old', newText: 'new' }] } };
+        const storage = { loadLayoutConversation: async () => messages, saveLayoutConversation: async (_id: string, value: any[]) => { messages = value; }, loadStream: async () => ({ layouts: { one: { name: 'One', htmlTemplate: 'old' } } }), applyLayoutResult: async (...args: any[]) => { applied.push(args); } };
+        const agent = new StandaloneLayoutAgent('one', storage as any, async (_layout, context) => { contexts.push(context); return contexts.length === 1 ? malformed as any : { explanation: 'Done', changeMessage: 'Update text', edits: [{ field: 'htmlTemplate', oldText: 'old', newText: 'new' }] }; }, () => {});
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await agent.send('Update text');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(contexts).toHaveLength(2);
+        expect(contexts[1].some((item: any) => item.text === JSON.stringify(malformed))).toBe(true);
+        expect(contexts[1].at(-1).text).toContain('top level');
+        expect(applied).toHaveLength(1);
+        expect(applied[0][1]).toEqual({ htmlTemplate: 'new' });
+        expect(messages.map(item => item.role)).toEqual(['user', 'assistant']);
+    });
+    it('stops after one unsuccessful format correction without applying a change', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let calls = 0, applied = 0; const states: string[] = [];
+        const storage = { loadLayoutConversation: async () => [], saveLayoutConversation: async () => {}, loadStream: async () => ({ layouts: { one: { name: 'One' } } }), applyLayoutResult: async () => { applied++; } };
+        const agent = new StandaloneLayoutAgent('one', storage as any, async () => { calls++; return { explanation: 'Done', changes: { description: 'Updated' } }; }, state => { states.push(state); });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await agent.send('Update it');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calls).toBe(2);
+        expect(applied).toBe(0);
+        expect(states.at(-1)).toBe('error');
+    });
     it('retries an unfulfilled edit and applies ordered targeted replacements once', async () => {
         // ============================================================================
         // ARRANGE
