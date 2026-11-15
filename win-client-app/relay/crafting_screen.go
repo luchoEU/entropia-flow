@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -19,8 +20,10 @@ type craftingScreenResult struct {
 	Value   float64 `json:"value"`
 }
 type craftingScreenReading struct {
-	Blueprint string                 `json:"blueprint"`
-	Results   []craftingScreenResult `json:"results"`
+	Blueprint       string                 `json:"blueprint"`
+	Results         []craftingScreenResult `json:"results"`
+	Diagnostic      string                 `json:"diagnostic,omitempty"`
+	DiagnosticError string                 `json:"diagnosticError,omitempty"`
 }
 
 var craftingBlueprintLine = regexp.MustCompile(`(?i)^([\p{L}\p{N}][\p{L}\p{N}' .\-]*\s+Blueprint(?:\s*\(L\))?)$`)
@@ -121,39 +124,107 @@ func (s *skillService) handleCraftingRead(owner *directPeer, request skillRPC) {
 		case <-ctx.Done():
 		}
 	}()
+	reading, report, err := s.readCraftingScreen(ctx)
+	reading, err = finishCraftingDiagnostic(reading, report, err, s.saveCraftingDiagnostic)
+	if ctx.Err() != nil {
+		return
+	}
+	skillRespond(owner, request.RequestID, reading, err)
+}
+
+func finishCraftingDiagnostic(reading craftingScreenReading, report craftingDiagnostic, err error, save func(craftingDiagnostic) (string, error)) (craftingScreenReading, error) {
+	var location string
+	var saveErr error
+	if save != nil {
+		location, saveErr = save(report)
+	}
+	if err != nil {
+		if saveErr != nil {
+			err = fmt.Errorf("%w. Diagnostic could not be saved: %v", err, saveErr)
+		} else if location != "" {
+			err = fmt.Errorf("%w. Diagnostic saved at %s", err, location)
+		}
+		return reading, err
+	}
+	reading.Diagnostic = location
+	if saveErr != nil {
+		reading.DiagnosticError = fmt.Sprintf("Diagnostic could not be saved: %v", saveErr)
+	}
+	return reading, nil
+}
+
+func (s *skillService) readCraftingScreen(ctx context.Context) (craftingScreenReading, craftingDiagnostic, error) {
+	started := time.Now()
+	report := craftingDiagnostic{Time: started.UTC(), Stage: "capture", Outcome: "failure"}
+	finish := func(reading craftingScreenReading, err error) (craftingScreenReading, craftingDiagnostic, error) {
+		report.ElapsedMs = float64(time.Since(started).Microseconds()) / 1000
+		if err != nil {
+			report.Error = err.Error()
+			if ctx.Err() != nil {
+				report.Outcome = "cancelled"
+			}
+		} else {
+			report.Stage, report.Outcome = "complete", "success"
+		}
+		return reading, report, err
+	}
 	var matches []craftingScreenReading
 	for _, bounds := range s.miningDisplays() {
 		if ctx.Err() != nil {
-			return
+			return finish(craftingScreenReading{}, ctx.Err())
 		}
+		report.Stage = "capture"
+		display := craftingDiagnosticDisplay{Bounds: bounds}
 		img, err := s.miningCapture(bounds)
 		if err != nil || img == nil {
+			if err != nil {
+				display.Error = err.Error()
+			} else {
+				display.Error = "Empty capture"
+			}
+			report.Displays = append(report.Displays, display)
 			continue
 		}
+		display.capture = img
 		img = craftingOCRImage(img)
-		lines, err := s.genericOCR(ctx, img, skillPoint{X: bounds.Min.X, Y: bounds.Min.Y})
-		var reading craftingScreenReading
-		if err == nil {
-			reading, err = parseCraftingScreen(lines)
-		}
-		if err != nil && s.genericFallbackOCR != nil {
-			lines, err = s.genericFallbackOCR(ctx, img, skillPoint{X: bounds.Min.X, Y: bounds.Min.Y})
-			if err == nil {
-				reading, err = parseCraftingScreen(lines)
+		display.OCRSize = img.Bounds().Size()
+		report.Stage = "ocr"
+		read := func(engine string, recognize func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)) (craftingScreenReading, error) {
+			begin := time.Now()
+			lines, readErr := recognize(ctx, img, skillPoint{X: bounds.Min.X, Y: bounds.Min.Y})
+			attempt := craftingDiagnosticAttempt{Engine: engine, ElapsedMs: float64(time.Since(begin).Microseconds()) / 1000}
+			for _, line := range lines {
+				attempt.Lines = append(attempt.Lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
 			}
+			var value craftingScreenReading
+			if readErr == nil {
+				value, readErr = parseCraftingScreen(lines)
+			}
+			if readErr != nil {
+				attempt.Error = readErr.Error()
+			} else {
+				attempt.Reading = &value
+			}
+			display.Attempts = append(display.Attempts, attempt)
+			return value, readErr
 		}
+		reading, err := read("automatic (RapidOCR with Tesseract fallback)", s.genericOCR)
+		if err != nil && s.genericFallbackOCR != nil && ctx.Err() == nil {
+			reading, err = read("Tesseract", s.genericFallbackOCR)
+		}
+		report.Displays = append(report.Displays, display)
 		if err == nil {
 			matches = append(matches, reading)
 		}
 	}
 	if ctx.Err() != nil {
-		return
+		return finish(craftingScreenReading{}, ctx.Err())
 	}
+	report.Stage = "validation"
 	if len(matches) != 1 {
-		skillRespond(owner, request.RequestID, nil, fmt.Errorf("construction session is unavailable or ambiguous"))
-		return
+		return finish(craftingScreenReading{}, fmt.Errorf("construction session is unavailable or ambiguous"))
 	}
-	skillRespond(owner, request.RequestID, matches[0], nil)
+	return finish(matches[0], nil)
 }
 
 // Keep high-resolution displays within the OCR engine's input limit.

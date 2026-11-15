@@ -2,7 +2,7 @@ import { Fragment, isValidElement, JSX } from 'react';
 import { VNode, VNodeData, h } from 'snabbdom';
 
 // Function to recursively convert a React element to a Snabbdom VNode
-function reactElementToVNode(reactElement: JSX.Element): VNode | null {
+function reactElementToVNode(reactElement: JSX.Element, parentSvg = false): VNode | null {
   if (!reactElement) {
     return null;
   } else if (typeof reactElement === 'string' || typeof reactElement === 'number') {
@@ -11,6 +11,7 @@ function reactElementToVNode(reactElement: JSX.Element): VNode | null {
 
   const { type, props } = reactElement;
   const children = props.children || [];
+  const isSvg = type === 'svg' || parentSvg;
 
   if (typeof type === 'function') {
     // TODO: If it's a functional component, render it and recursively convert the result
@@ -27,8 +28,8 @@ function reactElementToVNode(reactElement: JSX.Element): VNode | null {
     delete snabbdomProps.props.children;
     delete snabbdomProps.props.style;
     for (const [name, value] of Object.entries(snabbdomProps.props)) {
-      if (name.startsWith('data-') || name.startsWith('aria-')) {
-        snabbdomProps.attrs![name] = value as string;
+      if (isSvg || name.startsWith('data-') || name.startsWith('aria-')) {
+        snabbdomProps.attrs![name === 'className' ? 'class' : name] = value as string;
         delete snabbdomProps.props[name];
       }
     }
@@ -46,7 +47,7 @@ function reactElementToVNode(reactElement: JSX.Element): VNode | null {
     if (isValidElement(child) && child.type === Fragment) {
       return convertChildren((child.props as { children?: any }).children);
     }
-    const converted = reactElementToVNode(child);
+    const converted = reactElementToVNode(child, isSvg && type !== 'foreignObject' && type !== 'foreignobject');
     return converted === null ? [] : [converted];
   };
   const snabbdomChildren = convertChildren(children);

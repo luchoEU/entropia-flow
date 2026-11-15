@@ -16,7 +16,7 @@ export function domToReact(node: Node, keyIndex = { value: 0 }, uncontrolledInpu
     }
     
     const el = node as HTMLElement;
-    const tagName = el.tagName.toLowerCase();
+    const tagName = el.namespaceURI === 'http://www.w3.org/2000/svg' ? el.localName : el.tagName.toLowerCase();
     
     // Build React props
     const props: any = { key };

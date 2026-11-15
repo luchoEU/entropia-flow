@@ -59,6 +59,10 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/craftingSession.ts](chrome-extension/src/stream/craftingSession.ts) | Crafting click recording and session totals |
 | [chrome-extension/src/stream/craftingLayout.test.ts](chrome-extension/src/stream/craftingLayout.test.ts) | Crafting overlay calculation and navigation coverage |
 | [win-client-app/relay/crafting_screen.go](win-client-app/relay/crafting_screen.go) | Optional construction screen OCR |
+| [win-client-app/relay/crafting_diagnostic.go](win-client-app/relay/crafting_diagnostic.go) | Local crafting scan captures and reports |
+| [win-client-app/src/craftingDiagnostic.ts](win-client-app/src/craftingDiagnostic.ts) | Crafting scan connection failure diagnostics |
+| [win-client-app/src/craftingDiagnostic.test.ts](win-client-app/src/craftingDiagnostic.test.ts) | Crafting scan connection failure coverage |
+| [win-client-app/relay/crafting_diagnostic_test.go](win-client-app/relay/crafting_diagnostic_test.go) | Crafting scan diagnostic coverage |
 | [win-client-app/relay/crafting_screen_test.go](win-client-app/relay/crafting_screen_test.go) | Construction screen OCR parsing coverage |
 | [chrome-extension/src/stream/craftingTracker.ts](chrome-extension/src/stream/craftingTracker.ts) | Serialized crafting session tracking and persistence |
 | [chrome-extension/src/stream/craftingTracker.test.ts](chrome-extension/src/stream/craftingTracker.test.ts) | Crafting tracking and restart coverage |
@@ -460,7 +464,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/standaloneStream.test.ts](chrome-extension/src/stream/standaloneStream.test.ts) | Standalone stream output and favorite-action integration coverage |
 | [chrome-extension/src/stream/layoutClick.ts](chrome-extension/src/stream/layoutClick.ts) | Delegated overlay layout action handling |
 | [chrome-extension/src/stream/layoutClick.test.ts](chrome-extension/src/stream/layoutClick.test.ts) | Nested and repeated-render layout action coverage |
-| [chrome-extension/src/stream/domParser.ts](chrome-extension/src/stream/domParser.ts) | Overlay HTML conversion, including keyboard focus attributes |
+| [chrome-extension/src/stream/domParser.ts](chrome-extension/src/stream/domParser.ts) | Overlay HTML and SVG conversion, including keyboard focus attributes |
 | [chrome-extension/src/stream/ReactToSnabb.test.ts](chrome-extension/src/stream/ReactToSnabb.test.ts) | Overlay conversion of multi-root layouts and accessible attributes to Snabbdom nodes |
 | [win-client-app/src/menuSelector.test.ts](win-client-app/src/menuSelector.test.ts) | Layout menu selectors and standalone action visibility tests |
 | [chrome-extension/webpack.standalone.js](chrome-extension/webpack.standalone.js) | Standalone stream publisher bundle configuration |

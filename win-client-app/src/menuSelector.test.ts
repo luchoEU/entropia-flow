@@ -1007,6 +1007,41 @@ describe('layout menu rendering', () => {
         normal.window.close(); resized.window.close();
     });
 
+    it('renders and refreshes the Crafting SVG with a read-only viewBox property', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+        const dom = new JSDOM('<div id="stream"></div>');
+        const names = ['window', 'document', 'Node', 'DOMParser', 'HTMLElement', 'Element', 'SVGElement'] as const;
+        const previous = new Map(names.map(name => [name, (globalThis as any)[name]]));
+        const previousAnimationFrame = globalThis.requestAnimationFrame;
+        for (const name of names) (globalThis as any)[name] = dom.window[name];
+        globalThis.requestAnimationFrame = () => 0;
+        Object.defineProperty(dom.window.SVGElement.prototype, 'viewBox', { configurable: true, get: () => ({}) });
+        try {
+            const { render } = await import('../../chrome-extension/src/stream/clientRender');
+            const { createInitialStreamState } = await import('../../chrome-extension/src/stream/defaultLayouts');
+            const layout = createInitialStreamState().layouts['entropiaflow.crafting'];
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await render({ viewId: 'crafting-svg', data: {}, layout } as any, () => {});
+            await render({ viewId: 'crafting-svg', data: { craftingCount: 1 }, layout } as any, () => {});
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const svg = document.querySelector('.craft-icon svg');
+            expect(svg?.getAttribute('viewBox')).toBe('0 0 40 40');
+            expect(svg?.namespaceURI).toBe('http://www.w3.org/2000/svg');
+            expect(svg?.querySelector('path')?.getAttribute('stroke-width')).toBe('3');
+        } finally {
+            for (const name of names) { const value = previous.get(name); if (value === undefined) delete (globalThis as any)[name]; else (globalThis as any)[name] = value; }
+            globalThis.requestAnimationFrame = previousAnimationFrame;
+            dom.window.close();
+        }
+    });
+
     it('renders all bundled overlays with selected system classes and palette CSS', async () => {
         // ============================================================================
         // ARRANGE

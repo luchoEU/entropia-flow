@@ -1,9 +1,14 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.3.0 | **Last modified:** 2026-11-12
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.4.0 | **Last modified:** 2026-11-15
 
 ## Purpose
 
 A layout definition is reusable content and metadata. An overlay is an independent instance referencing one definition and owning its own interactive state, position, size, and background. Multiple overlays can use the same definition without sharing instance state. The generated **Definition** view presents the selected definition; neither model contains an agent-authored specification or layout parameters.
+
+## Rendering
+
+- Render and update inline SVG elements and their attributes, including `viewBox`, without assigning read-only DOM properties. Preserve SVG namespaces and ordinary HTML controls.
+- Verify initial rendering and updates through the client renderer.
 
 ## Definition and overlay fields
 

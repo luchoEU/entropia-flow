@@ -1,4 +1,5 @@
 import { errorDescription, showPopupError } from './popupDiagnostics';
+import { saveCraftingPreflightFailure } from './craftingDiagnostic';
 import { readClientSettings } from './clientSettings';
 import { BACKGROUNDS_LAYOUT_ID, mountBackgroundsLayout } from './backgroundsLayout';
 import { watchBackgroundFavorites } from './backgroundFavorites';
@@ -212,11 +213,24 @@ async function dispatchStreamAction(action: LayoutManagementAction): Promise<any
         const { SkillScannerChannel } = await import('./skillScannerChannel');
         const overlayId = _overlayId, layoutId = _layoutId;
         const channel = new SkillScannerChannel();
+        let stage = 'connection';
+        let diagnostic = '';
         try {
             await channel.open(new AbortController().signal);
+            stage = 'scan';
             const reading = await channel.request('crafting-read');
+            if (reading && typeof reading === 'object') {
+                const result = reading as { diagnostic?: unknown; diagnosticError?: unknown };
+                diagnostic = typeof result.diagnostic === 'string' && result.diagnostic ? `Diagnostic saved at ${result.diagnostic}` : typeof result.diagnosticError === 'string' ? result.diagnosticError : '';
+            }
+            stage = 'publication';
             if (overlayId !== _overlayId || layoutId !== _layoutId) throw new Error('The Crafting layout changed while the screen was being read.');
             await sendMessageToMain('change-state', { overlayId, layoutId, key: 'craftingScreenReading', value: reading }, 'chrome-extension');
+        } catch (error) {
+            const detail = errorDescription(error);
+            if (stage !== 'publication' && !/Diagnostic (?:saved at|could not be saved)/i.test(detail)) throw new Error(`${detail}. ${await saveCraftingPreflightFailure(stage, detail)}`);
+            if (stage === 'publication' && diagnostic) throw new Error(`${detail}. ${diagnostic}`);
+            throw error;
         } finally { channel.close(); }
         return;
     }

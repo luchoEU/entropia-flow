@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Add a Crafting overlay with click costs, returns, success rate, and optional construction-screen recognition.
+- Save Crafting scan captures and OCR diagnostic reports locally.
 
 ### Changed
 - Rename the Crafter overlay to Blueprint and share its selection with Crafting.
 
 ### Fixed
 - Restore Hunting calculations and refresh status using shared module data.
+- Render inline SVG layouts without assigning read-only DOM properties.
 
 # Version 0.2.0-dev.119 - [Unreleased]
 

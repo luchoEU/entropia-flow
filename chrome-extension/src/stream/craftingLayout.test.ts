@@ -3,6 +3,21 @@ import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
 
 describe('Crafting layout', () => {
+    it('shows the scan diagnostic location and actionable errors', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const html = renderHtmlTemplate(layout.htmlTemplate!, { craftingScreenReading: { diagnostic: '/diagnostics/crafting-scan' }, streamActionError: 'Scan failed' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(html).toContain('/diagnostics/crafting-scan')
+        expect(html).toContain('Scan failed')
+    })
     it('shows estimated delta, return and classified successes with a Blueprint control', () => {
         // ============================================================================
         // ARRANGE

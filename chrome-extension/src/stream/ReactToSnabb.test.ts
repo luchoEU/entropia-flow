@@ -11,6 +11,58 @@ import { parseHtmlToReact } from './domParser'
 import { renderHtmlTemplate, getUsedVariablesInTemplate } from './template'
 
 describe('React to Snabbdom conversion', () => {
+    it('reproduces why assigning the SVG viewBox as a property fails', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+        Object.defineProperty(svg, 'viewBox', { get: () => ({}) })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const assign = () => { (svg as any).viewBox = '0 0 40 40' }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(assign).toThrow(TypeError)
+    })
+    it('renders SVG attributes as attributes rather than read-only properties', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const element = parseHtmlToReact('<svg viewBox="0 0 40 40"><path d="M0 0L40 40" stroke-width="3"></path></svg>') as React.ReactElement
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const vnode = reactElementToVNode(element)!
+        const path = vnode.children![0] as any
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(vnode.data?.attrs?.viewBox).toBe('0 0 40 40')
+        expect(vnode.data?.props?.viewBox).toBeUndefined()
+        expect(path.data.attrs.d).toBe('M0 0L40 40')
+        expect(path.data.attrs['stroke-width']).toBe('3')
+    })
+    it('preserves SVG element casing and HTML controls inside foreignObject', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const element = parseHtmlToReact('<svg><linearGradient id="shade"></linearGradient><foreignObject><button disabled>OK</button></foreignObject></svg>') as React.ReactElement
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const svg = reactElementToVNode(element)!
+        const gradient = svg.children![0] as any
+        const foreign = svg.children![1] as any
+        const button = foreign.children[0]
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(gradient.sel).toBe('linearGradient')
+        expect(foreign.sel).toBe('foreignObject')
+        expect(button.data.props.disabled).toBe(true)
+    })
     it('clears disabled controls when a later layout render enables them', () => {
         // ============================================================================
         // ARRANGE
