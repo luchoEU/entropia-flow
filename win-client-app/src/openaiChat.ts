@@ -22,7 +22,7 @@ function openAIError(status: number, error?: ProviderError): Error {
 export async function callOpenAI(key: string, system: string, history: GeminiMessage[], input: string, model: string,
     signal?: AbortSignal, execute?: (name: string, args: any) => Promise<unknown>,
     onResponse?: (status: number) => void, onExchange?: (exchange: unknown) => Promise<void>,
-    onRound?: (event: Round) => Promise<void>, screenshotTool = false, renderedTool = false): Promise<string> {
+    onRound?: (event: Round) => Promise<void>, screenshotTool = false, renderedTool = false, variablesTool = false): Promise<string> {
     const items: any[] = [...history.map(message => ({ role: message.role === 'model' ? 'assistant' : 'user', content: message.parts.map(part => part.text).join('') })), { role: 'user', content: input }];
     const tools: any[] = ['find_definitions', 'get_definition'].map(name => ({ type: 'function', strict: false,
         name, description: name === 'find_definitions' ? 'Find definitions or runtime authoring references by query terms, including layout source.' : 'Get a saved definition by ID and optional version.',
@@ -30,6 +30,7 @@ export async function callOpenAI(key: string, system: string, history: GeminiMes
     }));
     if (screenshotTool) tools.push({ type: 'function', strict: false, name: 'capture_overlay', description: 'Capture a specific open overlay. Omit overlayId only when the layout has exactly one open instance.', parameters: { type: 'object', properties: { layoutId: { type: 'string' }, overlayId: { type: 'string' } }, required: ['layoutId'] } });
     if (renderedTool) tools.push({ type: 'function', strict: false, name: 'get_rendered_overlay', description: 'Read the current rendered HTML and CSS of an open overlay. Omit overlayId only when there is one instance.', parameters: { type: 'object', properties: { layoutId: { type: 'string' }, overlayId: { type: 'string' } }, required: ['layoutId'] } });
+    if (variablesTool) tools.push({ type: 'function', strict: false, name: 'get_overlay_variables', description: 'Read named current variables from an open overlay. Omit overlayId only when there is one instance.', parameters: { type: 'object', properties: { layoutId: { type: 'string' }, overlayId: { type: 'string' }, names: { type: 'array', items: { type: 'string' } } }, required: ['layoutId', 'names'] } });
     for (let round = 1; round <= 12; round++) {
         const body = { model, instructions: system, input: items, store: false, include: ['reasoning.encrypted_content'], ...(execute ? { tools } : {}) };
         await onRound?.({ round, request: redactOverlayData(body) });

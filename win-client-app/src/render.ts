@@ -1043,6 +1043,12 @@ let _lastActionLayoutId: string | undefined;
 let _overlayId: string = crypto.randomUUID();
 const _desiredBackgrounds = new Map<string, number>();
 let _layoutId = UNAVAILABLE_LAYOUT_ID;
+function currentOverlayVariables(): Record<string, unknown> | undefined {
+    const instance = overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId);
+    if (!instance) return undefined;
+    const common = _standaloneMenu && _lastData.commonData ? liveStatusData(_lastData.commonData, _liveAccount, Date.now()) : _lastData.commonData;
+    return { ...common, ...instance };
+}
 function currentCaptureIdentity(): { layoutId: string; overlayId: string } { return { layoutId: _layoutId, overlayId: _overlayId }; }
 //let _scale = 1;
 let _minimized = false;
@@ -1375,6 +1381,7 @@ export {
     standaloneAccountChanged,
     updateLiveStatus,
     currentCaptureIdentity,
+    currentOverlayVariables,
     setStandaloneMenu,
     streamChanged,
     settingsChanged,

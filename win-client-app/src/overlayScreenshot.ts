@@ -4,7 +4,7 @@ import { RELAY_PATH } from './const';
 type Instance = { pid: number; overlayId: string };
 type CommandResult = { exitCode: number; stdOut: string };
 export type ScreenshotStorage = { read(key: string): Promise<string | undefined>; write(key: string, value: string | null): Promise<void> };
-type CaptureRequest = { token: string; layoutId: string; overlayId: string; deadline: number; kind?: 'screenshot' | 'html' };
+type CaptureRequest = { token: string; layoutId: string; overlayId: string; deadline: number; kind?: 'screenshot' | 'html' | 'variables'; names?: string[] };
 const requestKey = (pid: number) => `overlay-capture-${pid}`;
 const resultKey = (token: string) => `ocap-${token}`;
 
@@ -39,10 +39,10 @@ export async function requestRenderedOverlay(target: Instance, layoutId: string,
     return requestOverlayData(target, layoutId, 'html', storage, wake, now, sleep);
 }
 
-async function requestOverlayData(target: Instance, layoutId: string, kind: 'screenshot' | 'html', storage: ScreenshotStorage,
-    wake: () => void, now: () => number, sleep: (ms: number) => Promise<void>): Promise<string> {
+export async function requestOverlayData(target: Instance, layoutId: string, kind: 'screenshot' | 'html' | 'variables', storage: ScreenshotStorage,
+    wake: () => void, now: () => number = Date.now, sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)), names?: string[]): Promise<string> {
     const token = crypto.randomUUID();
-    const request: CaptureRequest = { token, layoutId, overlayId: target.overlayId, deadline: now() + 10000, kind };
+    const request: CaptureRequest = { token, layoutId, overlayId: target.overlayId, deadline: now() + 10000, kind, names };
     await storage.write(requestKey(target.pid), JSON.stringify(request));
     wake();
     try {
@@ -66,18 +66,18 @@ async function requestOverlayData(target: Instance, layoutId: string, kind: 'scr
 
 /** An overlay responds only while the requested identity remains selected. */
 export async function respondToMacSnapshot(pid: number, identity: () => { layoutId: string; overlayId: string }, storage: ScreenshotStorage,
-    capture: (token: string) => Promise<string>, now: () => number = Date.now, renderedHtml?: () => string): Promise<void> {
+    capture: (token: string) => Promise<string>, now: () => number = Date.now, renderedHtml?: () => string, variables?: (names: string[]) => string): Promise<void> {
     const key = requestKey(pid), raw = await storage.read(key);
     if (!raw) return;
     let request: CaptureRequest;
     try { request = JSON.parse(raw); } catch { await storage.write(key, null); return; }
-    if (typeof request.token !== 'string' || !/^[a-f0-9-]{36}$/i.test(request.token) || typeof request.layoutId !== 'string' || typeof request.overlayId !== 'string' || (request.kind !== undefined && request.kind !== 'screenshot' && request.kind !== 'html') || !Number.isFinite(request.deadline) || request.deadline <= now() || request.deadline > now() + 15000) { await storage.write(key, null); return; }
+    if (typeof request.token !== 'string' || !/^[a-f0-9-]{36}$/i.test(request.token) || typeof request.layoutId !== 'string' || typeof request.overlayId !== 'string' || (request.kind !== undefined && request.kind !== 'screenshot' && request.kind !== 'html' && request.kind !== 'variables') || !Number.isFinite(request.deadline) || request.deadline <= now() || request.deadline > now() + 15000) { await storage.write(key, null); return; }
     await storage.write(key, null);
     const matches = () => { const current = identity(); return current.layoutId === request.layoutId && current.overlayId === request.overlayId; };
     let result: { data?: string; error?: string };
     try {
         if (!matches()) throw new Error('The overlay changed before capture.');
-        const data = request.kind === 'html' ? (renderedHtml ? renderedHtml() : (() => { throw new Error('Rendered HTML is unavailable.'); })()) : await capture(request.token);
+        const data = request.kind === 'variables' ? (variables && Array.isArray(request.names) && request.names.length > 0 && request.names.length <= 20 && request.names.every(name => typeof name === 'string' && name.length <= 200) ? variables(request.names) : (() => { throw new Error('Variable inspection is unavailable.'); })()) : request.kind === 'html' ? (renderedHtml ? renderedHtml() : (() => { throw new Error('Rendered HTML is unavailable.'); })()) : await capture(request.token);
         if (!matches()) throw new Error('The overlay changed during capture.');
         result = { data };
     } catch (error) { result = { error: error instanceof Error ? error.message : 'Overlay capture failed.' }; }
@@ -124,6 +124,35 @@ export async function inspectRenderedOverlay(layoutId: string, overlayId: string
         if (typeof data?.html !== 'string' || typeof data?.css !== 'string' || data.html.length + data.css.length > 500000) return { error: 'Rendered overlay data is invalid.' };
         return { type: 'rendered_overlay', layoutId, overlayId: target.overlayId, html: data.html, css: data.css, unavailableStylesheets: Number.isSafeInteger(data.unavailableStylesheets) ? data.unavailableStylesheets : 0, note: 'CSS includes accessible stylesheets; computed styles and inaccessible stylesheets are not included.' };
     } catch (error) { return { error: error instanceof Error ? error.message : 'Rendered overlay is unavailable.' }; }
+}
+
+
+/** Return bounded named values from the selected overlay's current render context. */
+export function serializeOverlayVariables(data: Record<string, unknown> | undefined, names: string[]): string {
+    if (!data) throw new Error('Overlay values are unavailable.');
+    const values = names.map(name => {
+        if (!Object.prototype.hasOwnProperty.call(data, name) || data[name] === undefined) return { name, status: 'unavailable' };
+        try {
+            const serialized = JSON.stringify(data[name]);
+            if (serialized === undefined) return { name, status: 'unavailable' };
+            return serialized.length > 12000 ? { name, status: 'available', value: serialized.slice(0, 12000), truncated: true } : { name, status: 'available', value: JSON.parse(serialized), truncated: false };
+        } catch { return { name, status: 'unavailable' }; }
+    });
+    return JSON.stringify({ values });
+}
+
+export async function inspectOverlayVariables(layoutId: string, overlayId: string | undefined, names: string[], instances: (id: string) => Instance[], read: (target: Instance, id: string, names: string[]) => Promise<string>): Promise<unknown> {
+    if (!layoutId || !Array.isArray(names) || !names.length || names.length > 20 || !names.every(n => typeof n === 'string' && n.length > 0 && n.length <= 200) || (overlayId !== undefined && typeof overlayId !== 'string')) return { error: 'A layout ID and 1–20 variable names are required.' };
+    const candidates = instances(layoutId).filter(item => overlayId === undefined || item.overlayId === overlayId);
+    if (!candidates.length) return { error: 'No matching open overlay is available.' };
+    if (candidates.length !== 1) return { error: 'Multiple overlays match; choose an overlay ID.', overlays: candidates.map(item => item.overlayId) };
+    const target = candidates[0];
+    try {
+        const result = JSON.parse(await read(target, layoutId, names));
+        if (!instances(layoutId).some(item => item.pid === target.pid && item.overlayId === target.overlayId)) return { error: 'The overlay changed during inspection.' };
+        if (!Array.isArray(result.values)) return { error: 'Overlay values are invalid.' };
+        return { type: 'overlay_variables', layoutId, overlayId: target.overlayId, values: result.values };
+    } catch (error) { return { error: error instanceof Error ? error.message : 'Overlay values are unavailable.' }; }
 }
 
 /** Remove abandoned capture replies left by an interrupted client. */

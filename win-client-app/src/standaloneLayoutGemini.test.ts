@@ -581,3 +581,36 @@ it('omits rendered HTML from Gemini diagnostic records while sending it to the m
         expect(JSON.stringify({ rounds, exchanges })).not.toContain('live-secret');
     } finally { globalThis.fetch = original; }
 });
+
+it('exposes live variables only on request and redacts tool results for both providers', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+    (globalThis as any).Neutralino = { storage: { setData: async () => {}, getData: async () => { throw { code: 'NE_ST_NOSTKEX' }; } } };
+    const requests: any[] = [], inspections: string[] = [];
+    const sources: any = { stream: async () => ({ layouts: {} }), designs: async () => ({ systems: {}, histories: {} }), variables: async () => '', liveVariables: async (id: string, _overlay: string, names: string[]) => { inspections.push(id); return { type: 'overlay_variables', layoutId: id, overlayId: 'one', values: [{ name: names[0], value: 'private-value' }] }; } };
+    try {
+        for (const provider of ['gemini', 'openai'] as const) {
+            let calls = 0;
+            globalThis.fetch = (async (_url: unknown, options: any) => {
+                requests.push(JSON.parse(options.body)); calls++;
+                if (provider === 'gemini') return Response.json({ candidates: [{ content: { parts: calls === 1 ? [{ functionCall: { name: 'get_overlay_variables', args: { layoutId: 'current', names: ['count'] } } }] : [{ text: '{"explanation":"done"}' }] } }] });
+                return Response.json(calls === 1 ? { status: 'completed', output: [{ type: 'function_call', call_id: 'one', name: 'get_overlay_variables', arguments: '{"layoutId":"current","names":["count"]}' }] } : { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '{"explanation":"done"}' }] }] });
+            }) as typeof fetch;
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await createLayoutGenerator('key', 'model', '', undefined, sources, provider)({ name: 'Current', author: '', lastModified: 0 }, [], 'Inspect current variable values', new AbortController().signal, 'current');
+        }
+        const { redactOverlayData } = await import('../../chrome-extension/src/view/services/geminiService');
+        const redacted = redactOverlayData({ type: 'overlay_variables', layoutId: 'current', overlayId: 'one', values: [{ value: 'private-value' }] });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(inspections).toEqual(['current', 'current']);
+        expect(JSON.stringify(requests[1])).toContain('private-value');
+        expect(JSON.stringify(requests[3])).toContain('private-value');
+        expect(JSON.stringify(redacted)).not.toContain('private-value');
+    } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+});

@@ -10,7 +10,7 @@ import { sendMessageToRelay, wakeOverlayStorage, requestDirectOverlaySaves, hasR
 import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
-import { captureOverlayScreenshot, inspectRenderedOverlay, requestMacSnapshot, requestRenderedOverlay } from './overlayScreenshot';
+import { captureOverlayScreenshot, inspectRenderedOverlay, requestOverlayData, inspectOverlayVariables } from './overlayScreenshot';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
 import { removeClosedOverlayRecords, ActiveOverlayRole, readAcknowledgedOverlayRecords, chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, launchRestoredOverlaysWithSettings, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, snapshotRoleOverlays, switchRoleOverlays, planRoleWindowReuse, requestRoleReuse, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
 
@@ -56,12 +56,12 @@ function overlayFocused(pid: number) { usedLayouts.markFocused(pid); }
 function findOverlayForLayout(id: string, preferred?: number): number | undefined { return usedLayouts.find(id, preferred); }
 function overlayForOrigin(pid: number, layoutId: string): string | undefined { return usedLayouts.overlayFor(pid, layoutId); }
 const captureQueue = new Map<number, Promise<unknown>>();
-function requestOpenOverlayData(target: { pid: number; overlayId: string }, selectedLayout: string, kind: 'screenshot' | 'html') {
+function requestOpenOverlayData(target: { pid: number; overlayId: string }, selectedLayout: string, kind: 'screenshot' | 'html' | 'variables', names?: string[]) {
         const previous = captureQueue.get(target.pid) ?? Promise.resolve();
-        const pending = previous.catch(() => {}).then(() => (kind === 'html' ? requestRenderedOverlay : requestMacSnapshot)(target, selectedLayout, {
+        const pending = previous.catch(() => {}).then(() => requestOverlayData(target, selectedLayout, kind, {
             read: async key => { try { return await Neutralino.storage.getData(key); } catch (error) { if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return undefined; throw error; } },
             write: (key, value) => Neutralino.storage.setData(key, value as string),
-        }, wakeOverlayStorage));
+        }, wakeOverlayStorage, Date.now, undefined, names));
         captureQueue.set(target.pid, pending);
         void pending.finally(() => { if (captureQueue.get(target.pid) === pending) captureQueue.delete(target.pid); }).catch(() => {});
         return pending;
@@ -71,6 +71,10 @@ function captureOpenOverlay(layoutId: string, overlayId?: string) {
 }
 function inspectOpenOverlay(layoutId: string, overlayId?: string) {
     return inspectRenderedOverlay(layoutId, overlayId, id => usedLayouts.instances(id), (target, selectedLayout) => requestOpenOverlayData(target, selectedLayout, 'html'));
+}
+
+function inspectOpenOverlayVariables(layoutId: string, overlayId: string | undefined, names: string[]) {
+    return inspectOverlayVariables(layoutId, overlayId, names, id => usedLayouts.instances(id), (target, id, selected) => requestOpenOverlayData(target, id, 'variables', selected));
 }
 
 /** Select a live source or the last closed geometry before initializing a chooser. */
@@ -528,6 +532,7 @@ export {
     findOverlayForLayout,
     captureOpenOverlay,
     inspectOpenOverlay,
+    inspectOpenOverlayVariables,
     overlayForOrigin,
     prepareOverlayOpening,
     rememberOverlayGeometry,

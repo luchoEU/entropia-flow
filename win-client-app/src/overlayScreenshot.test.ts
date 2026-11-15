@@ -202,3 +202,43 @@ describe('Mac overlay snapshot exchange', () => {
         expect([...values.values()]).not.toContain('cG5n');
     });
 });
+
+it('inspects bounded current variables from the selected overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { serializeOverlayVariables, inspectOverlayVariables } = await import('./overlayScreenshot');
+    const instances = () => [{ pid: 42, overlayId: 'one' }, { pid: 43, overlayId: 'two' }];
+    const data = { empty: '', zero: 0, nothing: null, choices: ['all'], large: 'x'.repeat(13000) };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result: any = await inspectOverlayVariables('layout', 'two', ['empty', 'zero', 'nothing', 'choices', 'missing', 'large'], instances, async () => serializeOverlayVariables(data, ['empty', 'zero', 'nothing', 'choices', 'missing', 'large']));
+    const ambiguous: any = await inspectOverlayVariables('layout', undefined, ['zero'], instances, async () => '');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.overlayId).toBe('two');
+    expect(result.values.slice(0, 5)).toEqual([{ name: 'empty', status: 'available', value: '', truncated: false }, { name: 'zero', status: 'available', value: 0, truncated: false }, { name: 'nothing', status: 'available', value: null, truncated: false }, { name: 'choices', status: 'available', value: ['all'], truncated: false }, { name: 'missing', status: 'unavailable' }]);
+    expect(result.values[5].truncated).toBe(true);
+    expect(ambiguous.overlays).toEqual(['one', 'two']);
+});
+
+it('reads current values through the transient overlay exchange and cleans up', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { requestOverlayData, serializeOverlayVariables } = await import('./overlayScreenshot');
+    const values = new Map<string, string>();
+    const storage = { read: async (key: string) => values.get(key), write: async (key: string, value: string | null) => { if (value === null) values.delete(key); else values.set(key, value); } };
+    const wake = () => { void respondToMacSnapshot(42, () => ({ layoutId: 'hunt', overlayId: 'one' }), storage, async () => '', Date.now, undefined, names => serializeOverlayVariables({ count: 42 }, names)); };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = JSON.parse(await requestOverlayData({ pid: 42, overlayId: 'one' }, 'hunt', 'variables', storage, wake, Date.now, ms => new Promise(resolve => setTimeout(resolve, ms)), ['count']));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.values[0].value).toBe(42);
+    expect(values.size).toBe(0);
+});

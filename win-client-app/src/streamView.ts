@@ -5,8 +5,8 @@ import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverla
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
 import { editorOpenResultKey } from './editorOpen';
-import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity } from "./render";
-import { captureMacWebView, clearExpiredSnapshots, renderedOverlayHtml, respondToMacSnapshot } from './overlayScreenshot';
+import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity, currentOverlayVariables } from "./render";
+import { captureMacWebView, clearExpiredSnapshots, renderedOverlayHtml, respondToMacSnapshot, serializeOverlayVariables } from './overlayScreenshot';
 import { DirectOverlaySaveReceiver, respondToOverlaySave, respondToRoleReuse, scheduleIdentificationFallback } from './overlayLifecycle';
 import { AdaptiveStoragePoll, WindowMessagePoll } from './directOverlayCommands';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming, summarizePageStartup } from './layoutTiming';
@@ -41,7 +41,7 @@ const screenshotPoll = new WindowMessagePoll(async () => {
         await respondToMacSnapshot(Number(NL_PID), currentCaptureIdentity, {
             read: async key => { try { return await Neutralino.storage.getData(key); } catch (error) { if ((error as { code?: string })?.code === 'NE_ST_NOSTKEX') return undefined; throw error; } },
             write: (key, value) => Neutralino.storage.setData(key, value as string),
-        }, token => captureMacWebView(token, window), Date.now, () => renderedOverlayHtml(document));
+        }, token => captureMacWebView(token, window), Date.now, () => renderedOverlayHtml(document), names => serializeOverlayVariables(currentOverlayVariables(), names));
     } catch { console.warn('Could not process overlay screenshot request.'); }
 });
 let closingForRole = false;

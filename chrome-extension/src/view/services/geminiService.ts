@@ -27,14 +27,15 @@ export function redactOverlayData(value: unknown): unknown {
     if (isOverlayScreenshot(value)) return { ...value, data: '[image omitted]' }
     if (Array.isArray(value)) return value.map(redactOverlayData)
     if (value && typeof value === 'object') {
+        if ((value as any).type === 'overlay_variables') return { type: 'overlay_variables', layoutId: (value as any).layoutId, overlayId: (value as any).overlayId, values: '[live values omitted]' }
         if ((value as any).type === 'rendered_overlay') return { type: 'rendered_overlay', layoutId: (value as any).layoutId, overlayId: (value as any).overlayId, html: '[live markup omitted]', css: '[stylesheet omitted]' }
         return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
             key === 'inlineData' ? '[image omitted]' : redactOverlayData(item)]))
     }
-    if (typeof value === 'string' && value.startsWith('{') && value.includes('"rendered_overlay"')) {
+    if (typeof value === 'string' && value.startsWith('{') && (value.includes('"rendered_overlay"') || value.includes('"overlay_variables"'))) {
         try {
             const parsed = JSON.parse(value)
-            if (parsed?.type === 'rendered_overlay') return JSON.stringify(redactOverlayData(parsed))
+            if (parsed?.type === 'rendered_overlay' || parsed?.type === 'overlay_variables') return JSON.stringify(redactOverlayData(parsed))
         } catch { return '[live markup omitted]' }
     }
     return typeof value === 'string' && value.startsWith('data:image/') ? '[image omitted]' : value
@@ -132,7 +133,7 @@ export async function callGeminiWithTools(
     signal: AbortSignal, execute: (name: string, args: any) => Promise<unknown>,
     onResponse?: (status: number) => void, onExchange?: (exchange: unknown) => Promise<void>,
     onRound?: (event: { round: number; request?: unknown; response?: unknown; status?: number; startedAt?: number; durationMs?: number }) => Promise<void>,
-    screenshotTool = false, renderedTool = false
+    screenshotTool = false, renderedTool = false, variablesTool = false
 ): Promise<string> {
     const contents: any[] = [...history, { role: 'user', parts: [{ text: input }] }];
     const declarations: any[] = [{
@@ -144,6 +145,7 @@ export async function callGeminiWithTools(
     }];
     if (screenshotTool) declarations.push({ name: 'capture_overlay', description: 'Capture a specific open overlay. Omit overlayId only when the layout has exactly one open instance.', parameters: { type: 'OBJECT', properties: { layoutId: { type: 'STRING' }, overlayId: { type: 'STRING' } }, required: ['layoutId'] } });
     if (renderedTool) declarations.push({ name: 'get_rendered_overlay', description: 'Read the current rendered HTML and CSS of an open overlay. Omit overlayId only when there is one instance.', parameters: { type: 'OBJECT', properties: { layoutId: { type: 'STRING' }, overlayId: { type: 'STRING' } }, required: ['layoutId'] } });
+    if (variablesTool) declarations.push({ name: 'get_overlay_variables', description: 'Read named current variables from an open overlay. Omit overlayId only when there is one instance.', parameters: { type: 'OBJECT', properties: { layoutId: { type: 'STRING' }, overlayId: { type: 'STRING' }, names: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['layoutId', 'names'] } });
     for (let round = 0; round < 12; round++) {
         const body = { system_instruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: declarations }], generationConfig: { temperature: 0.4 } };
         await onRound?.({ round: round + 1, request: redactOverlayData(body) });
