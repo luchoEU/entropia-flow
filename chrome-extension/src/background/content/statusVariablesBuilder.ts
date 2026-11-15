@@ -6,6 +6,8 @@ import InventoryManager from "../inventory/inventory"
 class StatusVariablesBuilder implements StreamVariablesBuilder {
     private refreshManager: RefreshManager
     private inventoryManager: InventoryManager
+    private source?: Awaited<ReturnType<RefreshManager['getStatusSource']>>
+    private revision = 0
     public onChanged?: () => Promise<void>
 
     constructor(refreshManager: RefreshManager, inventoryManager: InventoryManager) {
@@ -19,8 +21,15 @@ class StatusVariablesBuilder implements StreamVariablesBuilder {
         return 'status'
     }
 
-    public async getVariables(state: StreamBuilderState): Promise<StreamStateVariable[]> {
+    public async prepare(): Promise<void> {
+        const revision = ++this.revision
         const source = await this.refreshManager.getStatusSource()
+        if (revision === this.revision) this.source = source
+    }
+
+    public async getVariables(state: StreamBuilderState): Promise<StreamStateVariable[]> {
+        if (!this.source) throw new Error('Account status source is not prepared')
+        const source = this.source
         return [
             { name: 'currentTime', value: Date.now(), description: 'Current time in milliseconds since the Unix epoch' },
             { name: 'accountStatusSource', value: { mode: 'extension', ...source } as unknown as StreamRenderValue, description: 'Raw account refresh state and source message' },

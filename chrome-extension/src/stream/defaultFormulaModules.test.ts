@@ -547,15 +547,51 @@ it('derives the extension countdown from the scheduled alarm timestamp', async (
         // ============================================================================
         // ACT
         // ============================================================================
-        const entries = await new StatusVariablesBuilder(refresh, inventory).getVariables({})
+        const builder = new StatusVariablesBuilder(refresh, inventory)
+        await builder.prepare()
+        const scheduledReads = jest.spyOn(alarm, 'getScheduledTime')
+        const entries = await builder.getVariables({})
         const source = Object.fromEntries(entries.map((entry: any) => [entry.name, entry.value]))
         const result = evaluateSharedModules([DEFAULT_ACCOUNT_STATUS_MODULE], { ...source, inventoryHistory: await inventory.getList() })
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(source.accountStatusSource).toEqual({ mode: 'extension', monitoring: true, stickyMessage: null, nextRefreshAt: 67000 })
+        expect(scheduledReads).not.toHaveBeenCalled()
         expect(result.outputs.accountStatus).toMatchObject({ accountAvatar: 'Avatar', statusMessage: 'updates in 01:02' })
     } finally { now.mockRestore() }
+})
+
+it('refreshes the cached extension alarm source before calculation', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const RefreshManager = require('../background/content/refreshManager').default
+    const MockAlarmManager = require('../chrome/mockAlarmManager').default
+    const { StatusVariablesBuilder } = require('../background/content/statusVariablesBuilder')
+    const { StreamDataBuilder } = require('../background/client/streamDataBuilder')
+    const MockApiStorage = require('../chrome/mockApiStorage').default
+    const alarm = new MockAlarmManager()
+    alarm.getScheduledTimeMock.mockResolvedValue(1000)
+    const refresh = new RefreshManager(alarm, new MockAlarmManager(), new MockAlarmManager(), new MockAlarmManager(), new MockAlarmManager(), { isMonitoringOn: async () => true })
+    const inventory = { subscribeOnChanged: () => {} }
+    const source = new StatusVariablesBuilder(refresh, inventory)
+    const builder = new StreamDataBuilder(new MockApiStorage())
+    builder.addBuilder(source)
+    await builder.updateState('stream')
+    await builder.getVariablesAndData()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    alarm.getScheduledTimeMock.mockResolvedValue(2000)
+    await refresh.handleRemainingSeconds(10)
+    alarm.getScheduledTimeMock.mockClear()
+    const result = await builder.getVariablesAndData()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.renderData.commonData.accountStatusSource.nextRefreshAt).toBe(2000)
+    expect(alarm.getScheduledTimeMock).not.toHaveBeenCalled()
 })
 
 it('formats extension refresh source facts and preserves sticky errors', () => {

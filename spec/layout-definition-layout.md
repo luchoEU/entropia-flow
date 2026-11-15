@@ -1,5 +1,5 @@
 # Layout Definition Layout Specification
-**Status:** Final contract for the layout definition layout. | **Version:** 3.1.0 | **Last modified:** 2026-11-11
+**Status:** Final contract for the layout definition layout. | **Version:** 3.2.0 | **Last modified:** 2026-11-15
 
 ## Contract
 
@@ -16,6 +16,7 @@
 - Size the Definition using the same initial and restored sizing rules as other layouts. A prepared window becomes visible only after its initial content has been sized to a usable viewport, with the layout controls and sections accessible; preserve subsequent user resizing and normal reflow behavior.
 - The first Definition render may use the originating overlay’s latest published data while live initialization completes. It must identify the same source overlay and target, include the initial content, and yield to newer live data. Do not use a preview when the source state is newer than its published data or unavailable.
 - Opening a Definition from a layout menu displays the requested layout’s complete initial content within one second of activating the agent icon on the development client. Measure from the click through the first render with the target’s data, not just the window shell.
+- Expanding or collapsing Variables updates the visible section within 500 ms of activation on the development client, including when the target references large inventory histories and catalogs. Measure through the rendered section state with representative data.
 - Confirm a Definition opening when its target state is applied and the requested definition is rendered. Report initialization failures; do not report a timeout solely because state fields are absent from calculated layout data.
 - Place the status after the layout name or selector. Show it for action progress and errors, including an unavailable target. Otherwise hide it without reserving space.
 - Verify chooser access, visible content, normal menus, controls, updates, accessibility, theming, and independent overlay state.

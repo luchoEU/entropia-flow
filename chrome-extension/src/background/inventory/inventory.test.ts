@@ -183,6 +183,33 @@ test('ordinary inventory additions retain caller mutation semantics and disable 
     expect((await manager.getList())[0].itemlist![0].q).toBe('2')
 })
 
+test('completes source preparation without waiting for external inventory listeners', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const manager = new InventoryManager(new InventoryStorage(new MemoryStorageArea()))
+    let release!: () => void, internal = false, external = false
+    const gate = new Promise<void>(resolve => { release = resolve })
+    manager.subscribeInternal(async () => { internal = true })
+    manager.subscribeOnChanged(async () => { await gate; external = true })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const added = manager.onNew({ meta: { date: 1 }, itemlist: [{ id: '1', n: 'Synthetic', q: '1', v: '1.00', c: 'CARRIED' }] }, 0)
+    let timer!: ReturnType<typeof setTimeout>
+    const completed = await Promise.race([added.then(() => true), new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), 1000) })])
+    clearTimeout(timer)
+    const externalBeforeRelease = external
+    release()
+    await added
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(completed).toBe(true)
+    expect(internal).toBe(true)
+    expect(externalBeforeRelease).toBe(false)
+})
+
 test('only notifications that expose inventory disable exclusive tracking', async () => {
     // ============================================================================
     // ARRANGE

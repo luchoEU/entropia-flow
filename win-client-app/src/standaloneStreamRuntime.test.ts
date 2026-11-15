@@ -60,6 +60,36 @@ import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemA
 mock.module('../../chrome-extension/src/stream/backgroundGetLogo', () => ({ getLogoUrl: () => '/logo.svg' }));
 const { createStandaloneStream } = await import('../../chrome-extension/src/stream/standaloneStream');
 
+it('calculates a prepared standalone stream without persistent storage access', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const records = new Map<string, string>();
+    const accesses: string[] = [];
+    const storage = {
+        getKeys: async () => { accesses.push('list'); return [...records.keys()]; },
+        getData: async (key: string) => { accesses.push('read'); const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { accesses.push('write'); if (value === null) records.delete(key); else records.set(key, value); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const publisher = createStandaloneStream(api, new StandaloneStorage(storage, 'source'), async () => {}, undefined, undefined, undefined, undefined, undefined, true);
+    await publisher.initialize();
+    publisher.setUsedLayouts(['entropiaflow.globals']);
+    await publisher.registerOverlay('storage-boundary', 'entropiaflow.globals');
+    const builder = (publisher as any).builder;
+    await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.globals']));
+    accesses.length = 0;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.globals']));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.renderData.layoutData['overlay:storage-boundary']).toBeDefined();
+    expect(accesses).toEqual([]);
+});
+
 it('correlates state persistence and refresh to the initiating editor click', async () => {
     // ============================================================================
     // ARRANGE
@@ -1729,4 +1759,74 @@ it('publishes continuously with owned large history and a restricted custom over
         console.info(`Owned large-history benchmark: 19 snapshots, 52500 synthetic rows; inventory fingerprints=${inventory.length} max=${maximum(inventory)}ms; Trader fingerprints=${trader.length} max=${maximum(trader)}ms; cache hits=${stages.filter(item => item.stage === 'module.direct.cache.hit').length}; publication gaps=${gaps.length} p50=${percentile(0.5)}ms p95=${percentile(0.95)}ms max=${maximum(gaps)}ms >=200ms=${gaps.filter(gap => gap >= 200).length}`);
         if (process.env.ENTROPIA_ENFORCE_CADENCE === '1') expect(Math.max(...gaps)).toBeLessThan(200);
     } finally { ticker.stop(); authority.stop(); relay.stop(); await runtime.stop(); }
+}, 60000);
+
+it('renders Layout Definition Variables toggles within 500 ms with large target data', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { definitionSystemLayout } = await import('./definitionLayout');
+    const { DEFINITION_LAYOUT_ID } = await import('./editorOpen');
+    const { default: Mustache } = await import('../../chrome-extension/node_modules/mustache');
+    const records = new Map<string, string>();
+    const storage = {
+        getKeys: async () => [...records.keys()],
+        getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const base = (await api.loadStream()).layouts['entropiaflow.globals'];
+    await api.createLayout('definition-large-target', { ...base, name: 'Large catalog', readonly: false,
+        formulaJavaScript: "return { catalog: Array.from({length: 4089}, (_, i) => ({name: 'Synthetic blueprint ' + i})), history: inventoryHistory };",
+        htmlTemplate: '{{catalog}}{{history}}' });
+    const history = Array.from({ length: 19 }, (_, date) => ({ meta: { date: date * 86400000, total: 2764 },
+        itemlist: Array.from({ length: 2763 }, (_, i) => ({ n: `Synthetic Item ${i} Calibration Series`, q: String(i + 1), v: '1.00', c: 'CARRIED' })) }));
+    const manager = { getList: async () => history, getRevision: () => 1, subscribeOnChanged: () => {}, unsubscribeOnChanged: () => {} };
+    let snapshot: any = {}, onPublication: (() => void) | undefined;
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+        new StandaloneStorage(storage, 'definition-performance'), async delta => { snapshot = applyDelta(snapshot, delta); onPublication?.(); }, manager);
+    try {
+        await runtime.start();
+        await runtime.command('used-layouts', [DEFINITION_LAYOUT_ID, 'definition-large-target']);
+        await runtime.command('register-overlay', { overlayId: 'definition-performance', layoutId: DEFINITION_LAYOUT_ID,
+            initialState: { layoutSnapshotIds: 'definition-large-target', definitionSection_variables: '0' } });
+        while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        const samples: number[] = [];
+        const rendered: string[] = [];
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const value of ['1', '0']) {
+            let resolve!: () => void;
+            const received = new Promise<void>(done => { resolve = done; });
+            const started = performance.now();
+            onPublication = () => {
+                const data = snapshot.layoutData?.['overlay:definition-performance'];
+                const section = data?.sections?.find((item: any) => item.key === 'variables');
+                if (section?.expanded !== (value === '1')) return;
+                const html = Mustache.render(definitionSystemLayout().htmlTemplate, data);
+                if (!html.includes(`aria-expanded="${value === '1'}"`)) return;
+                rendered.push(html);
+                samples.push(performance.now() - started);
+                onPublication = undefined;
+                resolve();
+            };
+            await runtime.command('change-state', { overlayId: 'definition-performance', layoutId: DEFINITION_LAYOUT_ID, key: 'definitionSection_variables', value });
+            const timeout = setTimeout(resolve, 15000);
+            try { await received; } finally { clearTimeout(timeout); onPublication = undefined; }
+            while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        }
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        console.info(`Definition Variables render: expand=${samples[0]?.toFixed(1) ?? 'timeout'}ms collapse=${samples[1]?.toFixed(1) ?? 'timeout'}ms`);
+        expect(rendered).toHaveLength(2);
+        expect(rendered[0]).toContain('Filter variables');
+        expect(rendered[0]).toContain('history');
+        expect(rendered[0]).toContain('catalog');
+        expect(rendered[1]).not.toContain('Filter variables');
+        expect(Math.max(...samples)).toBeLessThan(500);
+    } finally { onPublication = undefined; await runtime.stop(); }
 }, 60000);

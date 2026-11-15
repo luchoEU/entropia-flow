@@ -38,7 +38,7 @@ interface StreamPublisher {
     refreshCrafter?(): Promise<void>;
     setLayoutStyles(styles: Record<string, string>): void;
     setDesignSystemData?(data: Record<string, unknown>): void;
-    invalidateConversationData?(): void;
+    invalidateConversationData?(target?: string): Promise<void> | void;
     describeVariables(layoutId: string): Promise<string>;
     overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined;
     overviewVariables?(layoutId: string, overlayId?: string): OverviewVariable[] | undefined;
@@ -289,7 +289,7 @@ class StandaloneStreamRuntime {
                             const correlation = this.conversationTiming.get(id);
                             const statusStage = state === 'updating' && ['loading', 'request', 'validation', 'saving'].includes(detail ?? '') ? detail! : state;
                             if (correlation) recordConversationDelivery(correlation, `status-${statusStage}-queued`);
-                            statusWrites = statusWrites.then(async () => { await this.api.setLayoutAgentStatus(id, { state, detail, failure, startedAt: requestStartedAt, requestId: correlation?.timing?.requestId }); if (correlation) recordConversationDelivery(correlation, `status-${statusStage}-persisted`); this.publisher?.invalidateConversationData?.(); if (correlation && this.publisher?.invalidateConversationData) recordConversationDelivery(correlation, `status-${statusStage}-invalidated`); }).catch(error => { if (correlation) recordConversationDelivery(correlation, `status-${statusStage}-failed`, { outcome: 'failed' }); console.error('Layout agent status could not be saved', error); });
+                            statusWrites = statusWrites.then(async () => { await this.api.setLayoutAgentStatus(id, { state, detail, failure, startedAt: requestStartedAt, requestId: correlation?.timing?.requestId }); if (correlation) recordConversationDelivery(correlation, `status-${statusStage}-persisted`); await this.publisher?.invalidateConversationData?.(id); if (correlation && this.publisher?.invalidateConversationData) recordConversationDelivery(correlation, `status-${statusStage}-invalidated`); }).catch(error => { if (correlation) recordConversationDelivery(correlation, `status-${statusStage}-failed`, { outcome: 'failed' }); console.error('Layout agent status could not be saved', error); });
                         },
                         async () => { await this.publisher?.refreshLayouts(); await this.tick(); },
                         async (layoutId, layout) => { if (!this.publisher) throw new Error('Standalone stream is unavailable'); await this.publisher.validateLayout(layoutId, layout); });
@@ -350,7 +350,7 @@ class StandaloneStreamRuntime {
                 await this.api.saveLayoutConversation(payload.id, []);
                 if ((await this.api.loadLayoutAgentStatus(payload.id)).state === 'error') await this.api.setLayoutAgentStatus(payload.id, { state: 'ready' });
                 await clearConversationDebug(payload.id).catch(() => {});
-                this.publisher.invalidateConversationData?.();
+                await this.publisher.invalidateConversationData?.(payload.id);
                 break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
             case 'unregister-overlay': this.publisher.unregisterOverlay?.(payload.overlayId); break;
@@ -457,8 +457,10 @@ class StandaloneStreamRuntime {
                     if (type === 'undo-layout') await this.api.undoLayout(payload.id); else await this.api.redoLayout(payload.id);
                     await this.publisher.refreshLayouts();
                     await this.api.setLayoutAgentStatus(payload.id, { state: 'ready' });
+                    await this.publisher.invalidateConversationData?.(payload.id);
                 } catch (error) {
                     await this.api.setLayoutAgentStatus(payload.id, { state: 'error', detail: error instanceof Error ? error.message : String(error) });
+                    await this.publisher.invalidateConversationData?.(payload.id);
                     throw error;
                 }
                 break;

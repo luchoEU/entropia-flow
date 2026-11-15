@@ -561,6 +561,285 @@ describe('remembered overlay instances', () => {
 })
 
 describe('stream data builder temporal refresh', () => {
+    test('calculates with the last source snapshot while a storage refresh is pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '{{traderSource.favorites}}' } }, modules: [] } as any)
+        const loadTraderState = jest.fn(async () => ({ favorites: ['old'], options: {}, hidden: {} }))
+        ;(api as any).loadTraderState = loadTraderState
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        let release!: () => void, entered!: () => void
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const gate = new Promise<void>(resolve => { release = resolve })
+        loadTraderState.mockImplementation(async () => { entered(); await gate; return { favorites: ['new'], options: {}, hidden: {} } })
+        const refreshing = builder.updateState('jotai-v1-inventory-availableCriteria')
+        await started
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const calculation = builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        let timer!: ReturnType<typeof setTimeout>
+        const beforeRelease = await Promise.race([calculation.then(() => true), new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), 1000) })])
+        clearTimeout(timer)
+        release()
+        await refreshing
+        const first = await calculation
+        const refreshed = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRelease).toBe(true)
+        expect(first.renderData.commonData.traderSource).toMatchObject({ favorites: ['old'] })
+        expect(refreshed.renderData.commonData.traderSource).toMatchObject({ favorites: ['new'] })
+    })
+    test('calculates with a prepared builder snapshot during a later refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '{{sample}}' } }, modules: [] } as any)
+        let cached = 'old', release!: () => void, entered!: () => void, refresh = false
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const source = { getName: () => 'sample', onChanged: undefined as undefined | (() => Promise<void>),
+            prepare: async () => { if (refresh) { entered(); await gate; cached = 'new' } },
+            getVariables: async () => [{ name: 'sample', value: cached }] }
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder(source)
+        await builder.updateState('stream')
+        await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        refresh = true
+        const refreshing = source.onChanged!()
+        await started
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const calculation = builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        let timer!: ReturnType<typeof setTimeout>
+        const beforeRelease = await Promise.race([calculation.then(() => true), new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), 1000) })])
+        clearTimeout(timer)
+        release()
+        await refreshing
+        const first = await calculation
+        const refreshed = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeRelease).toBe(true)
+        expect(first.renderData.commonData.sample).toBe('old')
+        expect(refreshed.renderData.commonData.sample).toBe('new')
+    })
+    test('publishes a refreshed source after publishing the prior snapshot during its reload', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '{{traderSource.favorites}}' } }, modules: [] } as any)
+        const loadTraderState = jest.fn(async () => ({ favorites: ['old'], options: {}, hidden: {} }))
+        ;(api as any).loadTraderState = loadTraderState
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        builder.setUsedLayouts(['view'])
+        const seen: string[] = []
+        builder.onDataChanged = async (_variables, data) => { seen.push((data.commonData.traderSource as any).favorites[0]) }
+        builder.sendClientData = async () => {}
+        await builder.tick(0)
+        let release!: () => void, entered!: () => void
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const gate = new Promise<void>(resolve => { release = resolve })
+        loadTraderState.mockImplementation(async () => { entered(); await gate; return { favorites: ['new'], options: {}, hidden: {} } })
+        const refreshing = builder.updateState('jotai-v1-inventory-availableCriteria')
+        await started
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const during = await builder.tick(1000)
+        release()
+        await refreshing
+        const after = await builder.tick(2000)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(during).toBe(true)
+        expect(after).toBe(true)
+        expect(seen).toEqual(['old', 'old', 'new'])
+    })
+    test('does not use a newer inventory revision for an older prepared snapshot', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '{{inventoryHistory}}' } }, modules: [] } as any)
+        let current = false
+        const source = { getName: () => 'inventory', isSnapshotCurrent: () => current, getVariables: async () => [{ name: 'inventoryHistory', value: [] }] }
+        const revision = jest.fn(() => 'revision')
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder(source as any)
+        builder.trustedPlainContext = true
+        builder.trackInventorySources(revision)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        const callsWhileStale = revision.mock.calls.length
+        current = true
+        await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(callsWhileStale).toBe(0)
+        expect(revision).toHaveBeenCalled()
+    })
+    test('does not use tracked caching if the inventory snapshot changes during collection', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '{{inventoryHistory}}' } }, modules: [] } as any)
+        let version = 1, release!: () => void, entered!: () => void
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const source = { getName: () => 'inventory', snapshotVersion: () => version, isSnapshotCurrent: () => true,
+            getVariables: async () => { entered(); await gate; return [{ name: 'inventoryHistory', value: [] }] } }
+        const revision = jest.fn(() => 'revision')
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder(source as any)
+        builder.trustedPlainContext = true
+        builder.trackInventorySources(revision)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const calculating = builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        await started
+        version++
+        release()
+        await calculating
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(revision).not.toHaveBeenCalled()
+    })
+    test('cancels a calculation while a source snapshot is being prepared', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const builder = new StreamDataBuilder(new MockApiStorage())
+        let release!: () => void
+        const pending = new Promise<void>(resolve => { release = resolve })
+        builder.addBuilder({ getName: () => 'slow', prepare: () => pending, getVariables: async () => [] })
+        const controller = new AbortController()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = builder.getVariablesAndData(undefined, undefined, undefined, controller.signal)
+        controller.abort()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+        release()
+    })
+    test('calculates from refreshed Crafter, Trader and notification snapshots without storage access', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '<div data-chat-trade>{{crafterSource.catalog}}{{traderSource.favorites}}{{chatTradeNotifications}}</div>' } }, modules: [] } as any)
+        let revision = 'one'
+        const crafter = jest.fn(async () => ({ catalog: [revision], blueprints: {}, favorites: [] }))
+        const trader = jest.fn(async () => ({ favorites: [revision], options: {}, hidden: {} }))
+        const notifications = jest.fn(async () => [{ time: revision, filter: revision }])
+        Object.assign(api, { loadCrafterState: crafter, loadTraderState: trader, loadTradeNotifications: notifications })
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.prepareLayoutSources(undefined, new Set(['view']))
+        crafter.mockClear(); trader.mockClear(); notifications.mockClear()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        const readsDuringCalculation = [crafter.mock.calls.length, trader.mock.calls.length, notifications.mock.calls.length]
+        ;(first.renderData.commonData.crafterSource as any).catalog.push('mutated')
+        ;(first.renderData.commonData.traderSource as any).favorites.push('mutated')
+        ;(first.renderData.commonData.chatTradeNotifications as any[]).push({ time: 'mutated' })
+        const repeated = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        revision = 'two'
+        await builder.updateState('craft-blueprints')
+        await builder.updateState('jotai-v1-inventory-availableCriteria')
+        await builder.updateState('jotai-v1-trade')
+        crafter.mockClear(); trader.mockClear(); notifications.mockClear()
+        const second = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(readsDuringCalculation).toEqual([0, 0, 0])
+        expect([crafter.mock.calls.length, trader.mock.calls.length, notifications.mock.calls.length]).toEqual([0, 0, 0])
+        expect(repeated.renderData.commonData).toMatchObject({ crafterSource: { catalog: ['one'] }, traderSource: { favorites: ['one'] }, chatTradeNotifications: [{ time: 'one' }] })
+        expect(second.renderData.commonData).toMatchObject({ crafterSource: { catalog: ['two'] }, traderSource: { favorites: ['two'] }, chatTradeNotifications: [{ time: 'two' }] })
+    })
+    test('keeps the newest source when overlapping storage refreshes finish out of order', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '{{traderSource.favorites}}' } }, modules: [] } as any)
+        let read = 0, pauseNext = false, release!: () => void, entered!: () => void
+        const waiting = new Promise<void>(resolve => { entered = resolve })
+        const gate = new Promise<void>(resolve => { release = resolve })
+        ;(api as any).loadTraderState = async () => {
+            const current = ++read
+            if (pauseNext) { pauseNext = false; entered(); await gate }
+            return { favorites: [String(current)], options: {}, hidden: {} }
+        }
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        pauseNext = true
+        const older = builder.updateState('jotai-v1-inventory-availableCriteria')
+        await waiting
+        await builder.updateState('jotai-v1-inventory-availableCriteria')
+        const newest = String(read)
+        release()
+        await older
+        const result = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.renderData.commonData.traderSource).toMatchObject({ favorites: [newest] })
+    })
+    test('keeps the newest layout snapshot when stream reloads finish out of order', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'initial' } }, modules: [] } as any)
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        let release!: () => void, entered!: () => void
+        const waiting = new Promise<void>(resolve => { entered = resolve })
+        const gate = new Promise<void>(resolve => { release = resolve })
+        api.loadStreamMock.mockImplementationOnce(async () => { entered(); await gate; return { layouts: { view: { name: 'old' } }, modules: [] } as any })
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'new' } }, modules: [] } as any)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const older = builder.updateState('stream')
+        await waiting
+        await builder.updateState('stream')
+        release()
+        await older
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(builder.getSavedLayouts().view.name).toBe('new')
+    })
     test('supplies selected conversation data to an ordinary layout', async () => {
         // ============================================================================
         // ARRANGE
@@ -574,6 +853,8 @@ describe('stream data builder temporal refresh', () => {
         ;(api as any).loadLayoutAgentStatus = async () => ({ state: 'updating', detail: 'request' })
         const builder = new StreamDataBuilder(api)
         await builder.updateState('stream')
+        const conversationReads = jest.spyOn(api as any, 'loadLayoutConversation')
+        const statusReads = jest.spyOn(api as any, 'loadLayoutAgentStatus')
         // ============================================================================
         // ACT
         // ============================================================================
@@ -582,6 +863,36 @@ describe('stream data builder temporal refresh', () => {
         // ASSERT
         // ============================================================================
         expect(result.renderData.layoutData.view.visibleConversation).toEqual({ target: 'target', messages: [{ role: 'user', text: 'Hello' }], status: { state: 'updating', detail: 'request' }, elapsedSeconds: 0 })
+        expect(conversationReads).not.toHaveBeenCalled()
+        expect(statusReads).not.toHaveBeenCalled()
+    })
+    test('refreshes a selected overlay conversation outside calculation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', formulaJavaScript: 'return { visibleConversation: conversationData };' }, target: { name: 'Target' } }, modules: [] } as any)
+        let message = 'first'
+        const loadConversation = jest.fn(async () => [{ role: 'user', text: message }])
+        Object.assign(api, { loadLayoutConversation: loadConversation, loadLayoutAgentStatus: jest.fn(async () => ({ state: 'ready' })), saveOverlay: jest.fn(async () => {}) })
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        await builder.registerOverlay('one', 'view')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await builder.confirmOverlayState('one', 'view', 'conversationTarget', 'target')
+        const first = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        message = 'second'
+        await builder.invalidateConversationData()
+        loadConversation.mockClear()
+        const second = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.renderData.layoutData['overlay:one'].visibleConversation).toMatchObject({ target: 'target', messages: [{ text: 'first' }] })
+        expect(second.renderData.layoutData['overlay:one'].visibleConversation).toMatchObject({ target: 'target', messages: [{ text: 'second' }] })
+        expect(loadConversation).not.toHaveBeenCalled()
     })
     test('provides layout catalog and requested snapshots without a special data-source flag', async () => {
         // ============================================================================
@@ -3600,6 +3911,7 @@ test('calculates layout version selections independently and keeps history priva
     await builder.updateState('stream')
     await builder.registerOverlay('first', 'comparison', { layoutDiffTarget: 'one' })
     await builder.registerOverlay('second', 'comparison', { layoutDiffTarget: 'two' })
+    api.loadStreamMock.mockClear()
     // ============================================================================
     // ACT
     // ============================================================================
@@ -3611,6 +3923,7 @@ test('calculates layout version selections independently and keeps history priva
     expect(renderData.layoutData['overlay:second']).toMatchObject({ result: 'Older', oldResult: 'Older', fromModule: 'Older' })
     expect(JSON.stringify(renderData)).not.toContain('private chat')
     expect(renderData.commonData).not.toHaveProperty('layoutVersionData')
+    expect(api.loadStreamMock).not.toHaveBeenCalled()
 })
 
 test('uses edited version module source and reports a deleted module', async () => {
@@ -3648,6 +3961,7 @@ test('supplies the Crafter source only when a layout requests it', async () => {
     const builder = new StreamDataBuilder(storage) as any
     await builder.updateState(undefined)
     const layouts = { crafter: { name: 'Crafter', author: '', lastModified: 0, htmlTemplate: '{{count}}', formulaJavaScript: 'return { count: crafterSource.catalog.length };' } }
+    await builder.prepareLayoutSources(layouts)
     // ============================================================================
     // ACT
     // ============================================================================
@@ -3668,6 +3982,7 @@ test('publishes the current per-blueprint queue state', async () => {
     const builder = new StreamDataBuilder(storage) as any
     await builder.updateState(undefined)
     const layouts = { crafter: { name: 'Crafter', author: '', lastModified: 0, htmlTemplate: '{{state}}', formulaJavaScript: 'return { state: crafterSource.recipeLoads.A };' } }
+    await builder.prepareLayoutSources(layouts)
     // ============================================================================
     // ACT
     // ============================================================================
@@ -3732,6 +4047,7 @@ test('offers standalone Crafter setup guidance when no cache exists', async () =
     const builder = new StreamDataBuilder(storage) as any
     await builder.updateState(undefined)
     const layouts = { crafter: { name: 'Crafter', author: '', lastModified: 0, htmlTemplate: '{{message}}', formulaJavaScript: "return { message: typeof crafterSource === 'undefined' ? 'unavailable' : 'ready' };" } }
+    await builder.prepareLayoutSources(layouts, new Set(['crafter']))
     // ============================================================================
     // ACT
     // ============================================================================

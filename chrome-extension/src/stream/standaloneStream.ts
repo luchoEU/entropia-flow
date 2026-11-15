@@ -109,6 +109,7 @@ class StandaloneStream {
     }
 
     async describeVariables(layoutId: string): Promise<string> {
+        await this.builder.prepareLayoutSources(undefined, new Set([layoutId]))
         const { variables, renderData } = await this.builder.getVariablesAndData(undefined, undefined, new Set([layoutId]))
         const descriptions = Object.fromEntries(Object.values(variables.single).flat().filter(variable => variable.description).map(variable => [variable.name, variable.description!]))
         return describeStandaloneVariableTypes(renderData.commonData, renderData.layoutData[layoutId] ?? {}, descriptions)
@@ -214,7 +215,7 @@ class StandaloneStream {
         this.builder.setLayoutStyles(styles)
     }
     setDesignSystemData(data: Record<string, unknown>): void { this.builder.setDesignSystemData(data) }
-    invalidateConversationData(): void { this.builder.invalidateConversationData() }
+    async invalidateConversationData(target?: string): Promise<void> { await this.builder.invalidateConversationData(target) }
 
     async refreshItems(): Promise<void> {
         await this.builder.updateState(STORAGE_VIEW_ITEMS)

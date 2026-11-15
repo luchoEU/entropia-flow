@@ -1,8 +1,10 @@
 # Stream Variables Specification
-**Status:** Final contract for stream data and layout calculation ownership. | **Version:** 2.0.0 | **Last modified:** 2026-11-11
+**Status:** Final contract for stream data and layout calculation ownership. | **Version:** 2.1.0 | **Last modified:** 2026-11-15
 
 ## Contract
 
+- Calculate stream variables, shared modules, and layouts from current in-memory source snapshots without reading or writing persistent storage during calculation. Load and refresh sources outside calculation; preserve consistent versions, ordering, failure reporting, and updates in standalone and extension modes. Persist user changes and publish recovery snapshots separately from calculation.
+- While a source refresh is pending, calculate with its last available snapshot. Publish the refreshed snapshot when it becomes available. Initial calculation waits for required sources that have no snapshot.
 - Built-in stream variables expose primitive source facts: values obtained from a source, observation, saved user setting, or host capability that cannot be calculated from other available inputs. A primitive may be an object or array; primitive describes its origin, not its JSON type. Parsing and lossless normalization of external data are allowed. Filtering, aggregation, selection between records, formatting, presentation choices, and calculations from other inputs belong in formula modules or layout formulas. Expose availability and actual source failures as source facts; derive user-facing status and error text in modules or layouts.
 - Preserve recorded inventory snapshot fields, including tags and refresh wait values, in the inventory history source.
 - Expose raw account state, monitoring setting, the next scheduled refresh timestamp and a regularly updated current-time input so a module can calculate refresh status and countdowns in standalone and extension modes. Preserve the distinction between no scheduled refresh, a due refresh, and source failure. Expose sufficient parsed game-log events and session boundaries to reproduce all session aggregates, including across long sessions and restarts; do not rely on a truncated display log as the sole calculation input.

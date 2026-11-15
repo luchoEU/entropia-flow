@@ -100,10 +100,57 @@ class StreamDataBuilder {
         this._connectedClientLayouts = platform === 'Windows' ? [scanner, skillScanner, mining] : platform === 'Darwin' ? [scanner, mining] : []
         this._isDirty = true
     }
-    public invalidateConversationData(): void { this._isDirty = true }
+    private _conversations = new Map<string, Record<string, any>>()
+    private _conversationRevision = new Map<string, number>()
+    private _conversationPending = new Map<string, Promise<void>>()
+    private async refreshConversation(target: unknown): Promise<void> {
+        if (typeof target !== 'string' || !target || !this.apiStorage.loadLayoutConversation || !this.apiStorage.loadLayoutAgentStatus) return
+        const revision = (this._conversationRevision.get(target) ?? 0) + 1
+        this._conversationRevision.set(target, revision)
+        let result: Record<string, any>
+        try {
+            const [messages, status] = await Promise.all([this.apiStorage.loadLayoutConversation(target), this.apiStorage.loadLayoutAgentStatus(target)])
+            result = { target, messages: cloneLegacyValue(messages), status: cloneLegacyValue(status) }
+        } catch (error) { result = { target, messages: [], status: { state: 'error', detail: error instanceof Error ? error.message : String(error) } } }
+        if (this._conversationRevision.get(target) === revision) { this._conversations.set(target, result); this._isDirty = true }
+    }
+    private async ensureConversation(target: unknown): Promise<void> {
+        if (typeof target !== 'string' || !target || this._conversations.has(target)) return
+        let pending = this._conversationPending.get(target)
+        if (!pending) {
+            pending = this.refreshConversation(target).finally(() => { if (this._conversationPending.get(target) === pending) this._conversationPending.delete(target) })
+            this._conversationPending.set(target, pending)
+        }
+        await pending
+    }
+    public async invalidateConversationData(target?: string): Promise<void> {
+        const targets = target ? [target] : [...this._conversationRevision.keys()]
+        await Promise.all(targets.map(id => this.refreshConversation(id)))
+        this._isDirty = true
+    }
     private _designSystemData: Record<string, unknown> = { systems: [], trash: [], selectedId: '' }
     public setDesignSystemData(data: Record<string, unknown>): void { this._designSystemData = data; this._isDirty = true }
     private _variablesBuilders: StreamVariablesBuilder[] = []
+    private _builderPreparations = new Map<StreamVariablesBuilder, Promise<void>>()
+    private _builderPrepared = new Set<StreamVariablesBuilder>()
+    private _builderPreparationErrors = new Map<StreamVariablesBuilder, unknown>()
+    private prepareBuilder(builder: StreamVariablesBuilder): Promise<void> {
+        if (!builder.prepare) return Promise.resolve()
+        const hadSnapshot = this._builderPrepared.has(builder)
+        const pending = builder.prepare().then(() => {
+            if (this._builderPreparations.get(builder) === pending) this._builderPreparationErrors.delete(builder)
+        }, error => {
+            if (this._builderPreparations.get(builder) === pending) this._builderPreparationErrors.set(builder, error)
+        }).finally(() => {
+            if (this._builderPreparations.get(builder) === pending) {
+                this._builderPreparations.delete(builder)
+                this._builderPrepared.add(builder)
+                if (hadSnapshot) this._isDirty = true
+            }
+        })
+        this._builderPreparations.set(builder, pending)
+        return pending
+    }
     private _temporalVariablesBuilders: StreamTemporalVariablesBuilder[] = []
     private _builderState: StreamBuilderState = { } as StreamBuilderState
     private _dataInClient: StreamRenderData | undefined = undefined
@@ -154,6 +201,63 @@ class StreamDataBuilder {
     private _previewLayouts: string[] = []
     private _includePreviewLayouts = false
     private _layoutSnapshots: Record<string, any> = {}
+    private _versionStream?: StreamStateIn
+    private _streamSourceRevision = 0
+    private _sourceRevision: Record<'crafter' | 'trader' | 'trade', number> = { crafter: 0, trader: 0, trade: 0 }
+    private _sourcePreparations = new Map<'crafter' | 'trader' | 'trade', Promise<void>>()
+    private _sourcePrepared = new Set<'crafter' | 'trader' | 'trade'>()
+    private _crafterSource?: Awaited<ReturnType<NonNullable<IApiStorage['loadCrafterState']>>>
+    private _crafterSourceFailed = false
+    private _crafterLoaded = false
+    private _crafterPreparation?: Promise<void>
+    private _traderSource?: Awaited<ReturnType<NonNullable<IApiStorage['loadTraderState']>>>
+    private _tradeNotifications: Array<{ time: string; filter: string }> = []
+    private _tradeNotificationsFailed = false
+
+    private refreshSource(kind: 'crafter' | 'trader' | 'trade'): Promise<void> {
+        const pending = this.loadSource(kind).finally(() => { if (this._sourcePreparations.get(kind) === pending) this._sourcePreparations.delete(kind) })
+        this._sourcePreparations.set(kind, pending)
+        return pending
+    }
+
+    private async loadSource(kind: 'crafter' | 'trader' | 'trade'): Promise<void> {
+        if (kind === 'crafter' && !this.apiStorage.loadCrafterState || kind === 'trader' && !this.apiStorage.loadTraderState || kind === 'trade' && !this.apiStorage.loadTradeNotifications) return
+        const revision = ++this._sourceRevision[kind]
+        const hadSnapshot = this._sourcePrepared.has(kind)
+        this._isDirty = true
+        try {
+            if (kind === 'crafter') {
+                const value = await this.apiStorage.loadCrafterState?.()
+                if (revision === this._sourceRevision[kind]) { this._crafterSource = value === undefined ? undefined : cloneLegacyValue(value); this._crafterSourceFailed = false; this._crafterLoaded = true }
+            } else if (kind === 'trader') {
+                const value = await this.apiStorage.loadTraderState?.()
+                if (revision === this._sourceRevision[kind]) this._traderSource = value === undefined ? undefined : cloneLegacyValue(value)
+            } else {
+                const value = await this.apiStorage.loadTradeNotifications?.() ?? []
+                if (revision === this._sourceRevision[kind]) { this._tradeNotifications = cloneLegacyValue(value); this._tradeNotificationsFailed = false }
+            }
+        } catch {
+            if (revision !== this._sourceRevision[kind]) return
+            if (kind === 'crafter') { this._crafterSource = undefined; this._crafterSourceFailed = true; this._crafterLoaded = true }
+            else if (kind === 'trader') this._traderSource = undefined
+            else { this._tradeNotifications = []; this._tradeNotificationsFailed = true }
+        } finally {
+            if (revision === this._sourceRevision[kind]) {
+                this._sourcePrepared.add(kind)
+                if (hadSnapshot) this._isDirty = true
+            }
+        }
+    }
+
+    public async prepareLayoutSources(layouts = this._builderState.layouts ?? {}, requested?: ReadonlySet<string>): Promise<void> {
+        const needsCrafter = this._builderState.showingModuleId === 'crafterStatus' || Object.entries(layouts).some(([id, layout]) => (!requested || requested.has(id)) && /\b(?:crafterSource|crafterSourceError|crafterStatus)\b/.test([layout.formulaJavaScript, layout.htmlTemplate, layout.cssTemplate].join(' '))) || (this._builderState.modules ?? []).some(module => module.source !== DEFAULT_CRAFTER_STATUS_MODULE.source && /\b(?:crafterSource|crafterSourceError|crafterStatus)\b/.test(module.source ?? ''))
+        if (!needsCrafter || this._crafterLoaded || !this.apiStorage.loadCrafterState) return
+        if (!this._crafterPreparation) {
+            const pending = this.refreshSource('crafter').finally(() => { if (this._crafterPreparation === pending) this._crafterPreparation = undefined })
+            this._crafterPreparation = pending
+        }
+        await this._crafterPreparation
+    }
     private _highlightedSources = new Map<string, { source: string; highlighted: OverviewCode }>()
     private readonly _overviewMetadataMarker = `__layoutOverview_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`
     public sendClientData?: (data: any, timing?: ItemActionTiming) => Promise<void>
@@ -265,12 +369,14 @@ class StreamDataBuilder {
         const result = this.mutateOverlay(async step => {
             const layout = this._builderState.layouts?.[definitionId];
             if (!layout || !id || !this.apiStorage.saveOverlay) throw new Error('Overlay definition is unavailable');
+            await this.prepareLayoutSources(undefined, new Set([definitionId]));
             const existing = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
-            if (existing?.definitionId === definitionId) { this._overlayInstances[id] = existing; this._activeOverlays.add(id); this._isDirty = true; return; }
+            if (existing?.definitionId === definitionId) { await this.ensureConversation(existing.state.conversationTarget); this._overlayInstances[id] = existing; this._activeOverlays.add(id); this._isDirty = true; return; }
             const overlay: OverlayInstance = existing ? { ...existing, definitionId } : {
                 definitionId, state: initialState ? { ...initialState } : {}, backgroundType: 0,
             };
             await step('overlay-save', () => this.apiStorage.saveOverlay!(id, overlay));
+            await this.ensureConversation(overlay.state.conversationTarget);
             this._overlayInstances[id] = overlay;
             this._unsavedOverlays.delete(id);
             this._activeOverlays.add(id);
@@ -295,6 +401,7 @@ class StreamDataBuilder {
         this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
         const result = this.mutateOverlay(async step => {
             if (!id || !this._builderState.layouts?.[definitionId] || !this.apiStorage.saveOverlay || !this.apiStorage.loadOverlay) throw new Error('Overlay definition is unavailable');
+            await this.prepareLayoutSources(undefined, new Set([definitionId]));
             let source: OverlayInstance | undefined;
             if (sourceId) {
                 source = this._overlayInstances[sourceId];
@@ -308,6 +415,7 @@ class StreamDataBuilder {
                 ? { definitionId, state: structuredClone(source.state), backgroundType: source.backgroundType }
                 : { definitionId, state: {}, backgroundType: 0 };
             await step('overlay-save', () => this.apiStorage.saveOverlay!(id, overlay));
+            await this.ensureConversation(overlay.state.conversationTarget);
             this._overlayInstances[id] = overlay;
             this._unsavedOverlays.delete(id);
             this._activeOverlays.add(id);
@@ -354,6 +462,7 @@ class StreamDataBuilder {
             const current = this._overlayInstances[id]
             if (!current || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable')
             const next = { ...current, state: { ...current.state, ...(typeof key === 'string' ? { [key]: value } : key) } }
+            await this.ensureConversation(next.state.conversationTarget)
             await step('overlay-save', () => this.apiStorage.saveOverlay!(id, next))
             this._overlayInstances[id] = next
             if (!localOnly) this._isDirty = true
@@ -362,6 +471,9 @@ class StreamDataBuilder {
         const current = this._overlayInstances[id];
         if (!current || !this._activeOverlays.has(id) || !this.apiStorage.saveOverlay) return Promise.reject(new Error('Overlay is unavailable'));
         const updates = typeof key === 'string' ? { [key]: value } : key;
+        if (typeof updates.conversationTarget === 'string' && updates.conversationTarget && !this._conversations.has(updates.conversationTarget) && this.apiStorage.loadLayoutConversation && this.apiStorage.loadLayoutAgentStatus) {
+            return this.ensureConversation(updates.conversationTarget).then(() => this.changeOverlayState(id, key, value, timing, background, localOnly, waitForSave));
+        }
         if (!this._unsavedOverlays.has(id) && Object.entries(updates).every(([name, next]) =>
             Object.prototype.hasOwnProperty.call(current.state, name) && Object.is(current.state[name], next))) return Promise.resolve();
         const state = { ...current.state, ...updates };
@@ -389,6 +501,7 @@ class StreamDataBuilder {
             const current = this._overlayInstances[id];
             if (!this._activeOverlays.has(id) || !current || current.definitionId !== definitionId || !this.apiStorage.saveOverlay) throw new Error('Overlay is unavailable or has changed layouts');
             const next = { ...current, state: { ...current.state, [key]: value } };
+            if (key === 'conversationTarget') await this.ensureConversation(value);
             await step('overlay-save', () => this.apiStorage.saveOverlay!(id, next));
             this._overlayInstances[id] = next;
             this._isDirty = true;
@@ -398,6 +511,7 @@ class StreamDataBuilder {
     public async changeState(keyOrUpdates: string | Record<string, any>, value?: any, layoutId?: string, localOnly = false) {
         const layouts = this._builderState.layouts
         if (!layouts) return
+        await this.ensureConversation(typeof keyOrUpdates === 'string' ? (keyOrUpdates === 'conversationTarget' ? value : undefined) : keyOrUpdates?.conversationTarget)
 
         const showingId = layoutId ?? this._builderState.showingLayoutId
         if (layoutId && !layouts[layoutId]) throw new Error('Layout is unavailable')
@@ -440,8 +554,16 @@ class StreamDataBuilder {
 
     public async updateState(name: string) {
         const affectsInventory = !name || name === STORAGE_VIEW_LAST || name === STORAGE_VIEW_ITEMS || name === STORAGE_VIEW_STREAM || !this._builderState.last || !this._builderState.items || !this._builderState.layouts
+        const streamRevision = name === STORAGE_VIEW_STREAM || !this._builderState.layouts ? ++this._streamSourceRevision : undefined
         if (affectsInventory) this._inventoryCacheRevision++
         try {
+        const allSources = !name || name === STORAGE_VIEW_STREAM
+        const sourceRefreshes = [
+            ...(this.apiStorage.loadCrafterState && (this._crafterLoaded || this._crafterPreparation) && [STORAGE_VIEW_ITEMS, 'craft-webData', 'craft-blueprints', 'craft-stared'].includes(name) ? [this.refreshSource('crafter')] : []),
+            ...(this.apiStorage.loadTraderState && (allSources || [STORAGE_VIEW_ITEMS, TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, 'jotai-v1-inventory-availableCriteria'].includes(name)) ? [this.refreshSource('trader')] : []),
+            ...(this.apiStorage.loadTradeNotifications && (allSources || [TRADER_OPTIONS_KEY, 'jotai-v1-inventory-availableCriteria', 'jotai-v1-trade'].includes(name)) ? [this.refreshSource('trade')] : []),
+        ]
+        if (sourceRefreshes.length) await Promise.all(sourceRefreshes)
         if ([TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, 'craft-webData', 'craft-blueprints', 'craft-stared'].includes(name)) this._isDirty = true
         if (name === STORAGE_VIEW_LAST || !this._builderState.last)
         {
@@ -457,19 +579,22 @@ class StreamDataBuilder {
         {
             await this._overlayWrites;
             const stream = await this.apiStorage.loadStream();
+            if (streamRevision !== this._streamSourceRevision) return
             const layouts = stream?.layouts;
+            const targets = Object.values(layouts ?? {}).map(layout => layout.state?.conversationTarget).filter(target => typeof target === 'string' && target)
+            if (targets.length && this.apiStorage.loadLayoutConversation && this.apiStorage.loadLayoutAgentStatus) await Promise.all(targets.map(target => this.ensureConversation(target)));
+            if (streamRevision !== this._streamSourceRevision) return
+            const computed = layouts ? Object.fromEntries(
+                Object.entries(layouts).map(([k, v]) => [k, { usedVariables: [...getUsedVariablesInTemplateList([v.htmlTemplate, v.cssTemplate]), ...((v.htmlTemplate ?? '').includes('data-trader-auction') ? ['traderAuction', 'traderAuctionError', 'traderAuctionState'] : []), ...((v.htmlTemplate ?? '').includes('data-hunter-items') ? ['hunterItemsOutput', 'hunterItemsError', 'hunterItemsState', 'inventoryMarkups', 'inventorySessionSettings'] : [])] }])
+            ) : {} as any
+            this._versionStream = stream;
             this._previewLayouts = (stream?.view ?? []).filter(id => layouts?.[id]?.stared)
             this._builderState.modules = initialSharedModules(stream?.modules);
             this._builderState.hunterModuleId = stream?.hunterModuleId ?? 'inventoryChanges';
             this._builderState.layouts = layouts;
             this._builderState.trashLayouts = stream?.trashLayouts ?? {};
-            if (layouts) {
-                this._builderState.computed = Object.fromEntries(
-                    Object.entries(layouts).map(([k, v]) => [k, { usedVariables: [...getUsedVariablesInTemplateList([v.htmlTemplate, v.cssTemplate]), ...((v.htmlTemplate ?? '').includes('data-trader-auction') ? ['traderAuction', 'traderAuctionError', 'traderAuctionState'] : []), ...((v.htmlTemplate ?? '').includes('data-hunter-items') ? ['hunterItemsOutput', 'hunterItemsError', 'hunterItemsState', 'inventoryMarkups', 'inventorySessionSettings'] : [])] }])
-                );
-            } else {
-                this._builderState.computed = {} as any
-            }
+            this._builderState.computed = computed
+            void this.prepareLayoutSources(layouts, this.requestedSourceLayouts());
             this._isDirty = true
         }
         } finally { if (affectsInventory) this._inventoryCacheRevision++ }
@@ -479,12 +604,14 @@ class StreamDataBuilder {
         this._builderState.showingLayoutId = showingLayoutId
         this._builderState.showingModuleId = undefined
         this._isDirty = true
+        if (showingLayoutId) await this.prepareLayoutSources(undefined, new Set([showingLayoutId]))
     }
 
     public async updateShowingModuleId(showingModuleId: string | undefined) {
         this._builderState.showingModuleId = showingModuleId
         this._builderState.showingLayoutId = undefined
         this._isDirty = true
+        if (showingModuleId) await this.prepareLayoutSources(undefined, new Set())
     }
 
     public setUsedLayouts(usedLayouts: string[]) {
@@ -492,6 +619,7 @@ class StreamDataBuilder {
         const next = new Set(usedLayouts);
         if (previous.size === next.size && [...next].every(id => previous.has(id))) return;
         this._builderState.usedLayouts = usedLayouts
+        void this.prepareLayoutSources(undefined, this.requestedSourceLayouts())
         this._isDirty = true
     }
 
@@ -499,13 +627,19 @@ class StreamDataBuilder {
         const next = new Set(ids)
         if (next.size === this._overviewLayouts.size && [...next].every(id => this._overviewLayouts.has(id))) return
         this._overviewLayouts = next
+        void this.prepareLayoutSources(undefined, this.requestedSourceLayouts())
         this._isDirty = true
     }
 
     public setIncludePreviewLayouts(enabled: boolean) {
         if (this._includePreviewLayouts === enabled) return
         this._includePreviewLayouts = enabled
+        if (enabled) void this.prepareLayoutSources(undefined, this.requestedSourceLayouts())
         this._isDirty = true
+    }
+
+    private requestedSourceLayouts(): Set<string> {
+        return new Set([...(this._builderState.usedLayouts ?? []), ...this._overviewLayouts, ...(this._includePreviewLayouts ? this._previewLayouts : []), ...(this._builderState.showingLayoutId ? [this._builderState.showingLayoutId] : [])])
     }
 
     public requestRefresh() {
@@ -522,7 +656,14 @@ class StreamDataBuilder {
         this._inventoryOwnership = undefined
         this._variablesBuilders.push(builder)
         this._isDirty = true
-        builder.onChanged = async () => { this._isDirty = true; if (builder.getName() === 'last' || builder.getName() === 'inventory') this._inventoryCacheRevision++ }
+        void this.prepareBuilder(builder)
+        builder.onChanged = async () => {
+            const name = builder.getName()
+            if (name === 'last' || name === 'inventory') this._inventoryCacheRevision++
+            this._isDirty = true
+            const sources = this._variablesBuilders.filter(item => item.prepare && (item === builder || (name === 'last' && item.getName() === 'inventory')))
+            if (sources.length) await Promise.all(sources.map(item => this.prepareBuilder(item)))
+        }
     }
 
     public addTemporalBuilder(builder: StreamTemporalVariablesBuilder) {
@@ -539,9 +680,26 @@ class StreamDataBuilder {
 
     public async getVariablesAndData(overrides?: StreamSavedLayoutSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>, signal = this.signal): Promise<{ variables: StreamStateVariablesSet, renderData: StreamRenderData, layoutVariables: Record<string, StreamStateVariable[]>, sharedFormulaVariables: StreamStateVariable[] }>
     {
+        while (true) {
+            const builders = [...this._builderPreparations].filter(([builder]) => !this._builderPrepared.has(builder)).map(([, pending]) => pending)
+            const sources = [...this._sourcePreparations].filter(([kind]) => !this._sourcePrepared.has(kind)).map(([, pending]) => pending)
+            if (!builders.length && !sources.length) break
+            this.throwIfCancelled(signal)
+            const pending = Promise.all([...builders, ...sources])
+            const signals = [...new Set([signal, this.signal].filter((value): value is AbortSignal => !!value))]
+            if (!signals.length) await pending
+            else await new Promise<void>((resolve, reject) => {
+                const cleanup = () => signals.forEach(item => item.removeEventListener('abort', aborted))
+                const aborted = () => { cleanup(); reject(new DOMException('Stream calculation cancelled', 'AbortError')) }
+                for (const item of signals) item.addEventListener('abort', aborted, { once: true })
+                if (signals.some(item => item.aborted)) { aborted(); return }
+                pending.then(() => { cleanup(); resolve() }, error => { cleanup(); reject(error) })
+            })
+        }
         const refreshStarted = performance.now();
         this.throwIfCancelled(signal)
         const set: StreamStateVariablesSet = { single: {}, temporal: {} };
+        const inventoryVersions = new Map<StreamVariablesBuilder, number>()
         let sliceStarted = performance.now()
         const yieldIfNeeded = async () => {
             if (this.directEvaluation && performance.now() - sliceStarted >= 16) {
@@ -553,8 +711,10 @@ class StreamDataBuilder {
         for (const [index, builder] of this._variablesBuilders.entries()) {
             this.trace('builder', 'start', index)
             const started = performance.now()
-            try { set.single[builder.getName()] = await builder.getVariables(this._builderState, signal) }
+            const snapshotVersion = builder.getName() === 'inventory' ? builder.snapshotVersion?.() : undefined
+            try { if (this._builderPreparationErrors.has(builder)) throw this._builderPreparationErrors.get(builder); set.single[builder.getName()] = await builder.getVariables(this._builderState, signal) }
             finally { try { this.timing?.(`builder.${index}`, performance.now() - started) } catch {} this.trace('builder', 'complete', index) }
+            if (snapshotVersion !== undefined) inventoryVersions.set(builder, snapshotVersion)
             this.throwIfCancelled(signal)
             await yieldIfNeeded()
         }
@@ -570,7 +730,7 @@ class StreamDataBuilder {
             set.temporal[source] = vars
             await yieldIfNeeded()
         }
-        const { renderData, formulaVariables, sharedFormulaVariables, layoutVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts, signal);
+        const { renderData, formulaVariables, sharedFormulaVariables, layoutVariables } = await this.calculateData({ ...(this._builderState.layouts ?? {}), ...(overrides ?? {}) }, this._builderState.showingLayoutId, set, validatingId, requestedLayouts, signal, inventoryVersions);
         this.throwIfCancelled(signal)
         const refreshDuration = Math.max(0, performance.now() - refreshStarted).toFixed(1);
         for (const data of Object.values(renderData.layoutData)) data.__layoutRefreshDurationMs = refreshDuration;
@@ -581,7 +741,7 @@ class StreamDataBuilder {
         return { variables: set, renderData, layoutVariables, sharedFormulaVariables };
     }
 
-    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>, signal = this.signal): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[], layoutVariables: Record<string, StreamStateVariable[]> }> {
+    private async calculateData(layouts: StreamSavedLayoutSet, showingLayoutId: string | undefined, variables: StreamStateVariablesSet, validatingId?: string, requestedLayouts?: ReadonlySet<string>, signal = this.signal, inventoryVersions = new Map<StreamVariablesBuilder, number>()): Promise<{ renderData: StreamRenderData, formulaVariables: StreamStateVariable[] | undefined, sharedFormulaVariables: StreamStateVariable[], layoutVariables: Record<string, StreamStateVariable[]> }> {
         // A layout may request snapshots of other layouts without depending on a
         // particular built-in layout or opening an overlay for each target.
         const subscribed = new Set<string>()
@@ -650,8 +810,10 @@ class StreamDataBuilder {
         }
         const sourceInputs: StreamRenderObject = {};
         if (Object.values(layouts).some(layout => layout.htmlTemplate?.includes('data-chat-trade')) && !Object.prototype.hasOwnProperty.call(commonData, 'chatTradeNotifications') && !(this._builderState.modules ?? []).some(module => module.id === 'chatTradeNotifications')) {
-            try { commonData.chatTradeNotifications = await this.apiStorage.loadTradeNotifications?.() ?? [] }
-            catch { if (!Object.prototype.hasOwnProperty.call(commonData, 'chatTradeNotificationError')) commonData.chatTradeNotificationError = 'Trade notifications are unavailable.' }
+            try {
+                if (this._tradeNotificationsFailed) throw new Error('Trade notifications unavailable')
+                commonData.chatTradeNotifications = cloneLegacyValue(this._tradeNotifications)
+            } catch { if (!Object.prototype.hasOwnProperty.call(commonData, 'chatTradeNotificationError')) commonData.chatTradeNotificationError = 'Trade notifications are unavailable.' }
         }
         const streamVariableMetadata: Record<string, { source: string; description: string }> = {};
         for (const [source, entries] of Object.entries(variables.single)) {
@@ -688,9 +850,10 @@ class StreamDataBuilder {
         if (this.apiStorage.loadCrafterState && needsCrafterSource) {
             crafterSourceAttempted = true
             try {
-                const crafter = await this.apiStorage.loadCrafterState()
+                if (this._crafterSourceFailed) throw new Error('Crafter source unavailable')
+                const crafter = this._crafterSource
                 if (crafter) {
-                    if (!Object.prototype.hasOwnProperty.call(commonData, 'crafterSource') && !(this._builderState.modules ?? []).some(module => module.id === 'crafterSource')) commonData.crafterSource = crafter as any
+                    if (!Object.prototype.hasOwnProperty.call(commonData, 'crafterSource') && !(this._builderState.modules ?? []).some(module => module.id === 'crafterSource')) commonData.crafterSource = cloneLegacyValue(crafter) as any
                     if (Object.prototype.hasOwnProperty.call(commonData, 'crafterSource')) sourceInputs.crafterSource = commonData.crafterSource
                     streamVariableMetadata.crafterSource = { source: 'crafter', description: 'Cached blueprint catalog, recipes, and favorites.' }
                 }
@@ -703,7 +866,7 @@ class StreamDataBuilder {
         }
         let trader: Awaited<ReturnType<NonNullable<IApiStorage['loadTraderState']>>>
         if (this.apiStorage.loadTraderState) {
-            try { trader = await this.apiStorage.loadTraderState() } catch { trader = undefined }
+            try { trader = this._traderSource === undefined ? undefined : cloneLegacyValue(this._traderSource) } catch { trader = undefined }
             if (trader) {
                 if (!Object.prototype.hasOwnProperty.call(commonData, 'traderSource') && !(this._builderState.modules ?? []).some(module => module.id === 'traderSource')) commonData.traderSource = trader as any;
                 if (Object.prototype.hasOwnProperty.call(commonData, 'traderSource')) sourceInputs.traderSource = commonData.traderSource;
@@ -714,9 +877,13 @@ class StreamDataBuilder {
         this.throwIfCancelled(signal)
         let trackedInventoryRevision: string | undefined
         let trackedHistoryRevision: string | undefined
-        if (this.trustedPlainContext && this._trackedInventorySources) try { trackedHistoryRevision = this._trackedInventorySources(); trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, trackedHistoryRevision]) } catch { /* Use validation when tracking is unavailable. */ }
+        const inventorySnapshotCurrent = () => {
+            try { return this._variablesBuilders.filter(builder => builder.getName() === 'inventory').every(builder => (builder.isSnapshotCurrent?.() ?? true) && (!inventoryVersions.has(builder) || builder.snapshotVersion?.() === inventoryVersions.get(builder))) }
+            catch { return false }
+        }
+        if (inventorySnapshotCurrent() && this.trustedPlainContext && this._trackedInventorySources) try { trackedHistoryRevision = this._trackedInventorySources(); trackedInventoryRevision = JSON.stringify([this._inventoryCacheRevision, trackedHistoryRevision]) } catch { /* Use validation when tracking is unavailable. */ }
         if (!areDirectModulesAudited(this._builderState.modules ?? [])) this._inventoryOwnership?.markExposed()
-        const directCacheSafe = this.directEvaluation && !validatingId && !!requestedLayouts && Object.entries(layouts)
+        const directCacheSafe = inventorySnapshotCurrent() && this.directEvaluation && !validatingId && !!requestedLayouts && Object.entries(layouts)
             .filter(([id]) => requestedLayouts.has(id)).every(([, layout]) => isAuditedDirectLayout(layout.formulaJavaScript) || (!!layout.formulaJavaScript && this.apiStorage.cacheSafeLayoutSources?.includes(layout.formulaJavaScript) === true) || (this._inventoryOwnership?.isSafe() === true && isInventoryPreservingCustomLayout(layout.formulaJavaScript)))
         const catalogDemand = !!this._builderState.showingModuleId || Object.entries(layouts).some(([id, layout]) =>
             (requestedLayouts?.has(id) || this._builderState.usedLayouts?.includes(id) || this._overviewLayouts.has(id) || showingLayoutId === id || validatingId === id) &&
@@ -725,7 +892,7 @@ class StreamDataBuilder {
         const catalogInput = catalogDemand && !Object.prototype.hasOwnProperty.call(commonData, 'streamSourceRecords') && !(this._builderState.modules ?? []).some(module => module.id === 'streamSourceRecords') ? { streamSourceRecords: { values: sourceInputs, metadata: streamVariableMetadata } as any } : {};
         const moduleInputs = { ...commonData, ...catalogInput, ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') && !(this._builderState.modules ?? []).some(module => module.id === 'overlayBackgroundType') ? { overlayBackgroundType: null } : {}) };
         const ownership = this._inventoryOwnership
-        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe, inventoryOwnershipCurrent: ownership ? () => this._inventoryOwnership === ownership && ownership.isSafe() : undefined, verifiedOwnedHistory: ownership?.isVerified ? () => this._inventoryOwnership === ownership && ownership.isVerified!() : false });
+        const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe, inventoryOwnershipCurrent: () => inventorySnapshotCurrent() && (!ownership || this._inventoryOwnership === ownership && ownership.isSafe()), verifiedOwnedHistory: ownership?.isVerified ? () => inventorySnapshotCurrent() && this._inventoryOwnership === ownership && ownership.isVerified!() : false });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         if (this.directEvaluation && performance.now() - modulesStarted >= 16) { await yieldToEvents(); this.throwIfCancelled(signal) }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
@@ -811,8 +978,6 @@ class StreamDataBuilder {
         const refreshResults = new Map<string, { key: string; variables: StreamStateVariable[] }>()
         let sliceStarted = performance.now()
         let layoutIndex = 0
-        const conversations = new Map<string, Promise<Record<string, unknown>>>()
-        let versionStream: Promise<StreamStateIn> | undefined;
         const work: [string, StreamSavedLayout, string][] = Object.entries(layouts).map(([id, layout]) => [id, layout, id]);
         for (const [overlayId, overlay] of Object.entries(this._overlayInstances)) {
             if (!this._activeOverlays.has(overlayId)) continue;
@@ -850,15 +1015,10 @@ class StreamDataBuilder {
             const state = layout.state ?? {};
             const conversationTarget = typeof state.conversationTarget === 'string' ? state.conversationTarget : '';
             let conversationData: Record<string, unknown> = { target: conversationTarget, messages: [], status: { state: 'ready' } };
-            if (conversationTarget && this.apiStorage.loadLayoutConversation && this.apiStorage.loadLayoutAgentStatus) {
-                let pending = conversations.get(conversationTarget);
-                if (!pending) {
-                    pending = Promise.all([this.apiStorage.loadLayoutConversation(conversationTarget), this.apiStorage.loadLayoutAgentStatus(conversationTarget)])
-                        .then(([messages, status]) => ({ target: conversationTarget, messages, status, elapsedSeconds: status.state === 'updating' && status.startedAt ? Math.max(0, Math.floor((Date.now() - status.startedAt) / 1000)) : 0 }))
-                        .catch(error => ({ target: conversationTarget, messages: [], status: { state: 'error', detail: error instanceof Error ? error.message : String(error) } }));
-                    conversations.set(conversationTarget, pending);
-                }
-                conversationData = await pending;
+            const conversation = this._conversations.get(conversationTarget);
+            if (conversation) {
+                try { conversationData = { ...cloneLegacyValue(conversation), ...(conversation.status.state !== 'error' ? { elapsedSeconds: conversation.status.state === 'updating' && conversation.status.startedAt ? Math.max(0, Math.floor((Date.now() - conversation.status.startedAt) / 1000)) : 0 } : {}) }; }
+                catch (error) { conversationData = { target: conversationTarget, messages: [], status: { state: 'error', detail: error instanceof Error ? error.message : String(error) } }; }
             }
             const appearanceRoots = [...getUsedVariablesInTemplateList([layout.htmlTemplate, layout.cssTemplate]), ...overviewJavaScriptUsage(layout.formulaJavaScript).names].map(name => name.split('.')[0]);
             const versionsNeeded = /\b(?:layoutVersions|layoutVersionData|layoutVersionSource)\b/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')) || (layout.dependencies ?? []).some(id => versionDependents.has(id)) || appearanceRoots.some(id => versionDependents.has(id));
@@ -866,7 +1026,8 @@ class StreamDataBuilder {
             let layoutVersionSource: Record<string, unknown> = {};
             if (versionsNeeded && typeof state.layoutDiffTarget === 'string' && state.layoutDiffTarget) {
                 try {
-                    const stream = await (versionStream ??= this.apiStorage.loadStream());
+                    const stream = this._versionStream;
+                    if (!stream) throw new Error('Layout versions are unavailable');
                     const history = stream.layoutEditing?.[state.layoutDiffTarget];
                     const fields = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'];
                     const snapshot = (value: any) => value ? cloneLegacyValue(Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(value, key)).map(key => [key, value[key]]))) : undefined;
@@ -1056,6 +1217,7 @@ class StreamDataBuilder {
     }
 
     public async validateLayout(id: string, candidate: StreamSavedLayout): Promise<void> {
+        await this.prepareLayoutSources({ [id]: candidate }, new Set([id]))
         const { renderData } = await this.getVariablesAndData({ [id]: candidate }, id, new Set([id]))
         const error = renderData.layoutData[id]?.['!error']
         if (error) throw new Error(String(error))

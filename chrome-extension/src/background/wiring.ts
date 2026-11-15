@@ -361,6 +361,7 @@ async function wiring(
     streamDataBuilder.addBuilder(layoutBuilder)
     streamDataBuilder.addBuilder(gameLogBuilder)
     streamDataBuilder.addTemporalBuilder(gameLogBuilder)
+    await streamDataBuilder.updateState(undefined!)
     streamDataBuilder.trustedPlainContext = true
     streamDataBuilder.onDataChanged = async (variables, renderData) => {
         await viewStateManager.setStreamVariablesAndData(variables, renderData)

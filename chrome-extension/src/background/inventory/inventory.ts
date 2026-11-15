@@ -50,6 +50,7 @@ class InventoryManager {
     private verifiedRevision?: number
     private pendingVerifiedRevision?: { previous: number }
     private readonly verifiedSnapshots = new WeakMap<object, boolean>()
+    private readonly emptyStreamHistories = new WeakSet<Array<Inventory>>()
 
     constructor(storage: InventoryStorage, exclusiveHistory = false) {
         this.storage = storage
@@ -78,8 +79,11 @@ class InventoryManager {
         this.listeners = this.listeners.filter(fn => fn !== callback);
     }
 
-    private async notifyChanged(list: Array<Inventory>): Promise<void> {
+    private async notifyInternalChanged(): Promise<void> {
         for (const listener of this.internalListeners) await listener()
+    }
+
+    private async notifyChanged(list: Array<Inventory>): Promise<void> {
         for (const listener of this.listeners) {
             await listener(list);
         }
@@ -97,9 +101,23 @@ class InventoryManager {
             try { await this.verifyHistory(list) } catch { this.verifiedRevision = undefined }
         }
         if (list.length === 0) {
-            return [makeLogInventory(CLASS_INFO, STRING_NO_DATA)];
+            const empty = [makeLogInventory(CLASS_INFO, STRING_NO_DATA)]
+            this.emptyStreamHistories.add(empty)
+            return empty
         } else {
             return list;
+        }
+    }
+
+    /** Check that a prepared history still represents the loaded inventory. */
+    public isPreparedHistoryCurrent(list: Array<Inventory>): boolean {
+        return this.storage.isCached(list) || (this.emptyStreamHistories.has(list) && this.storage.isCachedEmpty())
+    }
+
+    /** Revalidate an already prepared owned history without loading storage. */
+    public async verifyPreparedHistory(list: Array<Inventory>): Promise<void> {
+        if (this.exclusiveHistory && !this.hasVerifiedHistory() && this.storage.isCached(list)) {
+            try { await this.verifyHistory(list) } catch { this.verifiedRevision = undefined }
         }
     }
 
@@ -157,7 +175,8 @@ class InventoryManager {
         if (inventory.log === undefined)
             this._adjust(inventory)
         const list = await this.storage.add(inventory, keepDate)
-        this.notifyChanged(list)
+        await this.notifyInternalChanged()
+        void this.notifyChanged(list)
         return list
     }
 

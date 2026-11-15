@@ -17,6 +17,9 @@ interface StreamBuilderState {
 
 interface StreamVariablesBuilder {
     onChanged?: () => Promise<void>
+    prepare?(): Promise<void>
+    isSnapshotCurrent?(): boolean
+    snapshotVersion?(): number
     getName(): string
     getVariables(state: StreamBuilderState, signal?: AbortSignal): Promise<StreamStateVariable[]>
 }

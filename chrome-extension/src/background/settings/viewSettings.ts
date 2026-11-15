@@ -20,6 +20,8 @@ class ViewSettings {
     }
 
     public getRevision(): number { return this.revision }
+    /** Read an already loaded boundary without accessing storage. */
+    public getCachedLast(): number | undefined { return this.last === undefined ? undefined : this.last ?? 0 }
 
     public async getLast(): Promise<number> {
         if (this.last === undefined)
@@ -70,7 +72,7 @@ class ViewSettings {
 
     private async _save(): Promise<void> {
         await this.storage.set(STORAGE_VIEW, { last: this.last, webSocketUrl: this.webSocketUrl })
-        this.onChanged?.()
+        await this.onChanged?.()
     }
 }
 

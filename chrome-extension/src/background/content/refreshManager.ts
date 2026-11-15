@@ -89,17 +89,17 @@ class RefreshManager {
         }
 
         contentTab.onDisconnected = async () => {
-            await this._setViewStatus(CLASS_ERROR, STRING_PLEASE_LOG_IN);
             await this.ajaxAlarm?.end();
             await this.tickAlarm?.end();
+            await this._setViewStatus(CLASS_ERROR, STRING_PLEASE_LOG_IN);
         }
     }
 
     private async _setViewStatus(_class?: string, message?: string) {
         if (message !== undefined) {
             const isMonitoring = await this.alarmSettings?.isMonitoringOn() ?? true
-            await this.notifyChanged({ class: _class ?? '', message, isMonitoring })
             this.stickyStatus = { class: _class ?? '', message }
+            await this.notifyChanged({ class: _class ?? '', message, isMonitoring })
         } else {
             await this.notifyChanged(await this.getStatus())
         }
@@ -129,6 +129,7 @@ class RefreshManager {
                 if (this.onInventory) {
                     await this.onInventory(inventory)
                 }
+                await this._setViewStatus()
             }
         } catch (e: any) {
             traceError(Component.RefreshManager, 'handleNewInventory exception:', e)
@@ -139,6 +140,7 @@ class RefreshManager {
     public async handleRemainingSeconds(remainingSeconds: number) {
         await this.ajaxAlarm.end()
         await this.ajaxAlarm.start(remainingSeconds)
+        await this._setViewStatus()
     }
 
     public async handleLoading(loading: boolean) {
@@ -159,7 +161,7 @@ class RefreshManager {
         const message = await this.contentTab?.requestItems(tag, forced)
         if (message !== undefined) {
             await this._setViewStatus(CLASS_ERROR, message)
-        }
+        } else await this._setViewStatus()
     }
 
     public async getStatusSource() {

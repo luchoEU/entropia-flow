@@ -21,6 +21,9 @@ class InventoryStorage {
     constructor(private area: IStorageArea, private limit: number = INVENTORY_LIMIT, private daysLimit: number = INVENTORY_DAYS_LIMIT) { }
 
     public getRevision(): number { return this.revision }
+    /** Check ownership without exposing the cached list or accessing storage. */
+    public isCached(list: Array<Inventory>): boolean { return this.list === list }
+    public isCachedEmpty(): boolean { return this.list !== undefined && this.list.length === 0 }
 
     public async get(): Promise<Array<Inventory>> {
         if (!this.list) {
