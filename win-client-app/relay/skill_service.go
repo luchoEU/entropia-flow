@@ -58,6 +58,7 @@ type skillRPC struct {
 	Delta           int                    `json:"delta"`
 	Numeric         bool                   `json:"numeric"`
 	SingleCharacter bool                   `json:"singleCharacter"`
+	Scale           int                    `json:"scale"`
 	Engine          string                 `json:"engine"`
 	Axis            string                 `json:"axis"`
 	Threshold       int                    `json:"threshold"`
@@ -1847,7 +1848,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("full-window OCR is not allowed"))
 					return
 				}
-				if request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" || request.Numeric && request.Engine == "tesseract" && !request.SingleCharacter || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") {
+				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" || request.Numeric && request.Engine == "tesseract" && !request.SingleCharacter || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract"))) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid OCR engine"))
 					return
 				}
@@ -1856,7 +1857,9 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 				if request.Numeric {
 					var text string
 					var err error
-					if request.SingleCharacter {
+					if request.Scale == 2 {
+						text, err = recognizeSkillDoubleSize(ocrCtx, img, request.Engine)
+					} else if request.SingleCharacter {
 						text, err = s.primitiveSingleCharacter(ocrCtx, img)
 					} else {
 						text, err = s.primitiveNumeric(ocrCtx, img, true)
