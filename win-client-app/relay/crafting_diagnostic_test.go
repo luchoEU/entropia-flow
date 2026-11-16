@@ -66,6 +66,42 @@ func TestCraftingScanReportsOCRErrorsAndCancellation(t *testing.T) {
 	}
 }
 
+func TestCraftingScanReportsCaptureFailureInsteadOfMissingConstruction(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	service := &skillService{miningDisplays: func() []image.Rectangle { return []image.Rectangle{image.Rect(0, 0, 10, 10)} }, miningCapture: func(image.Rectangle) (image.Image, error) { return nil, errors.New("cannot capture display") }}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, report, err := service.readCraftingScreen(context.Background())
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || !strings.Contains(err.Error(), "screen") || !strings.Contains(err.Error(), "permission") || report.Stage != "capture" {
+		t.Fatalf("expected actionable capture error, report %#v, error %v", report, err)
+	}
+}
+
+func TestCraftingScanReportsUnavailableOCR(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	service := &skillService{miningDisplays: func() []image.Rectangle { return []image.Rectangle{image.Rect(0, 0, 10, 10)} }, miningCapture: func(image.Rectangle) (image.Image, error) { return image.NewRGBA(image.Rect(0, 0, 10, 10)), nil }, genericOCR: func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error) {
+		return nil, errors.New("OCR unavailable")
+	}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, report, err := service.readCraftingScreen(context.Background())
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || !strings.Contains(err.Error(), "OCR unavailable") || report.Stage != "ocr" {
+		t.Fatalf("expected OCR error, report %#v, error %v", report, err)
+	}
+}
+
 func TestCraftingDiagnosticFailureDoesNotDiscardReading(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

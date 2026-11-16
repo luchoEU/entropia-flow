@@ -181,6 +181,8 @@ func (s *skillService) readCraftingScreen(ctx context.Context) (craftingScreenRe
 		return reading, report, err
 	}
 	var matches []craftingScreenReading
+	captured, recognized := 0, 0
+	var captureErr, ocrErr error
 	for _, bounds := range s.miningDisplays() {
 		if ctx.Err() != nil {
 			return finish(craftingScreenReading{}, ctx.Err())
@@ -194,9 +196,11 @@ func (s *skillService) readCraftingScreen(ctx context.Context) (craftingScreenRe
 			} else {
 				display.Error = "Empty capture"
 			}
+			captureErr = fmt.Errorf("%s", display.Error)
 			report.Displays = append(report.Displays, display)
 			continue
 		}
+		captured++
 		display.capture = img
 		img = craftingOCRImage(img)
 		display.OCRSize = img.Bounds().Size()
@@ -204,6 +208,11 @@ func (s *skillService) readCraftingScreen(ctx context.Context) (craftingScreenRe
 		read := func(engine string, recognize func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)) (craftingScreenReading, error) {
 			begin := time.Now()
 			lines, readErr := recognize(ctx, img, skillPoint{X: bounds.Min.X, Y: bounds.Min.Y})
+			if readErr != nil {
+				ocrErr = readErr
+			} else {
+				recognized++
+			}
 			attempt := craftingDiagnosticAttempt{Engine: engine, ElapsedMs: float64(time.Since(begin).Microseconds()) / 1000}
 			for _, line := range lines {
 				attempt.Lines = append(attempt.Lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
@@ -231,6 +240,17 @@ func (s *skillService) readCraftingScreen(ctx context.Context) (craftingScreenRe
 	}
 	if ctx.Err() != nil {
 		return finish(craftingScreenReading{}, ctx.Err())
+	}
+	if captured == 0 {
+		report.Stage = "capture"
+		if captureErr == nil {
+			captureErr = fmt.Errorf("no displays available")
+		}
+		return finish(craftingScreenReading{}, fmt.Errorf("screen capture failed: %v; check screen recording permission and display availability", captureErr))
+	}
+	if recognized == 0 && ocrErr != nil {
+		report.Stage = "ocr"
+		return finish(craftingScreenReading{}, fmt.Errorf("crafting OCR unavailable: %w", ocrErr))
 	}
 	report.Stage = "validation"
 	if len(matches) != 1 {
