@@ -550,7 +550,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/activity/activityVirtualization.test.tsx](chrome-extension/src/view/components/activity/activityVirtualization.test.tsx) | Activity table virtualization coverage for collapsed and expanded states |
 | [chrome-extension/src/view/application/state/role.test.ts](chrome-extension/src/view/application/state/role.test.ts) | Role model coverage including Fishing |
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
-| [chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter.entropiaflow.layout.json) | Built-in Blueprint and recipe layout |
+| [chrome-extension/src/view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json) | Built-in Blueprint and recipe layout |
 | [chrome-extension/src/stream/crafterStorage.ts](chrome-extension/src/stream/crafterStorage.ts) | Shared Crafter layout data, recipe loading, and mutations |
 | [chrome-extension/src/stream/crafterRecipeQueue.ts](chrome-extension/src/stream/crafterRecipeQueue.ts) | Overlay recipe queue interest, status, and retry controls |
 | [chrome-extension/src/stream/crafterRecipeQueue.test.ts](chrome-extension/src/stream/crafterRecipeQueue.test.ts) | Recipe queue overlay state and lifecycle tests |

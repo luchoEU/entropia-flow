@@ -4,6 +4,7 @@
 ## Contract
 
 - Provide a Blueprint layout in the layout chooser under the Crafter role.
+- Store the built-in Blueprint layout definition in `crafter-blueprints.entropiaflow.layout.json`, retaining its existing layout identifier.
 - Base blueprint discovery and details on the [Crafter role](crafter.md), using the same catalog, inventory, favorites, recipe overrides, and item data.
 - Provide blueprint search, owned and all-blueprint scopes, favorites filtering, sorting, ownership quantities, and selection. Show catalog and inventory loading, unavailable, and stale states without presenting unknown quantities as zero.
 - Share the latest selected blueprint with Crafting while keeping the Blueprint overlay's navigation and filters local.
