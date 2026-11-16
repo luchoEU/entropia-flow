@@ -228,12 +228,15 @@ else if (__source.target) {
             var base = (hash >>> 0).toString(36), occurrence = __seen[base] || 0; __seen[base] = occurrence + 1;
             return { id: base + '-' + occurrence, label: 'Version ' + (index + 1), snapshot: snapshot };
         });
+        var __clone = __source.cloned ? { id: 'cloned', label: 'Cloned', snapshot: {} } : null;
+        if (__clone) __fields.forEach(function(key) { var item = __source.cloned; __clone.snapshot[key] = key === 'name' || key === 'author' ? __layout[key] : key === 'resizeMode' ? (item[key] == null ? 'scale' : item[key]) : key === 'purpose' ? (item[key] == null ? 'normal' : item[key]) : item[key]; });
+        var __firstVersions = (__clone ? [__clone] : []).concat(__versions.filter(function(v, index) { return index !== __undo.length; }));
         var __first = typeof __source.first === 'string' ? __source.first : '', __second = typeof __source.second === 'string' ? __source.second : '';
-        var __a = __versions.filter(function(v) { return v.id === __first; })[0] || __versions[Math.max(0, __undo.length - 1)];
+        var __a = __firstVersions.filter(function(v) { return v.id === __first; })[0] || (__undo.length > 0 ? __versions[__undo.length - 1] : __clone || __firstVersions[0]);
         var __b = __versions.filter(function(v) { return v.id === __second; })[0] || __versions[__undo.length];
         var __changes = [];
         function __display(value) { return typeof value === 'undefined' ? '(not set)' : typeof value === 'string' ? value : JSON.stringify(value, null, 2); }
-        __fields.forEach(function(field) {
+        (__a ? __fields : []).forEach(function(field) {
             var before = __a.snapshot[field], after = __b.snapshot[field];
             if (JSON.stringify(before) === JSON.stringify(after)) return;
             var lines = [];
@@ -254,7 +257,7 @@ else if (__source.target) {
             }
             __changes.push({ field: field, lines: lines });
         });
-        output = { targetName: __layout.name, versions: __versions.map(function(v) { return { id: v.id, label: v.label, first: v.id === __a.id, second: v.id === __b.id }; }), changes: __changes, changed: !!__first && __first !== __a.id || !!__second && __second !== __b.id, same: __changes.length === 0 };
+        output = { targetName: __layout.name, versions: __versions.map(function(v) { return { id: v.id, label: v.label, first: !!__a && v.id === __a.id, second: v.id === __b.id }; }), firstVersions: __firstVersions.map(function(v) { return { id: v.id, label: v.label, first: !!__a && v.id === __a.id }; }), changes: __changes, changed: !!__first && __first !== (__a && __a.id) || !!__second && __second !== __b.id, empty: !__a, same: !!__a && __changes.length === 0 };
     }
 }`
 }
@@ -370,7 +373,57 @@ export function initializeOverlayAppearanceModule(stream: { modules?: SharedForm
     return true
 }
 
+const PREVIOUS_LAYOUT_VERSIONS_SOURCE = `var __source = typeof layoutVersionSource === 'object' && layoutVersionSource ? layoutVersionSource : {};
+var output = { error: 'Open this comparison from Customization chat to select a layout.', versions: [], changes: [] };
+if (__source.error) output.error = __source.error;
+else if (__source.target) {
+    var __layout = __source.layout;
+    if (!__layout) output.error = 'This layout is no longer available. Choose another layout.';
+    else {
+        var __fields = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'];
+        var __history = __source.history || {}, __undo = __history.undo || [], __redo = __history.redo || [];
+        var __snapshots = __undo.concat([__layout], __redo.slice().reverse()).map(function(item) {
+            var result = {}; __fields.forEach(function(key) { result[key] = key === 'resizeMode' ? (item[key] == null ? 'scale' : item[key]) : key === 'purpose' ? (item[key] == null ? 'normal' : item[key]) : item[key]; }); return result;
+        });
+        var __seen = {}, __versions = __snapshots.map(function(snapshot, index) {
+            var text = JSON.stringify(snapshot), hash = 2166136261;
+            for (var i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = ((hash & 65535) * 16777619 + ((hash >>> 16) * 16777619 << 16)) | 0; }
+            var base = (hash >>> 0).toString(36), occurrence = __seen[base] || 0; __seen[base] = occurrence + 1;
+            return { id: base + '-' + occurrence, label: 'Version ' + (index + 1), snapshot: snapshot };
+        });
+        var __first = typeof __source.first === 'string' ? __source.first : '', __second = typeof __source.second === 'string' ? __source.second : '';
+        var __a = __versions.filter(function(v) { return v.id === __first; })[0] || __versions[Math.max(0, __undo.length - 1)];
+        var __b = __versions.filter(function(v) { return v.id === __second; })[0] || __versions[__undo.length];
+        var __changes = [];
+        function __display(value) { return typeof value === 'undefined' ? '(not set)' : typeof value === 'string' ? value : JSON.stringify(value, null, 2); }
+        __fields.forEach(function(field) {
+            var before = __a.snapshot[field], after = __b.snapshot[field];
+            if (JSON.stringify(before) === JSON.stringify(after)) return;
+            var lines = [];
+            if (field === 'images') {
+                var oldImages = [], newImages = [], names = [];
+                function collect(images, list) { (Array.isArray(images) ? images : []).forEach(function(image) { if (image && typeof image.name === 'string') { var index = names.indexOf(image.name); if (index < 0) { index = names.length; names.push(image.name); } list[index] = image; } }); }
+                collect(before, oldImages); collect(after, newImages);
+                names.forEach(function(name, index) { var oldImage = oldImages[index], newImage = newImages[index]; if (JSON.stringify(oldImage) !== JSON.stringify(newImage)) { var kind = oldImage && newImage ? 'changed' : oldImage ? 'removed' : 'added'; lines.push({ kind: kind, text: name + ': ' + kind }); } });
+            } else {
+                var oldLines = __display(before).split('\\n'), newLines = __display(after).split('\\n'), table = [];
+                var i, j; if (oldLines.length * newLines.length <= 1000000) { for (i = 0; i <= oldLines.length; i++) { table[i] = []; for (j = 0; j <= newLines.length; j++) table[i][j] = 0; } }
+                for (i = oldLines.length - 1; table.length && i >= 0; i--) for (j = newLines.length - 1; j >= 0; j--) table[i][j] = oldLines[i] === newLines[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+                i = 0; j = 0; while (i < oldLines.length || j < newLines.length) {
+                    if (table.length && i < oldLines.length && j < newLines.length && oldLines[i] === newLines[j]) { lines.push({ kind: 'same', text: '  ' + oldLines[i++] }); j++; }
+                    else if (i < oldLines.length && (j === newLines.length || !table.length || table[i + 1][j] >= table[i][j + 1])) lines.push({ kind: 'removed', text: '− ' + oldLines[i++] });
+                    else lines.push({ kind: 'added', text: '+ ' + newLines[j++] });
+                }
+            }
+            __changes.push({ field: field, lines: lines });
+        });
+        output = { targetName: __layout.name, versions: __versions.map(function(v) { return { id: v.id, label: v.label, first: v.id === __a.id, second: v.id === __b.id }; }), changes: __changes, changed: !!__first && __first !== __a.id || !!__second && __second !== __b.id, same: __changes.length === 0 };
+    }
+}`;
+
 export function initializeLayoutVersionsModule(stream: { modules?: SharedFormulaModule[]; layoutVersionsModuleInitialized?: boolean }): boolean {
+    const previous = stream.modules?.find(module => module.id === 'layoutVersions' && module.source === PREVIOUS_LAYOUT_VERSIONS_SOURCE);
+    if (previous) { previous.source = DEFAULT_LAYOUT_VERSIONS_MODULE.source; return true; }
     if (stream.layoutVersionsModuleInitialized) return false
     if (stream.modules === undefined) stream.modules = initialSharedModules()
     else if (stream.modules.length && !stream.modules.some(module => module.id === DEFAULT_LAYOUT_VERSIONS_MODULE.id)) stream.modules = [...stream.modules, { ...DEFAULT_LAYOUT_VERSIONS_MODULE, dependencies: [] }]

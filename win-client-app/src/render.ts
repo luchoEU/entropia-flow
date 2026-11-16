@@ -104,7 +104,7 @@ const conversationController = new ConversationController({
         const definition = (value: any) => value ? structuredClone(Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(value, key)).map(key => [key, value[key]]))) : undefined;
         const context: StreamRenderObject = structuredClone(_lastData.commonData ?? {});
         for (const module of stream.modules ?? []) delete context[module.id];
-        if (!Object.prototype.hasOwnProperty.call(context, 'layoutVersionSource')) context.layoutVersionSource = { target: id, layout: definition(target), history: history ? { undo: history.undo.map(definition), redo: history.redo.map(definition) } : undefined } as any;
+        if (!Object.prototype.hasOwnProperty.call(context, 'layoutVersionSource')) context.layoutVersionSource = { target: id, layout: definition(target), cloned: definition(stream.layouts[stream.layouts[id]?.clonedFrom ?? '']), history: history ? { undo: history.undo.map(definition), redo: history.redo.map(definition) } : undefined } as any;
         const result = await evaluateSharedModulesAsync(stream.modules ?? [], context);
         const data = result.outputs.layoutVersions ?? { error: `Layout version comparison is unavailable: ${result.errors.layoutVersions ?? 'restore or enable layoutVersions'}.`, versions: [], changes: [] };
         await requestEditorOpen(id, crypto.randomUUID(), {

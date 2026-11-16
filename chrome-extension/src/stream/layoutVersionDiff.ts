@@ -3,7 +3,7 @@ import type { StreamSavedLayout } from './data';
 const fields = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'] as const;
 
 /** Read-only comparison data for any layout that requests a target in its state. */
-export function layoutVersionDiff(layout: StreamSavedLayout | undefined, history: { undo: Partial<StreamSavedLayout>[]; redo: Partial<StreamSavedLayout>[] } | undefined, first: unknown, second: unknown) {
+export function layoutVersionDiff(layout: StreamSavedLayout | undefined, history: { undo: Partial<StreamSavedLayout>[]; redo: Partial<StreamSavedLayout>[] } | undefined, first: unknown, second: unknown, source?: StreamSavedLayout) {
     if (!layout) return { error: 'This layout is no longer available. Choose another layout.', versions: [], changes: [] };
     type Snapshot = Partial<StreamSavedLayout> & { purpose?: string };
     const normalize = (item: Snapshot) => Object.fromEntries(fields.map(key => [key, key === 'resizeMode' ? item[key] ?? 'scale' : key === 'purpose' ? item[key] ?? 'normal' : item[key]])) as Snapshot;
@@ -18,14 +18,16 @@ export function layoutVersionDiff(layout: StreamSavedLayout | undefined, history
         seen.set(base, occurrence + 1);
         return { id: `${base}-${occurrence}`, label: `Version ${index + 1}`, snapshot };
     });
+    const clone = source ? { id: 'cloned', label: 'Cloned', snapshot: normalize({ ...source, name: layout.name, author: layout.author }) } : undefined;
+    const firstVersions = [...(clone ? [clone] : []), ...versions.filter((_, index) => index !== position)];
     const firstId = typeof first === 'string' ? first : '', secondId = typeof second === 'string' ? second : '';
-    const a = versions.find(v => v.id === firstId) ?? versions[Math.max(0, position - 1)];
+    const a = firstVersions.find(v => v.id === firstId) ?? (position > 0 ? versions[position - 1] : clone ?? firstVersions[0]);
     const b = versions.find(v => v.id === secondId) ?? versions[position];
-    const changed = (!!firstId && firstId !== a.id) || (!!secondId && secondId !== b.id);
+    const changed = (!!firstId && firstId !== a?.id) || (!!secondId && secondId !== b.id);
     const display = (value: unknown) => value === undefined ? '(not set)' : typeof value === 'string' ? value : JSON.stringify(value, null, 2);
     const changes: { field: string; lines: { kind: string; text: string }[] }[] = [];
-    for (const field of fields) {
-        const oldValue = a.snapshot[field], newValue = b.snapshot[field];
+    for (const field of a ? fields : []) {
+        const oldValue = a!.snapshot[field], newValue = b.snapshot[field];
         if (JSON.stringify(oldValue) === JSON.stringify(newValue)) continue;
         if (field === 'images') {
             const imageMap = (value: unknown) => new Map<string, unknown>((Array.isArray(value) ? value : []).filter(image => image && typeof image === 'object' && typeof image.name === 'string').map(image => [image.name, image] as [string, unknown]));
@@ -49,5 +51,5 @@ export function layoutVersionDiff(layout: StreamSavedLayout | undefined, history
         }
         changes.push({ field, lines });
     }
-    return { targetName: layout.name, versions: versions.map(v => ({ id: v.id, label: v.label, first: v.id === a.id, second: v.id === b.id })), changes, changed, same: changes.length === 0 };
+    return { targetName: layout.name, versions: versions.map(v => ({ id: v.id, label: v.label, first: v.id === a?.id, second: v.id === b.id })), firstVersions: firstVersions.map(v => ({ id: v.id, label: v.label, first: v.id === a?.id })), changes, changed, empty: !a, same: !!a && changes.length === 0 };
 }

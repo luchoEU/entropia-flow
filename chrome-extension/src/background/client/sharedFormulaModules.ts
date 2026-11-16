@@ -526,7 +526,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                 if (versionDefault && measure('module.layout-versions.validate', () => dataSnapshot(versionSource, true)) !== undefined) {
                     try {
                         const isolated = structuredClone(versionSource)
-                        outputs[id] = measure('module.layout-versions.native', () => layoutVersionDiff(isolated.layout, isolated.history, isolated.first, isolated.second)) as unknown as StreamRenderObject
+                        outputs[id] = measure('module.layout-versions.native', () => layoutVersionDiff(isolated.layout, isolated.history, isolated.first, isolated.second, isolated.cloned)) as unknown as StreamRenderObject
                         if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
                         visiting.pop(); done.add(id); return
                     } catch (error) { if (options.signal?.aborted) throw error }

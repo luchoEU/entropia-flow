@@ -1077,7 +1077,7 @@ class StreamDataBuilder {
                     const history = stream.layoutEditing?.[state.layoutDiffTarget];
                     const fields = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'];
                     const snapshot = (value: any) => value ? cloneLegacyValue(Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(value, key)).map(key => [key, value[key]]))) : undefined;
-                    layoutVersionSource = { target: state.layoutDiffTarget, layout: snapshot(stream.layouts[state.layoutDiffTarget]), history: history ? { undo: history.undo.map(snapshot), redo: history.redo.map(snapshot) } : undefined, first: state.layoutDiffFirst, second: state.layoutDiffSecond };
+                    layoutVersionSource = { target: state.layoutDiffTarget, layout: snapshot(stream.layouts[state.layoutDiffTarget]), cloned: snapshot(stream.layouts[stream.layouts[state.layoutDiffTarget]?.clonedFrom ?? '']), history: history ? { undo: history.undo.map(snapshot), redo: history.redo.map(snapshot) } : undefined, first: state.layoutDiffFirst, second: state.layoutDiffSecond };
                 } catch (error) { layoutVersionSource = { error: `Could not load versions: ${error instanceof Error ? error.message : String(error)}. Please retry.` }; }
             }
             const imageAssets = { ...sharedImages, ...Object.fromEntries((layout.images ?? []).map(v => [v.name, v.value])) };

@@ -239,6 +239,8 @@ class StandaloneStreamStorage {
             changed = initializeCrafterStatusModule(existing) || changed;
             const comparisonLayout = existing.layouts?.[LAYOUT_DIFF_ID];
             const comparisonDefault = defaults.layouts[LAYOUT_DIFF_ID];
+            const previousComparisonTemplate = comparisonDefault.htmlTemplate?.replace('{{#layoutVersions.firstVersions}}', '{{#layoutVersions.versions}}').replace('{{/layoutVersions.firstVersions}}', '{{/layoutVersions.versions}}').replace('{{#layoutVersions.empty}}<p>No earlier or alternative version is available to compare.</p>{{/layoutVersions.empty}}', '');
+            if (comparisonLayout?.htmlTemplate === previousComparisonTemplate) { comparisonLayout.htmlTemplate = comparisonDefault.htmlTemplate; changed = true; }
             if (comparisonLayout?.htmlTemplate === comparisonDefault.htmlTemplate?.replace(/layoutVersions\./g, 'layoutVersionData.') && comparisonLayout.cssTemplate === comparisonDefault.cssTemplate && !comparisonLayout.formulaJavaScript) {
                 comparisonLayout.htmlTemplate = comparisonDefault.htmlTemplate;
                 comparisonLayout.dependencies = [...new Set([...(comparisonLayout.dependencies ?? []), 'layoutVersions'])];

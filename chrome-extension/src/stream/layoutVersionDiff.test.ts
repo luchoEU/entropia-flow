@@ -20,7 +20,7 @@ describe('layout version comparison', () => {
         // ============================================================================
         expect(result.changes.find(change => change.field === 'htmlTemplate')?.lines).toEqual(expect.arrayContaining([{ kind: 'removed', text: '− two' }, { kind: 'added', text: '+ three' }]));
         expect(JSON.stringify(result.changes)).not.toContain('secret-');
-        expect(afterUndo.changed).toBe(false);
+        expect(afterUndo.changed).toBe(true);
         expect(JSON.stringify({ current, history })).toBe(before);
     });
     it('handles missing targets and discarded versions', () => {
@@ -38,6 +38,27 @@ describe('layout version comparison', () => {
         // ============================================================================
         expect(missing.error).toContain('no longer available');
         expect(discarded.changed).toBe(true);
-        expect(discarded.same).toBe(true);
+        expect(discarded.empty).toBe(true);
     });
+    it('offers the cloned source before history and excludes the current version', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const source = { name: 'Source', htmlTemplate: 'original' };
+        const current = { name: 'Copy', htmlTemplate: 'original' };
+        const history = { undo: [current], redo: [{ ...current, htmlTemplate: 'future' }] };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = layoutVersionDiff(current as any, history as any, 'cloned', undefined, source as any);
+        const initial = layoutVersionDiff(current as any, undefined, undefined, undefined, source as any);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.firstVersions.map(v => v.label)).toEqual(['Cloned', 'Version 1', 'Version 3']);
+        expect(result.firstVersions[0].first).toBe(true);
+        expect(result.same).toBe(true);
+        expect(initial.firstVersions[0]).toMatchObject({ label: 'Cloned', first: true });
+    });
+
 });
