@@ -5,10 +5,11 @@ import type { MiningReading } from './miningReader';
 export const MAP_LAYOUT_ID = 'entropiaflow.client.miner-map';
 export const MAP_LAYOUT = {
     name: 'Map', resizeMode: 'reflow' as const,
-    htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><button data-map-retry>Retry</button><label data-map-radius-control hidden>Radius <input data-map-radius type="number" min="1" value="50" aria-label="Probe radius in meters"> m</label></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-circles" data-map-circles></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
+    htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><span class="miner-map-radius" data-map-radius-control hidden><span data-map-radius-view>Radius <span data-map-radius-value>50</span> m <button class="miner-map-radius-edit" data-map-radius-edit aria-label="Edit probe radius">✎</button></span><span data-map-radius-editor hidden><label>Radius <input data-map-radius type="number" min="1" step="any" value="50" aria-label="Probe radius in meters"> m</label> <button data-map-radius-save aria-label="Confirm probe radius">✓</button></span></span></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-circles" data-map-circles></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
     cssTemplate: `.miner-map{position:relative;width:100%;height:100%;overflow:hidden;background:#142b3d;color:white;font:14px sans-serif}.miner-map-toolbar{position:absolute;top:30px;left:8px;z-index:3;display:flex;gap:4px}.miner-map button{cursor:pointer}.miner-map-status{position:absolute;z-index:2;top:70px;left:8px;right:8px;pointer-events:none}.miner-map-viewport{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}.miner-map-plane{position:absolute;transform-origin:0 0}.miner-map-plane img{position:absolute;display:block}.miner-map-marker{position:absolute;z-index:2;transform:translate(-50%,-50%);color:white;font:bold 24px/1 sans-serif;text-shadow:0 0 3px black,0 0 3px black;pointer-events:none}`,
 };
 MAP_LAYOUT.cssTemplate += `.miner-map-circles{position:absolute;inset:0;pointer-events:none}.miner-map-circle{position:absolute;box-sizing:border-box;border:2px solid #8de65c;border-radius:50%;transform:translate(-50%,-50%)}.miner-map-circle.history{border-color:#ffcf61}.miner-map-toolbar input{width:4em}`;
+MAP_LAYOUT.cssTemplate += `.miner-map-radius-edit{opacity:0}.miner-map-radius:hover .miner-map-radius-edit,.miner-map-radius:focus-within .miner-map-radius-edit{opacity:1}`;
 type Tile = { name: string; level: number; x: number; y: number };
 type Channel = Pick<SkillScannerChannel, 'open'|'request'|'close'>;
 export function parseMapTiles(names: string[]): Tile[] {
@@ -29,8 +30,14 @@ export class MiningMapView {
         const reading=this.reading; this.dispose(); this.reading=reading; this.root=root; this.automatic=!!root.closest('[data-mining]'); const viewport=root.querySelector<HTMLElement>('[data-map-viewport]')!;
         const radiusControl=root.querySelector<HTMLElement>('[data-map-radius-control]')!; radiusControl.hidden=!this.automatic;
         const radiusInput=root.querySelector<HTMLInputElement>('[data-map-radius]')!; radiusInput.value=String(this.radius);
-        radiusInput.oninput=()=>{const value=Number(radiusInput.value);if(Number.isFinite(value)&&value>0){this.radius=value;this.paintMarker()}};
-        root.querySelector<HTMLButtonElement>('[data-map-retry]')!.onclick=()=>void this.load();
+        const radiusView=root.querySelector<HTMLElement>('[data-map-radius-view]')!, radiusEditor=root.querySelector<HTMLElement>('[data-map-radius-editor]')!;
+        const radiusValue=root.querySelector<HTMLElement>('[data-map-radius-value]')!, edit=root.querySelector<HTMLButtonElement>('[data-map-radius-edit]')!;
+        radiusValue.textContent=String(this.radius); radiusView.hidden=false; radiusEditor.hidden=true;
+        edit.onclick=()=>{radiusInput.value=String(this.radius);radiusView.hidden=true;radiusEditor.hidden=false;radiusInput.focus();radiusInput.select()};
+        const saveRadius=()=>{const value=Number(radiusInput.value);if(!radiusInput.value || !Number.isFinite(value) || value<1){radiusInput.setCustomValidity('Enter a radius of at least 1 meter');radiusInput.reportValidity();return}radiusInput.setCustomValidity('');this.radius=value;radiusValue.textContent=String(value);radiusEditor.hidden=true;radiusView.hidden=false;this.paintMarker();edit.focus()};
+        radiusInput.oninput=()=>radiusInput.setCustomValidity('');
+        radiusInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveRadius()}};
+        root.querySelector<HTMLButtonElement>('[data-map-radius-save]')!.onclick=saveRadius;
         root.querySelector<HTMLButtonElement>('[data-map-fit]')!.onclick=()=>this.fit();
         const zoomAtPointer = (factor: number, e: MouseEvent) => {
             const rect = viewport.getBoundingClientRect();
@@ -102,5 +109,5 @@ export class MiningMapView {
             element.style.width=element.style.height=`${2*this.scale*circle.radius/262144}px`; layer.append(element);
         }
     }
-    private fetch(name:string){if(this.pending.has(name)||!this.channel)return;this.pending.add(name);const gen=this.generation;void this.channel.request('map-tile',{mapDirectory:this.loadedPath,mapId:this.mapId,mapTile:name}).then(data=>{if(gen!==this.generation)return;if(typeof data==='string'){this.images.set(name,`data:image/jpeg;base64,${data}`);this.pending.delete(name);this.paint()}}).catch(()=>{if(gen!==this.generation)return;this.pending.delete(name);if(this.root)this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Some map tiles could not be read. Use Retry to try again.'})}
+    private fetch(name:string){if(this.pending.has(name)||!this.channel)return;this.pending.add(name);const gen=this.generation;void this.channel.request('map-tile',{mapDirectory:this.loadedPath,mapId:this.mapId,mapTile:name}).then(data=>{if(gen!==this.generation)return;if(typeof data==='string'){this.images.set(name,`data:image/jpeg;base64,${data}`);this.pending.delete(name);this.paint()}}).catch(()=>{if(gen!==this.generation)return;this.pending.delete(name);if(this.root)this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Some map tiles could not be read. The map will reload when the radar location changes.'})}
 }

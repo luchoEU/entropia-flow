@@ -391,7 +391,9 @@ it('keeps probe circles at their original location and radius', async () => {
         view.setReading({ location: 'Calypso', longitude: 'LON 70000', latitude: 'LAT 81920' });
         const during = root.querySelectorAll('.miner-map-circle');
         const input = root.querySelector<HTMLInputElement>('[data-map-radius]')!;
+        root.querySelector<HTMLButtonElement>('[data-map-radius-edit]')!.click();
         input.value = '100'; input.dispatchEvent(new dom.window.Event('input'));
+        root.querySelector<HTMLButtonElement>('[data-map-radius-save]')!.click();
         view.setProbeActive(false);
         const circles = root.querySelectorAll<HTMLElement>('.miner-map-circle');
         // ============================================================================
@@ -404,5 +406,79 @@ it('keeps probe circles at their original location and radius', async () => {
         expect(circles[0].style.width).toBe(original.width);
         expect(parseFloat(circles[1].style.width)).toBeCloseTo(2 * parseFloat(original.width));
         expect(circles[1].style.left).not.toBe(original.left);
+    } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
+});
+
+it('edits the radius with the check button or Enter and retains valid values', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previous = (globalThis as any).document;
+    (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const channel = () => ({open: async () => {}, close: () => {}, request: async () => []});
+    const view = new MiningMapView(channel as any, async () => '');
+    const read = root.querySelector<HTMLElement>('[data-map-radius-view]')!;
+    const editor = root.querySelector<HTMLElement>('[data-map-radius-editor]')!;
+    const value = root.querySelector<HTMLElement>('[data-map-radius-value]')!;
+    const input = root.querySelector<HTMLInputElement>('[data-map-radius]')!;
+    const edit = root.querySelector<HTMLButtonElement>('[data-map-radius-edit]')!;
+    const save = root.querySelector<HTMLButtonElement>('[data-map-radius-save]')!;
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.mount(root);
+        const initial = { text: value.textContent, read: read.hidden, editor: editor.hidden };
+        edit.click();
+        input.value = '0'; save.click();
+        const invalid = { text: value.textContent, editor: editor.hidden };
+        input.value = '75'; input.dispatchEvent(new dom.window.Event('input'));
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+        const entered = { text: value.textContent, editor: editor.hidden };
+        edit.click(); input.value = '100'; save.click();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial).toEqual({text:'50', read:false, editor:true});
+        expect(invalid).toEqual({text:'50', editor:false});
+        expect(entered).toEqual({text:'75', editor:true});
+        expect(value.textContent).toBe('100');
+        expect(editor.hidden).toBe(true);
+        expect(root.querySelector('[data-map-retry]')).toBeNull();
+    } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
+});
+
+it('retries an unavailable map when the radar location changes', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previous = (globalThis as any).document;
+    (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    let attempts=0;
+    const channel = () => ({open: async () => {}, close: () => {}, request: async (action:string) => { if(action==='map-catalog'){attempts++; if(attempts===1)throw new Error('unavailable');return ['territories/calypsosystem/maps/02_calypso/'];}return action==='map-list'?['x1/01_01.jpg']:'YWJj'; }});
+    const view = new MiningMapView(channel as any, async () => '');
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.mount(root); view.setLocation('ARIS');
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const failure=root.querySelector<HTMLElement>('[data-map-status]')!.textContent;
+        view.setLocation('Calypso');
+        await new Promise(resolve => setTimeout(resolve, 20));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(failure).toContain('unavailable');
+        expect(attempts).toBe(2);
+        expect(root.querySelector<HTMLElement>('[data-map-status]')!.textContent).toBe('');
     } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
 });
