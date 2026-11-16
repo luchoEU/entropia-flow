@@ -52,13 +52,26 @@ export class DirectOverlayChannel {
     private readonly pending = new Map<string, Pending>();
     private editorTiming?: { trace: ItemActionTiming; overlayId: string; field: string };
     private readonly matchedTimings = new Map<string, ItemActionTiming>();
+    private idlePrepared = false;
     constructor(private readonly credentials: () => Promise<Credentials>, private readonly connect: (url: string) => WebSocket,
         private readonly onSnapshot: (value: Record<string, unknown>) => void, private readonly uuid: () => string = () => crypto.randomUUID(),
         private readonly beforeSubscribe: () => Promise<void> = async () => {},
         private readonly readAuthority: () => Promise<string> = () => Neutralino.storage.getData('direct-current-epoch'),
         private readonly visibilityLeaseMs: number = 15000) {}
 
+    markPrepared(): void { if (!this.stopped) throw new Error('Prepared state must be set before connecting.'); this.idlePrepared = true; }
+    activatePrepared(): void {
+        if (!this.idlePrepared) return;
+        this.idlePrepared = false;
+        if (!this.authenticated || this.socket?.readyState !== 1) return;
+        try { this.socket.send(JSON.stringify({ type: 'overlay-activated', to: 'main', data: {} })); } catch { this.socket.close(); }
+    }
+
     private storageWake?: () => void;
+    private initialization?: (value: string) => void;
+    private initializationOffer?: (token: string, value: string, sentAt?: number) => void;
+    private initializationSettled?: (token: string) => void;
+    private definitionChoiceRequest?: (token: string) => void;
     private saveRequest?: (token: string, pids: string[]) => void;
     private savePid?: string;
     private launchId?: string;
@@ -72,6 +85,18 @@ export class DirectOverlayChannel {
         try { this.socket.send(JSON.stringify({ type: 'overlay-save-pid', to: 'main', data: { pid: this.savePid, ...(this.launchId ? { launchId: this.launchId } : {}) } })); } catch { this.socket.close(); }
     }
     onStorageWake(callback: () => void): void { this.storageWake = callback; }
+    onInitialization(callback: (value: string) => void): void { this.initialization = callback; }
+    onInitializationOffer(callback: (token: string, value: string, sentAt?: number) => void): void { this.initializationOffer = callback; }
+    onInitializationSettled(callback: (token: string) => void): void { this.initializationSettled = callback; }
+    acknowledgeInitialization(token: string): void {
+        if (!this.authenticated || this.socket?.readyState !== 1 || !/^[a-f0-9-]{36}$/i.test(token)) return;
+        try { this.socket.send(JSON.stringify({ type: 'overlay-initialization-ack', to: 'main', data: { token } })); } catch { this.socket.close(); }
+    }
+    onDefinitionChoiceRequest(callback: (token: string) => void): void { this.definitionChoiceRequest = callback; }
+    respondDefinitionChoice(token: string, choice: string): void {
+        if (!this.authenticated || this.socket?.readyState !== 1 || !/^[a-f0-9-]{36}$/i.test(token) || typeof choice !== 'string' || choice.length > 1024) return;
+        try { this.socket.send(JSON.stringify({ type: 'overlay-definition-choice', to: 'main', data: { token, choice } })); } catch { this.socket.close(); }
+    }
     onSaveRequest(callback: (token: string, pids: string[]) => void): void { this.saveRequest = callback; }
     acknowledgeSave(token: string, pid: string): void {
         if (!this.authenticated || this.socket?.readyState !== 1 || !/^[a-f0-9-]{36}$/i.test(token) || pid !== this.savePid) return;
@@ -225,6 +250,16 @@ export class DirectOverlayChannel {
         return this.sendCommand('open-layout-diff', payload, 'entropia-flow-client');
     }
 
+    /** An explicit Definition target needs no stream snapshot or prior busy-state update. */
+    sendIndependentDefinition(payload: unknown): Promise<void> | undefined {
+        if (!this.authenticated || this.socket?.readyState !== 1) return undefined;
+        return this.sendCommand('edit-layout', payload, 'entropia-flow-client');
+    }
+    sendOriginDefinitionChoice(requestId: string, choice: string): void {
+        if (!this.authenticated || this.socket?.readyState !== 1 || !/^[a-f0-9-]{36}$/i.test(requestId) || typeof choice !== 'string' || choice.length > 1024) return;
+        try { this.socket.send(JSON.stringify({ type: 'overlay-origin-definition-choice', to: 'main', data: { requestId, choice } })); } catch { /* The main and prepared reads remain available. */ }
+    }
+
     private sendCommand(type: string, payload: unknown, to: string, onSent?: () => void): Promise<void> {
         const id = this.uuid();
         const action = payload as any;
@@ -269,6 +304,20 @@ export class DirectOverlayChannel {
     }
     private receive(socket: WebSocket, raw: unknown): void {
         if (this.socket !== socket || socket.readyState !== 1 || typeof raw !== 'string') return;
+        // The authenticated relay validates the entire JSON frame and supplies
+        // its sender and targets. Consecutive full repeats need no payload parse.
+        if (this.authenticated && this.synced && !this.transition && raw.startsWith('{"type":"stream-snapshot","from":"main","targets":')) {
+            const boundary = raw.indexOf(',"data":');
+            if (boundary > 0 && boundary < 65536 && raw.endsWith('}}')) try {
+                const envelope = JSON.parse(raw.slice(0, boundary) + '}');
+                const prefix = /^\{"epoch":"([a-f0-9-]{36})","sequence":(0|[1-9]\d*),"unchanged":true,"snapshot":/i.exec(raw.slice(boundary + 8, boundary + 160));
+                const sequence = prefix && Number(prefix[2]);
+                if (Array.isArray(envelope.targets) && envelope.targets.includes(this.clientId) && prefix && prefix[1] === this.epoch && Number.isSafeInteger(sequence) && sequence === this.sequence + 1) {
+                    this.sequence = sequence;
+                    return;
+                }
+            } catch { /* Fall back to parsing and validating the complete frame. */ }
+        }
         const arrival = Date.now(), parseStart = performance.now();
         let message: any; try { message = JSON.parse(raw); } catch { return; }
         const parseDuration = performance.now() - parseStart;
@@ -290,6 +339,39 @@ export class DirectOverlayChannel {
             return;
         }
         if (message?.from !== 'main') return;
+        if (message.type === 'stream-repeat') {
+            const value = message.data;
+            if (!this.synced || this.transition || !value || typeof value.epoch !== 'string' || !Number.isSafeInteger(value.sequence) || value.sequence < 0) return;
+            if (this.retiredEpochs.has(value.epoch) || (value.epoch === this.epoch && value.sequence <= this.sequence)) return;
+            if (value.epoch === this.epoch && value.sequence === this.sequence + 1) this.sequence = value.sequence;
+            else {
+                if (value.epoch !== this.epoch) {
+                    if (this.pending.size) this.uncertain = true;
+                    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The direct command outcome is unknown.')); }
+                    this.pending.clear();
+                }
+                this.synced = false; this.subscribe(socket);
+            }
+            return;
+        }
+        if (message.type === 'overlay-definition-choice-request') {
+            if (typeof message.data?.token === 'string' && /^[a-f0-9-]{36}$/i.test(message.data.token)) try { this.definitionChoiceRequest?.(message.data.token); } catch { /* Main retains its own storage read. */ }
+            return;
+        }
+        if (message.type === 'overlay-initialization') {
+            if (typeof message.data?.value === 'string') try { this.initialization?.(message.data.value); } catch { /* Storage fallback remains available. */ }
+            return;
+        }
+        if (message.type === 'overlay-initialization-offer') {
+            const { token, value, sentAt } = message.data ?? {};
+            if (typeof token === 'string' && /^[a-f0-9-]{36}$/i.test(token) && typeof value === 'string') try { this.initializationOffer?.(token, value, Number.isSafeInteger(sentAt) && sentAt > 0 ? sentAt : undefined); } catch { /* Storage fallback remains available. */ }
+            return;
+        }
+        if (message.type === 'overlay-initialization-settled') {
+            const { token } = message.data ?? {};
+            if (typeof token === 'string' && /^[a-f0-9-]{36}$/i.test(token)) try { this.initializationSettled?.(token); } catch { /* Periodic cleanup remains available. */ }
+            return;
+        }
         if (message.type === 'overlay-storage-wake') { try { this.storageWake?.(); } catch { /* A wake is only a hint. */ } return; }
         if (message.type === 'overlay-save-request') {
             const { token, pids } = message.data ?? {};
@@ -371,7 +453,7 @@ export class DirectOverlayChannel {
         void fence.then(() => {
             if (this.socket !== socket || socket.readyState !== 1 || !this.authenticated || this.transitionGeneration !== generation) return;
             this.handshakeEvent('fence-complete');
-            try { socket.send(JSON.stringify({ type: 'stream-subscribe', to: 'main', data: { subscriptionId } })); this.subscriptionSent = true; this.handshakeEvent('subscription-sent'); } catch { socket.close(); }
+            try { socket.send(JSON.stringify({ type: 'stream-subscribe', to: 'main', data: { subscriptionId, compactRepeats: true, ...(this.idlePrepared ? { prepared: true } : {}) } })); this.subscriptionSent = true; this.handshakeEvent('subscription-sent'); } catch { socket.close(); }
         }, () => socket.close());
     }
     private endTransition(): void {

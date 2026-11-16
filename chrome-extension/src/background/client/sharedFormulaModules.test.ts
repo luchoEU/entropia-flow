@@ -40,6 +40,39 @@ test('revokes owned inventory reuse if history is exposed during an evaluation y
     } finally { if (!original) delete (globalThis as any).structuredClone }
 })
 
+test('yields before an unowned cache fingerprint and observes mutations and cancellation', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+    if (!original) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+    const history = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2.00', c: 'CARRIED' }] }]
+    const context = { inventoryHistory: history, traderSource: { favorites: [], options: {}, hidden: {} } }
+    const cache = new Map(), stages: string[] = []
+    let yields = 0
+    const options: any = { directEvaluation: true, directCacheSafe: false, trustedPlainContext: true, trackedInventoryRevision: 'same', trackedHistoryRevision: 'same', yieldBeforeDirect: async () => {}, yieldBeforeFingerprint: async () => { yields++ }, timing: (stage: string) => stages.push(stage) }
+    try {
+        await evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], context as any, cache, undefined, options)
+        options.yieldBeforeFingerprint = async () => { yields++; history[0].itemlist[0].q = '3' }
+        stages.length = 0
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const changed = await evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], context as any, cache, undefined, options)
+        const controller = new AbortController()
+        options.signal = controller.signal
+        options.yieldBeforeFingerprint = async () => { controller.abort() }
+        const cancelled = evaluateRawModulesAsync([DEFAULT_TRADER_INVENTORY_MODULE], context as any, cache, undefined, options)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(yields).toBe(2)
+        expect((changed.outputs.traderInventory as any).owned[0].q).toBe('3')
+        expect(stages).not.toContain('module.direct.cache.hit')
+        await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+    } finally { if (!original) delete (globalThis as any).structuredClone }
+})
+
 test('does not cache an unowned inventory result under the fingerprint from before a yield', async () => {
     // ============================================================================
     // ARRANGE
@@ -1581,6 +1614,55 @@ describe('shared formula modules', () => {
         expect(first.outputs.inventoryChanges).toHaveProperty('available', true)
         expect(shadowed.outputs).toEqual(expected.outputs)
         expect(trace.mock.calls.filter(([event, index]) => event === 'start' && index === 0)).toHaveLength(2)
+    })
+    it('fingerprints ordinary data while rejecting unsafe properties and values', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let getterCalls = 0
+        const getter = Object.defineProperty({}, 'value', { enumerable: true, get: () => { getterCalls++; return 1 } })
+        const hidden = Object.defineProperty({}, 'value', { enumerable: false, value: 1 })
+        const symbol = { [Symbol('hidden')]: 1 }
+        const sparse = Array(2); sparse[1] = 1
+        const reference = { n: 1 }
+        const cycle: any = {}; cycle.self = cycle
+        const proxy = new Proxy({ value: 1 }, {})
+        const ordinary = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '2' }] }]
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const encoded = dataSnapshot(ordinary)
+        const invalid = [getter, hidden, symbol, sparse, { x: -0 }, { x: Infinity }, cycle, proxy, [reference, reference]].map(value => dataSnapshot(value))
+        const sharedWorker = dataSnapshot([reference, reference], true)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(encoded).toEqual(JSON.stringify(ordinary))
+        expect(invalid).toEqual(Array(invalid.length).fill(undefined))
+        expect(sharedWorker).toEqual('[{"n":1},{"n":1}]')
+        expect(getterCalls).toBe(0)
+    })
+    it('reports fingerprint stages without changing the result when diagnostics fail', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const input = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '2' }] }]
+        const stages: string[] = []
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const recorded = dataSnapshot(input, false, phase => { stages.push(phase) })
+        const failed = dataSnapshot(input, false, () => { throw new Error('diagnostic unavailable') })
+        const rejectedStages: string[] = []
+        const rejected = dataSnapshot({ value: -0 }, false, phase => { rejectedStages.push(phase) })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(recorded).toEqual(JSON.stringify(input))
+        expect(failed).toEqual(recorded)
+        expect(stages).toEqual(['validation', 'clone', 'serialization'])
+        expect(rejected).toBeUndefined()
+        expect(rejectedStages).toEqual(['rejected'])
     })
     it('demonstrates that snapshot validation can invoke a proxy trap', () => {
         // ============================================================================

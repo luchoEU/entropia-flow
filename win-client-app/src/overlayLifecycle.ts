@@ -87,10 +87,56 @@ export class SerializedOverlayCloses {
     }
 }
 
-export async function restoreOverlayGeometry(geometry: { x: number; y: number; width: number; height: number }, api: { setSize(size: { width: number; height: number }): Promise<unknown>; move(x: number, y: number): Promise<unknown> }): Promise<void> {
+export const PREPARED_DEFINITION_GEOMETRY = { x: 100, y: 100, width: 800, height: 650 } as const;
+
+/** Native window dimensions and the web viewport can differ on macOS. */
+export function preparedGeometryMatches(requested: { width: number; height: number }, preparedViewport: { width: number; height: number } | undefined, currentViewport: { width: number; height: number }): boolean {
+    return requested.width === PREPARED_DEFINITION_GEOMETRY.width && requested.height === PREPARED_DEFINITION_GEOMETRY.height && !!preparedViewport &&
+        preparedViewport.width > 0 && preparedViewport.height > 0 && preparedViewport.width === currentViewport.width && preparedViewport.height === currentViewport.height;
+}
+
+/** A hidden window can prepare geometry only until an activation claims it. */
+export class PreparedOverlayGeometry {
+    private pending?: Promise<boolean>;
+    private claimed = false;
+    get activated(): boolean { return this.claimed; }
+    prepare(work: () => Promise<void>): void {
+        if (this.claimed || this.pending) return;
+        this.pending = Promise.resolve().then(work).then(() => true, () => false);
+    }
+    claim(): Promise<boolean> { this.claimed = true; return this.pending ?? Promise.resolve(false); }
+}
+
+/** Defer asynchronous stream renders until the current opening has geometry. */
+export class OpeningRenderBarrier {
+    private pending?: { promise: Promise<boolean>; finish: (ready: boolean) => void };
+    begin(): (ready: boolean) => void {
+        this.pending?.finish(false);
+        let resolve!: (ready: boolean) => void;
+        const promise = new Promise<boolean>(done => { resolve = done; });
+        const entry = { promise, finish: (ready: boolean) => { if (this.pending === entry) this.pending = undefined; resolve(ready); } };
+        this.pending = entry;
+        return entry.finish;
+    }
+    wait(): Promise<boolean> | undefined { return this.pending?.promise; }
+}
+
+export async function restoreOverlayGeometry(geometry: { x: number; y: number; width: number; height: number }, api: { setSize(size: { width: number; height: number }): Promise<unknown>; move(x: number, y: number): Promise<unknown> }, currentSize?: { width: number; height: number }): Promise<void> {
     if (!validOverlayGeometry(geometry.x, geometry.y, geometry.width, geometry.height)) return;
-    await api.setSize({ width: geometry.width, height: geometry.height });
+    if (currentSize?.width !== geometry.width || currentSize.height !== geometry.height) await api.setSize({ width: geometry.width, height: geometry.height });
     await api.move(geometry.x, geometry.y);
+}
+
+/** Independent title preparation must finish before rendering, alongside geometry. */
+export async function prepareOverlayOpening(geometry: () => Promise<void>, title: () => Promise<void>): Promise<void> {
+    await Promise.all([Promise.resolve().then(geometry), Promise.resolve().then(title)]);
+}
+
+/** Keep geometry/source selection and state initialization in one ordered request. */
+export async function prepareAndInitializeOverlay<T>(prepare: () => Promise<T>, initialize: (prepared: T) => Promise<void>): Promise<T> {
+    const prepared = await prepare();
+    await initialize(prepared);
+    return prepared;
 }
 export function excludeClosed<T extends { restorePid?: string }>(windows: T[], keys: string[]): T[] {
     const closed = new Set(keys.filter(key => key.startsWith('overlay-closed-')).map(key => key.slice('overlay-closed-'.length)));

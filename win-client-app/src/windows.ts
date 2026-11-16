@@ -1,26 +1,27 @@
 import { customizationLayoutChoices } from './menuLayout';
 import { StandaloneStorage } from './standaloneStorage';
 import { StandaloneStreamStorage } from './standaloneStreamStorage';
-import { PreparedDefinitionWindow, definitionWindowData, conversationWindowData } from './editorOpen';
+import { PreparedDefinitionWindow, readDefinitionSelection, preferOriginSelection, PreparedInitializationUnknown, deliverPreparedInitialization, definitionRequestExpired, definitionWindowData, withDefinitionPreview, conversationWindowData } from './editorOpen';
 import { designSystemWindowOptions, designSystemWindowUrl } from './layoutWindowChrome';
 import { STORE_WINDOW } from "./const";
 import { SKILL_SCANNER_LAYOUT_ID } from './menuLayout';
 import { sendInitMessageToWindow } from "./messages";
-import { sendMessageToRelay, wakeOverlayStorage, requestDirectOverlaySaves, hasReadyOverlay, currentDefinitionPreview } from "./socket";
+import { sendMessageToRelay, wakeOverlayStorage, wakePreparedOverlayStorage, sendPreparedOverlayInitialization, offerPreparedOverlayInitialization, requestPreparedDefinitionChoice, requestDirectOverlaySaves, hasReadyOverlay, currentDefinitionPreview } from "./socket";
 import { interpolate } from "./utils";
 import { readClientSettings, withInspectorEnabled, type ClientSettings } from "./clientSettings";
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 import { captureOverlayScreenshot, inspectRenderedOverlay, requestOverlayData, inspectOverlayVariables } from './overlayScreenshot';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
-import { removeClosedOverlayRecords, ActiveOverlayRole, readAcknowledgedOverlayRecords, chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, launchRestoredOverlaysWithSettings, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, snapshotRoleOverlays, switchRoleOverlays, planRoleWindowReuse, requestRoleReuse, MINIMIZED_OVERLAY_SIZE, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { removeClosedOverlayRecords, ActiveOverlayRole, readAcknowledgedOverlayRecords, chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, launchRestoredOverlaysWithSettings, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, snapshotRoleOverlays, switchRoleOverlays, planRoleWindowReuse, requestRoleReuse, MINIMIZED_OVERLAY_SIZE, PREPARED_DEFINITION_GEOMETRY, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 const overlaySnapshotKey = 'overlay-session';
 const rememberedOverlayOperations = new SerializedOverlayCloses();
 
 const usedLayouts = new WindowLayoutRegistry(ids => sendMessageToRelay('used-layouts', ids), overlays => { for (const overlay of overlays) sendMessageToRelay('register-overlay', overlay); });
 let _gcIntervalId: ReturnType<typeof setInterval>;
-const preparedDefinitionWindow = new PreparedDefinitionWindow();
+const preparedDefinitionWindow = new PreparedDefinitionWindow(2);
 let preparedDefinitionStopped = false;
+let coldDefinitionReports = 0;
 
 function sendUsedLayouts() {
     usedLayouts.publish();
@@ -88,7 +89,7 @@ function prepareOverlayOpening(layoutId: string, chooserPid: number, chooserPosi
                 remove: key => Neutralino.storage.setData(key, null!),
                 now: Date.now,
                 sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
-            }, 4000, wakeOverlayStorage);
+            }, 4000, wakeOverlayStorage, undefined, undefined, async (pids, token) => requestDirectOverlaySaves(pids, token));
             if (timedOut.length) throw new Error('Could not read the open overlay position. Please try again.');
             if (usedLayouts.overlayFor(active.pid, layoutId) !== active.overlayId) throw new Error('The open overlay changed while it was being copied. Please try again.');
             const live = JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, String(active.pid)))) as WindowData;
@@ -140,7 +141,7 @@ async function openGameWindow(savedSettings?: ClientSettings, layoutId?: string,
     } as any, clientSettings); // use any since the definition is wrong in center, x, y
     try {
         await openOverlayWindow(typeof NL_OS === 'undefined' ? '' : NL_OS, options, openMacEditorWindow,
-            (url, windowOptions) => Neutralino.window.create(url, windowOptions), launchId ? `/streamView.html?launch=${encodeURIComponent(launchId)}` : undefined);
+            (url, windowOptions) => Neutralino.window.create(url, windowOptions), launchId ? `/streamView.html?launch=${encodeURIComponent(launchId)}${pending?.prepared ? '&prepared=1' : ''}` : undefined);
     } catch (error) {
         if (launchId) _pendingWindowData.discard(launchId);
         if (eagerDefinition && launchId && usedLayouts.cancelReservation(launchId) && pending?.overlayId && !usedLayouts.hasOverlay(pending.overlayId)) sendMessageToRelay('unregister-overlay', { overlayId: pending.overlayId });
@@ -157,7 +158,8 @@ async function openLayoutDiffWindow(data: WindowData): Promise<void> {
         usedLayouts.reserveMany([{ launchId: reservation, layoutId: data.layoutId, overlayId: data.overlayId, initialState: data.initialState }]);
         try {
             await sendInitMessageToWindow(pid, preparedData);
-            wakeOverlayStorage();
+            sendPreparedOverlayInitialization(pid, preparedData);
+            wakePreparedOverlayStorage(pid);
             usedLayouts.restore(pid, preparedData, reservation);
             setTimeout(() => { void prepareDefinitionWindow(); }, 1000);
             return;
@@ -170,15 +172,26 @@ async function openLayoutDiffWindow(data: WindowData): Promise<void> {
     await openGameWindow(undefined, undefined, data);
 }
 
-async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number, mode?: 'chat', availableLayouts?: Record<string, { name?: string; author?: string; purpose?: string }>, requestedAt?: number) {
+async function openLayoutEditorWindow(id: string, requestId?: string, originPid?: number, mode?: 'chat', availableLayouts?: Record<string, { name?: string; author?: string; purpose?: string }>, requestedAt?: number, originChoice?: Promise<string | undefined>) {
+    if (requestId && mode !== 'chat' && definitionRequestExpired(requestedAt)) throw new Error('The Definition request expired. Please try again.');
     const started = Date.now();
     const stages: Record<string, number> = {};
     const mark = (name: string) => { stages[name] = Date.now() - started; };
     mark('received');
-    const settings = await readClientSettings();
-    mark('settings');
     const kind = mode === 'chat' ? 'chat' : 'definition';
-    const selected = (kind === 'chat' ? settings.conversationLayoutId : settings.definitionLayoutId) ?? '';
+    let settings: Promise<ClientSettings> | undefined;
+    const getSettings = () => settings ??= readClientSettings();
+    let settingsSource: 'main' | 'prepared' | 'origin' = 'main';
+    const preparedCandidate = kind === 'definition' && !!requestId && typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? preparedDefinitionWindow.peek(hasReadyOverlay) : undefined;
+    const selected = kind === 'definition'
+        ? await preferOriginSelection(originChoice, async () => {
+            let source: 'main' | 'prepared' | 'origin' = 'main';
+            const preparedChoice = preparedCandidate === undefined ? undefined : requestPreparedDefinitionChoice(preparedCandidate);
+            const value = await readDefinitionSelection(getSettings().then(item => item.definitionLayoutId ?? ''), preparedChoice, selectedSource => { source = selectedSource; });
+            return { value, source };
+        }).then(result => { settingsSource = result.source; return result.value; })
+        : (await getSettings()).conversationLayoutId ?? '';
+    mark('settings');
     let choices = customizationLayoutChoices(availableLayouts ?? {}, selected, kind);
     if (!choices.selected || (selected && choices.unavailable)) {
         const native = { getData: (key: string) => Neutralino.storage.getData(key), setData: (key: string, value: string | null) => Neutralino.storage.setData(key, value as string), getKeys: () => Neutralino.storage.getKeys() };
@@ -188,32 +201,43 @@ async function openLayoutEditorWindow(id: string, requestId?: string, originPid?
     if (!choices.selected) throw new Error('The selected layout is unavailable. Select an available layout in Settings.');
     mark('choices');
     const originOverlayId = originPid ? overlayForOrigin(originPid, id) : undefined;
-    const data = kind === 'chat'
+    const baseData = kind === 'chat'
         ? conversationWindowData(id, requestId, originPid, choices.selected)
-        : definitionWindowData(id, requestId, originPid, originOverlayId, choices.selected);
+        : withDefinitionPreview(definitionWindowData(id, requestId, originPid, originOverlayId, choices.selected), id, originOverlayId, currentDefinitionPreview);
+    const data: WindowData = { ...baseData, ...(Number.isSafeInteger(requestedAt) && requestedAt! > 0 ? { requestedAt } : {}) };
+    mark('preview');
     const preparedPid = kind === 'definition' && !!requestId && typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? preparedDefinitionWindow.take(hasReadyOverlay) : undefined;
     if (preparedPid !== undefined) {
         const reservation = crypto.randomUUID();
-        const preview = originOverlayId && data.initialState ? currentDefinitionPreview(choices.selected, id, originOverlayId, data.initialState) : undefined;
-        mark('preview');
-        const preparedData: WindowData = { ...data, revealPrepared: true, ...(preview ? { definitionPreview: preview } : {}), ...(Number.isSafeInteger(requestedAt) && requestedAt! > 0 ? { requestedAt } : {}) };
+        const preparedData: WindowData = { ...data, revealPrepared: true };
         usedLayouts.reserveMany([{ launchId: reservation, layoutId: preparedData.layoutId, overlayId: preparedData.overlayId, initialState: preparedData.initialState }]);
         try {
             mark('reservation');
-            await sendInitMessageToWindow(preparedPid, preparedData);
-            wakeOverlayStorage();
+            const initializationPath = await deliverPreparedInitialization(() => offerPreparedOverlayInitialization(preparedPid, reservation, preparedData), () => sendInitMessageToWindow(preparedPid, preparedData), () => wakePreparedOverlayStorage(preparedPid), () => sendPreparedOverlayInitialization(preparedPid, preparedData));
             mark('init-sent');
-            try { void Neutralino.debug.log(`Definition preparation: ${JSON.stringify({ stages, sinceClickMs: Number.isSafeInteger(requestedAt) ? Date.now() - requestedAt! : undefined, preview: !!preview })}`).catch(() => {}); } catch { /* Diagnostics do not affect opening. */ }
+            try { void Neutralino.debug.log(`Definition preparation: ${JSON.stringify({ stages, settingsSource, initializationPath, sinceClickMs: Number.isSafeInteger(requestedAt) ? Date.now() - requestedAt! : undefined, preview: !!preparedData.definitionPreview })}`).catch(() => {}); } catch { /* Diagnostics do not affect opening. */ }
             usedLayouts.restore(preparedPid, preparedData, reservation);
             setTimeout(() => { void prepareDefinitionWindow(); }, 1000);
             return;
         } catch (error) {
+            if (error instanceof PreparedInitializationUnknown) {
+                usedLayouts.restore(preparedPid, preparedData, reservation);
+                setTimeout(() => { void prepareDefinitionWindow(); }, 1000);
+                throw error;
+            }
             if (usedLayouts.cancelReservation(reservation) && preparedData.overlayId && !usedLayouts.hasOverlay(preparedData.overlayId)) sendMessageToRelay('unregister-overlay', { overlayId: preparedData.overlayId });
             console.warn('Could not assign prepared Definition window', error);
             setTimeout(() => { void prepareDefinitionWindow(); }, 1000);
         }
     }
-    return openGameWindow(settings, undefined, data);
+    if (kind === 'definition' && coldDefinitionReports++ < 512) try {
+        const prepared = preparedDefinitionWindow.readiness(hasReadyOverlay);
+        void Neutralino.debug.log(`Definition preparation: ${JSON.stringify({ stages, settingsSource, initializationPath: 'new-window', prepared, sinceClickMs: Number.isSafeInteger(requestedAt) ? Date.now() - requestedAt! : undefined, preview: !!data.definitionPreview })}`).catch(() => {});
+    } catch { /* Diagnostics are optional. */ }
+    if (kind === 'definition' && typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') setTimeout(() => {
+        void preparedDefinitionWindow.pruneDead(pid => overlayProcessAlive(String(pid))).then(() => prepareDefinitionWindow()).catch(error => console.warn('Could not replenish prepared Definition windows', error));
+    }, 1000);
+    return openGameWindow(await getSettings(), undefined, data);
 }
 
 async function openLayoutManagerWindow() {
@@ -277,17 +301,25 @@ async function identifyWindow(pid: number, launchId?: string, directHint = false
 /** Start a hidden Mac process so the next Definition does not wait for native startup. */
 async function prepareDefinitionWindow(): Promise<void> {
     if (preparedDefinitionStopped || typeof NL_OS === 'undefined' || NL_OS !== 'Darwin') return;
-    const launchId = crypto.randomUUID();
-    if (!preparedDefinitionWindow.begin(launchId)) return;
-    try {
-        const settings = await readClientSettings();
-        if (preparedDefinitionStopped || settings.operatingMode !== 'standalone') { preparedDefinitionWindow.cancel(launchId); return; }
-        const data: WindowData = { layoutId: '', minimized: false, time: Date.now(), x: 100, y: 100, width: 800, height: 650, prepared: true };
-        await openGameWindow(settings, undefined, data, launchId);
-    } catch (error) {
-        preparedDefinitionWindow.cancel(launchId);
-        console.warn('Could not prepare a Definition window', error);
+    const launchIds: string[] = [];
+    for (;;) {
+        const launchId = crypto.randomUUID();
+        if (!preparedDefinitionWindow.begin(launchId)) break;
+        launchIds.push(launchId);
     }
+    if (!launchIds.length) return;
+    const settings = readClientSettings();
+    await Promise.all(launchIds.map(async launchId => {
+        try {
+            const current = await settings;
+            if (preparedDefinitionStopped || current.operatingMode !== 'standalone') { preparedDefinitionWindow.cancel(launchId); return; }
+            const data: WindowData = { layoutId: '', minimized: false, time: Date.now(), ...PREPARED_DEFINITION_GEOMETRY, prepared: true };
+            await openGameWindow(current, undefined, data, launchId);
+        } catch (error) {
+            preparedDefinitionWindow.cancel(launchId);
+            console.warn('Could not prepare a Definition window', error);
+        }
+    }));
 }
 async function terminatePreparedWindow(pid: number): Promise<void> {
     if (!Number.isSafeInteger(pid) || pid <= 0) return;
@@ -296,8 +328,8 @@ async function terminatePreparedWindow(pid: number): Promise<void> {
 }
 async function stopPreparedDefinitionWindow(): Promise<void> {
     preparedDefinitionStopped = true;
-    const pid = preparedDefinitionWindow.clear();
-    if (pid !== undefined) await terminatePreparedWindow(pid);
+    const pids = preparedDefinitionWindow.clear();
+    await Promise.all(pids.map(terminatePreparedWindow));
 }
 
 const roleGroupsKey = 'overlay-role-groups';

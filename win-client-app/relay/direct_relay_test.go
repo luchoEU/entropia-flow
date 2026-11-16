@@ -15,6 +15,129 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func TestCatalogCheckReadsCurrentValidatedCatalog(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sa_dca83e717b1f64eb1410_dca83e717b1f64eb1410.neustorage")
+	write := func(value string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"definitionVersion":2,"layouts":{"one":{"name":"one"}}}`)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	first := readCurrentCatalogLayout(dir, "one")
+	write(`{"definitionVersion":2,"layouts":{"two":{}}}`)
+	deleted := readCurrentCatalogLayout(dir, "one")
+	added := readCurrentCatalogLayout(dir, "two")
+	write(`{"definitionVersion":1,"layouts":{"two":{}}}`)
+	old := readCurrentCatalogLayout(dir, "two")
+	write(`{"definitionVersion":2,"layouts":{"two":`)
+	malformed := readCurrentCatalogLayout(dir, "two")
+	write(`{"definitionVersion":2,"layouts":{"one":{}},"layouts":{"two":{}}}`)
+	duplicate := readCurrentCatalogLayout(dir, "one")
+	write(`{"DefinitionVersion":2,"Layouts":{"two":{}}}`)
+	wrongCase := readCurrentCatalogLayout(dir, "two")
+	if err := os.Truncate(path, (32<<20)+1); err != nil {
+		t.Fatal(err)
+	}
+	oversized := readCurrentCatalogLayout(dir, "two")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !first || deleted || !added || old || malformed || duplicate || wrongCase || oversized || readCurrentCatalogLayout("", "two") {
+		t.Fatalf("catalog check did not respect current validated content: %v %v %v %v %v", first, deleted, added, old, malformed)
+	}
+}
+
+func TestCatalogCheckIsBoundToAuthenticatedMain(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sa_dca83e717b1f64eb1410_dca83e717b1f64eb1410.neustorage")
+	if err := os.WriteFile(path, []byte(`{"definitionVersion":2,"layouts":{"layout":{}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := &directRelay{clients: make(map[string]*directPeer), token: strings.Repeat("a", 64), catalogDir: dir}
+	server := httptest.NewServer(http.HandlerFunc(d.handle))
+	defer server.Close()
+	main := directConnect(t, server.URL, d.token, "main")
+	defer main.Close()
+	overlay := directConnect(t, server.URL, d.token, "overlay-11111111-1111-4111-8111-111111111111")
+	defer overlay.Close()
+	id := "22222222-2222-4222-8222-222222222222"
+	request := map[string]any{"type": "catalog-check", "to": "relay", "data": map[string]any{"id": id, "layoutId": "layout"}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	if err := overlay.WriteJSON(request); err != nil {
+		t.Fatal(err)
+	}
+	_ = overlay.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	var denied map[string]any
+	err := overlay.ReadJSON(&denied)
+	if err := main.WriteJSON(request); err != nil {
+		t.Fatal(err)
+	}
+	_ = main.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var response map[string]any
+	if err := main.ReadJSON(&response); err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatalf("overlay received a catalog response: %v", denied)
+	}
+	data, ok := response["data"].(map[string]any)
+	if !ok || response["type"] != "catalog-check-result" || response["from"] != "relay" || data["id"] != id || data["present"] != true {
+		t.Fatalf("wrong catalog response: %v", response)
+	}
+}
+
+func TestCatalogCheckDoesNotReplyToReplacementMain(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	entered, release := make(chan struct{}), make(chan struct{})
+	d := &directRelay{clients: make(map[string]*directPeer), token: strings.Repeat("a", 64), catalogDir: t.TempDir(), readCatalog: func(_, _ string) bool { close(entered); <-release; return true }}
+	server := httptest.NewServer(http.HandlerFunc(d.handle))
+	defer server.Close()
+	old := directConnect(t, server.URL, d.token, "main")
+	defer old.Close()
+	request := map[string]any{"type": "catalog-check", "to": "relay", "data": map[string]any{"id": "22222222-2222-4222-8222-222222222222", "layoutId": "layout"}}
+	if err := old.WriteJSON(request); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("catalog check did not start")
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	replacement := directConnect(t, server.URL, d.token, "main")
+	defer replacement.Close()
+	close(release)
+	_ = replacement.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	var response map[string]any
+	err := replacement.ReadJSON(&response)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatalf("replacement received an earlier session's result: %v", response)
+	}
+}
+
 func directConnect(t *testing.T, url, token, id string) *websocket.Conn {
 	t.Helper()
 	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(url, "http"), nil)
@@ -30,6 +153,353 @@ func directConnect(t *testing.T, url, token, id string) *websocket.Conn {
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	return c
+}
+
+func BenchmarkDirectRelayLargeSnapshotForward(b *testing.B) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	payload := strings.Repeat("x", 14<<20)
+	raw := []byte(`{"type":"stream-snapshot","targets":["overlay-11111111-1111-4111-8111-111111111111"],"data":{"snapshot":{"payload":"` + payload + `"}}}`)
+	b.SetBytes(int64(len(raw)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		// ============================================================================
+		// ACT
+		// ============================================================================
+		msg, err := decodeDirectMessage(raw)
+		if err != nil {
+			b.Fatal(err)
+		}
+		msg.From = "main"
+		forwarded, err := forwardDirectMessage(msg)
+		// ============================================================================
+		// ASSERT
+		// ============================================================================
+		if err != nil || len(forwarded) < len(payload) {
+			b.Fatal("snapshot forwarding failed")
+		}
+	}
+}
+
+func BenchmarkDirectRelayLargeSnapshotValidation(b *testing.B) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	raw := []byte(`{"type":"stream-snapshot","data":{"snapshot":{"payload":"` + strings.Repeat("x", 14<<20) + `"}}}`)
+	b.SetBytes(int64(len(raw)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		// ============================================================================
+		// ACT / ASSERT
+		// ============================================================================
+		if !json.Valid(raw) {
+			b.Fatal("invalid snapshot")
+		}
+	}
+}
+
+func BenchmarkDirectRelayCachedSnapshotForward(b *testing.B) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	key := "11111111-1111-4111-8111-111111111111"
+	epoch := "22222222-2222-4222-8222-222222222222"
+	seed := []byte(`{"epoch":"` + epoch + `","sequence":1,"unchanged":true,"snapshot":{"payload":"` + strings.Repeat("x", 14<<20) + `","__directEpoch":"` + epoch + `","__directSequence":1}}`)
+	cache := newDirectSnapshotCache(key, seed)
+	if cache == nil {
+		b.Fatal("cache seed rejected")
+	}
+	b.SetBytes(int64(len(seed)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		// ============================================================================
+		// ACT
+		// ============================================================================
+		forwarded, ok, err := forwardCachedDirectMessage(directIncoming{MessageType: "stream-snapshot", From: "main", Targets: []string{"overlay-11111111-1111-4111-8111-111111111111"}}, cache, key, epoch, uint64(i+2))
+		// ============================================================================
+		// ASSERT
+		// ============================================================================
+		if !ok || err != nil || len(forwarded) < len(seed) {
+			b.Fatal("cached snapshot forwarding failed")
+		}
+	}
+}
+
+func TestDirectDecodePreservesValidatedSnapshotEnvelope(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	cases := []string{
+		`{"type":"stream-snapshot","targets":["overlay-11111111-1111-4111-8111-111111111111"],"data":{"text":"escaped \" and ,\"data\": text","nested":[1,{"value":true}]}}`,
+		`{"type":"stream-snapshot","targets":["overlay-11111111-1111-4111-8111-111111111111"],"data":{"value":1},"from":"forged"}`,
+		`{"to":"main","type":"overlay-command","data":{"value":1}}`,
+		`{"type":"stream-snapshot","targets":["overlay-11111111-1111-4111-8111-111111111111"],"data":{"broken":]}}`,
+	}
+	// ============================================================================
+	// ACT / ASSERT
+	// ============================================================================
+	for _, raw := range cases {
+		var expected directIncoming
+		expectedErr := json.Unmarshal([]byte(raw), &expected)
+		actual, err := decodeDirectMessage([]byte(raw))
+		if (err == nil) != (expectedErr == nil) {
+			t.Fatalf("validation mismatch for %q", raw)
+		}
+		if err == nil {
+			want, _ := json.Marshal(expected)
+			got, _ := json.Marshal(actual)
+			if string(got) != string(want) {
+				t.Fatalf("routing envelope changed: %s != %s", got, want)
+			}
+		}
+	}
+}
+
+func TestDirectSnapshotCacheReconstructsCompleteSequencedSnapshots(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	key := "11111111-1111-4111-8111-111111111111"
+	epoch := "22222222-2222-4222-8222-222222222222"
+	seed := []byte(`{"epoch":"` + epoch + `","sequence":4,"unchanged":true,"snapshot":{"layoutData":{"value":"current"},"__directEpoch":"` + epoch + `","__directSequence":4}}`)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cache := newDirectSnapshotCache(key, seed)
+	value, ok := cache.reconstruct(key, epoch, 9)
+	_, wrongKey := cache.reconstruct("33333333-3333-4333-8333-333333333333", epoch, 10)
+	_, wrongEpoch := cache.reconstruct(key, "33333333-3333-4333-8333-333333333333", 10)
+	invalid := newDirectSnapshotCache(key, []byte(`{"epoch":"`+epoch+`","sequence":4,"unchanged":true,"snapshot":{"__directSequence":5}}`))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	var result struct {
+		Epoch     string         `json:"epoch"`
+		Sequence  int            `json:"sequence"`
+		Unchanged bool           `json:"unchanged"`
+		Snapshot  map[string]any `json:"snapshot"`
+	}
+	if !ok || json.Unmarshal(value, &result) != nil || result.Epoch != epoch || result.Sequence != 9 || !result.Unchanged || result.Snapshot["__directSequence"] != float64(9) || result.Snapshot["__directEpoch"] != epoch {
+		t.Fatalf("invalid reconstructed snapshot: %s", value)
+	}
+	if result.Snapshot["layoutData"].(map[string]any)["value"] != "current" || wrongKey || wrongEpoch || invalid != nil {
+		t.Fatal("cache accepted a different session or invalid seed")
+	}
+}
+
+func TestCachedSnapshotForwardMatchesCompleteEnvelope(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	key := "11111111-1111-4111-8111-111111111111"
+	epoch := "22222222-2222-4222-8222-222222222222"
+	seed := []byte(`{"epoch":"` + epoch + `","sequence":4,"unchanged":true,"snapshot":{"value":"current","__directEpoch":"` + epoch + `","__directSequence":4}}`)
+	cache := newDirectSnapshotCache(key, seed)
+	msg := directIncoming{MessageType: "stream-snapshot", From: "main", Targets: []string{"overlay-11111111-1111-4111-8111-111111111111"}}
+	payload, _ := cache.reconstruct(key, epoch, 8)
+	msg.Payload = payload
+	want, err := forwardDirectMessage(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, ok, err := forwardCachedDirectMessage(msg, cache, key, epoch, 8)
+	_, wrongKey, _ := forwardCachedDirectMessage(msg, cache, "33333333-3333-4333-8333-333333333333", epoch, 8)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !ok || string(got) != string(want) || wrongKey {
+		t.Fatalf("cached envelope differs from full delivery: %s", got)
+	}
+}
+
+func TestDirectRelayDeliversCompleteCachedSnapshots(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	d := &directRelay{clients: make(map[string]*directPeer), token: strings.Repeat("a", 64)}
+	server := httptest.NewServer(http.HandlerFunc(d.handle))
+	defer server.Close()
+	main := directConnect(t, server.URL, d.token, "main")
+	id := "overlay-11111111-1111-4111-8111-111111111111"
+	overlay := directConnect(t, server.URL, d.token, id)
+	key := "22222222-2222-4222-8222-222222222222"
+	epoch := "33333333-3333-4333-8333-333333333333"
+	seed := `{"type":"stream-snapshot","targets":["` + id + `"],"cacheKey":"` + key + `","data":{"epoch":"` + epoch + `","sequence":4,"unchanged":true,"snapshot":{"value":"current","__directEpoch":"` + epoch + `","__directSequence":4}}}`
+	_ = main.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_ = overlay.SetReadDeadline(time.Now().Add(2 * time.Second))
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	if err := main.WriteMessage(websocket.TextMessage, []byte(seed)); err != nil {
+		t.Fatal(err)
+	}
+	var initial, ready map[string]any
+	if err := overlay.ReadJSON(&initial); err != nil {
+		t.Fatal(err)
+	}
+	if err := main.ReadJSON(&ready); err != nil {
+		t.Fatal(err)
+	}
+	if err := main.WriteJSON(map[string]any{"type": "stream-snapshot-cache", "targets": []string{id}, "data": map[string]any{"key": "44444444-4444-4444-8444-444444444444", "epoch": epoch, "sequence": 5}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := main.WriteJSON(map[string]any{"type": "stream-snapshot-cache", "targets": []string{id}, "data": map[string]any{"key": key, "epoch": epoch, "sequence": 6}}); err != nil {
+		t.Fatal(err)
+	}
+	var repeated map[string]any
+	if err := overlay.ReadJSON(&repeated); err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if ready["type"] != "snapshot-cache-ready" || ready["data"].(map[string]any)["key"] != key {
+		t.Fatalf("cache was not acknowledged: %v", ready)
+	}
+	if repeated["type"] != "stream-snapshot" || repeated["from"] != "main" {
+		t.Fatalf("wrong forwarded envelope: %v", repeated)
+	}
+	data := repeated["data"].(map[string]any)
+	snapshot := data["snapshot"].(map[string]any)
+	if data["sequence"] != float64(6) || snapshot["__directSequence"] != float64(6) || snapshot["value"] != "current" {
+		t.Fatalf("cached snapshot was incomplete or out of order: %v", data)
+	}
+	// A replacement main must never inherit the former connection's cache.
+	_ = main.Close()
+	var disconnected map[string]any
+	if err := overlay.ReadJSON(&disconnected); err != nil || disconnected["type"] != "main-disconnected" {
+		t.Fatalf("missing disconnect: %v", err)
+	}
+	replacement := directConnect(t, server.URL, d.token, "main")
+	var available map[string]any
+	if err := overlay.ReadJSON(&available); err != nil || available["type"] != "main-available" {
+		t.Fatalf("missing replacement: %v", err)
+	}
+	if err := replacement.WriteJSON(map[string]any{"type": "stream-snapshot-cache", "targets": []string{id}, "data": map[string]any{"key": key, "epoch": epoch, "sequence": 7}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := replacement.WriteJSON(map[string]any{"type": "marker", "to": id, "data": map[string]any{"value": "new session"}}); err != nil {
+		t.Fatal(err)
+	}
+	var afterReplacement map[string]any
+	if err := overlay.ReadJSON(&afterReplacement); err != nil || afterReplacement["type"] != "marker" {
+		t.Fatalf("replacement received a stale snapshot: %v %v", afterReplacement, err)
+	}
+}
+
+func TestControlConnectionIsBoundToMainAndRestrictedToInitialization(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	d := &directRelay{clients: make(map[string]*directPeer), token: strings.Repeat("a", 64)}
+	server := httptest.NewServer(http.HandlerFunc(d.handle))
+	defer server.Close()
+	main, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer main.Close()
+	if err := main.WriteJSON(map[string]string{"type": "auth", "token": d.token, "clientId": "main"}); err != nil {
+		t.Fatal(err)
+	}
+	var mainAck map[string]string
+	if err := main.ReadJSON(&mainAck); err != nil {
+		t.Fatal(err)
+	}
+	key := mainAck["controlKey"]
+	if len(key) != 64 {
+		t.Fatal("main did not receive a control key")
+	}
+	id := "overlay-11111111-1111-4111-8111-111111111111"
+	overlay := directConnect(t, server.URL, d.token, id)
+	control, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer control.Close()
+	if err := control.WriteJSON(map[string]string{"type": "auth", "token": d.token, "clientId": "main-control", "controlKey": key}); err != nil {
+		t.Fatal(err)
+	}
+	var controlAck map[string]string
+	if err := control.ReadJSON(&controlAck); err != nil || controlAck["clientId"] != "main-control" {
+		t.Fatalf("control authentication failed: %v", err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	if err := control.WriteJSON(map[string]any{"type": "stream-snapshot", "to": id, "data": "forbidden"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.WriteJSON(map[string]any{"type": "overlay-initialization-offer", "to": id, "data": map[string]string{"value": "allowed"}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = overlay.SetReadDeadline(time.Now().Add(time.Second))
+	var received directIncoming
+	if err := overlay.ReadJSON(&received); err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if received.MessageType != "overlay-initialization-offer" || received.From != "main" {
+		t.Fatalf("unexpected forwarded message: %+v", received)
+	}
+}
+
+func TestControlConnectionIsRevokedWhenMainIsReplaced(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	d := &directRelay{clients: make(map[string]*directPeer), token: strings.Repeat("a", 64)}
+	server := httptest.NewServer(http.HandlerFunc(d.handle))
+	defer server.Close()
+	main, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer main.Close()
+	_ = main.WriteJSON(map[string]string{"type": "auth", "token": d.token, "clientId": "main"})
+	var ack map[string]string
+	if err := main.ReadJSON(&ack); err != nil {
+		t.Fatal(err)
+	}
+	control, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer control.Close()
+	_ = control.WriteJSON(map[string]string{"type": "auth", "token": d.token, "clientId": "main-control", "controlKey": ack["controlKey"]})
+	var controlAck map[string]string
+	if err := control.ReadJSON(&controlAck); err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	replacement := directConnect(t, server.URL, d.token, "main")
+	_ = control.SetReadDeadline(time.Now().Add(time.Second))
+	_, _, closed := control.ReadMessage()
+	stale, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stale.Close()
+	_ = stale.WriteJSON(map[string]string{"type": "auth", "token": d.token, "clientId": "main-control", "controlKey": ack["controlKey"]})
+	_ = stale.SetReadDeadline(time.Now().Add(time.Second))
+	_, _, rejected := stale.ReadMessage()
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if closed == nil || rejected == nil || replacement == nil {
+		t.Fatal("old control session was not revoked")
+	}
 }
 
 func TestDirectRelayAuthenticatesAndBindsSender(t *testing.T) {
@@ -153,6 +623,43 @@ func TestDirectRelayPreservesRawSnapshotPayloadForMultipleTargets(t *testing.T) 
 		if frame.From != "main" || string(frame.Data) != payload {
 			t.Fatal("large payload or authenticated sender changed")
 		}
+	}
+}
+
+func TestDirectRelayKeepsConnectionForSnapshotLargerThan16MiB(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	d := &directRelay{clients: make(map[string]*directPeer), token: strings.Repeat("a", 64)}
+	server := httptest.NewServer(http.HandlerFunc(d.handle))
+	defer server.Close()
+	main := directConnect(t, server.URL, d.token, "main")
+	id := "overlay-11111111-1111-4111-8111-111111111111"
+	overlay := directConnect(t, server.URL, d.token, id)
+	_ = overlay.SetReadDeadline(time.Now().Add(10 * time.Second))
+	payload := strings.Repeat("x", 17<<20)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	if err := main.WriteJSON(map[string]any{"type": "stream-snapshot", "targets": []string{id}, "data": map[string]string{"payload": payload}}); err != nil {
+		t.Fatal(err)
+	}
+	var snapshot map[string]any
+	if err := overlay.ReadJSON(&snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := main.WriteJSON(map[string]any{"type": "marker", "to": id, "data": map[string]bool{"ok": true}}); err != nil {
+		t.Fatal(err)
+	}
+	var marker map[string]any
+	if err := overlay.ReadJSON(&marker); err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if snapshot["type"] != "stream-snapshot" || len(snapshot["data"].(map[string]any)["payload"].(string)) != len(payload) || marker["type"] != "marker" {
+		t.Fatal("large snapshot or subsequent message was not delivered")
 	}
 }
 
@@ -306,6 +813,152 @@ func TestDirectRelaySlowOverlayDoesNotBlockOtherRecipients(t *testing.T) {
 	// ASSERT
 	if received.MessageType != "snapshot" || received.From != "main" {
 		t.Fatal("fast recipient did not receive broadcast")
+	}
+}
+
+func TestDirectPeerCoalescesQueuedSnapshotsWithoutCrossingCommands(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	peer := newDirectPeer(nil)
+	peer.closeConn = func() {}
+	started, release := make(chan struct{}), make(chan struct{})
+	written := make(chan string, 4)
+	peer.write = func(data []byte) error {
+		if string(data) == "in-flight" {
+			close(started)
+			<-release
+		}
+		written <- string(data)
+		return nil
+	}
+	go peer.run()
+	defer peer.stop()
+	peer.enqueue([]byte("in-flight"))
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("write did not start")
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	peer.enqueueSnapshot([]byte("snapshot-1"))
+	peer.enqueueSnapshot([]byte("snapshot-2"))
+	peer.enqueue([]byte("command"))
+	peer.enqueueSnapshot([]byte("snapshot-3"))
+	peer.enqueueSnapshot([]byte("snapshot-4"))
+	close(release)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	for _, want := range []string{"in-flight", "snapshot-2", "command", "snapshot-4"} {
+		select {
+		case got := <-written:
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for %q", want)
+		}
+	}
+}
+
+func TestDirectPeerBoundsSnapshotBacklog(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	peer := newDirectPeer(nil)
+	peer.closeConn = func() {}
+	snapshot := make([]byte, 14<<20)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	peer.enqueueSnapshot(snapshot)
+	peer.enqueueSnapshot(snapshot)
+	peer.enqueueSnapshot(snapshot)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	select {
+	case <-peer.done:
+		t.Fatal("repeated snapshots disconnected the peer")
+	default:
+	}
+	if peer.queuedBytes != len(snapshot) || len(peer.queue) != 1 {
+		t.Fatalf("unexpected backlog: %d bytes, %d frames", peer.queuedBytes, len(peer.queue))
+	}
+	peer.stop()
+}
+
+func TestDirectPeerRejectsOversizedSnapshotBacklog(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	peer := newDirectPeer(nil)
+	peer.closeConn = func() {}
+	tooLarge := make([]byte, directMaxQueuedBytes+1)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	peer.enqueueSnapshot(tooLarge)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	select {
+	case <-peer.done:
+	case <-time.After(time.Second):
+		t.Fatal("oversized snapshot did not disconnect the peer")
+	}
+}
+
+func TestDirectPeerPrioritizesInitializationBehindInFlightWrite(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	peer := newDirectPeer(nil)
+	peer.closeConn = func() {}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	written := make(chan string, 5)
+	peer.write = func(data []byte) error {
+		if string(data) == "in-flight" {
+			close(started)
+			<-release
+		}
+		written <- string(data)
+		return nil
+	}
+	go peer.run()
+	defer peer.stop()
+	peer.enqueue([]byte("in-flight"))
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("in-flight write did not start")
+	}
+	peer.enqueue([]byte("snapshot-1"))
+	peer.enqueue([]byte("snapshot-2"))
+	peer.enqueuePriority([]byte("offer"))
+	peer.enqueuePriority([]byte("settled"))
+
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	close(release)
+
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	for _, want := range []string{"in-flight", "offer", "settled", "snapshot-1", "snapshot-2"} {
+		select {
+		case got := <-written:
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for %q", want)
+		}
 	}
 }
 

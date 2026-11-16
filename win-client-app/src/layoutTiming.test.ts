@@ -2,6 +2,24 @@ import { describe, expect, it, jest } from 'bun:test';
 import { LayoutOpeningTiming, LayoutTiming, LogEventTiming, OpeningOperationBatch, openingContentStatus, summarizePageStartup } from './layoutTiming';
 
 describe('standalone layout timing', () => {
+    it('records only the fixed inventory fingerprint phases', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const writes: string[] = [];
+        const timing = new LayoutTiming(async message => { writes.push(message); }, 'main');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const phase of ['validation', 'clone', 'serialization', 'rejected', 'private-value']) timing.record(`module.direct.history.${phase}`, 5);
+        await timing.flush();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(writes).toHaveLength(1);
+        for (const phase of ['validation', 'clone', 'serialization', 'rejected']) expect(writes[0]).toContain(`module.direct.history.${phase}`);
+        expect(writes[0]).not.toContain('private-value');
+    });
     it('reports only valid fixed page startup timestamps', () => {
         // ============================================================================
         // ARRANGE

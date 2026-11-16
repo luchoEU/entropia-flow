@@ -1,6 +1,114 @@
 import { expect, it } from 'bun:test';
 import { respondToOverlaySave } from './overlayLifecycle';
-import { AdaptiveStoragePoll, WindowStoragePoll, DuplicateStoredMessages, EventLoopDelay, isDirectOverlayCommand, RoleSwitchDispatcher, WindowDispatchQueue, WindowMessagePoll, drainStoredWindowMessages } from './directOverlayCommands';
+import { AdaptiveStoragePoll, WindowStoragePoll, DuplicateStoredMessages, EventLoopDelay, InitializationWakeBurst, compactIdentificationKey, confirmedIdentificationKey, dispatchDirectWindowCommand, isDirectOverlayCommand, RoleSwitchDispatcher, WindowDispatchQueue, WindowMessagePoll, WindowInitializationPoll, drainStoredWindowMessages } from './directOverlayCommands';
+
+it('coalesces and stops short initialization retries after a wake', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const scheduled = new Map<number, () => void>(), delays: number[] = [];
+    let next = 0, checks = 0, complete = false;
+    const burst = new InitializationWakeBurst(() => complete, () => { checks++; }, (fn, delay) => { delays.push(delay); scheduled.set(++next, fn); return next as any; }, id => { scheduled.delete(id as any); });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    burst.start(); burst.start();
+    const first = scheduled.get(1)!; scheduled.delete(1); first();
+    const second = scheduled.get(2)!; scheduled.delete(2); second();
+    complete = true;
+    const third = scheduled.get(3)!; scheduled.delete(3); third();
+    burst.start(); burst.stop();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(delays).toEqual([15, 35, 70]);
+    expect(checks).toBe(2);
+    expect(scheduled.size).toBe(0);
+});
+
+it('finds a committed initialization before the normal poll after an early wake', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const scheduled = new Map<number, () => void>(), accepted: string[] = [];
+    let next = 0, stored: string | undefined, pending: Promise<void> = Promise.resolve();
+    const receiver = new WindowInitializationPoll(async () => { if (stored === undefined) throw new Error('not visible'); return stored; }, async () => { stored = undefined; }, value => accepted.push(value));
+    const burst = new InitializationWakeBurst(() => receiver.complete, () => { pending = receiver.pass().catch(() => {}); }, (fn) => { scheduled.set(++next, fn); return next as any; }, id => { scheduled.delete(id as any); });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await receiver.pass().catch(() => {});
+    burst.start();
+    scheduled.get(1)!(); await pending;
+    stored = 'committed';
+    scheduled.get(2)!(); await pending;
+    scheduled.get(3)?.(); await pending;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(accepted).toEqual(['committed']);
+    expect(receiver.complete).toBe(true);
+    burst.stop();
+});
+
+it('starts a validated Definition request while an unrelated action holds the dispatcher', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const queue = new WindowDispatchQueue(), events: string[] = [];
+    let release!: () => void, started!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const actionStarted = new Promise<void>(resolve => { started = resolve; });
+    const action = queue.run(async () => { events.push('action:start'); started(); await gate; events.push('action:end'); });
+    await actionStarted;
+    const payload = { id: 'target', requestId: '11111111-1111-4111-8111-111111111111' };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const opening = dispatchDirectWindowCommand(queue, 'edit-layout', 'entropia-flow-client', payload, async () => { events.push('open'); });
+    const invalid = dispatchDirectWindowCommand(queue, 'edit-layout', 'entropia-flow-client', { ...payload, requestId: 'invalid' }, async () => { events.push('invalid'); });
+    const ordinary = dispatchDirectWindowCommand(queue, 'layout-changed', 'entropia-flow-client', payload, async () => { events.push('ordinary'); });
+    await opening;
+    const whileBlocked = [...events];
+    release(); await Promise.all([action, invalid, ordinary]);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(whileBlocked).toEqual(['action:start', 'open']);
+    expect(events).toEqual(['action:start', 'open', 'action:end', 'invalid', 'ordinary']);
+});
+
+it('skips the read only for a confirmed compact identification without waiting for cleanup', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const launch = '11111111-1111-4111-8111-111111111111';
+    const original = 'message-1794810000000-0000000001-123';
+    const confirmed = compactIdentificationKey(original, 1, 4242, launch);
+    const unconfirmed = compactIdentificationKey('message-1794810000000-0000000002-124', 2, 4243, launch);
+    const reads: string[] = [], dispatched: string[] = [];
+    const duplicates = new DuplicateStoredMessages();
+    let release!: () => void;
+    const cleanup = new Promise<void>(resolve => { release = resolve; });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await drainStoredWindowMessages([confirmed, unconfirmed, original], async key => { reads.push(key); return key; },
+        async key => { if (key === confirmed) await cleanup; }, async value => { dispatched.push(value); }, undefined,
+        (key, remove) => confirmedIdentificationKey(key, (pid, id) => pid === 4242 && id === launch) && duplicates.discard(key, remove));
+    const pending = duplicates.has(confirmed);
+    release(); await cleanup;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(confirmed.length).toBeLessThanOrEqual(50);
+    expect(pending).toBe(true);
+    expect(reads).toEqual([unconfirmed, original]);
+    expect(dispatched).toEqual([unconfirmed, original]);
+    expect(compactIdentificationKey(original, 1296, 4242, launch)).toBe(original);
+    expect(compactIdentificationKey(original, 1, 1679616, launch)).toBe(original);
+    expect(compactIdentificationKey(original, 1, 4242, 'bad')).toBe(original);
+});
 
 it('records the largest missed event-loop interval during a poll', () => {
     // ============================================================================
@@ -131,6 +239,155 @@ it('does not delete later messages when an earlier stored message fails to dispa
     // ============================================================================
     await expect(operation).rejects.toThrow('dispatch failed');
     expect(deleted).toEqual(['one']);
+});
+
+it('accepts a committed direct initialization once when a storage read is in flight', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let release!: () => void, removed = 0;
+    const gate = new Promise<string>(resolve => { release = () => resolve('stored'); });
+    const accepted: string[] = [];
+    const receiver = new WindowInitializationPoll(() => gate, async () => { removed++; }, value => accepted.push(value));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const pending = receiver.pass();
+    receiver.acceptCommitted('direct');
+    receiver.acceptCommitted('duplicate');
+    release();
+    await pending;
+    await receiver.pass();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(accepted).toEqual(['direct']);
+    expect(removed).toBe(1);
+    expect(receiver.complete).toBe(true);
+});
+
+it('accepts an offered initialization once while waiting for a late storage fallback', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const accepted: string[] = [];
+    let record: string | undefined, removals = 0;
+    const receiver = new WindowInitializationPoll(async () => { if (record === undefined) throw new Error('missing'); return record; }, async () => { removals++; record = undefined; }, value => accepted.push(value));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = receiver.acceptOffered('initial', 'token');
+    const duplicate = receiver.acceptOffered('initial', 'token');
+    await receiver.pass().catch(() => {});
+    const beforeCommit = receiver.complete;
+    record = 'initial';
+    await receiver.pass();
+    receiver.acceptCommitted('initial');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect([first, duplicate, beforeCommit]).toEqual([true, true, false]);
+    expect(accepted).toEqual(['initial']);
+    expect(removals).toBe(1);
+    expect(receiver.complete).toBe(true);
+});
+
+it('finishes an acknowledged direct initialization only for its matching token', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const receiver = new WindowInitializationPoll(async () => 'stored', async () => {}, () => {});
+    receiver.acceptOffered('initial', 'token');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const unrelated = receiver.settleOffered('other');
+    const matching = receiver.settleOffered('token');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(unrelated).toBe(false);
+    expect(matching).toBe(true);
+    expect(receiver.complete).toBe(true);
+});
+
+it('does not remove a record after direct settlement while an older read is in flight', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let finish!: (value: string) => void, removals = 0;
+    const read = new Promise<string>(resolve => { finish = resolve; });
+    const accepted: string[] = [];
+    const receiver = new WindowInitializationPoll(() => read, async () => { removals++; }, value => accepted.push(value));
+    const pending = receiver.pass();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    receiver.acceptOffered('direct', 'token');
+    receiver.settleOffered('token');
+    finish('stored');
+    await pending;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(accepted).toEqual(['direct']);
+    expect(removals).toBe(0);
+    expect(receiver.complete).toBe(true);
+});
+
+it('retries storage cleanup after a direct initialization without reading or replaying it', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let reads = 0, removals = 0;
+    const accepted: string[] = [];
+    const receiver = new WindowInitializationPoll(async () => { reads++; return 'stored'; }, async () => { if (++removals === 1) throw new Error('temporary failure'); }, value => accepted.push(value));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    receiver.acceptCommitted('direct');
+    await expect(receiver.pass()).rejects.toThrow('temporary failure');
+    await receiver.pass();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(accepted).toEqual(['direct']);
+    expect(reads).toBe(0);
+    expect(removals).toBe(2);
+    expect(receiver.complete).toBe(true);
+});
+
+it('starts initialization before cleanup and retries cleanup without initializing twice', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let release!: () => void, reads = 0, removals = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const accepted: string[] = [];
+    const receiver = new WindowInitializationPoll(async () => { reads++; return 'initial data'; }, async () => {
+        removals++;
+        if (removals === 1) { await gate; throw new Error('cleanup failed'); }
+    }, value => accepted.push(value));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = receiver.pass();
+    await Promise.resolve();
+    const beforeCleanup = [...accepted];
+    release();
+    await expect(first).rejects.toThrow('cleanup failed');
+    const incomplete = receiver.complete;
+    await receiver.pass();
+    await receiver.pass();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(beforeCleanup).toEqual(['initial data']);
+    expect(incomplete).toBe(false);
+    expect(receiver.complete).toBe(true);
+    expect(accepted).toEqual(['initial data']);
+    expect(reads).toBe(1);
+    expect(removals).toBe(2);
 });
 
 it('does not extend a running message poll on periodic ticks, but honors an explicit wake', async () => {

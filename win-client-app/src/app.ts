@@ -11,7 +11,9 @@ import { diagnosticStore } from './layoutDebug';
 import { prepareWindowsStorage } from './windowsStorageMigration';
 import { developmentClient } from './buildMode';
 import { clientDataPaths, prepareClientDataPaths } from './clientDataPaths';
+import { installNativeSocketRecovery } from './nativeSocketRecovery';
 
+installNativeSocketRecovery(globalThis, NL_PORT, Socket.nativeDisconnected, Socket.nativeReconnected);
 Neutralino.init();
 if (NL_OS === 'Darwin') Neutralino.events.on('ready', () => {
     void Neutralino.window.hide().catch(error => console.error('Could not hide the background window', error));

@@ -1,8 +1,27 @@
 import { describe, expect, it } from 'bun:test';
 import { MacRelayPlatform, WindowsRelayPlatform, createOverlayTitleUpdater, openMacEditorWindow, openOverlayWindow, closeEditorWindow, type ProcessAPI } from './clientPlatform';
-import { openSettingsWindow } from './windows';
+import { openLayoutEditorWindow, openSettingsWindow } from './windows';
 
 describe('client platform adapters', () => {
+    it('rejects an expired Definition request before reading settings or opening a window', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        let reads = 0;
+        (globalThis as any).Neutralino = { storage: { getData: async () => { reads++; throw new Error('unexpected read'); } } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = openLayoutEditorWindow('target', '11111111-1111-4111-8111-111111111111', undefined, undefined, {}, Date.now() - 16000);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            await expect(result).rejects.toThrow('Definition request expired');
+            expect(reads).toBe(0);
+        } finally { (globalThis as any).Neutralino = previous; }
+    });
     it('opens Mac Settings with the native close handler and can open it again', async () => {
         // ============================================================================
         // ARRANGE
@@ -214,7 +233,7 @@ describe('client platform adapters', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(commands).toEqual(["env ENTROPIA_FLOW_CONFIG_DIR='/tmp/Client With Spaces/state' ENTROPIA_FLOW_DIAGNOSTICS_DIR='/tmp/Client With Spaces/diagnostics' ENTROPIA_FLOW_LOOPBACK=1 '/tmp/Client With Spaces/relay/EntropiaFlowClient-relay' --port 6522"]);
+        expect(commands).toEqual(["env ENTROPIA_FLOW_CONFIG_DIR='/tmp/Client With Spaces/state' ENTROPIA_FLOW_DIAGNOSTICS_DIR='/tmp/Client With Spaces/diagnostics' ENTROPIA_FLOW_STORAGE_DIR='/tmp/Client With Spaces/storage' ENTROPIA_FLOW_LOOPBACK=1 '/tmp/Client With Spaces/relay/EntropiaFlowClient-relay' --port 6522"]);
         expect(stopped).toEqual([42]);
     });
     it('preserves the Windows relay start and stop commands', async () => {

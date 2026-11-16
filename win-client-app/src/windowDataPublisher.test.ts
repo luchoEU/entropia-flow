@@ -1,9 +1,102 @@
 import { describe, expect, it } from 'bun:test';
-import { StreamPublicationAuthority, StreamPublicationTicker, WindowDataPublisher, receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
+import { RecoverySnapshotSchedule, StreamPublicationAuthority, StreamPublicationTicker, WindowDataPublisher, publishContinuousStream, receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
 import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { setItemActionTimingSink } from '../../chrome-extension/src/stream/itemActionTiming';
 
 describe('window data publication', () => {
+    it('limits repeated writes of a representative large unchanged recovery snapshot', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let now = 0, bytesWritten = 0, heartbeats = 0;
+        const snapshot = { payload: 'x'.repeat(7_600_000) };
+        const relay = { ready: true, publish: (_sequence: number, data: unknown) => { heartbeats++; return { snapshot: data }; } };
+        const storage = new WindowDataPublisher(async (key, value) => { if (key === 'stream') bytesWritten += value.length; });
+        const schedule = new RecoverySnapshotSchedule(() => now);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (let sequence = 1; sequence <= 20; sequence++) {
+            now = (sequence - 1) * 50;
+            publishContinuousStream(sequence, snapshot, relay, storage, () => {}, schedule);
+            for (let i = 0; i < 8; i++) await Promise.resolve();
+        }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(heartbeats).toBe(20);
+        expect(bytesWritten).toBe(JSON.stringify(snapshot).length * 5);
+    });
+    it('coalesces unchanged recovery writes while keeping heartbeats and immediate fallback', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let now = 0;
+        const heartbeats: number[] = [], writes: string[] = [];
+        const relay = { ready: true, publish: (sequence: number, value: unknown) => { heartbeats.push(sequence); return { snapshot: value }; } };
+        const storage = new WindowDataPublisher(async (key, value) => { if (key === 'streamVer') writes.push(value); });
+        const schedule = new RecoverySnapshotSchedule(() => now);
+        const first = { value: 1 }, changed = { value: 2 };
+        const pulse = async (version: number, snapshot: object) => { publishContinuousStream(version, snapshot, relay, storage, () => {}, schedule); for (let i = 0; i < 8; i++) await Promise.resolve(); };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await pulse(1, first); now = 50; await pulse(2, first); now = 100; await pulse(3, first);
+        now = 150; await pulse(4, changed); now = 200; await pulse(5, changed);
+        relay.ready = false; now = 201; await pulse(6, changed); now = 202; await pulse(7, changed);
+        relay.ready = true; now = 402; await pulse(8, changed);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(heartbeats).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+        expect(writes).toEqual(['1', '4', '6', '7', '8']);
+    });
+    it('retries a failed recovery write without waiting for the interval', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let now = 0, attempts = 0;
+        const relay = { ready: true, publish: (_sequence: number, value: unknown) => ({ snapshot: value }) };
+        const errors: unknown[] = [], writes: string[] = [];
+        const storage = new WindowDataPublisher(async (key, value) => { if (key === 'stream' && ++attempts === 1) throw new Error('temporary'); if (key === 'streamVer') writes.push(value); });
+        const schedule = new RecoverySnapshotSchedule(() => now), snapshot = { value: 1 };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        publishContinuousStream(1, snapshot, relay, storage, error => errors.push(error), schedule);
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        now = 50; publishContinuousStream(2, snapshot, relay, storage, error => errors.push(error), schedule);
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(errors).toHaveLength(1);
+        expect(writes).toEqual(['2']);
+    });
+    it('publishes a changed recovery snapshot as soon as a busy write completes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, now = 0;
+        const held = new Promise<void>(resolve => { release = resolve; });
+        const writes: string[] = [], sent: number[] = [];
+        const relay = { ready: true, publish: (sequence: number, snapshot: unknown) => { sent.push(sequence); return { snapshot }; } };
+        const storage = new WindowDataPublisher(async (key, value) => { if (key === 'stream' && value === '{"value":1}') await held; if (key === 'streamVer') writes.push(value); });
+        const schedule = new RecoverySnapshotSchedule(() => now), first = { value: 1 }, changed = { value: 2 };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        publishContinuousStream(1, first, relay, storage, () => {}, schedule);
+        now = 50; publishContinuousStream(2, changed, relay, storage, () => {}, schedule);
+        release(); for (let i = 0; i < 10; i++) await Promise.resolve();
+        now = 100; publishContinuousStream(3, changed, relay, storage, () => {}, schedule);
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent).toEqual([1, 2, 3]);
+        expect(writes).toEqual(['1', '3']);
+    });
     it('publishes continuously at 50 ms intervals even when the snapshot is unchanged', () => {
         // ============================================================================
         // ARRANGE

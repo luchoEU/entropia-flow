@@ -10,6 +10,7 @@ import globalsLayout from "../../view/application/helpers/layout/globals.entropi
 import skillsLayout from "../../view/application/helpers/layout/skills.entropiaflow.layout.json"
 import huntLayout from "../../view/application/helpers/layout/hunt.entropiaflow.layout.json"
 import historyLayout from "../../view/application/helpers/layout/history.entropiaflow.layout.json"
+import crafterLayout from "../../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json"
 import ownedLayout from "../../view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json"
 import { OwnedPending } from '../../stream/ownedPending'
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
@@ -91,8 +92,8 @@ test('the published styled Definition can project both target switches', async (
     // ============================================================================
     // ACT
     // ============================================================================
-    const copy = definitionSwitchPreview(published.layouts[id], data, { layoutSnapshotIds: 'b' }, undefined, published.commonData.__definitionPreviewCatalog)
-    const original = copy && definitionSwitchPreview(published.layouts[id], copy, { layoutSnapshotIds: 'a' }, undefined, published.commonData.__definitionPreviewCatalog)
+    const copy = definitionSwitchPreview(published.layouts[id], data, { layoutSnapshotIds: 'b' }, undefined, published.commonData.__definitionPreviewCatalog, published.commonData.__definitionPreviewSnapshots)
+    const original = copy && definitionSwitchPreview(published.layouts[id], copy, { layoutSnapshotIds: 'a' }, undefined, published.commonData.__definitionPreviewCatalog, published.commonData.__definitionPreviewSnapshots)
     // ============================================================================
     // ASSERT
     // ============================================================================
@@ -105,8 +106,45 @@ test('the published styled Definition can project both target switches', async (
     expect(data.layoutCatalog).toBeUndefined()
     expect(published.layoutData['overlay:two'].layoutCatalog).toBeUndefined()
     expect(published.layoutData['overlay:two'].layoutSnapshotIds).toBe('a')
-    expect(Object.keys(data.layoutSnapshots)).toEqual(expect.arrayContaining(['a', 'b']))
+    expect(data.layoutSnapshots).toBeUndefined()
+    expect(published.layoutData['overlay:two'].layoutSnapshots).toBeUndefined()
+    expect(Object.keys(published.commonData.__definitionPreviewSnapshots)).toEqual(expect.arrayContaining(['a', 'b']))
     expect(copy?.sections.find((section: any) => section.key === 'variables').variables.rowStatus).not.toBe('Loading variables…')
+})
+
+test('keeps action busy state per overlay without persisting it', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    const saved = new Map<string, any>()
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo', formulaJavaScript: "return { busy: typeof layoutActionBusy === 'undefined' ? '' : layoutActionBusy };" } }, modules: [] })
+    saved.set('one', { definitionId: 'demo', state: { layoutActionBusy: '1' }, backgroundType: 0 })
+    api.loadOverlay = async (id: string) => saved.get(id)
+    api.saveOverlay = async (id: string, value: any) => { saved.set(id, JSON.parse(JSON.stringify(value))) }
+    const builder = new StreamDataBuilder(api) as any
+    builder.directEvaluation = true
+    await builder.updateState('stream')
+    await builder.registerOverlay('one', 'demo')
+    await builder.registerOverlay('two', 'demo')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    builder.setOverlayActionBusy('one', true)
+    await builder.changeOverlayState('one', 'other', 'saved')
+    const data = (await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))).renderData.layoutData
+    const persisted = saved.get('one')
+    builder.unregisterOverlay('one')
+    await builder.registerOverlay('one', 'demo')
+    const reopened = (await builder.getVariablesAndData(undefined, undefined, new Set(['demo']))).renderData.layoutData['overlay:one']
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(data['overlay:one'].busy).toBe('1')
+    expect(data['overlay:two'].busy).toBe('')
+    expect(persisted.state).toEqual({ other: 'saved' })
+    expect(reopened.busy).toBe('')
 })
 
 test('retains an explicitly referenced Definition catalog in overlay data', async () => {
@@ -129,6 +167,167 @@ test('retains an explicitly referenced Definition catalog in overlay data', asyn
     const published = builder.sendClientData.mock.calls[0][0]
     expect(published.layoutData['overlay:one'].layoutCatalog).toEqual(catalog)
     expect(published.commonData.__definitionPreviewCatalog).toBeUndefined()
+})
+
+test('retains explicitly referenced Definition snapshots in the overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const id = 'entropiaflow.layout-definition'
+    const definition = { ...definitionSystemLayout(), htmlTemplate: definitionSystemLayout().htmlTemplate + '{{layoutSnapshots.a}}' }
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: [id], layouts: { [id]: definition }, computed: { [id]: { usedVariables: ['layoutSnapshots.a', 'sections'] } } }
+    builder._overlayInstances = { one: { definitionId: id, state: {} } }
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    const snapshots = { a: { definitionId: 'a', data: { value: 1 } } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const sections = [{ key: 'variables', expanded: false, variables: { rows: [{ name: 'kept' }] } }]
+    await builder.sendDataToClient({ layouts: { [id]: definition }, commonData: {}, layoutData: { 'overlay:one': { __definitionId: id, layoutSnapshots: snapshots, sections } } })
+    const published = builder.sendClientData.mock.calls[0][0]
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(published.layoutData['overlay:one'].layoutSnapshots).toEqual(snapshots)
+    expect(published.layoutData['overlay:one'].sections).toEqual(sections)
+    expect(published.commonData.__definitionPreviewSnapshots).toBeUndefined()
+})
+
+test('shares repeated large Definition copy values without mutating snapshots', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const id = 'entropiaflow.layout-definition'
+    const definition = definitionSystemLayout()
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: [id], layouts: { [id]: definition }, computed: { [id]: { usedVariables: ['sections'] } } }
+    builder._overlayInstances = { one: { definitionId: id, state: {} } }
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    const value = 'large-copy-'.repeat(2000)
+    const snapshots = Object.fromEntries(['a', 'b'].map(key => [key, { definitionId: key, referencedVariables: [{ name: key, copyValue: value }] }]))
+    const encode = jest.spyOn(compactCopyModule, 'compactCopy').mockResolvedValue({ value, compressed: true })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.sendDataToClient({ layouts: { [id]: definition }, commonData: {}, layoutData: { 'overlay:one': { __definitionId: id, layoutSnapshots: snapshots, sections: [] } } })
+    const published = builder.sendClientData.mock.calls[0][0]
+    encode.mockRestore()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(published.commonData.__definitionPreviewCopies).toEqual([value])
+    expect(published.commonData.__definitionPreviewSnapshots.a.referencedVariables[0]).toMatchObject({ copyValueRef: 0, copyCompressed: true })
+    expect(published.commonData.__definitionPreviewSnapshots.b.referencedVariables[0].copyValue).toBeUndefined()
+    expect(snapshots.a.referencedVariables[0].copyValue).toBe(value)
+})
+
+test('preserves a layout consumer of the reserved copy catalog name', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const id = 'entropiaflow.layout-definition'
+    const definition = definitionSystemLayout()
+    const custom = { formulaJavaScript: 'return { value: __definitionPreviewCopies };' }
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: [id, 'custom'], layouts: { [id]: definition, custom }, computed: { [id]: { usedVariables: ['sections'] }, custom: { usedVariables: ['__definitionPreviewCopies'] } } }
+    builder._overlayInstances = { one: { definitionId: id, state: {} } }
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    const value = 'large-copy-'.repeat(2000)
+    const snapshots = Object.fromEntries(['a', 'b'].map(key => [key, { definitionId: key, referencedVariables: [{ name: key, copyValue: value }] }]))
+    const encode = jest.spyOn(compactCopyModule, 'compactCopy').mockResolvedValue({ value, compressed: true })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.sendDataToClient({ layouts: { [id]: definition, custom }, commonData: {}, layoutData: { 'overlay:one': { __definitionId: id, layoutSnapshots: snapshots, sections: [] } } })
+    const published = builder.sendClientData.mock.calls[0][0]
+    encode.mockRestore()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(published.commonData.__definitionPreviewCopies).toBeUndefined()
+    expect(published.commonData.__definitionPreviewSnapshots.a.referencedVariables[0].copyValue).toBe(value)
+})
+
+test('does not copy catalog and snapshot inputs into unrelated active layouts', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const id = 'entropiaflow.layout-definition'
+    const definition = definitionSystemLayout()
+    const normal = { formulaJavaScript: 'return { label: "ordinary" };' }
+    const consumer = { formulaJavaScript: 'return { label: layoutSnapshots.a.value };' }
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: [id, 'normal', 'consumer'], layouts: { [id]: definition, normal, consumer }, computed: { [id]: { usedVariables: ['sections'] }, normal: { usedVariables: ['label'] }, consumer: { usedVariables: ['layoutSnapshots.a.value', 'label'] } } }
+    builder._overlayInstances = { one: { definitionId: id, state: {} } }
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    const snapshots = { a: { definitionId: 'a', value: 'kept', referencedVariables: [] } }, catalog = [{ id: 'a' }]
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.sendDataToClient({ layouts: { [id]: definition, normal, consumer }, commonData: {}, layoutData: {
+        'overlay:one': { __definitionId: id, layoutCatalog: catalog, layoutSnapshots: snapshots, sections: [] },
+        normal: { label: 'ordinary', layoutCatalog: catalog, layoutSnapshots: snapshots },
+        consumer: { label: 'custom', layoutCatalog: catalog, layoutSnapshots: snapshots },
+    } })
+    const published = builder.sendClientData.mock.calls[0][0]
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(published.layoutData.normal).toEqual({ label: 'ordinary' })
+    expect(published.layoutData.consumer.layoutSnapshots.a.value).toBe('kept')
+    expect(published.layoutData.consumer.layoutCatalog).toBeUndefined()
+    expect(published.commonData.__definitionPreviewSnapshots).toBeDefined()
+})
+
+test('does not introduce shared snapshot data when a layout uses the reserved name', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const id = 'entropiaflow.layout-definition'
+    const definition = definitionSystemLayout()
+    const custom = { formulaJavaScript: 'return { value: __definitionPreviewSnapshots };' }
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: [id, 'custom'], layouts: { [id]: definition, custom }, computed: { [id]: { usedVariables: ['sections'] }, custom: { usedVariables: ['__definitionPreviewSnapshots'] } } }
+    builder._overlayInstances = { one: { definitionId: id, state: {} } }
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    const snapshots = { a: { definitionId: 'a', referencedVariables: [] } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.sendDataToClient({ layouts: { [id]: definition, custom }, commonData: {}, layoutData: { 'overlay:one': { __definitionId: id, layoutSnapshots: snapshots, sections: [] } } })
+    const published = builder.sendClientData.mock.calls[0][0]
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(published.commonData.__definitionPreviewSnapshots).toBeUndefined()
+    expect(published.layoutData['overlay:one'].layoutSnapshots).toEqual(snapshots)
+})
+
+test('does not mix different Definition snapshot collections', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const id = 'entropiaflow.layout-definition'
+    const definition = definitionSystemLayout()
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: [id], layouts: { [id]: definition }, computed: { [id]: { usedVariables: ['sections'] } } }
+    builder._overlayInstances = { one: { definitionId: id, state: {} }, two: { definitionId: id, state: {} } }
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    const first = { a: { definitionId: 'a', referencedVariables: [] } }
+    const second = { b: { definitionId: 'b', referencedVariables: [] } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.sendDataToClient({ layouts: { [id]: definition }, commonData: {}, layoutData: { 'overlay:one': { __definitionId: id, layoutSnapshots: first, sections: [] }, 'overlay:two': { __definitionId: id, layoutSnapshots: second, sections: [] } } })
+    const published = builder.sendClientData.mock.calls[0][0]
+    const shared = published.commonData.__definitionPreviewSnapshots
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(published.layoutData['overlay:one'].layoutSnapshots ?? shared).toEqual(first)
+    expect(published.layoutData['overlay:two'].layoutSnapshots ?? shared).toEqual(second)
+    expect([published.layoutData['overlay:one'].layoutSnapshots, published.layoutData['overlay:two'].layoutSnapshots].filter(Boolean)).toHaveLength(1)
 })
 
 test('prefetches the clone family for an associated Definition overlay', async () => {
@@ -179,7 +378,8 @@ test('publishes compact switch snapshots for the bundled Definition without chan
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(published.layoutData['overlay:definition'].layoutSnapshots.a).toEqual({ definitionId: 'a', referencedVariables: snapshots.a.referencedVariables })
+    expect(published.layoutData['overlay:definition'].layoutSnapshots).toBeUndefined()
+    expect(published.commonData.__definitionPreviewSnapshots.a).toEqual({ definitionId: 'a', referencedVariables: snapshots.a.referencedVariables })
     expect(published.layoutData['overlay:custom'].layoutSnapshots).toEqual(snapshots)
     expect(JSON.stringify(published.layoutData['overlay:definition']).length).toBeLessThan(1000)
 })
@@ -196,20 +396,48 @@ test('does not publish repeated uncompressed large copy values in Definition pre
     builder.sendClientData = jest.fn().mockResolvedValue(undefined)
     const row = { name: 'large', value: 'shown', copyValue: 'inventory'.repeat(20000), source: 'local' }
     const encode = jest.spyOn(compactCopyModule, 'compactCopy').mockResolvedValue({ value: 'compressed-value', compressed: true })
-    const data = { layouts: { [id]: definition }, commonData: {}, layoutData: { 'overlay:definition': { __definitionId: id, layoutSnapshots: { a: { definitionId: 'a', referencedVariables: [row] } }, sections: [{ key: 'variables', variables: { rows: [row] } }] } } }
+    const data = { layouts: { [id]: definition }, commonData: {}, layoutData: { 'overlay:definition': { __definitionId: id, layoutSnapshots: { a: { definitionId: 'a', referencedVariables: [row] } }, sections: [{ key: 'variables', expanded: true, variables: { rows: [row] } }] } } }
     // ============================================================================
     // ACT
     // ============================================================================
     await builder.sendDataToClient(data)
-    const published = builder.sendClientData.mock.calls[0][0].layoutData['overlay:definition']
+    const payload = builder.sendClientData.mock.calls[0][0]
+    const published = payload.layoutData['overlay:definition']
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(published.layoutSnapshots.a.referencedVariables[0].copyCompressed).toBe(true)
+    expect(payload.commonData.__definitionPreviewSnapshots.a.referencedVariables[0].copyCompressed).toBe(true)
     expect(published.sections[0].variables.rows[0].copyCompressed).toBe(true)
     expect(JSON.stringify(published).length).toBeLessThan(10000)
     expect(row.copyValue).toHaveLength(180000)
     encode.mockRestore()
+})
+
+test('omits hidden Definition payloads while retaining expanded and customized sections', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const id = 'entropiaflow.layout-definition'
+    const definition = definitionSystemLayout()
+    const builder = new StreamDataBuilder(new MockApiStorage()) as any
+    builder._builderState = { usedLayouts: [id], layouts: { [id]: definition }, computed: { [id]: { usedVariables: ['sections'] } } }
+    builder._overlayInstances = { one: { definitionId: id, state: {} } }
+    builder.sendClientData = jest.fn().mockResolvedValue(undefined)
+    const row = { name: 'large', value: 'short', copyValue: 'data'.repeat(1000), source: 'local' }
+    const sections = [{ key: 'variables', expanded: false, variables: { rows: [row], columns: [] } }, { key: 'javascript', expanded: false, source: { highlighted: 'source'.repeat(1000) } }, { key: 'css', expanded: true, source: { highlighted: 'visible' } }]
+    const snapshots = { a: { definitionId: 'a', referencedVariables: [row] } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await builder.sendDataToClient({ layouts: { [id]: definition }, commonData: {}, layoutData: { 'overlay:one': { __definitionId: id, layoutSnapshots: snapshots, sections } } })
+    const published = builder.sendClientData.mock.calls[0][0].layoutData['overlay:one'].sections
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(published[0].variables.rows).toEqual([])
+    expect(published[1].source.highlighted).toBe('')
+    expect(published[2].source.highlighted).toBe('visible')
+    expect(sections[0].variables?.rows).toEqual([row])
 })
 
 test('publishes the inputs needed for immediate Owned Items hide feedback', async () => {
@@ -501,6 +729,41 @@ test('confirms overlay selection only after persistence and rejects a changed ov
 })
 
 describe('remembered overlay instances', () => {
+    test('reports the failed active-source validation stage without recording source data', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        api.loadStreamMock.mockResolvedValue({ layouts: { demo: { name: 'Demo' } }, modules: [] } as any)
+        ;(api as any).loadOverlay = async () => undefined
+        ;(api as any).saveOverlay = async () => {}
+        const builder = new StreamDataBuilder(api)
+        await builder.updateState('stream')
+        const records: any[] = []
+        const previous = (globalThis as any).__flowQueueDiagnostic
+        const previousUuid = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+        Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => 'diagnostic-id' })
+        ;(globalThis as any).__flowQueueDiagnostic = (record: any) => records.push(record)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await expect(builder.initializeOverlay('copy', 'demo', 'missing')).rejects.toThrow('Source overlay is unavailable')
+        await Promise.resolve()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        try {
+            expect(records).toHaveLength(1)
+            expect(records[0].state).toBe('failed')
+            expect(Object.keys(records[0].steps)).toEqual(['definition-check', 'layout-source', 'active-source-check'])
+            expect(JSON.stringify(records)).not.toContain('missing')
+        } finally {
+            (globalThis as any).__flowQueueDiagnostic = previous
+            if (previousUuid) Object.defineProperty(crypto, 'randomUUID', previousUuid)
+            else delete (crypto as any).randomUUID
+        }
+    })
+
     test('copies active state independently and restores the last closed copy', async () => {
         // ============================================================================
         // ARRANGE
@@ -1209,6 +1472,87 @@ describe('stream data builder temporal refresh', () => {
             expect((second.renderData.commonData.traderInventory as any).owned).toHaveLength(1)
         } finally { if (!originalClone) delete (globalThis as any).structuredClone }
     })
+    test('reuses tracked Trader results for bundled Blueprint but detects edited inventory mutations', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const api = new MockApiStorage()
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        const blueprint = { ...crafterLayout, dependencies: [] }
+        api.loadStreamMock.mockResolvedValue({ layouts: { blueprint }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = [{ meta: { date: 1 }, itemlist: [{ id: '1', n: 'Ore Blueprint', q: '2', v: '2', c: 'CARRIED', r: '0' }] }]
+        let owned = true
+        const stages: string[] = []
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true; builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision', { isSafe: () => owned, isVerified: () => owned, markExposed: () => { owned = false } })
+        builder.timing = stage => stages.push(stage)
+        await builder.updateState('stream')
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.getVariablesAndData(undefined, undefined, new Set(['blueprint']))
+            stages.length = 0
+            const unchanged = await builder.getVariablesAndData(undefined, undefined, new Set(['blueprint']))
+            const fastStages = [...stages], remainedOwned = owned
+            const edited = crafterLayout.formulaJavaScript.replace('return { crafterItemLink:', "inventoryHistory[0].itemlist[0].q = '7'; return { crafterItemLink:")
+            expect(edited).not.toBe(crafterLayout.formulaJavaScript)
+            api.loadStreamMock.mockResolvedValue({ layouts: { blueprint: { ...blueprint, formulaJavaScript: edited } }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+            await builder.updateState('stream')
+            await builder.getVariablesAndData(undefined, undefined, new Set(['blueprint']))
+            stages.length = 0
+            const mutated = await builder.getVariablesAndData(undefined, undefined, new Set(['blueprint']))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(remainedOwned).toBe(true)
+            expect(fastStages).toContain('module.direct.cache.hit')
+            expect(fastStages).not.toContain('module.direct.trader.history-fingerprint')
+            expect((unchanged.renderData.commonData.traderInventory as any).owned[0].q).toBe('2')
+            expect(owned).toBe(false)
+            expect(stages).toContain('module.direct.trader.history-fingerprint')
+            expect((mutated.renderData.commonData.traderInventory as any).owned[0].q).toBe('7')
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    test('reproduces repeated history fingerprinting for a read-only custom layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const api = new MockApiStorage()
+        ;(api as any).loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} } as any)
+        api.loadStreamMock.mockResolvedValue({ layouts: { custom: { name: 'Custom', formulaJavaScript: 'var history = inventoryHistory; return { snapshotCount: history.length };' } }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] } as any)
+        const history = [{ meta: { date: 1 }, itemlist: [{ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }] }]
+        let owned = true
+        const stages: string[] = []
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true; builder.directEvaluation = true
+        builder.trackInventorySources(() => 'same-revision', { isSafe: () => owned, isVerified: () => owned, markExposed: () => { owned = false } })
+        builder.timing = stage => stages.push(stage)
+        await builder.updateState('stream')
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.getVariablesAndData(undefined, undefined, new Set(['custom']))
+            stages.length = 0
+            const result = await builder.getVariablesAndData(undefined, undefined, new Set(['custom']))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.renderData.layoutData.custom.snapshotCount).toBe(1)
+            expect(owned).toBe(false)
+            expect(stages).toContain('module.direct.trader.history-fingerprint')
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
     test('reuses tracked module results with the audited Definition formula but not an edited copy', async () => {
         // ============================================================================
         // ARRANGE
@@ -1245,6 +1589,48 @@ describe('stream data builder temporal refresh', () => {
             // ============================================================================
             expect(auditedHit).toBe(true)
             expect(stages).not.toContain('module.direct.cache.hit')
+        } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    test('revalidates inventory after a Definition subscribes to a mutating custom target', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const api = new MockApiStorage() as any, definition = definitionSystemLayout()
+        api.cacheSafeLayoutSources = [definition.formulaJavaScript]
+        api.loadTraderState = async () => ({ favorites: [], options: {}, hidden: {} })
+        api.loadOverlay = async () => undefined
+        api.saveOverlay = async () => {}
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue({ layouts: {
+            'entropiaflow.layout-definition': definition,
+            target: { name: 'Target', formulaJavaScript: "inventoryHistory[0].itemlist.push({ n: 'Ore', q: '1', v: '2', c: 'CARRIED' }); return {};" },
+        }, modules: [DEFAULT_TRADER_INVENTORY_MODULE] })
+        const history = [{ itemlist: [] as any[] }], stages: string[] = []
+        let owned = true
+        const builder = new StreamDataBuilder(api)
+        builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: history as any }] })
+        builder.trustedPlainContext = true
+        builder.directEvaluation = true
+        builder.trackInventorySources(() => 'unchanged-revision', { isSafe: () => owned, markExposed: () => { owned = false } })
+        builder.timing = stage => stages.push(stage)
+        await builder.updateState('stream')
+        await builder.registerOverlay('definition', 'entropiaflow.layout-definition', { layoutSnapshotIds: 'target', definitionFixedTarget: '1' })
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.layout-definition']))
+            stages.length = 0
+            const second = await builder.getVariablesAndData(undefined, undefined, new Set(['entropiaflow.layout-definition']))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(owned).toBe(false)
+            expect(stages).toContain('module.direct.trader.history-fingerprint')
+            expect((second.renderData.commonData.traderInventory as any).owned).toHaveLength(1)
+            expect(history[0].itemlist).toHaveLength(2)
         } finally { if (!originalClone) delete (globalThis as any).structuredClone }
     })
     test('recalculates direct module results when an active custom layout mutates inputs', async () => {

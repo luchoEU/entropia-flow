@@ -2,10 +2,90 @@ import { describe, expect, it } from 'bun:test';
 import { customizationLayoutChoices, LayoutSelectionWriter } from './menuLayout';
 import { conversationSystemLayout, CONVERSATION_LAYOUT_ID } from './conversationLayout';
 import { definitionSystemLayout } from './definitionLayout';
-import { conversationWindowData, definitionWindowData } from './editorOpen';
+import { conversationWindowData, definitionWindowData, readDefinitionSelection, preferOriginSelection } from './editorOpen';
 import { normalizeClientSettings } from './clientSettings';
 
 describe('customization layout settings', () => {
+    it('avoids fallback reads when the originating selection is already available', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let fallbacks = 0;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await preferOriginSelection(Promise.resolve('selected'), async () => { fallbacks++; return { value: 'other', source: 'main' }; });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({ value: 'selected', source: 'origin' });
+        expect(fallbacks).toBe(0);
+    });
+    it('starts fallback promptly on failure and races it after the bounded wait', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let fire!: () => void, release!: (value: string) => void, fallbacks = 0;
+        const origin = new Promise<string | undefined>(resolve => { release = resolve; });
+        const fallback = () => { fallbacks++; return new Promise<{ value: string; source: 'main' }>(() => {}); };
+        const schedule = (fn: () => void) => { fire = fn; return 1 as any; };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = preferOriginSelection(origin, fallback, schedule, () => {});
+        fire(); await Promise.resolve();
+        release('origin');
+        const winner = await pending;
+        const failed = await preferOriginSelection(Promise.reject(new Error('offline')), async () => { fallbacks++; return { value: 'saved', source: 'main' }; }, schedule, () => {});
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(winner).toEqual({ value: 'origin', source: 'origin' });
+        expect(failed).toEqual({ value: 'saved', source: 'main' });
+        expect(fallbacks).toBe(2);
+    });
+    it('uses an originating read without waiting for other reads and ignores a failed origin', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let finish!: (value: string) => void;
+        const main = new Promise<string>(resolve => { finish = resolve; });
+        const pending = new Promise<string | undefined>(() => {});
+        const sources: string[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const fast = await readDefinitionSelection(main, pending, source => sources.push(source), Promise.resolve('origin-selection'));
+        const fallback = readDefinitionSelection(main, pending, source => sources.push(source), Promise.reject(new Error('unavailable')));
+        finish('saved-selection');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(fast).toBe('origin-selection');
+        expect(await fallback).toBe('saved-selection');
+        expect(sources).toEqual(['origin', 'main']);
+    });
+    it('uses the first completed authoritative Definition read and falls back on failure', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: (value: string) => void;
+        const main = new Promise<string>(resolve => { release = resolve; });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const sources: string[] = [];
+        const fast = await readDefinitionSelection(main, Promise.resolve('custom-definition'), source => sources.push(source));
+        const fallback = readDefinitionSelection(main, Promise.resolve(undefined), source => sources.push(source));
+        release('saved-definition');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(fast).toBe('custom-definition');
+        expect(await fallback).toBe('saved-definition');
+        expect(sources).toEqual(['prepared', 'main']);
+        expect(await readDefinitionSelection(Promise.resolve('saved'), Promise.reject(new Error('offline')))).toBe('saved');
+    });
     it('lists compatible copies and chooses the built-in fallback independently', () => {
         // ============================================================================
         // ARRANGE

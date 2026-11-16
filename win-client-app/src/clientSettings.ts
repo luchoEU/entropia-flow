@@ -106,6 +106,16 @@ async function readClientSettings(): Promise<ClientSettings> {
     }
 }
 
+/** A failed read is distinguishable from a genuinely unset selection. */
+async function readDefinitionSelectionFromStorage(): Promise<string | undefined> {
+    try {
+        const data = await Neutralino.storage.getData(STORE_CLIENT_SETTINGS);
+        return normalizeClientSettings(JSON.parse(data)).definitionLayoutId ?? '';
+    } catch (error) {
+        return (error as { code?: string })?.code === 'NE_ST_NOSTKEX' ? '' : undefined;
+    }
+}
+
 async function saveClientSettings(settings: ClientSettings): Promise<void> {
     await Neutralino.storage.setData(STORE_CLIENT_SETTINGS, JSON.stringify(normalizeClientSettings(settings)));
 }
@@ -126,6 +136,7 @@ export {
     normalizeManifestUrl,
     resolveManifestUrl,
     readClientSettings,
+    readDefinitionSelectionFromStorage,
     saveClientSettings,
     withInspectorEnabled,
     formatSelectedLogPath,

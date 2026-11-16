@@ -37,6 +37,32 @@ function isBundledDefinitionFormula(source: string): boolean {
     return source.length === 8458 && (first >>> 0) === 1115080409 && (second >>> 0) === 2125444961;
 }
 
+// Only the exact bundled template hides a collapsed section's detail fields.
+function isBundledDefinitionTemplate(source: string): boolean {
+    let first = 2166136261, second = 0x9e3779b9;
+    for (let i = 0; i < source.length; i++) { first = Math.imul(first ^ source.charCodeAt(i), 16777619); second = Math.imul(second ^ source.charCodeAt(i), 2246822519); }
+    return source.length === 5180 && (first >>> 0) === 3191312226 && (second >>> 0) === 3463421358;
+}
+
+/** Intern only repeated large copy payloads, leaving source snapshots untouched. */
+function shareDefinitionCopies(snapshots: any): { snapshots: any; copies: string[] } | undefined {
+    const entries = Object.entries(snapshots) as Array<[string, any]>;
+    const counts = new Map<string, number>();
+    for (const [, snapshot] of entries) for (const row of Array.isArray(snapshot?.referencedVariables) ? snapshot.referencedVariables : []) {
+        if (typeof row?.copyValue === 'string' && row.copyValue.length >= 16384 && !Object.prototype.hasOwnProperty.call(row, 'copyValueRef')) counts.set(row.copyValue, (counts.get(row.copyValue) ?? 0) + 1);
+    }
+    const copies: string[] = [];
+    const indexes = new Map<string, number>();
+    const result = Object.fromEntries(entries.map(([key, snapshot]) => [key, !Array.isArray(snapshot?.referencedVariables) ? snapshot : { ...snapshot, referencedVariables: snapshot.referencedVariables.map((row: any) => {
+        if (typeof row?.copyValue !== 'string' || (counts.get(row.copyValue) ?? 0) < 2 || Object.prototype.hasOwnProperty.call(row, 'copyValueRef')) return row;
+        let index = indexes.get(row.copyValue);
+        if (index === undefined) { index = copies.length; indexes.set(row.copyValue, index); copies.push(row.copyValue); }
+        const { copyValue, ...rest } = row;
+        return { ...rest, copyValueRef: index };
+    }) }]));
+    return copies.length ? { snapshots: result, copies } : undefined;
+}
+
 /** A variable containing its own overview row cannot have a finite full copy. */
 function containsRecursiveOverviewRow(value: unknown, name: string, marker: string): boolean {
     const seen = new WeakSet<object>()
@@ -193,6 +219,7 @@ class StreamDataBuilder {
     private _trackedInventorySources?: () => string
     private _inventoryOwnership?: { isSafe: () => boolean; markExposed: () => void; isVerified?: () => boolean }
     private _overlayInstances: Record<string, OverlayInstance> = {}
+    private readonly _overlayActionBusy = new Map<string, string>()
     private _activeOverlays = new Set<string>()
     private _overlayWrites: Promise<void> = Promise.resolve()
     private readonly _overlayDiagnostics = new DiagnosticQueue('overlay-mutation')
@@ -372,11 +399,13 @@ class StreamDataBuilder {
             const layout = this._builderState.layouts?.[definitionId];
             if (!layout || !id || !this.apiStorage.saveOverlay) throw new Error('Overlay definition is unavailable');
             await this.prepareLayoutSources(undefined, new Set([definitionId]));
-            const existing = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
+            const loaded = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
+            const existing = loaded ? { ...loaded, state: Object.fromEntries(Object.entries(loaded.state).filter(([key]) => key !== 'layoutActionBusy')) } : undefined;
             if (existing?.definitionId === definitionId) { await this.ensureConversation(existing.state.conversationTarget); this._overlayInstances[id] = existing; this._activeOverlays.add(id); this._isDirty = true; return; }
             const overlay: OverlayInstance = existing ? { ...existing, definitionId } : {
-                definitionId, state: initialState ? { ...initialState } : {}, backgroundType: 0,
+                definitionId, state: initialState ? Object.fromEntries(Object.entries(initialState).filter(([key]) => key !== 'layoutActionBusy')) : {}, backgroundType: 0,
             };
+            if (existing?.definitionId !== definitionId) this._overlayActionBusy.delete(id)
             await step('overlay-save', () => this.apiStorage.saveOverlay!(id, overlay));
             await this.ensureConversation(overlay.state.conversationTarget);
             this._overlayInstances[id] = overlay;
@@ -393,29 +422,44 @@ class StreamDataBuilder {
     public overviewOverlayState(id: string, definitionId: string): Record<string, unknown> | undefined {
         const overlay = this._overlayInstances[id];
         if (!this._activeOverlays.has(id) || !overlay || overlay.definitionId !== definitionId) return undefined;
-        return { ...overlay.state };
+        return { ...overlay.state, ...(this._overlayActionBusy.has(id) ? { layoutActionBusy: this._overlayActionBusy.get(id) } : {}) };
     }
 
-    public unregisterOverlay(id: string): void { this._activeOverlays.delete(id); this._isDirty = true; }
+    public unregisterOverlay(id: string): void { this._activeOverlays.delete(id); this._overlayActionBusy.delete(id); this._isDirty = true; }
+
+    /** Action progress belongs to the active window, not its saved state. */
+    public setOverlayActionBusy(id: string, busy: boolean): void {
+        if (!this._activeOverlays.has(id) || !this._overlayInstances[id]) throw new Error('Overlay is unavailable')
+        const value = busy ? '1' : ''
+        if (this._overlayActionBusy.get(id) === value) return
+        this._overlayActionBusy.set(id, value)
+        this._isDirty = true
+    }
 
     /** Initialize a newly opened instance from an active instance or the last closed copy. */
     public initializeOverlay(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void> {
         this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
         const result = this.mutateOverlay(async step => {
-            if (!id || !this._builderState.layouts?.[definitionId] || !this.apiStorage.saveOverlay || !this.apiStorage.loadOverlay) throw new Error('Overlay definition is unavailable');
-            await this.prepareLayoutSources(undefined, new Set([definitionId]));
+            await step('definition-check', async () => {
+                if (!id || !this._builderState.layouts?.[definitionId] || !this.apiStorage.saveOverlay || !this.apiStorage.loadOverlay) throw new Error('Overlay definition is unavailable');
+            });
+            await step('layout-source', () => this.prepareLayoutSources(undefined, new Set([definitionId])));
             let source: OverlayInstance | undefined;
             if (sourceId) {
-                source = this._overlayInstances[sourceId];
-                if (!this._activeOverlays.has(sourceId) || !source || source.definitionId !== definitionId) throw new Error('Source overlay is unavailable');
+                source = await step('active-source-check', async () => {
+                    const candidate = this._overlayInstances[sourceId];
+                    if (!this._activeOverlays.has(sourceId) || !candidate || candidate.definitionId !== definitionId) throw new Error('Source overlay is unavailable');
+                    return candidate;
+                });
             } else if (snapshotId) {
                 if (!/^[a-f0-9-]{36}$/.test(snapshotId)) throw new Error('Invalid overlay snapshot');
                 source = await step('overlay-read', () => this.apiStorage.loadOverlay!(`remembered:${definitionId}:${snapshotId}`));
                 if (!source || source.definitionId !== definitionId) throw new Error('Remembered overlay is unavailable');
             }
             const overlay: OverlayInstance = source
-                ? { definitionId, state: structuredClone(source.state), backgroundType: source.backgroundType }
+                ? { definitionId, state: structuredClone(Object.fromEntries(Object.entries(source.state).filter(([key]) => key !== 'layoutActionBusy'))), backgroundType: source.backgroundType }
                 : { definitionId, state: {}, backgroundType: 0 };
+            this._overlayActionBusy.delete(id)
             await step('overlay-save', () => this.apiStorage.saveOverlay!(id, overlay));
             await this.ensureConversation(overlay.state.conversationTarget);
             this._overlayInstances[id] = overlay;
@@ -984,7 +1028,7 @@ class StreamDataBuilder {
         for (const [overlayId, overlay] of Object.entries(this._overlayInstances)) {
             if (!this._activeOverlays.has(overlayId)) continue;
             const definition = layouts[overlay.definitionId];
-            if (definition) work.push([`overlay:${overlayId}`, { ...definition, state: overlay.state, backgroundType: overlay.backgroundType }, overlay.definitionId]);
+            if (definition) work.push([`overlay:${overlayId}`, { ...definition, state: { ...overlay.state, ...(this._overlayActionBusy.has(overlayId) ? { layoutActionBusy: this._overlayActionBusy.get(overlayId) } : {}) }, backgroundType: overlay.backgroundType }, overlay.definitionId]);
         }
         // Producers run before consumers so subscriptions see current data;
         // self-inspection uses the last completed snapshot.
@@ -1314,6 +1358,8 @@ class StreamDataBuilder {
         const keyTree = buildKeyTree(usedVariables);
         const commonData = filterObject(data.commonData, keyTree);
         let sharedDefinitionCatalog: unknown;
+        let sharedDefinitionSnapshots: unknown;
+        const compactedDefinitionSnapshots = new WeakMap<object, Promise<Record<string, unknown>>>();
 
         const renderData: StreamRenderData = {
             layouts: Object.fromEntries(Object.entries(data.layouts).map(([id, layout]) => [id, this._layoutStyles[id] ? { ...layout, cssTemplate: `${this._layoutStyles[id]}\n${layout.cssTemplate ?? ''}` } : layout])),
@@ -1324,10 +1370,16 @@ class StreamDataBuilder {
                     const usedLayoutVariables = computed[sourceId]?.usedVariables
                     if (!usedLayoutVariables?.length && !(sourceId && catalogConsumers.has(sourceId))) return [id, { ...(typeof data.__layoutError === 'string' ? { __layoutError: data.__layoutError } : {}), ...(id.startsWith('overlay:') ? { __backgroundType: data.__backgroundType, __definitionId: data.__definitionId } : {}) }]
                     const filtered = filterObject(data, keyTree);
+                    const state = id.startsWith('overlay:') ? this._overlayInstances[id.slice(8)]?.state : this._builderState.layouts?.[sourceId]?.state
+                    const sourceLayout = this._builderState.layouts?.[sourceId];
+                    for (const key of ['layoutCatalog', 'layoutSnapshots']) {
+                        const referenced = (usedLayoutVariables ?? []).some((value: string) => value === key || value.startsWith(`${key}.`))
+                            || new RegExp(`\\b${key}\\b`).test(sourceLayout?.formulaJavaScript ?? '')
+                            || Object.prototype.hasOwnProperty.call(state ?? {}, key);
+                        if (!referenced) delete filtered[key];
+                    }
                     if (sourceId && catalogConsumers.has(sourceId)) {
-                        const state = id.startsWith('overlay:') ? this._overlayInstances[id.slice(8)]?.state : this._builderState.layouts?.[sourceId]?.state
                         for (const key of Object.keys(state ?? {})) if (Object.prototype.hasOwnProperty.call(data, key)) Object.defineProperty(filtered, key, { value: data[key], enumerable: true, configurable: true, writable: true })
-                        const sourceLayout = this._builderState.layouts?.[sourceId];
                         if (sourceId === 'entropiaflow.layout-definition'
                             && typeof sourceLayout?.formulaJavaScript === 'string'
                             && isBundledDefinitionFormula(sourceLayout.formulaJavaScript)
@@ -1340,10 +1392,29 @@ class StreamDataBuilder {
                                 const compact = await compactCopy(row.copyValue);
                                 return compact.compressed ? { ...row, copyValue: compact.value, copyCompressed: true } : row;
                             }));
-                            filtered.layoutSnapshots = Object.fromEntries(await Promise.all(Object.entries(filtered.layoutSnapshots).map(async ([key, snapshot]: [string, any]) => [key,
-                                Array.isArray(snapshot?.referencedVariables) ? { definitionId: snapshot.definitionId, referencedVariables: await compactRows(snapshot.referencedVariables) } : snapshot])));
-                            if (Array.isArray(filtered.sections)) filtered.sections = await Promise.all(filtered.sections.map(async (section: any) =>
-                                Array.isArray(section?.variables?.rows) ? { ...section, variables: { ...section.variables, rows: await compactRows(section.variables.rows) } } : section));
+                            const sourceSnapshots = filtered.layoutSnapshots as object;
+                            let compacted = compactedDefinitionSnapshots.get(sourceSnapshots);
+                            if (!compacted) {
+                                compacted = Promise.all(Object.entries(sourceSnapshots).map(async ([key, snapshot]: [string, any]) => [key,
+                                    Array.isArray(snapshot?.referencedVariables) ? { definitionId: snapshot.definitionId, referencedVariables: await compactRows(snapshot.referencedVariables) } : snapshot] as const)).then(entries => Object.fromEntries(entries));
+                                compactedDefinitionSnapshots.set(sourceSnapshots, compacted);
+                            }
+                            filtered.layoutSnapshots = await compacted;
+                            const omitHidden = typeof sourceLayout.htmlTemplate === 'string' && isBundledDefinitionTemplate(sourceLayout.htmlTemplate) && !Object.prototype.hasOwnProperty.call(state ?? {}, 'sections');
+                            if (Array.isArray(filtered.sections)) filtered.sections = await Promise.all(filtered.sections.map(async (section: any) => {
+                                if (omitHidden && section?.expanded === false) {
+                                    if (section.key === 'variables' && Array.isArray(section.variables?.rows)) return { ...section, variables: { ...section.variables, rows: [] } };
+                                    if (['javascript', 'css', 'html'].includes(section.key) && section.source && typeof section.source.highlighted === 'string') return { ...section, source: { ...section.source, highlighted: '' } };
+                                }
+                                return Array.isArray(section?.variables?.rows) ? { ...section, variables: { ...section.variables, rows: await compactRows(section.variables.rows) } } : section;
+                            }));
+                            if (!Object.prototype.hasOwnProperty.call(commonData, '__definitionPreviewSnapshots')
+                                && ![...usedVariables].some(key => key === '__definitionPreviewSnapshots' || key.startsWith('__definitionPreviewSnapshots.'))
+                                && !(usedLayoutVariables ?? []).some((key: string) => key === 'layoutSnapshots' || key.startsWith('layoutSnapshots.'))
+                                && (sharedDefinitionSnapshots === undefined || sharedDefinitionSnapshots === filtered.layoutSnapshots)) {
+                                sharedDefinitionSnapshots = filtered.layoutSnapshots;
+                                delete filtered.layoutSnapshots;
+                            }
                         }
                         if (sourceId === 'entropiaflow.layout-definition' && Array.isArray(filtered.layoutCatalog)
                             && !Object.prototype.hasOwnProperty.call(state ?? {}, 'layoutCatalog')
@@ -1363,6 +1434,13 @@ class StreamDataBuilder {
             favorites: this._favorites,
         }
         if (sharedDefinitionCatalog !== undefined) (renderData.commonData as any).__definitionPreviewCatalog = sharedDefinitionCatalog
+        if (sharedDefinitionSnapshots !== undefined) {
+            const canShareCopies = !Object.prototype.hasOwnProperty.call(commonData, '__definitionPreviewCopies')
+                && ![...usedVariables].some(key => key === '__definitionPreviewCopies' || key.startsWith('__definitionPreviewCopies.'));
+            const shared = canShareCopies ? shareDefinitionCopies(sharedDefinitionSnapshots) : undefined;
+            (renderData.commonData as any).__definitionPreviewSnapshots = shared?.snapshots ?? sharedDefinitionSnapshots;
+            if (shared) (renderData.commonData as any).__definitionPreviewCopies = shared.copies;
+        }
         markPublicationTiming(verified, 'filter', performance.now() - stageStart)
         stageStart = performance.now()
         const delta = getDelta(this._dataInClient, renderData)
@@ -1388,6 +1466,7 @@ class StreamDataBuilder {
     }
 
     public onDataChanged?: (variables: StreamStateVariablesSet, renderData: StreamRenderData, layoutVariables: Record<string, StreamStateVariable[]>, sharedFormulaVariables: StreamStateVariable[]) => Promise<void>
+    public onDataPublished?: (renderData: StreamRenderData) => void
 
     public async loop() {
         while (true)
@@ -1439,7 +1518,7 @@ class StreamDataBuilder {
             this.trace('publish', 'start', 0)
             try { await this.sendDataToClient(renderData, actionTiming); }
             finally { this.trace('publish', 'complete', 0); try { this.timing?.('stream.delta', performance.now() - sending) } catch { /* Diagnostics are optional. */ } }
-            if (!refresh.signal.aborted) this._publishedRevision = Math.max(this._publishedRevision, revision)
+            if (!refresh.signal.aborted) { this.onDataPublished?.(renderData); this._publishedRevision = Math.max(this._publishedRevision, revision) }
             return true;
         } catch (error) {
             if (error?.name === 'AbortError' && refresh.signal.aborted && !this.signal?.aborted) return false

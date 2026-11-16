@@ -25,8 +25,17 @@ export function createWindowsSharedStorage(directory: () => Promise<string>, fs:
     return {
         getData: async (key: string) => {
             const path = await pathFor(key);
-            try { await fs.getStats(path); } catch (error) { if (missing(error)) throw storageError('NE_ST_NOSTKEX'); throw error; }
-            try { return await fs.readFile(path); } catch (error) { if (missing(error)) throw storageError('NE_ST_NOSTKEX'); throw error; }
+            let value: string;
+            try { value = await fs.readFile(path); } catch (error) {
+                if (missing(error)) throw storageError('NE_ST_NOSTKEX');
+                // Some versions report a generic read error for a missing file.
+                try { await fs.getStats(path); } catch (statError) { if (missing(statError)) throw storageError('NE_ST_NOSTKEX'); throw statError; }
+                throw error;
+            }
+            // Some native implementations return an empty string for a missing
+            // file. Check only that ambiguous case; nonempty reads prove it exists.
+            if (value === '') try { await fs.getStats(path); } catch (error) { if (missing(error)) throw storageError('NE_ST_NOSTKEX'); throw error; }
+            return value;
         },
         setData: async (key: string, data: string | null) => {
             if (data === null) return remove(key);

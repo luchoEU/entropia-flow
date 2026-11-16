@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { sendMessageToMain, sendComparisonOpen, sendOverviewRequest, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, receiveUpdates, WINDOW_STREAM_POLL_MS } from './messages';
+import { sendMessageToMain, sendComparisonOpen, sendDefinitionOpen, sendOverviewRequest, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, receiveUpdates, WINDOW_STREAM_POLL_MS } from './messages';
 import { sendHunterItemAction } from './hunterItemActionBridge';
 import { DirectOverlayChannel } from './directOverlayChannel';
 import { saveRefinedMarkup } from './refinedMarkupBridge';
@@ -62,6 +62,120 @@ describe('window message queue', () => {
             expect(trace['delivery-sender']['sender-storage-complete'].path).toBe('storage');
             expect(JSON.stringify(trace)).not.toContain('private');
         } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
+    });
+    it('opens a Definition through the authenticated channel during a stalled transition', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, sent: unknown[] = [], writes: unknown[] = [];
+        (globalThis as any).Neutralino = { storage: { setData: async (...args: unknown[]) => { writes.push(args); } } };
+        setOverlayDirectChannel({ transitioning: true, sendIndependentDefinition: (payload: unknown) => { sent.push(payload); return Promise.resolve(); } } as any);
+        const payload = { id: 'crafter', requestId: '11111111-1111-4111-8111-111111111111', requestedAt: 123 };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await sendDefinitionOpen(payload);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(sent).toEqual([payload]);
+            expect(writes).toEqual([]);
+        } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
+    it('sends the Definition request without waiting for the originating settings read', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, events: unknown[] = [];
+        let finish!: (value: string) => void;
+        const read = new Promise<string>(resolve => { finish = resolve; });
+        (globalThis as any).Neutralino = { storage: { getData: () => read } };
+        const requestId = '11111111-1111-4111-8111-111111111111';
+        setOverlayDirectChannel({ sendIndependentDefinition: () => { events.push('request'); return Promise.resolve(); }, sendOriginDefinitionChoice: (id: string, choice: string) => events.push([id, choice]) } as any);
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await sendDefinitionOpen({ id: 'crafter', requestId });
+            const beforeRead = [...events];
+            finish(JSON.stringify({ definitionLayoutId: 'selected' }));
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(beforeRead).toEqual(['request']);
+            expect(events).toEqual(['request', [requestId, 'selected']]);
+        } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
+    it('opens a Definition while the requesting window busy-state update is still pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino;
+        let release!: () => void, started!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const sending = new Promise<void>(resolve => { started = resolve; });
+        const sent: unknown[] = [];
+        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { setData: async () => {} } };
+        setOverlayDirectChannel({ send: () => { started(); return gate; }, sendIndependentDefinition: (payload: unknown) => { sent.push(payload); return Promise.resolve(); } } as any);
+        const payload = { id: 'crafter', requestId: '11111111-1111-4111-8111-111111111111', requestedAt: 123 };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const busy = sendMessageToMain('change-state', { key: 'layoutActionBusy', value: '1' }, 'chrome-extension');
+            await sending;
+            await sendDefinitionOpen(payload);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(sent).toEqual([payload]);
+            release();
+            await busy;
+        } finally { release(); await flushWindowMessages(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
+    it('does not replay a Definition request after an unknown direct outcome', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, writes: unknown[] = [];
+        (globalThis as any).Neutralino = { storage: { setData: async (...args: unknown[]) => { writes.push(args); } } };
+        setOverlayDirectChannel({ sendIndependentDefinition: () => Promise.reject(new Error('The direct command outcome is unknown.')) } as any);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        try {
+            const result = sendDefinitionOpen({ id: 'crafter', requestId: '11111111-1111-4111-8111-111111111111' });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            await expect(result).rejects.toThrow('outcome is unknown');
+            expect(writes).toEqual([]);
+        } finally { setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; }
+    });
+    it('uses the normal stored queue when the direct Definition channel is unavailable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
+        const writes: Array<{ key: string; value: string }> = [];
+        (globalThis as any).NL_OS = 'Windows';
+        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { setData: async (key: string, value: string) => { writes.push({ key, value }); } } };
+        setOverlayDirectChannel();
+        const payload = { id: 'crafter', requestId: '11111111-1111-4111-8111-111111111111' };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await sendDefinitionOpen(payload);
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(writes).toHaveLength(1);
+            expect(writes[0].key).toMatch(/^message-/);
+            expect(JSON.parse(writes[0].value)).toEqual({ type: 'edit-layout', payload, to: 'entropia-flow-client' });
+        } finally { await flushWindowMessages(); setOverlayDirectChannel(); (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOs; }
     });
     it('uses the authenticated direct channel for an independent comparison during a transition', async () => {
         // ============================================================================
@@ -249,7 +363,7 @@ describe('window message queue', () => {
         const previous = (globalThis as any).Neutralino, previousOs = (globalThis as any).NL_OS;
         const writes: string[] = [];
         (globalThis as any).NL_OS = 'Windows';
-        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { setData: async (_key: string, value: string) => { writes.push(value); } } };
+        (globalThis as any).Neutralino = { debug: { log: async () => {} }, storage: { setData: async (key: string, value: string) => { if (key.length > 50) throw new Error('Invalid Neutralino storage key'); writes.push(value); } } };
         let release!: () => void;
         const transition = new Promise<void>(resolve => { release = resolve; });
         setOverlayDirectChannel({ transitioning: true, isBeforeTransitionFence: () => false, noteTransitionWait: () => {}, waitForTransition: () => transition, outcomeUnknown: false, resynchronizeAfter: () => {} } as any);
@@ -257,7 +371,7 @@ describe('window message queue', () => {
             // ============================================================================
             // ACT
             // ============================================================================
-            const pending = sendMessageToMain('identify', { pid: 42 });
+            const pending = sendMessageToMain('identify', { pid: 42, launchId: '11111111-1111-4111-8111-111111111111' });
             for (let i = 0; i < 10; i++) await Promise.resolve();
             const beforeRelease = [...writes];
             release(); await pending;

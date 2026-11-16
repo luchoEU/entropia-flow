@@ -42,7 +42,7 @@ interface StreamPublisher {
     describeVariables(layoutId: string): Promise<string>;
     overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined;
     overviewVariables?(layoutId: string, overlayId?: string): OverviewVariable[] | undefined;
-    definitionPreview?(definitionId: string, targetId: string, originId: string, initialState: Record<string, string>): Record<string, unknown> | undefined;
+    definitionPreview?(definitionId: string, targetId: string, originId: string | undefined, initialState: Record<string, string>): Record<string, unknown> | undefined;
     overviewState?(layoutId: string, overlayId?: string): Record<string, unknown> | undefined;
     validateLayout(id: string, layout: StreamSavedLayout): Promise<void>;
     setUsedLayouts(ids: string[]): void;
@@ -51,6 +51,7 @@ interface StreamPublisher {
     setBackground(layoutId: string, backgroundType: number): Promise<void>;
     changeState(layoutId: string, key: string, value: unknown): Promise<void>;
     registerOverlay?(id: string, definitionId: string, initialState?: Record<string, string>): Promise<void>;
+    setOverlayActionBusy?(id: string, busy: boolean): void;
     initializeOverlay?(id: string, definitionId: string, sourceId?: string, snapshotId?: string): Promise<void>;
     rememberOverlay?(id: string, definitionId: string, snapshotId: string): Promise<void>;
     unregisterOverlay?(id: string): void;
@@ -406,6 +407,11 @@ class StandaloneStreamRuntime {
                 if (typeof payload.overlayId === 'string') {
                     if (!this.publisher.registerOverlay || !this.publisher.changeOverlayState) throw new Error('Overlay state is unavailable');
                     await this.publisher.registerOverlay(payload.overlayId, payload.layoutId);
+                    if (payload.transient === true && payload.key === 'layoutActionBusy' && (payload.value === '1' || payload.value === '') && this.publisher.setOverlayActionBusy) {
+                        this.publisher.setOverlayActionBusy(payload.overlayId, payload.value === '1');
+                        this.requestRefresh(); refreshScheduled = true;
+                        break;
+                    }
                     const saved = this.publisher.changeOverlayState(payload.overlayId, payload.key, payload.value, payload.timing, payload.localOnly === true);
                     if (payload.localOnly !== true) {
                         const timing = payload.timing && typeof payload.key?.ownedEditField === 'string' ? { ...payload.timing, editorTarget: { overlayId: payload.overlayId, field: payload.key.ownedEditField } } : payload.timing;
@@ -531,7 +537,7 @@ class StandaloneStreamRuntime {
         const actionTiming = type === 'change-state' && payload?.timing && typeof payload.overlayId === 'string' && typeof payload.key?.ownedEditField === 'string'
             ? { ...payload.timing, editorTarget: { overlayId: payload.overlayId, field: payload.key.ownedEditField } }
             : type === 'hunter-item-action' ? payload?.timing : undefined;
-        if (['register-overlay', 'unregister-overlay', 'used-layouts'].includes(type) || (type === 'change-state' && typeof payload?.overlayId === 'string')) {
+        if (['initialize-overlay', 'register-overlay', 'unregister-overlay', 'used-layouts'].includes(type) || (type === 'change-state' && typeof payload?.overlayId === 'string')) {
             if (!refreshScheduled) this.requestRefresh(actionTiming);
             return true;
         }
@@ -559,7 +565,7 @@ class StandaloneStreamRuntime {
         return this.publisher.describeVariables(layoutId);
     }
 
-    definitionPreview(definitionId: string, targetId: string, originId: string, initialState: Record<string, string>): Record<string, unknown> | undefined {
+    definitionPreview(definitionId: string, targetId: string, originId: string | undefined, initialState: Record<string, string>): Record<string, unknown> | undefined {
         return this.active ? this.publisher?.definitionPreview?.(definitionId, targetId, originId, initialState) : undefined;
     }
 

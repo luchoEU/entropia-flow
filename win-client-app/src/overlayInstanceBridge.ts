@@ -3,17 +3,36 @@ import type { OverlayGeometry } from './overlayLifecycle';
 
 type InstanceAction = 'initialize-overlay';
 type InstancePayload = { overlayId: string; layoutId: string; sourceOverlayId?: string; snapshotId?: string };
-type GeometryAction = 'prepare' | 'remember';
-type GeometryPayload = { layoutId: string; pid: number; overlayId?: string; chooserPosition?: { x: number; y: number }; geometry?: OverlayGeometry };
+type GeometryAction = 'prepare' | 'prepare-and-initialize' | 'remember';
+type GeometryPayload = { layoutId: string; pid: number; overlayId?: string; chooserPosition?: { x: number; y: number }; geometry?: OverlayGeometry; openingTraceId?: string };
 
 export interface OverlayRequestTransport {
     send(type: string, payload: unknown): Promise<void>;
     read(key: string): Promise<string>;
     remove(key: string): Promise<void>;
     sleep(ms: number): Promise<void>;
+    wakeVersion?(): number;
+    sleepUntilWake?(ms: number, version: number): Promise<void>;
     now(): number;
     uuid(): string;
 }
+
+/** A wake is advisory; a monotonically increasing version preserves read races. */
+export class OverlayResultWake {
+    version = 0;
+    private readonly waiters = new Set<() => void>();
+    notify(): void { this.version++; for (const finish of [...this.waiters]) finish(); }
+    wait(ms: number, version: number): Promise<void> {
+        if (this.version !== version) return Promise.resolve();
+        return new Promise(resolve => {
+            const finish = () => { clearTimeout(timer); this.waiters.delete(finish); resolve(); };
+            const timer = setTimeout(finish, ms);
+            this.waiters.add(finish);
+        });
+    }
+}
+const resultWake = new OverlayResultWake();
+export function notifyOverlayResultWake(): void { resultWake.notify(); }
 
 /** Wait for a backend acknowledgement before changing the visible overlay. */
 export async function requestOverlayResult<T>(type: string, prefix: string, payload: object, transport: OverlayRequestTransport): Promise<T> {
@@ -40,19 +59,21 @@ export async function requestOverlayResult<T>(type: string, prefix: string, payl
         const hardDeadline = transport.now() + 120000;
         let lastProgress: number | undefined;
         while (transport.now() < deadline && (!isClose || transport.now() < hardDeadline)) {
+            const wakeVersion = transport.wakeVersion?.();
+            const wait = () => wakeVersion !== undefined && transport.sleepUntilWake ? transport.sleepUntilWake(100, wakeVersion) : transport.sleep(100);
             try {
                 const raw = await transport.read(key);
                 let reply: { ok?: boolean; result?: T; error?: string; pending?: number };
                 try { reply = JSON.parse(raw); }
                 catch (error) {
                     if (!isClose || !(error instanceof SyntaxError)) throw error;
-                    await transport.sleep(100);
+                    await wait();
                     continue;
                 }
                 if (reply.error) throw new Error(reply.error);
                 if (isClose && Number.isSafeInteger(reply.pending) && reply.pending! >= 0) {
                     if (reply.pending !== lastProgress) { lastProgress = reply.pending; deadline = transport.now() + 20000; }
-                    await transport.sleep(100);
+                    await wait();
                     continue;
                 }
                 if (reply.ok !== true) throw new Error('Invalid overlay response.');
@@ -60,7 +81,7 @@ export async function requestOverlayResult<T>(type: string, prefix: string, payl
             } catch (error) {
                 if ((error as { code?: string })?.code !== 'NE_ST_NOSTKEX') throw error;
             }
-            await transport.sleep(100);
+            await wait();
         }
         if (isClose) {
             try { void Neutralino.debug?.log?.('Overlay close: acknowledgement timed out after delivery.').catch(() => {}); } catch { /* Optional diagnostics. */ }
@@ -77,6 +98,8 @@ function transport(): OverlayRequestTransport {
         read: key => Neutralino.storage.getData(key),
         remove: key => Neutralino.storage.setData(key, null!),
         sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+        wakeVersion: () => resultWake.version,
+        sleepUntilWake: (ms, version) => resultWake.wait(ms, version),
         now: () => Date.now(),
         uuid: () => crypto.randomUUID(),
     };

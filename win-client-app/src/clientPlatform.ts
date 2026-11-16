@@ -88,12 +88,12 @@ async function closeEditorWindow(os: string, pid: number, cleanup: () => Promise
 
 class MacRelayPlatform implements RelayPlatform {
     private processId?: number;
-    constructor(private readonly root: string, private readonly process: ProcessAPI = nativeProcess, private readonly diagnostics: () => Promise<string> = async () => `${root.replace(/\/+$/, '')}/diagnostics`) {}
+    constructor(private readonly root: string, private readonly process: ProcessAPI = nativeProcess, private readonly diagnostics: () => Promise<string> = async () => `${root.replace(/\/+$/, '')}/diagnostics`, private readonly storage: () => Promise<string> = async () => `${root.replace(/\/+$/, '')}/storage`) {}
     relayPath(): string { return `${this.root.replace(/\/+$/, '')}/relay/${RELAY_NAME}`; }
     async start(port: number): Promise<void> {
         if (this.processId !== undefined) return;
         const config = `${this.root.replace(/\/+$/, '')}/state`;
-        this.processId = (await this.process.spawn(`env ENTROPIA_FLOW_CONFIG_DIR=${quoteShell(config)} ENTROPIA_FLOW_DIAGNOSTICS_DIR=${quoteShell(await this.diagnostics())} ENTROPIA_FLOW_LOOPBACK=1 ${quoteShell(this.relayPath())} --port ${port}`)).id;
+        this.processId = (await this.process.spawn(`env ENTROPIA_FLOW_CONFIG_DIR=${quoteShell(config)} ENTROPIA_FLOW_DIAGNOSTICS_DIR=${quoteShell(await this.diagnostics())} ENTROPIA_FLOW_STORAGE_DIR=${quoteShell(await this.storage())} ENTROPIA_FLOW_LOOPBACK=1 ${quoteShell(this.relayPath())} --port ${port}`)).id;
     }
     async stop(): Promise<void> {
         const id = this.processId;
@@ -103,7 +103,7 @@ class MacRelayPlatform implements RelayPlatform {
 }
 
 const platform: RelayPlatform = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin'
-    ? new MacRelayPlatform(NL_PATH, nativeProcess, async () => (await clientDataPaths()).diagnostics) : new WindowsRelayPlatform(nativeProcess, () => NL_PATH, async () => (await clientDataPaths()).diagnostics);
+    ? new MacRelayPlatform(NL_PATH, nativeProcess, async () => (await clientDataPaths()).diagnostics, async () => (await clientDataPaths()).storage) : new WindowsRelayPlatform(nativeProcess, () => NL_PATH, async () => (await clientDataPaths()).diagnostics);
 
 function accountWorkerCommand(selected: RelayPlatform = platform): string {
     return `${typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? quoteShell(selected.relayPath()) : `"${selected.relayPath()}"`} --account-worker`;

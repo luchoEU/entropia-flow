@@ -1,6 +1,194 @@
 import { describe, expect, it } from 'bun:test';
-import { ConversationOpenHandshake, PreparedDefinitionWindow, definitionRenderData, definitionOpenReady, definitionSwitchPreview, openingRenderAcknowledged, invalidatesOpeningPreview, DEFINITION_LAYOUT_ID, definitionWindowData, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
+import { ConversationOpenHandshake, DefinitionFirstContentTiming, PreparedDefinitionWindow, PreparedInitializationUnknown, deliverPreparedInitialization, commitPreparedInitialization, definitionRenderData, definitionOpenReady, definitionSwitchPreview, definitionRequestExpired, openingRenderAcknowledged, invalidatesOpeningPreview, DEFINITION_LAYOUT_ID, definitionWindowData, withDefinitionPreview, editorOpenResultKey, layoutEditorUrl, openEditorForSelection, requestEditorOpen } from './editorOpen';
+
+it('includes the matching preview in initialization for either window launch path', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const data = definitionWindowData('target', 'request', 123, 'origin', DEFINITION_LAYOUT_ID);
+    const preview = { targetId: 'target', hasTarget: true, fixedTarget: true };
+    const calls: unknown[][] = [];
+    const lookup = (...args: [string, string, string | undefined, Record<string, string>]) => { calls.push(args); return preview; };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const initialization = withDefinitionPreview(data, 'target', 'origin', lookup);
+    const unavailable = withDefinitionPreview(data, 'target', 'origin', () => undefined);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(initialization.definitionPreview).toBe(preview);
+    expect(initialization.overlayId).toBe(data.overlayId);
+    expect(calls).toEqual([[DEFINITION_LAYOUT_ID, 'target', 'origin', data.initialState]]);
+    expect(unavailable.definitionPreview).toBeUndefined();
+});
+
+it('uses an acknowledged direct initialization without writing storage', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const events: string[] = [];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await deliverPreparedInitialization(() => ({ acknowledged: Promise.resolve(true), settle: () => events.push('settle') }), async () => { events.push('write'); }, () => events.push('wake'), () => events.push('committed'));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe('direct');
+    expect(events).toEqual(['settle']);
+});
+
+it('writes to the same window after an unconfirmed offer and reports uncertain write failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const events: string[] = [];
+    const offer = () => ({ acknowledged: Promise.resolve(false), settle: () => events.push('settle') });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await deliverPreparedInitialization(offer, async () => { events.push('write'); }, () => events.push('wake'), () => events.push('committed'));
+    const failure = deliverPreparedInitialization(offer, async () => { throw new Error('storage'); }, () => {}, () => {});
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe('storage');
+    expect(events).toEqual(['write', 'wake', 'committed', 'wake']);
+    await expect(failure).rejects.toBeInstanceOf(PreparedInitializationUnknown);
+});
+
+it('wakes the prepared window while its initialization write is pending', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let finish!: () => void;
+    const events: string[] = [];
+    const write = () => { events.push('write'); return new Promise<void>(resolve => { finish = resolve; }); };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const pending = commitPreparedInitialization(write, () => { events.push('wake'); });
+    const beforeCommit = [...events];
+    finish();
+    await pending;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(beforeCommit).toEqual(['write', 'wake']);
+});
+
+it('preserves write failures when the early wake fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const failure = new Error('storage failed');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const pending = commitPreparedInitialization(() => Promise.reject(failure), () => { throw new Error('wake failed'); });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(pending).rejects.toBe(failure);
+});
+
+it('reports first matching Definition content once from the activation time', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const timing = new DefinitionFirstContentTiming();
+    timing.begin(1000, 'definition', { layoutSnapshotIds: 'target', definitionFixedTarget: '1' });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const shell = timing.take('definition', {}, false, 1100);
+    const stateOnly = timing.take('definition', { layoutSnapshotIds: 'target', definitionFixedTarget: '1' }, false, 1150);
+    const wrong = timing.take('definition', { targetId: 'other', hasTarget: true, fixedTarget: true }, false, 1200);
+    const ready = timing.take('definition', { targetId: 'target', hasTarget: true, fixedTarget: true }, true, 1300);
+    const repeat = timing.take('definition', { targetId: 'target', hasTarget: true, fixedTarget: true }, false, 1400);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(shell).toBeUndefined();
+    expect(stateOnly).toBeUndefined();
+    expect(wrong).toBeUndefined();
+    expect(ready).toEqual({ elapsedMs: 300, source: 'published-preview' });
+    expect(repeat).toBeUndefined();
+});
+
+it('records anonymous first-content milestones once for the active opening', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const timing = new DefinitionFirstContentTiming();
+    timing.begin(1000, 'definition', { layoutSnapshotIds: 'target', definitionFixedTarget: '1' });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    timing.mark('other', 'init-received', 1010);
+    timing.mark('definition', 'init-received', 1020);
+    timing.mark('definition', 'init-received', 1030);
+    timing.mark('definition', 'geometry-complete', 1100);
+    const result = timing.take('definition', { targetId: 'target', hasTarget: true, fixedTarget: true }, true, 1200);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual({ elapsedMs: 200, source: 'published-preview', stages: { 'init-received': 20, 'geometry-complete': 100 } });
+});
+
+it('identifies a catalog preview in the first-content timing', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const timing = new DefinitionFirstContentTiming();
+    timing.begin(1000, 'definition', { layoutSnapshotIds: 'target', definitionFixedTarget: '1' });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = timing.take('definition', { targetId: 'target', hasTarget: true, fixedTarget: true, __definitionPreviewSource: 'catalog' }, true, 1200);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual({ elapsedMs: 200, source: 'catalog-preview' });
+});
+
+it('ignores a queued frame from a superseded Definition opening', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const timing = new DefinitionFirstContentTiming(), state = { layoutSnapshotIds: 'target', definitionFixedTarget: '1' };
+    const data = { targetId: 'target', hasTarget: true, fixedTarget: true };
+    timing.begin(1000, 'definition', state);
+    const old = timing.current();
+    timing.begin(1100, 'definition', state);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const stale = timing.take('definition', data, true, 1200, old);
+    const current = timing.take('definition', data, false, 1250, timing.current());
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(stale).toBeUndefined();
+    expect(current).toEqual({ elapsedMs: 150, source: 'live' });
+});
 import { definitionSystemLayout } from './definitionLayout';
+
+it('expires timed-out Definition requests while retaining fresh and legacy requests', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const now = 100_000;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const results = [definitionRequestExpired(now - 15_000, now), definitionRequestExpired(now - 14_999, now), definitionRequestExpired(undefined, now), definitionRequestExpired(now + 1, now)];
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(results).toEqual([true, false, false, false]);
+});
 
 describe('opening a layout overview from management', () => {
     it('immediately derives the selected built-in Definition without using stale target controls', () => {
@@ -25,6 +213,76 @@ describe('opening a layout overview from management', () => {
         expect(original?.readonly).toBe(true);
         expect(custom).toBeUndefined();
         expect(styled?.targetId).toBe('b');
+    });
+    it('prefers a window’s own snapshots over shared preview data', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = definitionSystemLayout();
+        const catalog = [{ id: DEFINITION_LAYOUT_ID, formulaJavaScript: layout.formulaJavaScript }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+        const own = { b: { definitionId: 'b', referencedVariables: [{ name: 'own', source: 'local', value: 'own' }] } };
+        const shared = { b: { definitionId: 'b', referencedVariables: [{ name: 'other', source: 'local', value: 'other' }] } };
+        const live = { __definitionId: DEFINITION_LAYOUT_ID, layoutSnapshots: own, layoutSnapshotIds: 'a' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const preview = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'b' }, undefined, catalog, shared);
+        const updated = definitionSwitchPreview(layout, { __definitionId: DEFINITION_LAYOUT_ID }, { layoutSnapshotIds: 'b', layoutSnapshots: own }, undefined, catalog, shared);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(preview?.layoutSnapshots).toBe(own);
+        expect(updated?.layoutSnapshots).toBe(own);
+        expect(preview?.sections.find((section: any) => section.key === 'variables').variables.rows[0].name).toBe('own');
+    });
+    it('restores shared copy values for each target and rejects missing copies', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = definitionSystemLayout();
+        const catalog = [{ id: DEFINITION_LAYOUT_ID, formulaJavaScript: layout.formulaJavaScript }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+        const snapshots = Object.fromEntries(['a', 'b'].map(id => [id, { definitionId: id, referencedVariables: [{ name: id, source: 'local', value: 'value', copyValueRef: 0, copyCompressed: true }] }]));
+        const live = { __definitionId: DEFINITION_LAYOUT_ID, layoutSnapshotIds: 'a' };
+        const copies = ['encoded'];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'a', definitionSection_variables: '1' }, undefined, catalog, snapshots, copies);
+        const second = first && definitionSwitchPreview(layout, first, { layoutSnapshotIds: 'b' }, undefined, catalog, snapshots, copies);
+        const missing = definitionSwitchPreview(layout, live, { layoutSnapshotIds: 'a' }, undefined, catalog, snapshots, []);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first?.sections.find((item: any) => item.key === 'variables').variables.rows[0].copyValue).toBe('encoded');
+        expect(second?.sections.find((item: any) => item.key === 'variables').variables.rows[0].copyValue).toBe('encoded');
+        expect(second?.sections.find((item: any) => item.key === 'variables').variables.rows[0].copyCompressed).toBe(true);
+        expect(missing).toBeUndefined();
+        expect(snapshots.a.referencedVariables[0].copyValueRef).toBe(0);
+    });
+    it('reconstructs a collapsed variable section immediately from shared snapshots', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = definitionSystemLayout();
+        const catalog = [{ id: DEFINITION_LAYOUT_ID, formulaJavaScript: layout.formulaJavaScript }, { id: 'a', name: 'A', highlightedSource: { javascript: '<b>source</b>' } }];
+        const snapshots = { a: { definitionId: 'a', referencedVariables: [{ name: 'count', source: 'local', value: '42', copyValue: 'encoded', copyCompressed: true }] } };
+        const live = { __definitionId: DEFINITION_LAYOUT_ID, layoutSnapshotIds: 'a', definitionSection_variables: '0' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const preview = definitionSwitchPreview(layout, live, { definitionSection_variables: '1' }, undefined, catalog, snapshots);
+        const sourcePreview = definitionSwitchPreview(layout, live, { definitionSection_javascript: '1' }, undefined, catalog, snapshots);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const section = preview?.sections.find((item: any) => item.key === 'variables');
+        expect(section.expanded).toBe(true);
+        expect(section.variables.rows[0].name).toBe('count');
+        expect(section.variables.rows[0].copyCompressed).toBe(true);
+        expect(sourcePreview?.sections.find((item: any) => item.key === 'javascript').source.highlighted).toBe('<b>source</b>');
+        const expected = { layoutSnapshotIds: 'a', definitionSection_variables: '1' };
+        expect(definitionRenderData(expected, preview, { ...live, targetId: 'a', hasTarget: true }).preview).toBe(true);
+        expect(definitionRenderData(expected, preview, { ...preview, definitionSection_variables: '1' }).preview).toBe(false);
     });
     it('accepts the equivalent saved built-in formula with literal Unicode characters', () => {
         // ============================================================================
@@ -130,10 +388,12 @@ describe('opening a layout overview from management', () => {
         const selectorChanged = invalidatesOpeningPreview(state, 'layoutDiffFirst');
         const targetChanged = invalidatesOpeningPreview(state, { layoutDiffTarget: 'other' });
         const unrelated = invalidatesOpeningPreview(state, 'background');
+        const expanded = invalidatesOpeningPreview(state, 'definitionSection_variables');
         // ============================================================================
         // ASSERT
         // ============================================================================
         expect(selectorChanged).toBe(true);
+        expect(expanded).toBe(true);
         expect(targetChanged).toBe(true);
         expect(unrelated).toBe(false);
     });
@@ -149,6 +409,7 @@ describe('opening a layout overview from management', () => {
         const duplicate = pool.begin('second');
         const stale = pool.identified('other', 11);
         const identified = pool.identified('first', 11);
+        const inspected = pool.peek(() => true);
         const disconnected = pool.take(() => false);
         const leased = pool.take(() => true);
         const repeated = pool.take(() => true);
@@ -158,9 +419,92 @@ describe('opening a layout overview from management', () => {
         // ============================================================================
         expect([first, duplicate, stale, identified]).toEqual([true, false, false, true]);
         expect(disconnected).toBeUndefined();
+        expect(inspected).toBe(11);
         expect(leased).toBe(11);
         expect(repeated).toBeUndefined();
         expect(next).toBe(true);
+    });
+    it('reports prepared-window readiness without exposing process identifiers', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pool = new PreparedDefinitionWindow(3);
+        pool.begin('pending'); pool.begin('connected'); pool.begin('disconnected');
+        pool.identified('connected', 11); pool.identified('disconnected', 22);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const status = pool.readiness(pid => pid === 11);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(status).toEqual({ pending: 1, identified: 2, ready: 1 });
+    });
+    it('reclaims only confirmed-dead prepared windows while retaining unknown and pending slots', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pool = new PreparedDefinitionWindow(3);
+        pool.begin('dead'); pool.begin('unknown'); pool.begin('pending');
+        pool.identified('dead', 11); pool.identified('unknown', 22);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await pool.pruneDead(async pid => { if (pid === 22) throw new Error('unavailable'); return false; });
+        const replacement = pool.begin('replacement');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(replacement).toBe(true);
+        expect(pool.readiness(() => false)).toEqual({ pending: 2, identified: 1, ready: 0 });
+        expect(pool.clear()).toEqual([22]);
+    });
+    it('does not remove a replacement while a previous process check is pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pool = new PreparedDefinitionWindow();
+        pool.begin('slot'); pool.identified('slot', 11);
+        let complete!: (alive: boolean) => void;
+        const checked = new Promise<boolean>(resolve => { complete = resolve; });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pruning = pool.pruneDead(() => checked);
+        pool.take(() => true); pool.begin('slot'); pool.identified('slot', 33);
+        complete(false);
+        await pruning;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(pool.take(() => true)).toBe(33);
+    });
+    it('leases two prepared windows independently and closes only unassigned windows', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const pool = new PreparedDefinitionWindow(2);
+        const first = pool.begin('first');
+        const second = pool.begin('second');
+        const third = pool.begin('third');
+        const firstIdentified = pool.identified('first', 11);
+        const duplicatePid = pool.identified('second', 11);
+        const secondIdentified = pool.identified('second', 22);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const leased = pool.take(pid => pid === 22);
+        const replacement = pool.begin('replacement');
+        const unassigned = pool.clear();
+        const late = pool.identified('replacement', 33);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([first, second, third, firstIdentified, duplicatePid, secondIdentified]).toEqual([true, true, false, true, false, true]);
+        expect(leased).toBe(22);
+        expect(replacement).toBe(true);
+        expect(unassigned).toEqual([11]);
+        expect(late).toBe(false);
     });
     it('requires the selected Definition layout instead of using a hidden fallback', () => {
         // ============================================================================

@@ -28,6 +28,8 @@ import { StandaloneStatusVariablesBuilder, type StandaloneAccountStatus } from '
 class StandaloneStream {
     private readonly builder: StreamDataBuilder
     private latestRenderData?: Awaited<ReturnType<StreamDataBuilder['getVariablesAndData']>>['renderData']
+    private publishedRenderData?: Awaited<ReturnType<StreamDataBuilder['getVariablesAndData']>>['renderData']
+    private publishedLayoutVersions = new Map<string, number>()
     private latestVariables?: Awaited<ReturnType<StreamDataBuilder['getVariablesAndData']>>
     private overviewLayouts = new Set<string>()
     private pendingOverviews = new Set<string>()
@@ -78,8 +80,10 @@ class StandaloneStream {
         this.builder.onDataChanged = async (variables, data, layoutVariables, sharedFormulaVariables) => {
             this.latestVariables = { variables, renderData: data, layoutVariables, sharedFormulaVariables }
             this.latestRenderData = data
+            this.publishedLayoutVersions = new Map(Object.entries(this.builder.getSavedLayouts()).map(([id, layout]) => [id, layout.lastModified]))
             for (const id of this.pendingOverviews) if (Object.prototype.hasOwnProperty.call(data.layoutData, id)) this.pendingOverviews.delete(id)
         }
+        this.builder.onDataPublished = data => { this.publishedRenderData = data }
         this.builder.timing = timing
         this.builder.profileLayoutFunctionsUntil = Date.now() + 30000
         this.builder.moduleTimeoutMs = Infinity
@@ -195,29 +199,35 @@ class StandaloneStream {
     }
 
     /** Build a first Definition render from the source overlay's last published values. */
-    definitionPreview(definitionId: string, targetId: string, originId: string, initialState: Record<string, string>): Record<string, unknown> | undefined {
+    definitionPreview(definitionId: string, targetId: string, originId: string | undefined, initialState: Record<string, string>): Record<string, unknown> | undefined {
         const layouts = this.builder.getSavedLayouts()
         const definition = layouts[definitionId], target = layouts[targetId]
-        const published = this.latestRenderData?.layoutData[`overlay:${originId}`]
-        const state = this.builder.overviewOverlayState(originId, targetId)
+        const published = this.latestRenderData?.layoutData[originId ? `overlay:${originId}` : targetId]
+        const state = originId ? this.builder.overviewOverlayState(originId, targetId) : undefined
+        const showVariables = initialState.definitionSection_variables === '1'
+        const catalogOnly = !originId && !initialState.layoutSnapshotKey && !showVariables
         if (!definition || !target || targetId === definitionId || !definition.formulaJavaScript || !this.api.cacheSafeLayoutSources?.includes(definition.formulaJavaScript) ||
-            !published || published.__definitionId !== targetId || published.__layoutError || !state || initialState.layoutSnapshotIds !== targetId || initialState.layoutSnapshotKey !== `overlay:${originId}`) return undefined
+            initialState.layoutSnapshotIds !== targetId ||
+            (!catalogOnly && (!published || this.latestRenderData !== this.publishedRenderData || published.__layoutError || this.publishedLayoutVersions.get(targetId) !== target.lastModified)) ||
+            (originId ? published?.__definitionId !== targetId || !state || initialState.layoutSnapshotKey !== `overlay:${originId}` : !!initialState.layoutSnapshotKey)) return undefined
         try {
-            if (!Object.entries(state).every(([key, value]) => JSON.stringify(published[key]) === JSON.stringify(value))) return undefined
-            const data = this.overviewData(targetId, originId)
-            const variables = this.overviewVariables(targetId, originId)
+            if (state && !Object.entries(state).every(([key, value]) => JSON.stringify(published?.[key]) === JSON.stringify(value))) return undefined
+            const showImages = initialState.definitionSection_images === '1'
+            const showSource = ['javascript', 'css', 'html'].some(section => initialState[`definitionSection_${section}`] === '1')
+            const data = showVariables ? this.overviewData(targetId, originId) : {}
+            const variables = showVariables ? this.overviewVariables(targetId, originId) : []
             if (!data || !variables) return undefined
-            const highlighted = highlightOverviewCode(target)
+            const highlighted = showSource ? highlightOverviewCode(target) : {}
             const catalog = Object.entries(layouts).map(([id, layout]) => ({
                 id, name: layout.name, clonedFrom: layout.clonedFrom, author: layout.author, description: layout.description,
                 lastModified: layout.lastModified, readonly: !!layout.readonly, purpose: layout.purpose ?? 'normal', resizeMode: layout.resizeMode ?? 'scale',
                 roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '',
-                cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], ...(id === targetId ? { highlightedSource: highlighted } : {}),
+                cssTemplate: layout.cssTemplate ?? '', images: showImages ? layout.images ?? [] : [], ...(id === targetId ? { highlightedSource: highlighted } : {}),
             }))
-            const snapshot = { definitionId: targetId, data, variables, referencedVariables: overviewRows(target, data, variables, state) }
-            const context = { layoutCatalog: catalog, layoutSnapshots: { [`overlay:${originId}`]: snapshot }, ...initialState }
+            const snapshot = { definitionId: targetId, data, variables, referencedVariables: showVariables ? overviewRows(target, data, variables, state) : [] }
+            const context = { layoutCatalog: catalog, layoutSnapshots: { [originId ? `overlay:${originId}` : targetId]: snapshot }, ...initialState }
             const calculated = Object.fromEntries(executeDirectJavaScript(definition.formulaJavaScript, context, true).map(item => [item.name, item.value]))
-            return { ...calculated, ...initialState, __definitionId: definitionId }
+            return { ...calculated, ...initialState, __definitionId: definitionId, ...(catalogOnly ? { __definitionPreviewSource: 'catalog' } : {}) }
         } catch { return undefined }
     }
 
@@ -296,6 +306,8 @@ class StandaloneStream {
         const screen = typeof key === 'string' ? key === 'craftingScreenReading' ? value : undefined : key.craftingScreenReading
         if (screen && typeof screen === 'object') await this.craftingTracker?.acceptScreen(screen, this.gameLog.getGameLog().kills)
     }
+
+    setOverlayActionBusy(id: string, busy: boolean): void { this.builder.setOverlayActionBusy(id, busy) }
 
     async confirmOverlayState(id: string, definitionId: string, key: string, value: unknown): Promise<void> {
         await this.builder.confirmOverlayState(id, definitionId, key, value)

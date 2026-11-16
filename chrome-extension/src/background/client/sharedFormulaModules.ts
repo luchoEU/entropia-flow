@@ -229,7 +229,9 @@ function compactBundledInventory(context: StreamRenderObject): StreamRenderObjec
 }
 
 /** Encode only ordinary acyclic data without getters, hidden properties, or lossy numbers. */
-export function dataSnapshot(value: unknown, forWorker = false): string | undefined {
+export function dataSnapshot(value: unknown, forWorker = false, timing?: (phase: string, duration: number) => void): string | undefined {
+    const start = timing ? performance.now() : 0
+    let recorded = false
     try {
         if (typeof structuredClone !== 'function') return undefined
         const pending = [value]
@@ -260,8 +262,20 @@ export function dataSnapshot(value: unknown, forWorker = false): string | undefi
         }
         // Structured cloning rejects proxies; JSON alone can silently snapshot
         // an object whose values vary between reads.
-        return JSON.stringify(structuredClone(value))
+        const validated = timing ? performance.now() : 0
+        const cloned = structuredClone(value)
+        const cloneFinished = timing ? performance.now() : 0
+        const result = JSON.stringify(cloned)
+        if (timing) try {
+            const serialized = performance.now()
+            recorded = true
+            timing('validation', validated - start)
+            timing('clone', cloneFinished - validated)
+            timing('serialization', serialized - cloneFinished)
+        } catch { /* Optional diagnostics cannot affect snapshot eligibility. */ }
+        return result
     } catch { return undefined }
+    finally { if (timing && !recorded) try { timing('rejected', performance.now() - start) } catch { /* Optional diagnostics. */ } }
 }
 
 export const legacyDerivedBindings: Record<string, { module: string; key: string }> = {
@@ -434,7 +448,7 @@ export function areDirectModulesAudited(modules: SharedFormulaModule[]): boolean
     return modules.every(module => (module.source === DEFAULT_INVENTORY_FORMULA && module.dependencies.length === 1 && module.dependencies[0] === 'inventorySettings') || (module.dependencies.length === 0 && ( module.source === DEFAULT_TRADER_INVENTORY_MODULE.source || module.source === DEFAULT_ACCOUNT_STATUS_MODULE.source || module.source === DEFAULT_CURRENT_INVENTORY_MODULE.source || module.source === DEFAULT_INVENTORY_SETTINGS_MODULE.source || module.source === DEFAULT_GAME_LOG_EVENTS_MODULE.source || module.source === DEFAULT_GAME_LOG_STATS_MODULE.source || module.source === DEFAULT_GAME_LOG_SUMMARY_MODULE.source || module.source === DEFAULT_LAYOUT_NAVIGATION_MODULE.source || module.source === DEFAULT_OVERLAY_APPEARANCE_MODULE.source || module.source === DEFAULT_LAYOUT_VERSIONS_MODULE.source || module.source === DEFAULT_HUNTER_ITEMS_MODULE.source || module.source === DEFAULT_VARIABLES_CATALOG_MODULE.source || module.source === DEFAULT_CRAFTER_STATUS_MODULE.source)))
 }
 
-export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; verifiedOwnedHistory?: boolean | (() => boolean); inventoryOwnershipCurrent?: () => boolean; yieldBeforeDirect?: () => Promise<void>; yieldBetweenModules?: () => Promise<void> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
+export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[], common: StreamRenderObject, cache?: SharedFormulaCache, trace?: (event: string, index: number) => void, options: { signal?: AbortSignal; timeoutMs?: number; timing?: (stage: string, duration: number) => void; trustedPlainContext?: boolean; trackedInventoryRevision?: string; trackedHistoryRevision?: string; directEvaluation?: boolean; directCacheSafe?: boolean; verifiedOwnedHistory?: boolean | (() => boolean); inventoryOwnershipCurrent?: () => boolean; yieldBeforeDirect?: () => Promise<void>; yieldBeforeFingerprint?: () => Promise<void>; yieldBetweenModules?: () => Promise<void> } = {}): Promise<{ outputs: StreamRenderObject, errors: Record<string, string> }> {
     const outputs: StreamRenderObject = {}
     const errors: Record<string, string> = {}
     const measure = <T>(stage: string, operation: () => T): T => {
@@ -602,13 +616,17 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                         : inventory
                         ? Object.fromEntries([...inventoryGlobals, 'inventorySettings', 'inventorySessionSettings', 'inventorySessionBoundary'].filter(name => Object.prototype.hasOwnProperty.call(context, name)).map(name => [name, context[name]]))
                         : [context.traderSource, context.traderItemMetadata, context.inventorySourceError, context.traderSourceError, context.streamSourceMode, context.traderSourceAttempted].map(value => value === undefined ? [false] : [true, value])
+                    if (cache && directModulesAudited && options.trackedInventoryRevision !== undefined && !cacheSafeAtStart && (inventory || trader)) {
+                        await (options.yieldBeforeFingerprint ?? yieldToPendingEvents)()
+                        if (options.signal?.aborted) throw new DOMException('Stream calculation cancelled', 'AbortError')
+                    }
                     try {
                         if (cache && directModulesAudited && options.trackedInventoryRevision !== undefined && (inventory || trader)) {
                             const snapshot = dataSnapshot(cacheInputs())
                             directInputsSnapshot = snapshot
                             // Unreviewed layouts can mutate tracked inputs without updating
                             // their revision. Fingerprint history before using cached work.
-                            const history = cacheSafeAtStart ? '' : measure(inventory ? 'module.direct.inventory.history-fingerprint' : 'module.direct.trader.history-fingerprint', () => dataSnapshot(context.inventoryHistory))
+                            const history = cacheSafeAtStart ? '' : measure(inventory ? 'module.direct.inventory.history-fingerprint' : 'module.direct.trader.history-fingerprint', () => dataSnapshot(context.inventoryHistory, false, options.timing ? (phase, duration) => options.timing?.(`module.direct.history.${phase}`, duration) : undefined))
                             if (history !== undefined && snapshot !== undefined) {
                                 if (!cacheSafeAtStart) historyRevision = history
                                 directKey = JSON.stringify(['direct', options.trackedInventoryRevision, history, module.source, snapshot, Intl.Collator().resolvedOptions()])
@@ -652,7 +670,7 @@ export async function evaluateSharedModulesAsync(modules: SharedFormulaModule[],
                             // Inputs can change while events run. Never store a
                             // result under a key captured before that change.
                             try {
-                                const history = cacheSafeAtStart ? historyRevision : measure(inventory ? 'module.direct.inventory.history-fingerprint' : 'module.direct.trader.history-fingerprint', () => dataSnapshot(context.inventoryHistory))
+                                const history = cacheSafeAtStart ? historyRevision : measure(inventory ? 'module.direct.inventory.history-fingerprint' : 'module.direct.trader.history-fingerprint', () => dataSnapshot(context.inventoryHistory, false, options.timing ? (phase, duration) => options.timing?.(`module.direct.history.${phase}`, duration) : undefined))
                                 if (history !== historyRevision || dataSnapshot(cacheInputs()) !== directInputsSnapshot) { validated = false; directKey = undefined }
                             } catch { validated = false; directKey = undefined }
                         }

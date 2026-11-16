@@ -10,6 +10,7 @@ import inventory from '../../view/application/helpers/layout/inventory.entropiaf
 import variables from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import refined from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
 import history from '../../view/application/helpers/layout/history.entropiaflow.layout.json'
+import crafter from '../../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json'
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage'
 import { executeLayoutJavaScript } from './formulaJavaScript'
@@ -417,4 +418,44 @@ it('audits the unchanged chooser and history without modifying their shared inpu
     expect(chooser.chooserData.rows).toHaveLength(1)
     expect(historyResult.historyView.rows).toHaveLength(2)
     expect(context).toEqual(before)
+})
+
+it('audits the bundled Blueprint formula without mutating or exposing inventory objects', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const context = {
+        inventoryHistory: [{ meta: { date: 10 }, itemlist: [
+            { id: '1', n: 'Widget Blueprint', q: '2', v: '1', c: 'CARRIED', r: '0' },
+            { id: '2', n: 'Ore', q: '10', v: '2', c: 'CARRIED', r: '0' },
+        ] }],
+        crafterSource: { catalog: ['Widget Blueprint'], favorites: ['Widget Blueprint'], blueprints: { 'Widget Blueprint': { web: { blueprint: { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', quantity: 2 }] } } } } } } },
+        traderItemMetadata: { Ore: { markup: { value: '110', unit: '%' } } },
+        crafterSelected: 'Widget Blueprint', crafterScope: 'all', crafterEdit: 'yes', crafterPlanet: 'all',
+    }
+    const before = JSON.parse(JSON.stringify(context))
+    const inventoryObjects = new Set<object>()
+    const freeze = (value: any, inventory = false): void => {
+        if (!value || typeof value !== 'object' || Object.isFrozen(value)) return
+        if (inventory) inventoryObjects.add(value)
+        Object.values(value).forEach(child => freeze(child, inventory))
+        Object.freeze(value)
+    }
+    freeze(context.inventoryHistory, true); freeze(context)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = new Function(...Object.keys(context), '"use strict";\n' + crafter.formulaJavaScript)(...Object.values(context))
+    const outputObjects = new Set<object>()
+    const collect = (value: any): void => { if (!value || typeof value !== 'object' || outputObjects.has(value)) return; outputObjects.add(value); Object.values(value).forEach(collect) }
+    collect(result)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(isAuditedDirectLayout(crafter.formulaJavaScript)).toBe(true)
+    expect(isAuditedDirectLayout(crafter.formulaJavaScript + '\ninventoryHistory[0].itemlist.pop();')).toBe(false)
+    expect(context).toEqual(before)
+    expect([...inventoryObjects].some(value => outputObjects.has(value))).toBe(false)
+    expect(result.crafterRows).toHaveLength(1)
+    expect(result.crafterMaterials).toHaveLength(1)
 })

@@ -6,7 +6,8 @@ import { interpolate } from "./utils";
 import { WindowWake } from './windowWake';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import type { DirectOverlayChannel } from './directOverlayChannel';
-import { isDirectOverlayCommand } from './directOverlayCommands';
+import { compactIdentificationKey, isDirectOverlayCommand } from './directOverlayCommands';
+import { readDefinitionSelectionFromStorage } from './clientSettings';
 
 let overlayDirectChannel: DirectOverlayChannel | undefined;
 export const WINDOW_STREAM_POLL_MS = 200;
@@ -118,7 +119,8 @@ function sendMessageToMain(type: string, payload: any, to: string = 'entropia-fl
         const prefix = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' && type === 'mac-menu-command' ? 'mac-command-' : 'message-';
         mark('target-storage-write-start');
         stage('storage-start'); delivery('sender-storage-start', { path: 'storage' });
-        await Neutralino.storage.setData(prefix + key, JSON.stringify({ type, payload, to }));
+        const storageKey = type === 'identify' && to === 'entropia-flow-client' ? compactIdentificationKey(prefix + key, sequence, payload?.pid, payload?.launchId) : prefix + key;
+        await Neutralino.storage.setData(storageKey, JSON.stringify({ type, payload, to }));
         stage('storage-complete'); delivery('sender-storage-complete', { path: 'storage' });
         mark('target-storage-write-complete');
         if (type === 'change-state') markItemActionTiming(payload?.timing, 'message-write-end');
@@ -152,6 +154,17 @@ async function sendComparisonOpen(payload: { id: string; requestId: string; [key
     if (typeof NL_OS !== 'undefined' && NL_OS === 'Darwin') void windowWake.notify().catch(() => {});
 }
 
+/** An explicit Definition target is independent; storage fallback keeps the usual queue. */
+async function sendDefinitionOpen(payload: { id: string; requestId: string; [key: string]: unknown }): Promise<void> {
+    const channel = overlayDirectChannel;
+    const direct = channel?.sendIndependentDefinition?.(payload);
+    if (direct) {
+        void readDefinitionSelectionFromStorage().then(choice => { if (choice !== undefined) channel?.sendOriginDefinitionChoice?.(payload.requestId, choice); }).catch(() => {});
+        return direct;
+    }
+    return sendMessageToMain('edit-layout', payload, 'entropia-flow-client');
+}
+
 function sendInitMessageToWindow(pid: number, payload?: any): Promise<void> {
     return Neutralino.storage.setData(interpolate(STORE_INIT, pid.toString()), payload ? JSON.stringify(payload) : '');
 }
@@ -164,6 +177,7 @@ export {
     sendMessageToMain,
     sendStoredOverlayClose,
     sendComparisonOpen,
+    sendDefinitionOpen,
     sendOverviewRequest,
     sendInitMessageToWindow,
     flushWindowMessages

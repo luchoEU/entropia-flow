@@ -140,6 +140,32 @@ describe('generic layout management actions', () => {
         expect(calls).toContainEqual(['voice', { type: 'stop', id: 'original' }]);
         expect(calls.some(([type]) => type === 'edit-layout')).toBe(true);
     });
+    it('timestamps a Definition request before loading its layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { api, calls } = fixture();
+        let release!: () => void, started!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const loading = new Promise<void>(resolve => { started = resolve; });
+        api.loadLayout = async () => { started(); await gate; return { name: 'Original layout' }; };
+        const before = Date.now();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const operation = createLayoutManagementActions(api).execute({ type: 'layout-definition', name: 'original' }, 123);
+        await loading;
+        const whileLoading = Date.now();
+        release();
+        await operation;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const payload = calls.find(([type]) => type === 'edit-layout')?.[1] as { requestedAt: number; originPid: number };
+        expect(payload.originPid).toBe(123);
+        expect(payload.requestedAt).toBeGreaterThanOrEqual(before);
+        expect(payload.requestedAt).toBeLessThanOrEqual(whileLoading);
+    });
     it('clones and switches the originating overlay before updating the requesting layout state', async () => {
         // ============================================================================
         // ARRANGE

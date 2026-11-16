@@ -4,6 +4,7 @@ import {
     resolveManifestUrl,
     normalizeClientSettings,
     readClientSettings,
+    readDefinitionSelectionFromStorage,
     saveClientSettings,
     withInspectorEnabled,
     formatSelectedLogPath,
@@ -77,6 +78,28 @@ describe('client settings', () => {
     afterEach(() => {
         (globalThis as any).Neutralino = originalNeutralino;
         (globalThis as any).NL_OS = originalOs;
+    });
+
+    it('distinguishes an unset Definition selection from a failed read', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let value = JSON.stringify({ definitionLayoutId: 'custom', openaiApiKey: 'private' });
+        (globalThis as any).Neutralino.storage.getData = async () => value;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const selected = await readDefinitionSelectionFromStorage();
+        value = '{}';
+        const unset = await readDefinitionSelectionFromStorage();
+        (globalThis as any).Neutralino.storage.getData = async () => { throw { code: 'NE_ST_NOSTKEX' }; };
+        const missing = await readDefinitionSelectionFromStorage();
+        (globalThis as any).Neutralino.storage.getData = async () => { throw new Error('offline'); };
+        const failed = await readDefinitionSelectionFromStorage();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect([selected, unset, missing, failed]).toEqual(['custom', '', '', undefined]);
     });
 
     it('retains the selected chooser across settings normalization', () => {

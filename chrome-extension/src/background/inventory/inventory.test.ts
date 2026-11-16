@@ -61,6 +61,24 @@ test('owned additions isolate caller references and reject unusual values from f
     expect(manager.hasExclusiveHistory()).toBe(false)
 })
 
+test('does not track inventory whose projected quantity or value can expose a mutable object', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const history = [{ meta: { date: 1 }, itemlist: [{ id: '1', n: 'Ore', q: { nested: '1' }, v: '2', c: 'CARRIED' }] }]
+    const storage = { get: async () => history, getRevision: () => 0 } as unknown as InventoryStorage
+    const manager = new InventoryManager(storage, true)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await manager.getListForStream()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(manager.hasVerifiedHistory()).toBe(false)
+    expect(manager.hasExclusiveHistory()).toBe(false)
+})
+
 test('verifies owned history for each revision and revokes verification when it is exposed', async () => {
     // ============================================================================
     // ARRANGE

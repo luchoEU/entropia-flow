@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.4.0 | **Last modified:** 2026-11-15
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.4.1 | **Last modified:** 2026-11-16
 
 ## Purpose
 
@@ -41,6 +41,7 @@ Layouts may designate a window drag handle using `data-flow-drag-handle`; when p
 
 When opening a layout in a new overlay or selecting it in a fresh chooser:
 
+- Display the requested layout's initial content within 500 ms of the opening action on the development client. Measure through the first render containing the requested overlay's calculated data; the window shell alone does not count.
 - If another overlay displaying the layout is open, copy the current state, background, and size of the most recently opened such overlay. Keep the new overlay at the layout chooser's position, adjusting only as needed to keep it accessible on an available screen. The copies are independent after opening.
 - Otherwise, restore the state, background, position, and size saved from the last individually closed overlay displaying that layout, adjusting geometry only as needed to keep it accessible. If there is no saved copy, use empty state, the standard default background, and normal initial geometry.
 - A successful individual close save replaces the remembered copy for its layout with its final state, background, position, and size. Closing an overlay does not alter remaining open copies. Client-wide exit preserves open overlays for session restoration and does not count as individually closing them.
@@ -53,6 +54,7 @@ Initialization from a fresh chooser follows these rules in preference to the lay
 
 - Stream data, calculation, and presentation ownership follow the [stream variables contract](stream-variables.md).
 - Preserve a complete value when a template references both it and a nested property, such as an array and its length. Verify empty and populated arrays, multiple layouts, and both client modes.
+- Publish a layout's catalog and snapshot inputs in that layout's data only when its own template, style, or JavaScript references them. A different active layout's dependencies must not duplicate those values into unrelated layout data; preserve explicitly referenced inputs and common data.
 - Text inputs and textareas with `data-state-input` set the named overlay-state key to their current value as the user types. Treat the value as data, including action delimiters, and retain independent state for each overlay. Show these keys as local variables in the Definition, with the associated overlay's value or unavailable when absent.
 - Inputs can use `data-enter-control` and `data-escape-control` to activate a control with the matching `data-control-id`. Controls with the same `data-focus-group` preserve focus when a redraw replaces the focused control.
 - Table-header controls with `data-column-resize` resize their column by dragging or using the arrow keys and store the width in the named overlay-state key.

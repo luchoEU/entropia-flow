@@ -40,6 +40,13 @@ async function isPlainInventoryData(value: unknown): Promise<boolean> {
     return true
 }
 
+// Layouts may project these fields into their output; mutable values would
+// let an inventory reference escape even when the layout itself is read-only.
+function hasSafeProjectedValues(snapshot: Inventory): boolean {
+    return !Array.isArray(snapshot.itemlist) || snapshot.itemlist.every(item =>
+        item && (item.q === null || typeof item.q !== 'object') && (item.v === null || typeof item.v !== 'object'))
+}
+
 //// INVENTORY ////
 
 class InventoryManager {
@@ -136,6 +143,7 @@ class InventoryManager {
             if (valid === undefined) {
                 valid = await isPlainInventoryData(item)
                 if (!this.exclusiveHistory || this.storage.getRevision() !== revision) return
+                if (valid && !hasSafeProjectedValues(item)) { this.markHistoryExposed(); return }
                 this.verifiedSnapshots.set(item, valid)
             }
             if (!valid) return
@@ -156,7 +164,7 @@ class InventoryManager {
     /** Transfer a newly fetched snapshot to the owned pipeline without exposing it. */
     public async onNewOwned(inventory: Inventory, keepDate: number): Promise<number> {
         const owned = structuredClone(inventory)
-        const valid = await isPlainInventoryData(owned)
+        const valid = await isPlainInventoryData(owned) && hasSafeProjectedValues(owned)
         if (!valid) this.markHistoryExposed()
         // A validated owned snapshot stays safe while its storage write is in
         // flight. Concurrent additions fall back to a fresh verification.

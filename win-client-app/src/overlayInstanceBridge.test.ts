@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { requestOverlayResult, type OverlayRequestTransport } from './overlayInstanceBridge';
+import { OverlayResultWake, requestOverlayResult, type OverlayRequestTransport } from './overlayInstanceBridge';
 import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
 
 it('identifies a command waiting behind another command for the same overlay', async () => {
@@ -105,6 +105,54 @@ it('orders initialization after its source while leaving unrelated overlays unbl
 });
 
 describe('overlay request acknowledgement', () => {
+    it('wakes every concurrent result waiter and ignores duplicate notifications', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const wake = new OverlayResultWake();
+        const version = wake.version;
+        const first = wake.wait(10000, version), second = wake.wait(10000, version);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        wake.notify();
+        wake.notify();
+        await Promise.all([first, second]);
+        await wake.wait(10000, version);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(wake.version).toBe(version + 2);
+    });
+    it('retries a stored response immediately when a wake arrives during the read', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const wake = new OverlayResultWake();
+        let release!: () => void, entered!: () => void, reads = 0, sleeps = 0, sends = 0;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { entered = resolve; });
+        const transport: OverlayRequestTransport = {
+            send: async () => { sends++; },
+            read: async () => { if (!reads++) { entered(); await gate; throw { code: 'NE_ST_NOSTKEX' }; } return JSON.stringify({ ok: true, result: 'ready' }); },
+            remove: async () => {}, sleep: async () => { sleeps++; }, now: () => 0, uuid: () => 'id',
+            wakeVersion: () => wake.version, sleepUntilWake: (ms, version) => wake.wait(ms, version),
+        };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = requestOverlayResult('overlay-geometry-request', 'og-r', { action: 'prepare' }, transport);
+        await started;
+        wake.notify();
+        release();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(await result).toBe('ready');
+        expect(reads).toBe(2);
+        expect(sends).toBe(1);
+        expect(sleeps).toBe(0);
+    });
     it('waits for a complete close acknowledgement after empty and partial reads', async () => {
         // ============================================================================
         // ARRANGE

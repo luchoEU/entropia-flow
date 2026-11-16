@@ -1,8 +1,183 @@
 import { describe, expect, it } from 'bun:test';
-import { removeClosedOverlayRecords, rememberCurrentOverlay } from './overlayLifecycle';
+import { removeClosedOverlayRecords, rememberCurrentOverlay, prepareAndInitializeOverlay } from './overlayLifecycle';
 import { scheduleIdentificationFallback } from './overlayLifecycle';
 import { launchRestoredOverlaysWithSettings } from './overlayLifecycle';
-import { DirectOverlaySaveReceiver, ActiveOverlayRole, readAcknowledgedOverlayRecords, readOverlayGeometry, snapshotRoleOverlays, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, planRoleWindowReuse, respondToRoleReuse, requestRoleReuse, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { DirectOverlaySaveReceiver, ActiveOverlayRole, PreparedOverlayGeometry, OpeningRenderBarrier, preparedGeometryMatches, prepareOverlayOpening, readAcknowledgedOverlayRecords, readOverlayGeometry, snapshotRoleOverlays, switchRoleOverlays, MINIMIZED_OVERLAY_SIZE, chooseOverlayGeometry, excludeClosed, OverlayWrites, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, selectRestoredWindows, overlayIdentity, validOverlayGeometry, launchRestoredOverlays, respondToOverlaySave, requestOverlaySaves, restoreOverlayGeometry, SerializedOverlayCloses, planRoleWindowReuse, respondToRoleReuse, requestRoleReuse, type RememberedOverlayGeometry } from './overlayLifecycle';
+
+it('returns prepared geometry only after its selected source has been initialized', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const prepared = { source: 'remembered', snapshotId: 'snapshot', geometry: { x: 1, y: 2 } };
+    const calls: unknown[] = [];
+    let completed = false;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = prepareAndInitializeOverlay(async () => prepared, async value => { calls.push(value); entered(); await gate; }).then(value => { completed = true; return value; });
+    await started;
+    const beforeSave = completed;
+    release();
+    const value = await result;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(beforeSave).toBe(false);
+    expect(value).toBe(prepared);
+    expect(calls).toEqual([prepared]);
+});
+
+it('does not initialize or return geometry when preparation fails', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const failure = new Error('preparation failed');
+    let initialized = false;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = prepareAndInitializeOverlay(async () => { throw failure; }, async () => { initialized = true; });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toBe(failure);
+    expect(initialized).toBe(false);
+});
+
+it('propagates an initialization failure instead of returning prepared geometry', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const failure = new Error('save failed');
+    const prepared = { source: 'new' };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = prepareAndInitializeOverlay(async () => prepared, async () => { throw failure; });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toBe(failure);
+});
+
+it('holds stream-driven renders until initial geometry succeeds and discards failed openings', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const barrier = new OpeningRenderBarrier();
+    const finish = barrier.begin();
+    let rendered = false;
+    const pending = barrier.wait()!.then(ok => { if (ok) rendered = true; });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await Promise.resolve();
+    const renderedDuringGeometry = rendered;
+    finish(true);
+    await pending;
+    const fail = barrier.begin();
+    const failed = barrier.wait()!;
+    fail(false);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(renderedDuringGeometry).toBe(false);
+    expect(rendered).toBe(true);
+    expect(await failed).toBe(false);
+    expect(barrier.wait()).toBeUndefined();
+});
+
+it('prepares the title while restoring geometry and waits for both', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const events: string[] = [];
+    let finishGeometry!: () => void, finishTitle!: () => void;
+    const geometry = new Promise<void>(resolve => { finishGeometry = resolve; });
+    const title = new Promise<void>(resolve => { finishTitle = resolve; });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    let finished = false;
+    const preparation = prepareOverlayOpening(() => { events.push('geometry'); return geometry; }, () => { events.push('title'); return title; }).then(() => { finished = true; });
+    await Promise.resolve();
+    const bothStarted = [...events];
+    finishGeometry(); await Promise.resolve();
+    const finishedBeforeTitle = finished;
+    finishTitle(); await preparation;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(bothStarted).toEqual(['geometry', 'title']);
+    expect(finishedBeforeTitle).toBe(false);
+    expect(finished).toBe(true);
+});
+
+it('reuses prepared native size only while its recorded viewport remains unchanged', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const requested = { width: 800, height: 650 }, viewport = { width: 800, height: 622 };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const same = preparedGeometryMatches(requested, viewport, { ...viewport });
+    const changed = preparedGeometryMatches(requested, viewport, { ...viewport, height: 620 });
+    const different = preparedGeometryMatches({ width: 900, height: 650 }, viewport, viewport);
+    const missing = preparedGeometryMatches(requested, undefined, viewport);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect([same, changed, different, missing]).toEqual([true, false, false, false]);
+});
+
+it('waits for in-flight hidden geometry preparation before activation', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const geometry = new PreparedOverlayGeometry();
+    let settled = false;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    geometry.prepare(() => gate);
+    const claimed = geometry.claim().then(result => { settled = true; return result; });
+    await Promise.resolve();
+    const beforeFinish = settled;
+    finish();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(beforeFinish).toBe(false);
+    expect(await claimed).toBe(true);
+    expect(geometry.activated).toBe(true);
+});
+
+it('does not start hidden geometry after activation and falls back on failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const early = new PreparedOverlayGeometry(), failed = new PreparedOverlayGeometry();
+    let starts = 0;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const unprepared = await early.claim();
+    early.prepare(async () => { starts++; });
+    failed.prepare(async () => { throw new Error('native geometry failed'); });
+    const failure = await failed.claim();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(unprepared).toBe(false);
+    expect(starts).toBe(0);
+    expect(failure).toBe(false);
+});
 
 describe('overlay restoration', () => {
     it('skips remembering an unrecognized closing overlay', async () => {
@@ -605,6 +780,24 @@ describe('overlay restoration', () => {
         // ASSERT
         // ============================================================================
         expect(position).toEqual({ x: 120, y: 250 });
+    });
+    it('skips only a verified matching resize before restoring position', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const events: string[] = [], geometry = { x: 100, y: 100, width: 800, height: 650 };
+        const api = { setSize: async () => { events.push('size'); }, move: async () => { events.push('move'); } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await restoreOverlayGeometry(geometry, api, { width: 800, height: 650 });
+        const matching = [...events]; events.length = 0;
+        await restoreOverlayGeometry(geometry, api, { width: 799, height: 650 });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(matching).toEqual(['move']);
+        expect(events).toEqual(['size', 'move']);
     });
     it('starts both native geometry reads without waiting for either one', async () => {
         // ============================================================================

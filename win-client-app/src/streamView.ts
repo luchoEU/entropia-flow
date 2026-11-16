@@ -1,6 +1,7 @@
 import { showPopupError } from './popupDiagnostics';
 import { STORE_INIT, STORE_OCR, STORE_SCREENS, STORE_SETTINGS, STORE_STREAM } from "./const";
 import { receiveUpdates, sendMessageToMain, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, windowDiagnosticId, WINDOW_STREAM_POLL_MS } from "./messages";
+import { notifyOverlayResultWake } from './overlayInstanceBridge';
 import { DirectOverlayChannel, readDirectRelayCredentials } from './directOverlayChannel';
 import { Mouse } from "./mouse";
 import { screensChanged } from "./position";
@@ -8,10 +9,10 @@ import { editorOpenResultKey } from './editorOpen';
 import { streamChanged, settingsChanged, setInitData, ocrResult, setStandaloneMenu, setChooserLayout, closeOverlay, saveOverlayPosition, completeEmptyOverlayInitialization, standaloneAccountChanged, updateLiveStatus, currentCaptureIdentity, currentOverlayVariables } from "./render";
 import { captureMacWebView, clearExpiredSnapshots, renderedOverlayHtml, respondToMacSnapshot, serializeOverlayVariables } from './overlayScreenshot';
 import { DirectOverlaySaveReceiver, respondToOverlaySave, respondToRoleReuse, scheduleIdentificationFallback } from './overlayLifecycle';
-import { AdaptiveStoragePoll, WindowMessagePoll } from './directOverlayCommands';
+import { AdaptiveStoragePoll, InitializationWakeBurst, WindowInitializationPoll, WindowMessagePoll } from './directOverlayCommands';
 import { recordLayoutTiming, startLayoutTiming, stopLayoutTiming, summarizePageStartup } from './layoutTiming';
 import { interpolate } from "./utils";
-import { readClientSettings } from "./clientSettings";
+import { readClientSettings, readDefinitionSelectionFromStorage } from "./clientSettings";
 import { WindowData } from "./windows";
 import { initMacMenu } from './macMenu';
 
@@ -21,6 +22,7 @@ initMacMenu(false, undefined, undefined, () => closeOverlay(true));
 if (NL_OS === 'Darwin') Neutralino.events.on('windowClose', () => { void closeOverlay(true).catch(error => console.error('Could not close overlay', error)); });
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
 const directChannel = new DirectOverlayChannel(readDirectRelayCredentials, url => new WebSocket(url), snapshot => streamChanged(snapshot, 'direct'), () => crypto.randomUUID(), () => flushWindowMessages());
+if (NL_OS === 'Darwin' && new URLSearchParams(location.search).get('prepared') === '1') directChannel.markPrepared();
 directChannel.configureQueueFence(windowMessageQueueState, windowDiagnosticId);
 const launchId = new URLSearchParams(location.search).get('launch') ?? undefined;
 directChannel.bindSavePid(String(NL_PID), launchId);
@@ -72,7 +74,32 @@ const roleReusePoll = new WindowMessagePoll(async () => {
     } catch (error) { console.warn('Could not reload overlay for role switch', error); }
 });
 const storageFallback = new AdaptiveStoragePoll();
-directChannel.onStorageWake(() => { void saveRequestPoll.request(); void screenshotPoll.request(); void roleClosePoll.request(); void roleReusePoll.request(); if (!initComplete) void initPoll.request(); });
+directChannel.onStorageWake(() => { notifyOverlayResultWake(); void saveRequestPoll.request(); void screenshotPoll.request(); void roleClosePoll.request(); void roleReusePoll.request(); if (!initComplete) { void initPoll.request(); initWakeBurst.start(); } });
+directChannel.onInitialization(value => {
+    if (initComplete) return;
+    initReceiver.acceptCommitted(value);
+    void initPoll.request();
+});
+directChannel.onInitializationOffer((token, value, sentAt) => {
+    if (initComplete) return;
+    try {
+        const data = JSON.parse(value) as WindowData;
+        if (!data || data.revealPrepared !== true || typeof data.layoutId !== 'string' || !data.layoutId || typeof data.openRequest !== 'string') return;
+        if (initReceiver.acceptOffered(value, token)) {
+            directChannel.acknowledgeInitialization(token);
+            const elapsed = sentAt === undefined ? undefined : Date.now() - sentAt;
+            if (elapsed !== undefined && elapsed >= 0 && elapsed < 60000) try { void Neutralino.debug.log(`Definition offer received: ${JSON.stringify({ transitMs: elapsed, payloadCharacters: value.length })}`).catch(() => {}); } catch { /* Diagnostics are optional. */ }
+        }
+    } catch { /* The normal storage path handles an invalid offer. */ }
+});
+directChannel.onInitializationSettled(token => {
+    if (initReceiver.settleOffered(token)) { initComplete = true; initWakeBurst.stop(); clearInterval(initInterval); }
+});
+directChannel.onDefinitionChoiceRequest(token => {
+    void readDefinitionSelectionFromStorage().then(choice => {
+        if (choice !== undefined) directChannel.respondDefinitionChoice(token, choice);
+    }).catch(() => {});
+});
 Neutralino.events.on('ready', () => {
     try { void Neutralino.debug.log(`Overlay page startup: ${JSON.stringify({ windowId: windowDiagnosticId, origin: Math.round(performance.timeOrigin), marks: summarizePageStartup((window as any).__flowPageStartup, pageClientStarted, performance.now()) })}`).catch(() => {}); } catch { /* Optional diagnostics. */ }
     setOverlayDirectChannel(directChannel);
@@ -105,6 +132,7 @@ Neutralino.events.on('ready', () => {
 Mouse.init(() => { void saveOverlayPosition().catch(error => console.warn('Could not save overlay position', error)); });
 
 window.addEventListener('beforeunload', () => {
+    initWakeBurst.stop();
     identificationFinished = true;
     cancelIdentifyFallback();
     setOverlayDirectChannel(); directChannel.stop();
@@ -114,25 +142,30 @@ window.addEventListener('beforeunload', () => {
 
 const initKey = interpolate(STORE_INIT, NL_PID);
 let initComplete = false;
+const initReceiver = new WindowInitializationPoll(
+    () => Neutralino.storage.getData(initKey),
+    () => Neutralino.storage.setData(initKey, null!),
+    d => {
+        identificationFinished = true;
+        cancelIdentifyFallback();
+        console.log('Received init data:', d);
+        if (!d.length) { completeEmptyOverlayInitialization(); return; }
+        let initData: WindowData;
+        try { initData = JSON.parse(d); } catch { return; }
+        directChannel.activatePrepared();
+        void setInitData(initData).catch(async error => {
+            if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })).catch(() => {});
+            if (initData.revealPrepared) await Neutralino.window.show().catch(() => {});
+            await showPopupError('Could not open layout', String(error), 'overlay');
+        }).catch(error => console.error('Could not report layout opening failure', error));
+    },
+);
 const initPoll = new WindowMessagePoll(async () => {
     if (initComplete) return;
     try {
-        const d = await Neutralino.storage.getData(initKey);
-        identificationFinished = true;
-        cancelIdentifyFallback();
-        await Neutralino.storage.setData(initKey, null!);
-        initComplete = true;
-        console.log('Received init data:', d);
-        clearInterval(initInterval);
-        if (d.length > 0) {
-            const initData: WindowData = JSON.parse(d);
-            try { await setInitData(initData); }
-            catch (error) {
-                if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })).catch(() => {});
-                if (initData.revealPrepared) await Neutralino.window.show().catch(() => {});
-                await showPopupError('Could not open layout', String(error), 'overlay');
-            }
-        } else completeEmptyOverlayInitialization();
+        await initReceiver.pass();
+        if (initReceiver.complete) { initComplete = true; initWakeBurst.stop(); clearInterval(initInterval); }
     } catch {} // wait until it is there
 });
 const initInterval = setInterval(() => { void initPoll.periodic(); }, 100);
+const initWakeBurst = new InitializationWakeBurst(() => initComplete, () => { void initPoll.request(); });

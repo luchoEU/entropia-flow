@@ -125,7 +125,7 @@ describe('standalone stream publisher', () => {
             await stream.registerOverlay('origin', 'source')
             await stream.changeOverlayState('origin', 'count', 'one')
             await stream.tick(0)
-            const initial = { layoutSnapshotIds: 'source', layoutSnapshotKey: 'overlay:origin', definitionFixedTarget: '1' }
+            const initial = { layoutSnapshotIds: 'source', layoutSnapshotKey: 'overlay:origin', definitionFixedTarget: '1', definitionSection_variables: '1' }
             // ============================================================================
             // ACT
             // ============================================================================
@@ -142,6 +142,62 @@ describe('standalone stream publisher', () => {
             expect(stale).toBeUndefined()
             expect(wrong).toBeUndefined()
         } finally { if (!originalClone) delete (globalThis as any).structuredClone }
+    })
+    it('prepares a generic Definition preview without attaching an overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const originalClone = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone')
+        if (!originalClone) Object.defineProperty(globalThis, 'structuredClone', { configurable: true, value: (value: unknown) => deserialize(serialize(value)) })
+        const { definitionSystemLayout } = require('../../../win-client-app/src/definitionLayout')
+        const definition = definitionSystemLayout()
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        ;(api as any).cacheSafeLayoutSources = [definition.formulaJavaScript]
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue({ layouts: { definition, source: { name: 'Source', author: '', lastModified: 0, backgroundType: 0, formulaJavaScript: "return { value: 'x'.repeat(100000) };", htmlTemplate: '{{value}}', images: [{ name: 'sample', value: 'https://example.com/image.png' }] } }, modules: [] } as any)
+        let releasePublication!: () => void, publicationStarted!: () => void
+        const publicationGate = new Promise<void>(resolve => { releasePublication = resolve })
+        const publicationPending = new Promise<void>(resolve => { publicationStarted = resolve })
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => { publicationStarted(); await publicationGate }, undefined, undefined, undefined, undefined, true)
+        try {
+            await stream.initialize()
+            const initial = { layoutSnapshotIds: 'source', definitionFixedTarget: '1' }
+            const beforePublication = stream.definitionPreview('definition', 'source', undefined, initial)
+            const beforeVariables = stream.definitionPreview('definition', 'source', undefined, { ...initial, definitionSection_variables: '1' })
+            const beforeExpanded = stream.definitionPreview('definition', 'source', undefined, { ...initial, definitionSection_images: '1', definitionSection_html: '1' })
+            stream.setUsedLayouts(['source'])
+            const tick = stream.tick(0)
+            await publicationPending
+            const duringPublication = stream.definitionPreview('definition', 'source', undefined, initial)
+            releasePublication(); await tick
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const collapsed = stream.definitionPreview('definition', 'source', undefined, initial)
+            const preview = stream.definitionPreview('definition', 'source', undefined, { ...initial, definitionSection_variables: '1' })
+            const expanded = stream.definitionPreview('definition', 'source', undefined, { ...initial, definitionSection_images: '1', definitionSection_html: '1' })
+            const wrong = stream.definitionPreview('definition', 'other', undefined, initial)
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(beforePublication).toMatchObject({ targetId: 'source', hasTarget: true, __definitionPreviewSource: 'catalog' })
+            expect(beforeVariables).toBeUndefined()
+            expect((beforeExpanded?.sections as any[]).find(section => section.key === 'images').images.items).toEqual([expect.objectContaining({ name: 'sample' })])
+            expect((beforeExpanded?.sections as any[]).find(section => section.key === 'html').source.highlighted).toContain('value')
+            expect(duringPublication).toMatchObject({ targetId: 'source', hasTarget: true, __definitionPreviewSource: 'catalog' })
+            expect(collapsed).toMatchObject({ targetId: 'source', hasTarget: true })
+            expect(JSON.stringify(collapsed).length).toBeLessThan(20000)
+            expect(preview).toMatchObject({ targetId: 'source', hasTarget: true })
+            expect((preview?.sections as any[]).find(section => section.key === 'variables').variables.overlayContext).toContain('No associated overlay')
+            expect((preview?.sections as any[]).find(section => section.key === 'variables').variables.rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'value', copyValue: 'x'.repeat(100000) })]))
+            expect((expanded?.sections as any[]).find(section => section.key === 'images').images.items).toEqual([expect.objectContaining({ name: 'sample', value: 'https://example.com/image.png' })])
+            expect((expanded?.sections as any[]).find(section => section.key === 'html').source.highlighted).toContain('value')
+            expect(wrong).toBeUndefined()
+            ;(stream as any).builder.getSavedLayouts().source.lastModified = -1
+            expect(stream.definitionPreview('definition', 'source', undefined, { ...initial, definitionSection_variables: '1' })).toBeUndefined()
+        } finally { releasePublication(); if (!originalClone) delete (globalThis as any).structuredClone }
     })
     it('tracks inventory, session, and item updates while reusing unchanged inventory results', async () => {
         // ============================================================================

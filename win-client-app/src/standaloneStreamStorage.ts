@@ -46,7 +46,10 @@ class StandaloneStreamStorage {
         await this.mutate(() => storeCrafterRecipe(this.area, name, result), 'crafter-recipe-save');
     });
     private readonly notifiedTrades = new Set<string>();
+    private catalogCheck?: (layoutId: string) => Promise<boolean | undefined>;
     constructor(private readonly area: IStorageArea, private readonly development = developmentClient, private readonly platform = typeof NL_OS === 'undefined' ? '' : NL_OS) {}
+
+    setCatalogCheck(check: (layoutId: string) => Promise<boolean | undefined>): void { this.catalogCheck = check; }
 
     async loadCraftingSession(): Promise<import('../../chrome-extension/src/stream/craftingSession').CraftingSessionState | undefined> {
         return this.area.get('crafting-session');
@@ -551,9 +554,13 @@ class StandaloneStreamStorage {
 
     async saveOverlay(id: string, overlay: import('../../chrome-extension/src/stream/data').OverlayInstance): Promise<void> {
         return this.mutate(async step => {
-            const stored = await step('catalog-read', () => this.area.get(STORAGE_VIEW_STREAM)) as StreamStateIn | undefined;
-            const stream = stored?.definitionVersion === 2 && stored.layouts?.[overlay.definitionId] ? stored : await step('catalog-load', () => this.loadStream());
-            if (!stream.layouts[overlay.definitionId]) throw new Error('Overlay definition is unavailable');
+            let confirmed = false;
+            if (this.catalogCheck) try { confirmed = await step('catalog-check', () => this.catalogCheck!(overlay.definitionId)) === true; } catch { /* Use the authoritative storage read. */ }
+            if (!confirmed) {
+                const stored = await step('catalog-read', () => this.area.get(STORAGE_VIEW_STREAM)) as StreamStateIn | undefined;
+                const stream = stored?.definitionVersion === 2 && stored.layouts?.[overlay.definitionId] ? stored : await step('catalog-load', () => this.loadStream());
+                if (!stream.layouts[overlay.definitionId]) throw new Error('Overlay definition is unavailable');
+            }
             await step('overlay-write', () => this.area.set(`overlay-instance:${id}`, overlay));
         }, 'overlay-save');
     }

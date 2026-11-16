@@ -115,6 +115,85 @@ it('correlates state persistence and refresh to the initiating editor click', as
 });
 
 describe('standalone stream runtime', () => {
+    it('acknowledges saved overlay initialization without waiting for its refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let save!: () => void, saved!: () => void, refresh!: () => void, refreshing!: () => void;
+        const saveGate = new Promise<void>(resolve => { save = resolve; });
+        const saveStarted = new Promise<void>(resolve => { saved = resolve; });
+        const refreshGate = new Promise<void>(resolve => { refresh = resolve; });
+        const refreshStarted = new Promise<void>(resolve => { refreshing = resolve; });
+        const publisher = { initializeOverlay: async () => { saved(); await saveGate; }, tick: async () => { refreshing(); await refreshGate; return true; } };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), {} as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = publisher;
+        let complete = false;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const command = runtime.command('initialize-overlay', { overlayId: 'overlay', layoutId: 'layout' }).then(value => { complete = true; return value; });
+        await saveStarted;
+        const beforeSave = complete;
+        save();
+        await refreshStarted;
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        const beforeRefresh = complete;
+        refresh();
+        const result = await command;
+        await (runtime as any).refreshPending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(beforeSave).toBe(false);
+        expect(beforeRefresh).toBe(true);
+        expect(result).toBe(true);
+    });
+    it('reports an initialization save failure without scheduling its refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const failure = new Error('save failed');
+        const tick = mock(async () => true);
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), {} as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = { initializeOverlay: async () => { throw failure; }, tick };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const command = runtime.command('initialize-overlay', { overlayId: 'overlay', layoutId: 'layout' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(command).rejects.toBe(failure);
+        expect(tick).not.toHaveBeenCalled();
+    });
+    it('refreshes the selected layout after an overlapping initialization refresh', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let release!: () => void, entered!: () => void, selected = '';
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const started = new Promise<void>(resolve => { entered = resolve; });
+        const published: string[] = [];
+        const publisher = {
+            initializeOverlay: async () => {},
+            setUsedLayouts: (layouts: string[]) => { selected = layouts[0]; },
+            tick: async () => { const value = selected; if (!published.length) { entered(); await gate; } published.push(value); return true; },
+        };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), {} as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = publisher;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('initialize-overlay', { overlayId: 'overlay', layoutId: 'layout' });
+        await started;
+        await runtime.command('used-layouts', ['layout']);
+        release();
+        await (runtime as any).refreshPending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(published).toEqual(['', 'layout']);
+    });
     it('defers restored overlay registration and state until initialization completes', async () => {
         // ============================================================================
         // ARRANGE
@@ -197,6 +276,26 @@ describe('standalone stream runtime', () => {
         // ============================================================================
         expect(before).toEqual([]);
         expect(events).toEqual(['initialized', 'register', 'role']);
+    });
+    it('routes action busy updates to transient overlay state while persisting ordinary changes', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const events: unknown[] = [];
+        const publisher = { registerOverlay: async () => {}, setOverlayActionBusy: (id: string, busy: boolean) => events.push(['busy', id, busy]), changeOverlayState: async (id: string, key: string, value: unknown) => { events.push(['saved', id, key, value]); }, tick: async () => true };
+        const runtime = new StandaloneStreamRuntime(async () => ({} as any), {} as any, {} as any, async () => {});
+        (runtime as any).active = true; (runtime as any).publisher = publisher;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runtime.command('change-state', { overlayId: 'one', layoutId: 'layout', key: 'layoutActionBusy', value: '1', transient: true });
+        await runtime.command('change-state', { overlayId: 'one', layoutId: 'layout', key: 'other', value: 'saved', transient: true });
+        await runtime.command('change-state', { overlayId: 'one', layoutId: 'layout', key: 'layoutActionBusy', value: '', transient: true });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(events).toEqual([['busy', 'one', true], ['saved', 'one', 'other', 'saved'], ['busy', 'one', false]]);
+        await runtime.stop();
     });
     it('defers calculations during a role transition while persisting state, then resumes', async () => {
         // ============================================================================
@@ -1759,6 +1858,147 @@ it('publishes continuously with owned large history and a restricted custom over
         console.info(`Owned large-history benchmark: 19 snapshots, 52500 synthetic rows; inventory fingerprints=${inventory.length} max=${maximum(inventory)}ms; Trader fingerprints=${trader.length} max=${maximum(trader)}ms; cache hits=${stages.filter(item => item.stage === 'module.direct.cache.hit').length}; publication gaps=${gaps.length} p50=${percentile(0.5)}ms p95=${percentile(0.95)}ms max=${maximum(gaps)}ms >=200ms=${gaps.filter(gap => gap >= 200).length}`);
         if (process.env.ENTROPIA_ENFORCE_CADENCE === '1') expect(Math.max(...gaps)).toBeLessThan(200);
     } finally { ticker.stop(); authority.stop(); relay.stop(); await runtime.stop(); }
+}, 60000);
+
+it('calculates and renders the requested Layout Definition within 500 ms of registration', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { definitionSystemLayout } = await import('./definitionLayout');
+    const { DEFINITION_LAYOUT_ID, definitionWindowData, definitionOpenReady } = await import('./editorOpen');
+    const { default: Mustache } = await import('../../chrome-extension/node_modules/mustache');
+    const records = new Map<string, string>();
+    const storage = {
+        getKeys: async () => [...records.keys()],
+        getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const base = (await api.loadStream()).layouts['entropiaflow.globals'];
+    const target = 'definition-opening-target';
+    await api.createLayout(target, { ...base, name: 'Opening performance target', readonly: false });
+    const window = definitionWindowData(target, undefined, undefined, undefined, DEFINITION_LAYOUT_ID);
+    let snapshot: any = {}, onPublication: (() => void) | undefined;
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+        new StandaloneStorage(storage, 'definition-opening-performance'), async delta => { snapshot = applyDelta(snapshot, delta); onPublication?.(); });
+    try {
+        await runtime.start();
+        await runtime.command('used-layouts', [DEFINITION_LAYOUT_ID, target]);
+        while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        let rendered = '', elapsed = Infinity;
+        let resolve!: () => void;
+        const received = new Promise<void>(done => { resolve = done; });
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const started = performance.now();
+        onPublication = () => {
+            const data = snapshot.layoutData?.[`overlay:${window.overlayId}`];
+            if (!data || !definitionOpenReady(window.initialState, data)) return;
+            const html = Mustache.render(definitionSystemLayout().htmlTemplate, data);
+            if (!html.includes('Opening performance target')) return;
+            rendered = html;
+            elapsed = performance.now() - started;
+            onPublication = undefined;
+            resolve();
+        };
+        await runtime.command('register-overlay', { overlayId: window.overlayId, layoutId: window.layoutId, initialState: window.initialState });
+        const timeout = setTimeout(resolve, 15000);
+        try { await received; } finally { clearTimeout(timeout); }
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        console.info(`Definition registration to rendered target: ${Number.isFinite(elapsed) ? elapsed.toFixed(1) : 'timeout'}ms`);
+        expect(rendered).toContain('Opening performance target');
+        expect(elapsed).toBeLessThan(500);
+    } finally { onPublication = undefined; await runtime.stop(); }
+}, 30000);
+
+it('opens a normal layout within 500 ms with two large Definition windows active', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { DEFINITION_LAYOUT_ID } = await import('./editorOpen');
+    const { default: Mustache } = await import('../../chrome-extension/node_modules/mustache');
+    const records = new Map<string, string>();
+    const storage = {
+        getKeys: async () => [...records.keys()],
+        getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; },
+        setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); },
+    };
+    const api = new StandaloneStreamStorage(new StandaloneStorage(storage, 'stream'));
+    const base = (await api.loadStream()).layouts['entropiaflow.globals'];
+    const target = 'large-opening-target';
+    await api.createLayout(target, { ...base, name: 'Synthetic large target', readonly: false,
+        formulaJavaScript: "return { catalog: Array.from({length: 4089}, (_, i) => ({name: 'Synthetic blueprint ' + i})), history: inventoryHistory };",
+        htmlTemplate: '{{catalog}}{{history}}' });
+    const history = Array.from({ length: 19 }, (_, date) => ({ meta: { date: date * 86400000, total: 2764 },
+        itemlist: Array.from({ length: 2763 }, (_, i) => {
+            const seed = date * 2763 + i;
+            const suffix = [1, 2, 3].map(n => (Math.imul(seed ^ (n * 0x9e3779b9), 0x85ebca6b) >>> 0).toString(36)).join('-');
+            return { n: `Synthetic Item ${i} ${suffix}`, q: String(i + 1), v: '1.00', c: 'CARRIED' };
+        }) }));
+    const manager = { getList: async () => history, getRevision: () => 1, subscribeOnChanged: () => {}, unsubscribeOnChanged: () => {} };
+    let snapshot: any = {}, onPublication: (() => void) | undefined;
+    let sequence = 0;
+    const recovery = new WindowDataPublisher(async () => {});
+    const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'test' }), () => { throw new Error('offline'); }, () => ({ sequence, snapshot }), async () => {});
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api,
+        new StandaloneStorage(storage, 'multi-definition-opening'), async delta => {
+            snapshot = applyDelta(snapshot, delta);
+            const published = endpoint.publish(++sequence, snapshot);
+            await recovery.send('stream', sequence, published.snapshot, undefined, published.serializedSnapshot);
+            onPublication?.();
+        }, manager);
+    try {
+        await runtime.start();
+        await runtime.command('used-layouts', [DEFINITION_LAYOUT_ID, target, 'entropiaflow.chooser', 'entropiaflow.crafting']);
+        for (const [overlayId, expanded] of [['definition-one', '1'], ['definition-two', '0']]) {
+            await runtime.command('register-overlay', { overlayId, layoutId: DEFINITION_LAYOUT_ID,
+                initialState: { layoutSnapshotIds: target, definitionSection_variables: expanded } });
+        }
+        await runtime.command('register-overlay', { overlayId: 'normal-opening', layoutId: 'entropiaflow.chooser' });
+        while ((runtime as any).refreshPending) await (runtime as any).refreshPending;
+        const firstDefinition = snapshot.layoutData?.['overlay:definition-one'];
+        const secondDefinition = snapshot.layoutData?.['overlay:definition-two'];
+        const expandedVariables = firstDefinition?.sections?.find((section: any) => section.key === 'variables');
+        const collapsedVariables = secondDefinition?.sections?.find((section: any) => section.key === 'variables');
+        const initialLayout = snapshot.layoutData?.['overlay:normal-opening']?.__definitionId;
+        const unrelatedSnapshots = snapshot.layoutData?.['entropiaflow.crafting']?.layoutSnapshots;
+        const snapshotBytes = JSON.stringify(snapshot).length;
+        let rendered = '', elapsed = Infinity;
+        let resolve!: () => void;
+        const received = new Promise<void>(done => { resolve = done; });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const started = performance.now();
+        onPublication = () => {
+            const data = snapshot.layoutData?.['overlay:normal-opening'];
+            if (data?.__definitionId !== 'entropiaflow.crafting') return;
+            rendered = Mustache.render(snapshot.layouts['entropiaflow.crafting'].htmlTemplate, { ...snapshot.commonData, ...data });
+            elapsed = performance.now() - started;
+            onPublication = undefined;
+            resolve();
+        };
+        await runtime.command('register-overlay', { overlayId: 'normal-opening', layoutId: 'entropiaflow.crafting' });
+        const timeout = setTimeout(resolve, 15000);
+        try { await received; } finally { clearTimeout(timeout); }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        console.info(`Normal layout with two Definitions: ${Number.isFinite(elapsed) ? elapsed.toFixed(1) : 'timeout'}ms; publication ${snapshotBytes} characters`);
+        expect(expandedVariables?.expanded).toBe(true);
+        expect(expandedVariables?.variables?.rows?.some((row: any) => row.name === 'history')).toBe(true);
+        expect(collapsedVariables?.expanded).toBe(false);
+        expect(initialLayout).toBe('entropiaflow.chooser');
+        expect(unrelatedSnapshots).toBeUndefined();
+        expect(snapshotBytes).toBeGreaterThan(1_000_000);
+        expect(rendered).toContain('No blueprint selected');
+        expect(elapsed).toBeLessThan(500);
+    } finally { onPublication = undefined; await runtime.stop(); }
 }, 60000);
 
 it('renders Layout Definition Variables toggles within 500 ms with large target data', async () => {

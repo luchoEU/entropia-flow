@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { dispatchMacMenuCommand, menuAvailability, routeNativeQuit, selectWindowMessages, singleNativeClose, startMacMenuAfterReady, prepareMacMenuStartup, validMenuSession, validOverviewRequest } from './macMenu';
+import { compactIdentificationKey } from './directOverlayCommands';
 
 describe('Mac menu state', () => {
     it('reproduces the lost readiness event when preparation precedes menu registration', async () => {
@@ -188,6 +189,23 @@ describe('Mac menu state', () => {
         expect(received).toEqual(['NEW', 'SETTINGS', 'SIGN_IN', 'VERSION', 'QUIT']);
         expect(unknown).toBe(false);
         expect(windows).toBe(false);
+    });
+    it('orders compact and legacy message keys by time and sequence', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const launch = '11111111-1111-4111-8111-111111111111';
+        const legacyFirst = 'message-1794810000000-0000000001-100';
+        const compact = compactIdentificationKey('message-1794810000000-0000000002-100', 2, 4242, launch);
+        const legacyLast = 'message-1794810000000-0000000003-100';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const selected = selectWindowMessages([legacyLast, compact, legacyFirst], true);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(selected).toEqual([legacyFirst, compact, legacyLast]);
     });
     it('prioritizes current menu messages over a bounded legacy refresh backlog', () => {
         // ARRANGE

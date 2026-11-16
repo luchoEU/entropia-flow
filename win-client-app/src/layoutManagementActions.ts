@@ -46,6 +46,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
         }, 15000, timeoutMessage);
 
     async function execute(action: LayoutManagementAction, originPid?: number): Promise<void> {
+        const requestedAt = action.type === 'layout-definition' ? Date.now() : undefined;
         if (!handlesLayoutManagementAction(action.type)) throw new Error('This action is unavailable.');
         if (busy) throw new Error('A layout action is already in progress.');
         busy = true;
@@ -76,7 +77,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
             const stateKey = action.unit && /^[A-Za-z_$][\w$]*$/.test(action.unit) ? action.unit : undefined;
             const targetStillCurrent = () => api.isActive() && (!stateKey || api.getState(stateKey) === id);
             if (action.type === 'layout-select') await api.selectLayout(id);
-            else if (action.type === 'layout-definition') await request(id, 'edit-layout', { originPid: origin }, 'The layout Definition did not open.');
+            else if (action.type === 'layout-definition') await request(id, 'edit-layout', { originPid: origin, requestedAt }, 'The layout Definition did not open.');
             else if (action.type === 'layout-chat') await request(id, 'open-layout-chat', { originPid: origin }, 'The layout chat did not open.');
             else if (action.type === 'layout-favorite') await api.toggleFavorite(id, action.value ?? 'all');
             else if (action.type === 'layout-open-new') await request(id, 'open-new-layout-overlay', {}, 'The new overlay did not confirm it opened.');

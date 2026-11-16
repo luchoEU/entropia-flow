@@ -12,9 +12,114 @@ class FakeSocket {
     send(value: string) { this.sent.push(JSON.parse(value)); }
     close() { this.readyState = 3; this.onclose?.({}); }
     receive(value: object) { this.onmessage?.({ data: JSON.stringify(value) }); }
+    receiveRaw(value: string) { this.onmessage?.({ data: value }); }
 }
 
 describe('direct overlay channel', () => {
+    it('advances on compact repeats and requests a full snapshot after a gap', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket(), snapshots: unknown[] = [];
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, value => snapshots.push(value), () => 'subscription');
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: 'overlay-subscription' });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        socket.receive({ type: 'stream-snapshot', from: 'main', data: { subscriptionId: 'subscription', epoch: 'epoch', sequence: 1, snapshot: { value: 1 } } });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.receive({ type: 'stream-repeat', from: 'main', data: { epoch: 'epoch', sequence: 2 } });
+        const beforeGap = socket.sent.filter(message => message.type === 'stream-subscribe').length;
+        socket.receive({ type: 'stream-repeat', from: 'main', data: { epoch: 'epoch', sequence: 4 } });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        socket.receive({ type: 'stream-snapshot', from: 'main', data: { subscriptionId: 'subscription', epoch: 'epoch', sequence: 4, snapshot: { value: 2 } } });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const subscriptions = socket.sent.filter(message => message.type === 'stream-subscribe');
+        expect(subscriptions[0].data.compactRepeats).toBe(true);
+        expect(subscriptions.length).toBe(beforeGap + 1);
+        expect(snapshots).toEqual([{ value: 1 }, { value: 2 }]);
+        channel.stop();
+    });
+    it('subscribes as prepared until activation and resubscribes as active', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket();
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'prepared');
+        channel.markPrepared();
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: 'overlay-prepared' });
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        const initial = socket.sent.find(message => message.type === 'stream-subscribe');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        channel.activatePrepared();
+        socket.receive({ type: 'main-available', from: 'main', data: {} });
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        const subscriptions = socket.sent.filter(message => message.type === 'stream-subscribe');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(initial.data.prepared).toBe(true);
+        expect(socket.sent.some(message => message.type === 'overlay-activated' && message.to === 'main')).toBe(true);
+        expect(subscriptions.at(-1).data.prepared).toBeUndefined();
+        channel.stop();
+    });
+    it('accepts initialization offers and settlements only from authenticated main', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket(), events: unknown[] = [], token = '33333333-3333-4333-8333-333333333333';
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'offer');
+        channel.onInitializationOffer((id, value, sentAt) => events.push(['offer', id, value, sentAt]));
+        channel.onInitializationSettled(id => events.push(['settled', id]));
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: 'overlay-offer' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.receive({ type: 'overlay-initialization-offer', from: 'other', data: { token, value: 'data' } });
+        socket.receive({ type: 'overlay-initialization-offer', from: 'main', data: { token: 'invalid', value: 'data' } });
+        socket.receive({ type: 'overlay-initialization-offer', from: 'main', data: { token, value: 'data', sentAt: 123 } });
+        socket.receive({ type: 'overlay-initialization-settled', from: 'other', data: { token } });
+        socket.receive({ type: 'overlay-initialization-settled', from: 'main', data: { token } });
+        channel.acknowledgeInitialization(token);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(events).toEqual([['offer', token, 'data', 123], ['settled', token]]);
+        expect(socket.sent.at(-1)).toEqual({ type: 'overlay-initialization-ack', to: 'main', data: { token } });
+        channel.stop();
+    });
+    it('skips parsing a large consecutive repeat but parses a full snapshot after a gap', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket(), snapshots: any[] = [];
+        const id = '11111111-1111-4111-8111-111111111111', epoch = '22222222-2222-4222-8222-222222222222';
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, value => snapshots.push(value), () => id);
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: `overlay-${id}` });
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        socket.receive({ type: 'stream-snapshot', from: 'main', data: { subscriptionId: id, epoch, sequence: 1, snapshot: { value: 'initial' } } });
+        const frame = (sequence: number, value: string) => JSON.stringify({ type: 'stream-snapshot', from: 'main', targets: [`overlay-${id}`], data: { epoch, sequence, unchanged: true, snapshot: { value, padding: 'x'.repeat(100000) } } });
+        const repeat = frame(2, 'initial'), gap = frame(4, 'updated');
+        const parse = JSON.parse, parsedLengths: number[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        JSON.parse = ((text: string, reviver?: any) => { parsedLengths.push(text.length); return parse(text, reviver); }) as typeof JSON.parse;
+        try { socket.receiveRaw(repeat); socket.receiveRaw(gap); } finally { JSON.parse = parse; channel.stop(); }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(parsedLengths.filter(length => length > 100000)).toEqual([gap.length]);
+        expect(snapshots.map(value => value.value)).toEqual(['initial', 'updated']);
+    });
     it('accepts consecutive repeated snapshots without re-rendering and recovers a missed update', async () => {
         // ============================================================================
         // ARRANGE
@@ -36,6 +141,29 @@ describe('direct overlay channel', () => {
         // ASSERT
         // ============================================================================
         expect(snapshots).toEqual([{ value: 1 }, { value: 2 }]);
+    });
+    it('sends a Definition request after authentication while its stream subscription is pending', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket(), commandId = '11111111-1111-4111-8111-111111111111';
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => commandId);
+        const payload = { id: 'crafter', requestId: '22222222-2222-4222-8222-222222222222' };
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: `overlay-${commandId}` });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const pending = channel.sendIndependentDefinition(payload);
+        const command = socket.sent.find(item => item.type === 'overlay-command');
+        socket.receive({ type: 'overlay-command-result', from: 'main', data: { id: commandId, ok: true } });
+        await pending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(channel.ready).toBe(false);
+        expect(command).toEqual({ type: 'overlay-command', to: 'main', data: { id: commandId, type: 'edit-layout', payload, to: 'entropia-flow-client' } });
+        channel.stop();
     });
     it('sends a comparison after authentication while its stream subscription is pending', async () => {
         // ============================================================================
@@ -107,6 +235,51 @@ describe('direct overlay channel', () => {
         // ASSERT
         // ============================================================================
         expect(wakes).toBe(1);
+        channel.stop();
+    });
+    it('reads the Definition choice only for a valid request from main', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket(), requests: string[] = [], token = '33333333-3333-4333-8333-333333333333';
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'choice');
+        channel.onDefinitionChoiceRequest(value => requests.push(value));
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'authenticated', clientId: 'overlay-choice' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.receive({ type: 'overlay-definition-choice-request', from: 'other', data: { token } });
+        socket.receive({ type: 'overlay-definition-choice-request', from: 'main', data: { token: 'bad' } });
+        socket.receive({ type: 'overlay-definition-choice-request', from: 'main', data: { token } });
+        channel.respondDefinitionChoice(token, 'custom-definition');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(requests).toEqual([token]);
+        expect(socket.sent.at(-1)).toEqual({ type: 'overlay-definition-choice', to: 'main', data: { token, choice: 'custom-definition' } });
+        channel.stop();
+    });
+    it('accepts committed initialization only from authenticated main', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const socket = new FakeSocket(), accepted: string[] = [];
+        const channel = new DirectOverlayChannel(async () => ({ port: 1, token: 'private' }), () => socket as unknown as WebSocket, () => {}, () => 'init');
+        channel.onInitialization(value => accepted.push(value));
+        channel.start(); await Promise.resolve(); await Promise.resolve(); socket.onopen?.({});
+        socket.receive({ type: 'overlay-initialization', from: 'main', data: { value: 'before authentication' } });
+        socket.receive({ type: 'authenticated', clientId: 'overlay-init' });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        socket.receive({ type: 'overlay-initialization', from: 'other', data: { value: 'wrong sender' } });
+        socket.receive({ type: 'overlay-initialization', from: 'main', data: { value: 123 } });
+        socket.receive({ type: 'overlay-initialization', from: 'main', data: { value: 'committed' } });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(accepted).toEqual(['committed']);
         channel.stop();
     });
     it('hides the scanner only when a guarded region overlaps it', async () => {
@@ -326,7 +499,7 @@ describe('direct overlay channel', () => {
         // ============================================================================
         expect(socket.sent[0]).toEqual({ type: 'auth', token: 'private', clientId: 'overlay-one' });
         expect(socket.sent[1]).toEqual({ type: 'visibility-register', to: 'relay' });
-        expect(socket.sent[2]).toEqual({ type: 'stream-subscribe', to: 'main', data: { subscriptionId: 'one' } });
+        expect(socket.sent[2]).toEqual({ type: 'stream-subscribe', to: 'main', data: { subscriptionId: 'one', compactRepeats: true } });
         expect(ready).toBe(true);
         expect(snapshots).toEqual([{ value: 3 }]);
     });
@@ -565,7 +738,7 @@ describe('direct overlay channel', () => {
         // ============================================================================
         await expect(command).rejects.toThrow('unknown');
         await expect(blocked).rejects.toThrow('unknown');
-        expect(socket.sent.at(-1)).toEqual({ type: 'stream-subscribe', to: 'main', data: { subscriptionId: '4' } });
+        expect(socket.sent.at(-1)).toEqual({ type: 'stream-subscribe', to: 'main', data: { subscriptionId: '4', compactRepeats: true } });
         expect(channel.ready).toBe(false);
         channel.stop();
     });
@@ -592,7 +765,7 @@ describe('direct overlay channel', () => {
         expect(canFallback).toBe(true);
         expect(channel.ready).toBe(false);
         expect(channel.transitioning).toBe(true);
-        expect(socket.sent.at(-1)).toEqual({ type: 'stream-subscribe', to: 'main', data: { subscriptionId: '3' } });
+        expect(socket.sent.at(-1)).toEqual({ type: 'stream-subscribe', to: 'main', data: { subscriptionId: '3', compactRepeats: true } });
         channel.stop();
     });
 

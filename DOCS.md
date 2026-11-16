@@ -30,6 +30,8 @@ Quick-reference index of all documentation files in the project.
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
 | [spec/mining-layout.md](spec/mining-layout.md) | Miner radar recognition and local Calypso map layout |
 | [win-client-app/src/miningMap.ts](win-client-app/src/miningMap.ts) | Miner map layout, tile navigation, and game-data selection |
+| [win-client-app/src/nativeSocketRecovery.ts](win-client-app/src/nativeSocketRecovery.ts) | Recovery of the main client's native API connection |
+| [win-client-app/src/nativeSocketRecovery.test.ts](win-client-app/src/nativeSocketRecovery.test.ts) | Native API disconnect and reconnect coverage |
 | [win-client-app/src/miningMap.test.ts](win-client-app/src/miningMap.test.ts) | Miner map tile and chooser coverage |
 | [win-client-app/relay/mining_map.go](win-client-app/relay/mining_map.go) | Read-only Calypso map archive indexing and tile decoding |
 | [win-client-app/relay/mining_map_test.go](win-client-app/relay/mining_map_test.go) | Game archive decoding and tile lookup coverage |

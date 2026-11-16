@@ -19,13 +19,13 @@ class WindowDataPublisher {
     private readonly pending = new Map<string, Promise<void>>();
     constructor(private readonly write: (key: string, value: string) => Promise<void>) {}
     /** Periodic recovery copies are expendable while a newer write is queued. */
-    sendIfIdle(name: string, version: number, data: unknown): Promise<void> | undefined {
+    sendIfIdle(name: string, version: number, data: unknown, serialized?: string): Promise<void> | undefined {
         if (this.pending.has(name)) return undefined;
-        return this.send(name, version, data);
+        return this.send(name, version, data, undefined, serialized);
     }
-    send(name: string, version: number, data: unknown, timing?: ItemActionTiming): Promise<void> {
+    send(name: string, version: number, data: unknown, timing?: ItemActionTiming, serializedSnapshot?: string): Promise<void> {
         const start = performance.now();
-        const serialized = JSON.stringify(data);
+        const serialized = serializedSnapshot ?? JSON.stringify(data);
         markPublicationTiming(timing, 'serialize', performance.now() - start);
         const queued = performance.now();
         const previous = this.pending.get(name) ?? Promise.resolve();
@@ -100,18 +100,34 @@ class StreamPublicationAuthority {
     }
 }
 
+/** Bound repeated recovery writes while retaining immediate changed and offline copies. */
+class RecoverySnapshotSchedule {
+    private last?: { snapshot: unknown; at: number; version: number };
+    constructor(private readonly now: () => number = () => performance.now(), private readonly intervalMs = 200) {}
+    eligible(snapshot: unknown, ready: boolean): boolean {
+        return !ready || !this.last || this.last.snapshot !== snapshot || this.now() - this.last.at >= this.intervalMs;
+    }
+    queued(snapshot: unknown, version: number): void { this.last = { snapshot, at: this.now(), version }; }
+    failed(version: number): void { if (this.last?.version === version) this.last = undefined; }
+}
+
 /** Send the current snapshot directly and queue an expendable recovery copy. */
 function publishContinuousStream(
     version: number,
     snapshot: unknown,
-    relay: { publish(sequence: number, value: unknown, timing?: ItemActionTiming, unchanged?: boolean): { snapshot: unknown } },
+    relay: { readonly ready?: boolean; publish(sequence: number, value: unknown, timing?: ItemActionTiming, unchanged?: boolean): { snapshot: unknown; serializedSnapshot?: string } },
     storage: WindowDataPublisher,
     onFailure: (error: unknown) => void,
+    schedule?: RecoverySnapshotSchedule,
 ): void {
     try {
-        const stamped = relay.publish(version, snapshot, undefined, true).snapshot;
-        const recovery = storage.sendIfIdle(STORE_STREAM, version, stamped);
-        if (recovery) void recovery.catch(onFailure);
+        const stamped = relay.publish(version, snapshot, undefined, true);
+        if (schedule && !schedule.eligible(snapshot, relay.ready === true)) return;
+        const recovery = storage.sendIfIdle(STORE_STREAM, version, stamped.snapshot, stamped.serializedSnapshot);
+        if (recovery) {
+            schedule?.queued(snapshot, version);
+            void recovery.catch(error => { schedule?.failed(version); onFailure(error); });
+        }
     } catch (error) { onFailure(error); }
 }
-export { StreamPublicationAuthority, StreamPublicationTicker, WindowDataPublisher, publishContinuousStream, receiveStreamSnapshot, stripDirectSnapshotMetadata };
+export { RecoverySnapshotSchedule, StreamPublicationAuthority, StreamPublicationTicker, WindowDataPublisher, publishContinuousStream, receiveStreamSnapshot, stripDirectSnapshotMetadata };

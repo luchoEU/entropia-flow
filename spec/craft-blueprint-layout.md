@@ -16,6 +16,7 @@
 - Download at most three recipes at once across the client and deduplicate requests for the same blueprint. Save results against the latest data without overwriting concurrent loads or edits; retain cached data on failure. Support standalone and extension-connected clients, multiple overlays, and manual loads.
 - Expose the queue and per-blueprint states to editable Blueprint layouts and document them in the authoring reference. A layout enables automatic loading for its blueprint list through the supported queue markers.
 - Derive the Crafter source availability message from raw loading facts through the editable `crafterStatus` module; preserve compatibility for layouts using the earlier unqualified error name.
+- The unchanged bundled formula reads inventory history without mutating or exposing its objects when projected quantities and values are primitive, so it can share tracked inventory and Trader results when history is privately owned and verified. Object-valued quantities or values and edited or custom formulas remain subject to conservative mutation checks.
 
 ## Validation
 
@@ -23,6 +24,7 @@
 - Verify shared edits persist and appear in the Crafter role, navigation and filters remain independent between overlays, and refreshes preserve active input.
 - Test parallel downloads, the three-request limit, deduplication, safe concurrent saves, retries, filter changes, multiple overlays, and navigation in both client modes.
 - Verify residue, session, and budget controls are absent.
+- Verify inventory cache safety using nested frozen inputs, object-valued projected fields, and an edited formula that mutates inventory.
 
 ## Related specs
 

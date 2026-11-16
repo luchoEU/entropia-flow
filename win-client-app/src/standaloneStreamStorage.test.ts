@@ -281,6 +281,55 @@ describe('standalone stream storage', () => {
         // ============================================================================
         expect(saved?.state).toEqual({ value: 'saved' });
     });
+    it('uses a confirmed current catalog check and falls back when it is unavailable', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        await storage.loadStream();
+        const get = area.get.bind(area);
+        let reads = 0, checks = 0, available = true;
+        area.get = async key => { if (key === STORAGE_VIEW_STREAM) reads++; return get(key); };
+        storage.setCatalogCheck(async id => { checks++; return available && id === 'entropiaflow.hunt' ? true : undefined; });
+        const overlay = { definitionId: 'entropiaflow.hunt', state: { value: 'saved' }, backgroundType: 0 };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.saveOverlay('first', overlay);
+        const readsAfterConfirmedCheck = reads;
+        available = false;
+        await storage.saveOverlay('second', overlay);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(readsAfterConfirmedCheck).toBe(0);
+        expect(reads).toBe(1);
+        expect(checks).toBe(2);
+        expect(await storage.loadOverlay('second')).toEqual(overlay);
+    });
+    it('does not save an overlay whose custom definition was removed', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        stream.layouts.custom = { ...stream.layouts['entropiaflow.hunt'], name: 'custom' };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        storage.setCatalogCheck(async () => false);
+        delete stream.layouts.custom;
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const save = storage.saveOverlay('orphan', { definitionId: 'custom', state: {}, backgroundType: 0 });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(save).rejects.toThrow('Overlay definition is unavailable');
+        expect(await storage.loadOverlay('orphan')).toBeUndefined();
+    });
     it('updates the previous unmodified chooser role styling and preserves copies', async () => {
         // ============================================================================
         // ARRANGE

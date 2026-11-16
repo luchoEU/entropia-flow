@@ -1,6 +1,7 @@
 import { errorDescription, showPopupError } from './popupDiagnostics';
 import { sendMessageToMain } from './messages';
 import { closeEditorWindow } from './clientPlatform';
+import { windowMessageSortKey } from './directOverlayCommands';
 
 const stateKey = 'mac-menu-state';
 const maxAge = 5000;
@@ -12,7 +13,7 @@ export const currentMacSession = () => observedSession;
 export const validMenuSession = (received: unknown, current: string) => typeof received === 'string' && received === current;
 export const validOverviewRequest = (payload: any, current: string, now: number) => validMenuSession(payload?.session, current) && Number.isFinite(payload?.time) && payload.time <= now && now - payload.time <= 5000;
 export function selectWindowMessages(keys: string[], mac: boolean): string[] {
-    const messages = keys.filter(key => key.startsWith('message-')).sort();
+    const messages = keys.filter(key => key.startsWith('message-')).sort((a, b) => { const left = windowMessageSortKey(a), right = windowMessageSortKey(b); return left < right ? -1 : left > right ? 1 : 0; });
     if (!mac) return messages;
     return [...keys.filter(key => key.startsWith('mac-command-')).sort(), ...keys.filter(key => key.startsWith('overview-request-')).sort().slice(0, 25), ...messages.slice(0, 25)];
 }
