@@ -1,20 +1,84 @@
 [
-  {"id":"entropiaflow.default","file":"default.entropiaflow.layout.json"},
-  {"id":"entropiaflow.hunt","file":"hunt.entropiaflow.layout.json"},
-  {"id":"entropiaflow.crafting","file":"crafting.entropiaflow.layout.json"},
-  {"id":"entropiaflow.hunter-items","file":"hunter-items.entropiaflow.layout.json"},
-  {"id":"entropiaflow.trader-owned-items","file":"trader-owned-items.entropiaflow.layout.json"},
-  {"id":"entropiaflow.chat-trade","file":"chat-trade.entropiaflow.layout.json"},
-  {"id":"entropiaflow.trader-auction","file":"trader-auction.entropiaflow.layout.json"},
-  {"id":"entropiaflow.loot","file":"loot.entropiaflow.layout.json"},
-  {"id":"entropiaflow.globals","file":"globals.entropiaflow.layout.json"},
-  {"id":"entropiaflow.skills","file":"skills.entropiaflow.layout.json"},
-  {"id":"entropiaflow.received-damage","file":"received-damage.entropiaflow.layout.json"},
-  {"id":"entropiaflow.inventory","file":"inventory.entropiaflow.layout.json"},
-  {"id":"entropiaflow.variables","file":"variables.entropiaflow.layout.json"},
-  {"id":"entropiaflow.refined","file":"refined.entropiaflow.layout.json"},
-  {"id":"entropiaflow.history","file":"history.entropiaflow.layout.json"},
-  {"id":"entropiaflow.layout-conversation","file":"conversationLayout.ts","function":"conversationSystemLayout","client":true},
-  {"id":"entropiaflow.layout-definition","file":"definitionLayout.ts","function":"definitionSystemLayout","client":true},
-  {"id":"entropiaflow.backgrounds","file":"backgroundsLayout.ts","function":"backgroundsSystemLayout","extension":true}
+  {
+    "id": "entropiaflow.backgrounds",
+    "file": "backgroundsLayout.ts",
+    "function": "backgroundsSystemLayout",
+    "extension": true
+  },
+  {
+    "id": "entropiaflow.chat-trade",
+    "file": "chat-trade.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.crafter",
+    "file": "crafter.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.crafting",
+    "file": "crafting.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.default",
+    "file": "default.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.globals",
+    "file": "globals.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.history",
+    "file": "history.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.hunt",
+    "file": "hunt.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.hunter-items",
+    "file": "hunter-items.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.inventory",
+    "file": "inventory.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.layout-conversation",
+    "file": "conversationLayout.ts",
+    "function": "conversationSystemLayout",
+    "client": true
+  },
+  {
+    "id": "entropiaflow.layout-definition",
+    "file": "definitionLayout.ts",
+    "function": "definitionSystemLayout",
+    "client": true
+  },
+  {
+    "id": "entropiaflow.loot",
+    "file": "loot.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.received-damage",
+    "file": "received-damage.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.refined",
+    "file": "refined.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.skills",
+    "file": "skills.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.trader-auction",
+    "file": "trader-auction.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.trader-owned-items",
+    "file": "trader-owned-items.entropiaflow.layout.json"
+  },
+  {
+    "id": "entropiaflow.variables",
+    "file": "variables.entropiaflow.layout.json"
+  }
 ]

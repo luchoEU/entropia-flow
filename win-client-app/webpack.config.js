@@ -1,5 +1,6 @@
 const path = require('path');
 const webpack = require('webpack');
+require('./script/generate-builtin-source-targets').write(path.resolve(__dirname, '..'));
 
 module.exports = {
   plugins: [new webpack.DefinePlugin({

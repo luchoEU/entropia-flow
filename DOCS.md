@@ -390,7 +390,9 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/buildMode.test.ts](win-client-app/src/buildMode.test.ts) | Development and release build flag coverage |
 | [win-client-app/src/clientDataPaths.ts](win-client-app/src/clientDataPaths.ts) | Shared mode-specific client data paths |
 | [win-client-app/src/clientDataPaths.test.ts](win-client-app/src/clientDataPaths.test.ts) | Shared client data path coverage |
-| [win-client-app/src/builtinSourceTargets.json](win-client-app/src/builtinSourceTargets.json) | Supported built-in layout source targets |
+| [win-client-app/src/builtinSourceTargets.json](win-client-app/src/builtinSourceTargets.json) | Build-generated built-in layout source targets |
+| [win-client-app/script/generate-builtin-source-targets.js](win-client-app/script/generate-builtin-source-targets.js) | Generate source targets from registered built-in layouts |
+| [win-client-app/script/generate-builtin-source-targets.test.js](win-client-app/script/generate-builtin-source-targets.test.js) | Built-in source target discovery coverage |
 | [win-client-app/script/promote-layout.js](win-client-app/script/promote-layout.js) | Validated built-in layout source replacement |
 | [win-client-app/script/promote-layout.test.js](win-client-app/script/promote-layout.test.js) | Built-in source promotion coverage |
 | [win-client-app/src/promoteLayoutSource.ts](win-client-app/src/promoteLayoutSource.ts) | Development-only source promotion interface |
