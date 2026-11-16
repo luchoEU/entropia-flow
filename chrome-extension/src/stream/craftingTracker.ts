@@ -8,7 +8,7 @@ interface CraftingTrackerStorage {
     loadItems(): Promise<{ map: Record<string, any> }>
     loadLast(): Promise<{ showMarkup: boolean }>
 }
-type Groups = Array<{ time: number; items: Array<{ name: string }>; total?: number }>
+type Groups = Array<{ time: number; items: Array<{ name: string; value?: number; quantity?: number }>; total?: number }>
 
 /** Serializes observations and selection changes so earlier groups keep their original cost. */
 export class CraftingTracker {
@@ -20,7 +20,9 @@ export class CraftingTracker {
     constructor(private readonly storage: CraftingTrackerStorage) {}
     getName() { return 'craftingSession' }
     async getVariables(): Promise<StreamStateVariable[]> {
-        return [{ name: 'craftingSession', value: { ...this.state, clicks: this.state.clicks.map(click => ({ ...click })), error: this.failure } as any, description: 'Crafting session click records and selected blueprint.' }]
+        let current
+        try { current = await this.selected() } catch { /* The current recipe can be temporarily unavailable. */ }
+        return [{ name: 'craftingSession', value: { ...this.state, clicks: this.state.clicks.map(click => ({ ...click })), currentCostTT: current?.costTT ?? null, currentCostMarkup: current?.costMarkup ?? null, error: this.failure } as any, description: 'Crafting session click records and selected blueprint.' }]
     }
     private enqueue(task: () => Promise<void>): Promise<void> {
         const operation = this.tail.then(task)
@@ -52,19 +54,23 @@ export class CraftingTracker {
             await this.onChanged?.()
         })
     }
-    private async selected() {
+    private async selected(items?: { map: Record<string, any> }) {
         if (!this.state.selected) return null
-        const [source, items, last] = await Promise.all([this.storage.loadCrafterState(), this.storage.loadItems(), this.storage.loadLast()])
-        return craftingSelection(this.state.selected, source, items.map ?? {}, !!last.showMarkup)
+        const [source, actualItems, last] = await Promise.all([this.storage.loadCrafterState(), items ?? this.storage.loadItems(), this.storage.loadLast()])
+        const tt = craftingSelection(this.state.selected, source, actualItems.map ?? {}, false)
+        const markup = craftingSelection(this.state.selected, source, actualItems.map ?? {}, true)
+        return tt ? { ...tt, cost: last.showMarkup ? markup?.cost ?? null : tt.cost, costTT: tt.cost, costMarkup: markup?.cost ?? null } : null
     }
     private async update(groups: Groups): Promise<CraftingSessionState> {
-        const known = new Set(this.state.clicks.map(click => click.id))
+        const known = new Map(this.state.clicks.map(click => [click.id, click]))
         const needsSelection = groups.some(group => group.time > this.state.boundary && !known.has(String(group.time)))
-        return updateCraftingSession(this.state, groups, needsSelection ? await this.selected() : null)
+        const needsItems = needsSelection || groups.some(group => { const previous = known.get(String(group.time)); return previous?.lootMarkupParts && group.items.length > previous.lootMarkupParts.length })
+        const items = needsItems ? await this.storage.loadItems() : undefined
+        return updateCraftingSession(this.state, groups, needsSelection ? await this.selected(items) : null, items?.map)
     }
     observe(groups: Groups): Promise<void> {
         if (!this.ready) return Promise.resolve()
-        const snapshot = groups.map(group => ({ time: group.time, total: group.total, items: group.items.map(item => ({ name: item.name })) }))
+        const snapshot = groups.map(group => ({ time: group.time, total: group.total, items: group.items.map(item => ({ name: item.name, value: item.value, quantity: item.quantity })) }))
         return this.enqueue(async () => {
             try {
                 const next = await this.update(snapshot)
@@ -74,7 +80,7 @@ export class CraftingTracker {
     }
     select(name: string, groups: Groups): Promise<void> {
         if (!this.ready) return Promise.reject(new Error('Crafting tracking is not ready'))
-        const snapshot = groups.map(group => ({ time: group.time, total: group.total, items: group.items.map(item => ({ name: item.name })) }))
+        const snapshot = groups.map(group => ({ time: group.time, total: group.total, items: group.items.map(item => ({ name: item.name, value: item.value, quantity: item.quantity })) }))
         return this.enqueue(async () => {
             try {
                 const current = await this.update(snapshot)
@@ -84,7 +90,7 @@ export class CraftingTracker {
     }
     acceptScreen(reading: CraftingScreenReading, groups: Groups): Promise<void> {
         if (!this.ready) return Promise.reject(new Error('Crafting tracking is not ready'))
-        const snapshot = groups.map(group => ({ time: group.time, total: group.total, items: group.items.map(item => ({ name: item.name })) }))
+        const snapshot = groups.map(group => ({ time: group.time, total: group.total, items: group.items.map(item => ({ name: item.name, value: item.value, quantity: item.quantity })) }))
         return this.enqueue(async () => {
             const source = await this.storage.loadCrafterState()
             const name = typeof reading?.blueprint === 'string' ? reading.blueprint.trim() : ''

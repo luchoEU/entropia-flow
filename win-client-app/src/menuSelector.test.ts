@@ -1007,7 +1007,7 @@ describe('layout menu rendering', () => {
         normal.window.close(); resized.window.close();
     });
 
-    it('renders and refreshes the Crafting SVG with a read-only viewBox property', async () => {
+    it('renders and refreshes an inline SVG with a read-only viewBox property', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -1022,7 +1022,8 @@ describe('layout menu rendering', () => {
         try {
             const { render } = await import('../../chrome-extension/src/stream/clientRender');
             const { createInitialStreamState } = await import('../../chrome-extension/src/stream/defaultLayouts');
-            const layout = createInitialStreamState().layouts['entropiaflow.crafting'];
+            const original = createInitialStreamState().layouts['entropiaflow.crafting'];
+            const layout = { ...original, htmlTemplate: '<div class="craft-icon"><svg viewBox="0 0 40 40"><path d="M0 0L40 40" stroke-width="3"></path></svg></div>' };
             // ============================================================================
             // ACT
             // ============================================================================

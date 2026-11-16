@@ -1,17 +1,21 @@
 # Crafting Layout Specification
-**Status:** Final contract for the Crafting layout. | **Version:** 1.3.0 | **Last modified:** 2026-11-15
+**Status:** Final contract for the Crafting layout. | **Version:** 1.6.0 | **Last modified:** 2026-11-15
 
 ## Contract
 
 - Provide a Crafting layout under the Crafter role in the client.
-- Match the Hunting layout's visual style, delta, reset action, and inventory refresh message. Use a crafting-themed icon in place of the Hunting icon.
-- Show return in the second row, together with clicks and the selected blueprint name.
+- Match the Hunting layout's visual style, delta, reset action, and inventory refresh message. Use the same top-left image as Hunting, including its background-dependent appearance.
+- Show the selected blueprint name and total cost per click on a line after the refresh message. Show return, clicks, and success rate in the statistics row.
+- Place an icon below the Open Blueprint control to toggle between TT and markup valuation. Show the selected mode and apply it consistently to the displayed per-click cost, delta, and return.
 - Count each loot group as one click. Use the blueprint selected in the Blueprint layout to calculate its cost and include click costs in the Crafting delta and return.
-- Retain the cost recorded for each click when the selected blueprint or its recipe cost changes; apply the new cost to later clicks.
-- Offer an optional screen scan to detect the selected blueprint and numbered Success, Near Success, and Failed results from the game construction screen. Deduplicate numbered results; classify clicks only when a complete sequence matches their loot values.
+- Retain each click's TT and markup costs and loot values as recorded when it occurs. Blueprint, recipe, or markup changes apply to later clicks; toggling valuation uses the recorded values for earlier clicks. Show unavailable results when the selected valuation is unknown, including for older records that lack it.
+- Automatically locate the construction window and the blueprint and result regions when the Crafting layout opens. Show a detecting status while locating them; do not offer a scan button.
+- Read the detected regions every second without overlapping reads. Capture only the bounded regions needed to verify the window and recognize changes; reuse unchanged observations and perform OCR only when needed.
+- Detect blueprint changes and numbered Success, Near Success, and Failed results. Deduplicate numbered results; classify clicks only when a complete sequence matches their loot values.
+- When the window or regions move, resize, disappear, become obscured, or cannot be read reliably, reject stale readings and automatically detect again. Stop capture and recognition when the layout closes. Use local capture and OCR without sending game input.
 - A loot group containing the crafted item is a success. Use recognized screen results to classify outcomes when available. Show the success percentage as successful clicks divided by all clicks only when the counts are reliable; otherwise show it as unavailable.
 - Provide a tooltip on the success percentage with counts of successes, near successes, and failures. Mark unknown counts as unavailable.
-- Screen recognition is optional. If the construction screen is unavailable or unreadable, retain manual Blueprint selection and the remaining layout functions without inventing detected values.
+- Screen recognition must not block the remaining layout functions. If the construction screen is unavailable or unreadable, retain manual Blueprint selection without inventing detected values or repeatedly interrupting the user.
 - Keep a control to open the Blueprint layout visible. When no blueprint is selected, show an error and direct the user to that control.
 - Show unavailable data or errors rather than inventing a blueprint or a cost. When tracking starts after existing loot groups, require a session reset before showing a complete delta or return.
 - Report tracking storage failures in Crafting without preventing the shared session reset. If saved clicks no longer match an empty game log, require a reset before showing complete results.
@@ -20,14 +24,14 @@
 
 - Save local diagnostics for every screen-scan attempt in the [client diagnostics directory](client-common.md#storage-and-diagnostics-locations). Replace the previous scan report and preserve the latest failed attempt separately.
 - Record the scan time, elapsed time, stage, outcome, errors, display bounds, OCR engines and recognized text, blueprint and result candidates, and rejection reasons when available.
-- Save each captured display image and an annotated image showing recognized text bounds and result candidates when available. Keep captures and reports local.
+- Save detection captures and bounded reading captures, with annotated images showing detected regions, recognized text bounds, and result candidates when available. Keep captures and reports local.
 - Show the saved diagnostic location or an actionable save error. A diagnostic failure must not prevent crafting tracking or discard a valid scan result.
 
 ## Validation
 
-- Verify the layout presentation, reset and refresh behavior, selection sharing, navigation, click cost, return, success percentage and outcome counts, and missing blueprint or cost states. Verify the crafting icon renders through the client renderer on opening and refresh.
-- Verify changes of blueprint and recipe cost during a session and behavior across inventory refreshes.
-- Verify screen recognition, result deduplication, unreadable and hidden screens, and continued operation without recognition.
+- Verify the layout presentation, reset and refresh behavior, selection sharing, navigation, click cost, return, success percentage and outcome counts, and missing blueprint or cost states. Verify the shared image renders through the client renderer on opening and refresh, including light and dark backgrounds.
+- Verify TT and markup toggling, current click cost, historical values, unknown older records, blueprint and recipe changes, and behavior across inventory refreshes.
+- Verify automatic detection, one-second non-overlapping reads, bounded captures and OCR reuse, result deduplication, blueprint changes, movement, resizing, obscured screens, automatic recovery, and cleanup when the layout closes. Verify continued operation without recognition.
 - Test successful and failed scan diagnostics, image and annotation output, multiple displays, replacement and preservation, OCR and capture errors, cancellation, and diagnostic-save failure.
 
 ## Related specs

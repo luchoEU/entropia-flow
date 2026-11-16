@@ -1,5 +1,5 @@
 import { errorDescription, showPopupError } from './popupDiagnostics';
-import { saveCraftingPreflightFailure } from './craftingDiagnostic';
+import { CraftingView } from './craftingReader';
 import { readClientSettings } from './clientSettings';
 import { BACKGROUNDS_LAYOUT_ID, mountBackgroundsLayout } from './backgroundsLayout';
 import { watchBackgroundFavorites } from './backgroundFavorites';
@@ -209,31 +209,6 @@ const layoutActions = createLayoutManagementActions({
     },
 });
 async function dispatchStreamAction(action: LayoutManagementAction): Promise<any> {
-    if (action.type === 'crafting-read') {
-        const { SkillScannerChannel } = await import('./skillScannerChannel');
-        const overlayId = _overlayId, layoutId = _layoutId;
-        const channel = new SkillScannerChannel();
-        let stage = 'connection';
-        let diagnostic = '';
-        try {
-            await channel.open(new AbortController().signal);
-            stage = 'scan';
-            const reading = await channel.request('crafting-read');
-            if (reading && typeof reading === 'object') {
-                const result = reading as { diagnostic?: unknown; diagnosticError?: unknown };
-                diagnostic = typeof result.diagnostic === 'string' && result.diagnostic ? `Diagnostic saved at ${result.diagnostic}` : typeof result.diagnosticError === 'string' ? result.diagnosticError : '';
-            }
-            stage = 'publication';
-            if (overlayId !== _overlayId || layoutId !== _layoutId) throw new Error('The Crafting layout changed while the screen was being read.');
-            await sendMessageToMain('change-state', { overlayId, layoutId, key: 'craftingScreenReading', value: reading }, 'chrome-extension');
-        } catch (error) {
-            const detail = errorDescription(error);
-            if (stage !== 'publication' && !/Diagnostic (?:saved at|could not be saved)/i.test(detail)) throw new Error(`${detail}. ${await saveCraftingPreflightFailure(stage, detail)}`);
-            if (stage === 'publication' && diagnostic) throw new Error(`${detail}. ${diagnostic}`);
-            throw error;
-        } finally { channel.close(); }
-        return;
-    }
     if (!handlesLayoutManagementAction(action.type)) return sendHunterItemAction(action);
     await layoutActions.execute(action, action.type === 'layout-definition' ? Number(NL_PID) : overlayOriginPid);
 }
@@ -483,6 +458,10 @@ const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
 const _miningMapView = new MiningMapView();
 const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading));
+const _craftingView = new CraftingView(async reading => {
+    if (_layoutId !== 'entropiaflow.crafting' || _minimized) return;
+    await sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: 'craftingScreenReading', value: reading }, 'chrome-extension');
+});
 
 function _stopScanner() {
     if (_scannerTimeoutId !== null) {
@@ -826,6 +805,7 @@ function render(s: RenderRequest): Promise<void> {
 async function renderNow(s: RenderRequest) {
     if (_disableRender) return; // for debugging
     if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
+    if (s.layoutId !== 'entropiaflow.crafting' || s.minimized) _craftingView.dispose();
     if ((s.layoutId !== MAP_LAYOUT_ID && s.layoutId !== MINING_LAYOUT_ID) || s.minimized) _miningMapView.dispose();
     if (_skillScannerLayoutId && s.layoutId !== _skillScannerLayoutId) { _skillScannerUi.dispose(); _skillScannerLayoutId = ''; }
     if ((s.minimized || conversationView !== s.layoutId) && !((initializingConversation || conversationOpenHandshake) && _layoutId === initialConversationLayoutId)) conversationController.dispose();
@@ -1037,6 +1017,10 @@ async function renderNow(s: RenderRequest) {
     if (s.layoutId === MINING_LAYOUT_ID && !s.minimized) {
         const mining = document.querySelector<HTMLElement>('[data-mining]');
         if (mining) _miningView.mount(mining);
+    }
+    if (s.layoutId === 'entropiaflow.crafting' && !s.minimized) {
+        const crafting = document.querySelector<HTMLElement>('[data-crafting-overlay]');
+        if (crafting) _craftingView.mount(crafting);
     }
     if ((s.layoutId === MAP_LAYOUT_ID || s.layoutId === MINING_LAYOUT_ID) && !s.minimized) {
         const map = document.querySelector<HTMLElement>('[data-map]');

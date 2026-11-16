@@ -106,10 +106,15 @@ func craftingOCRRows(lines []skillOCRLine) []skillOCRLine {
 		}
 		sort.Slice(group, func(i, j int) bool { return group[i].bounds.Left < group[j].bounds.Left })
 		parts := make([]string, 0, len(group))
+		bounds := group[0].bounds
 		for _, item := range group {
 			parts = append(parts, item.text)
+			bounds.Left = min(bounds.Left, item.bounds.Left)
+			bounds.Top = min(bounds.Top, item.bounds.Top)
+			bounds.Right = max(bounds.Right, item.bounds.Right)
+			bounds.Bottom = max(bounds.Bottom, item.bounds.Bottom)
 		}
-		rows = append(rows, skillOCRLine{text: strings.Join(parts, " ")})
+		rows = append(rows, skillOCRLine{text: strings.Join(parts, " "), bounds: bounds})
 	}
 	return rows
 }
@@ -124,7 +129,14 @@ func (s *skillService) handleCraftingRead(owner *directPeer, request skillRPC) {
 		case <-ctx.Done():
 		}
 	}()
-	reading, report, err := s.readCraftingScreen(ctx)
+	var reading craftingScreenReading
+	var report craftingDiagnostic
+	var err error
+	if request.Action == "crafting-calibrate" {
+		reading, report, err = s.calibrateCrafting(ctx, owner)
+	} else {
+		reading, report, err = s.readCalibratedCrafting(ctx, owner)
+	}
 	reading, err = finishCraftingDiagnostic(reading, report, err, s.saveCraftingDiagnostic)
 	if ctx.Err() != nil {
 		return

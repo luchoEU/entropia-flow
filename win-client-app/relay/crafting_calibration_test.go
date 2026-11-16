@@ -1,0 +1,82 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"image"
+	"testing"
+)
+
+func TestCraftingCalibrationUsesBoundedCachedReads(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	screen := image.Rect(0, 0, 1000, 800)
+	var captures []image.Rectangle
+	ocrCalls := 0
+	lines := []skillOCRLine{
+		{text: "CONSTRUCTION", bounds: skillRect{Left: 100, Top: 30, Right: 220, Bottom: 50}},
+		{text: "SESSION", bounds: skillRect{Left: 250, Top: 80, Right: 330, Bottom: 100}},
+		{text: "RESULTS", bounds: skillRect{Left: 600, Top: 220, Right: 680, Bottom: 240}},
+		{text: "VALUE", bounds: skillRect{Left: 780, Top: 220, Right: 830, Bottom: 240}},
+		{text: "Widget Blueprint", bounds: skillRect{Left: 300, Top: 400, Right: 500, Bottom: 425}},
+	}
+	service := &skillService{craftingLocate: func() (*skillWindow, error) { return nil, nil }, craftingVerify: func(*skillWindow) error { return nil }, miningDisplays: func() []image.Rectangle { return []image.Rectangle{screen} }, miningCapture: func(r image.Rectangle) (image.Image, error) {
+		captures = append(captures, r)
+		return image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy())), nil
+	}, genericOCR: func(_ context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+		ocrCalls++
+		if img.Bounds().Dx() == screen.Dx() {
+			return lines, nil
+		}
+		if origin.X < 500 {
+			return []skillOCRLine{{text: "Widget Blueprint"}}, nil
+		}
+		return []skillOCRLine{{text: "RESULTS"}, {text: "1 Success 0.10"}}, nil
+	}}
+	owner := &directPeer{}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, _, detectErr := service.calibrateCrafting(context.Background(), owner)
+	before := len(captures)
+	first, _, firstErr := service.readCalibratedCrafting(context.Background(), owner)
+	callsAfterFirst := ocrCalls
+	second, _, secondErr := service.readCalibratedCrafting(context.Background(), owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if detectErr != nil || firstErr != nil || secondErr != nil {
+		t.Fatalf("detect %v, first %v, second %v", detectErr, firstErr, secondErr)
+	}
+	if first.Blueprint != "Widget Blueprint" || len(first.Results) != 1 || second.Blueprint != first.Blueprint {
+		t.Fatalf("first %#v, second %#v", first, second)
+	}
+	if ocrCalls != callsAfterFirst {
+		t.Fatalf("unchanged frames reran OCR: %d -> %d", callsAfterFirst, ocrCalls)
+	}
+	for _, r := range captures[before:] {
+		if r == screen || !r.In(screen) {
+			t.Fatalf("unbounded capture: %v", r)
+		}
+	}
+}
+
+func TestCraftingReadRejectsMovedGameWindow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	owner := &directPeer{}
+	captures := 0
+	service := &skillService{crafting: map[*directPeer]*craftingCalibration{owner: {}}, craftingVerify: func(*skillWindow) error { return errors.New("game window moved") }, miningCapture: func(image.Rectangle) (image.Image, error) { captures++; return nil, nil }}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, report, err := service.readCalibratedCrafting(context.Background(), owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || report.Outcome != "failure" || captures != 0 {
+		t.Fatalf("report %#v error %v captures %d", report, err, captures)
+	}
+}

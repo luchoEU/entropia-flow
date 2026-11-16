@@ -5,10 +5,28 @@ export interface CraftingClick {
     product: string
     cost: number | null
     loot: number | null
+    costTT?: number | null
+    costMarkup?: number | null
+    lootMarkupParts?: Array<number | null>
     outcome: 'success' | 'near' | 'failed' | 'unknown'
 }
-export interface CraftingGroup { id: string; items: Array<{ name: string }>; total?: number }
-export interface CraftingSelection { blueprint: string; product: string; cost: number | null }
+export interface CraftingGroup { id: string; items: Array<{ name: string; value?: number; quantity?: number }>; total?: number }
+export interface CraftingSelection { blueprint: string; product: string; cost: number | null; costTT?: number | null; costMarkup?: number | null }
+
+/** Value a loot item using the markup in effect at the time it was observed. */
+export function craftingLootMarkup(item: { name: string; value?: number; quantity?: number }, metadata: Record<string, any>): number | null {
+    const value = item.value, quantity = item.quantity
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
+    const markup = metadata[item.name]?.markup
+    if (markup?.value == null || markup.value === '') return value
+    const rate = Number(markup.value)
+    if (!Number.isFinite(rate) || rate < 0) return null
+    if (markup.unit === '+' || markup.unit === '/k') {
+        if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity < 0) return null
+        return markup.unit === '+' ? value + quantity * rate : quantity * rate / 1000
+    }
+    return value * rate / 100
+}
 
 /** Resolve the effective recipe using the same item-value and markup precedence as Blueprint. */
 export function craftingSelection(blueprint: string, source: any, metadata: Record<string, any>, showMarkup: boolean): CraftingSelection | null {
@@ -39,7 +57,7 @@ export function craftingSelection(blueprint: string, source: any, metadata: Reco
     return { blueprint, product, cost }
 }
 
-export function recordCraftingGroups(previous: CraftingClick[], groups: CraftingGroup[], selection: CraftingSelection | null): CraftingClick[] {
+export function recordCraftingGroups(previous: CraftingClick[], groups: CraftingGroup[], selection: CraftingSelection | null, metadata?: Record<string, any>): CraftingClick[] {
     const seen = new Map(previous.map((click, index) => [click.id, index]))
     const result = previous.slice()
     for (const group of groups) {
@@ -49,13 +67,15 @@ export function recordCraftingGroups(previous: CraftingClick[], groups: Crafting
             const existing = result[index]
             const outcome = existing.outcome === 'unknown' && existing.product && group.items.some(item => item.name === existing.product) ? 'success' : existing.outcome
             const loot = typeof group.total === 'number' && Number.isFinite(group.total) ? group.total : existing.loot
-            if (outcome !== existing.outcome || loot !== existing.loot) result[index] = { ...existing, outcome, loot }
+            const parts = existing.lootMarkupParts && metadata && group.items.length > existing.lootMarkupParts.length ? [...existing.lootMarkupParts, ...group.items.slice(existing.lootMarkupParts.length).map(item => craftingLootMarkup(item, metadata))] : existing.lootMarkupParts
+            if (outcome !== existing.outcome || loot !== existing.loot || parts !== existing.lootMarkupParts) result[index] = { ...existing, outcome, loot, ...(parts ? { lootMarkupParts: parts } : {}) }
             continue
         }
         seen.set(group.id, result.length)
         const cost = selection?.cost
         result.push({ id: group.id, blueprint: selection?.blueprint ?? '', product: selection?.product ?? '', loot: typeof group.total === 'number' && Number.isFinite(group.total) ? group.total : null,
             cost: typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null,
+            ...(selection && 'costTT' in selection ? { costTT: selection.costTT ?? null, costMarkup: selection.costMarkup ?? null, lootMarkupParts: group.items.map(item => craftingLootMarkup(item, metadata ?? {})) } : {}),
             outcome: selection?.product && group.items.some(item => item.name === selection.product) ? 'success' : 'unknown' })
     }
     return result
@@ -110,8 +130,8 @@ export function initialCraftingSession(boundary = 0): CraftingSessionState {
     return { selected: '', clicks: [], boundary, incomplete: boundary > 0 }
 }
 
-export function updateCraftingSession(state: CraftingSessionState, groups: Array<{ time: number; items: Array<{ name: string }>; total?: number }>, selection: CraftingSelection | null): CraftingSessionState {
+export function updateCraftingSession(state: CraftingSessionState, groups: Array<{ time: number; items: CraftingGroup['items']; total?: number }>, selection: CraftingSelection | null, metadata?: Record<string, any>): CraftingSessionState {
     const candidates = groups.filter(group => Number.isFinite(group.time) && group.time > state.boundary)
         .map(group => ({ id: String(group.time), items: group.items, total: group.total }))
-    return { ...state, clicks: recordCraftingGroups(state.clicks, candidates, selection) }
+    return { ...state, clicks: recordCraftingGroups(state.clicks, candidates, selection, metadata) }
 }

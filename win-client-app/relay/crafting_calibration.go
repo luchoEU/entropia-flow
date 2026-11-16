@@ -1,0 +1,271 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"image"
+	"image/draw"
+	"strings"
+	"sync"
+	"time"
+)
+
+type craftingCalibration struct {
+	mu                                     sync.Mutex
+	display, anchor, blueprint, results    image.Rectangle
+	window                                 *skillWindow
+	anchorHash, blueprintHash, resultsHash [32]byte
+	blueprintLines, resultLines            []skillOCRLine
+}
+
+func craftingImageHash(img image.Image) [32]byte {
+	b := img.Bounds()
+	rgba := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(rgba, rgba.Bounds(), img, b.Min, draw.Src)
+	return sha256.Sum256(rgba.Pix)
+}
+func craftingPadded(r image.Rectangle, x, y int, within image.Rectangle) image.Rectangle {
+	return image.Rect(r.Min.X-x, r.Min.Y-y, r.Max.X+x, r.Max.Y+y).Intersect(within)
+}
+func craftingLineRect(line craftingDiagnosticLine, display craftingDiagnosticDisplay) image.Rectangle {
+	if display.OCRSize.X <= 0 || display.OCRSize.Y <= 0 {
+		return image.Rectangle{}
+	}
+	b := line.Bounds
+	d := display.Bounds
+	return image.Rect(d.Min.X+(b.Left-d.Min.X)*d.Dx()/display.OCRSize.X, d.Min.Y+(b.Top-d.Min.Y)*d.Dy()/display.OCRSize.Y, d.Min.X+(b.Right-d.Min.X)*d.Dx()/display.OCRSize.X, d.Min.Y+(b.Bottom-d.Min.Y)*d.Dy()/display.OCRSize.Y).Intersect(d)
+}
+
+// Calibration requires independently recognized window, blueprint, and result headers.
+func craftingRegions(display craftingDiagnosticDisplay, reading craftingScreenReading) (*craftingCalibration, error) {
+	var lines []craftingDiagnosticLine
+	for _, attempt := range display.Attempts {
+		if attempt.Reading != nil && attempt.Reading.Blueprint == reading.Blueprint {
+			lines = attempt.Lines
+		}
+	}
+	var raw []skillOCRLine
+	for _, line := range lines {
+		raw = append(raw, skillOCRLine{text: line.Text, bounds: line.Bounds})
+	}
+	for _, line := range craftingOCRRows(raw) {
+		lines = append(lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
+	}
+	var anchor, blueprint, results, value image.Rectangle
+	for _, line := range lines {
+		text := strings.TrimSpace(line.Text)
+		lower := strings.ToLower(text)
+		r := craftingLineRect(line, display)
+		if r.Empty() {
+			continue
+		}
+		if lower == "construction" {
+			if !anchor.Empty() && !anchor.Overlaps(r) {
+				return nil, fmt.Errorf("ambiguous construction window")
+			}
+			anchor = r
+		}
+		if strings.EqualFold(text, reading.Blueprint) {
+			if !blueprint.Empty() && !blueprint.Overlaps(r) {
+				return nil, fmt.Errorf("ambiguous blueprint region")
+			}
+			blueprint = r
+		}
+		if lower == "results" && (results.Empty() || r.Min.Y > results.Min.Y) {
+			results = r
+		}
+		if lower == "value" && (value.Empty() || r.Min.Y > value.Min.Y) {
+			value = r
+		}
+	}
+	if anchor.Empty() || blueprint.Empty() || results.Empty() || value.Empty() || value.Min.X <= results.Min.X || results.Min.Y < anchor.Max.Y || blueprint.Min.Y < anchor.Max.Y {
+		return nil, fmt.Errorf("construction regions unavailable or ambiguous")
+	}
+	bounds := display.Bounds
+	anchor = craftingPadded(anchor, 8, 6, bounds)
+	blueprint = craftingPadded(blueprint, max(120, blueprint.Dx()), max(6, blueprint.Dy()/2), bounds)
+	left := max(bounds.Min.X, results.Min.X-max(30, results.Dx()/2))
+	right := min(bounds.Max.X, value.Max.X+max(40, value.Dx()))
+	bottom := min(bounds.Max.Y, results.Min.Y+bounds.Dy()*2/3)
+	results = image.Rect(left, max(bounds.Min.Y, results.Min.Y-8), right, bottom).Intersect(bounds)
+	if anchor.Empty() || blueprint.Empty() || results.Empty() {
+		return nil, fmt.Errorf("invalid construction regions")
+	}
+	return &craftingCalibration{display: bounds, anchor: anchor, blueprint: blueprint, results: results}, nil
+}
+
+func (s *skillService) calibrateCrafting(ctx context.Context, owner *directPeer) (craftingScreenReading, craftingDiagnostic, error) {
+	locate := s.craftingLocate
+	if locate == nil {
+		locate = locateCraftingGameWindow
+	}
+	window, windowErr := locate()
+	if windowErr != nil {
+		return craftingScreenReading{}, craftingDiagnostic{Time: time.Now().UTC(), Stage: "window", Outcome: "failure", Error: windowErr.Error()}, windowErr
+	}
+	reading, report, err := s.readCraftingScreen(ctx)
+	if err != nil {
+		return reading, report, err
+	}
+	var candidates []*craftingCalibration
+	for _, display := range report.Displays {
+		if cal, e := craftingRegions(display, reading); e == nil {
+			candidates = append(candidates, cal)
+		}
+	}
+	if len(candidates) != 1 {
+		err = fmt.Errorf("construction regions unavailable or ambiguous")
+		report.Stage, report.Outcome, report.Error = "calibration", "failure", err.Error()
+		return craftingScreenReading{}, report, err
+	}
+	cal := candidates[0]
+	cal.window = window
+	if window != nil {
+		bounds := image.Rect(window.Bounds.Left, window.Bounds.Top, window.Bounds.Right, window.Bounds.Bottom)
+		cal.anchor = cal.anchor.Intersect(bounds)
+		cal.blueprint = cal.blueprint.Intersect(bounds)
+		cal.results = cal.results.Intersect(bounds)
+		if cal.anchor.Empty() || cal.blueprint.Empty() || cal.results.Empty() {
+			err = fmt.Errorf("construction regions are outside the game window")
+			report.Stage, report.Outcome, report.Error = "calibration", "failure", err.Error()
+			return craftingScreenReading{}, report, err
+		}
+	}
+	for i := range report.Displays {
+		if report.Displays[i].Bounds == cal.display {
+			report.Displays[i].Regions = []image.Rectangle{cal.anchor, cal.blueprint, cal.results}
+		}
+	}
+	img, err := s.miningCapture(cal.anchor)
+	if err != nil || img == nil || img.Bounds().Size() != cal.anchor.Size() {
+		if err == nil {
+			err = fmt.Errorf("construction anchor unavailable")
+		}
+		report.Stage, report.Outcome, report.Error = "calibration", "failure", err.Error()
+		return craftingScreenReading{}, report, err
+	}
+	cal.anchorHash = craftingImageHash(img)
+	verify := s.craftingVerify
+	if verify == nil {
+		verify = verifyCraftingGameWindow
+	}
+	if err = verify(window); err != nil {
+		report.Stage, report.Outcome, report.Error = "calibration", "failure", err.Error()
+		return craftingScreenReading{}, report, err
+	}
+	s.mu.Lock()
+	if s.crafting == nil {
+		s.crafting = make(map[*directPeer]*craftingCalibration)
+	}
+	s.crafting[owner] = cal
+	s.mu.Unlock()
+	return reading, report, nil
+}
+
+func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *directPeer) (craftingScreenReading, craftingDiagnostic, error) {
+	started := time.Now()
+	report := craftingDiagnostic{Time: started.UTC(), Stage: "verify", Outcome: "failure"}
+	finish := func(result craftingScreenReading, err error) (craftingScreenReading, craftingDiagnostic, error) {
+		report.ElapsedMs = float64(time.Since(started).Microseconds()) / 1000
+		if err != nil {
+			report.Error = err.Error()
+			if ctx.Err() != nil {
+				report.Outcome = "cancelled"
+			}
+		} else {
+			report.Stage, report.Outcome = "complete", "success"
+		}
+		return result, report, err
+	}
+	s.mu.Lock()
+	cal := s.crafting[owner]
+	s.mu.Unlock()
+	if cal == nil {
+		return finish(craftingScreenReading{}, fmt.Errorf("construction window is not calibrated"))
+	}
+	cal.mu.Lock()
+	defer cal.mu.Unlock()
+	verify := s.craftingVerify
+	if verify == nil {
+		verify = verifyCraftingGameWindow
+	}
+	if err := verify(cal.window); err != nil {
+		return finish(craftingScreenReading{}, err)
+	}
+	if ctx.Err() != nil {
+		return finish(craftingScreenReading{}, ctx.Err())
+	}
+	anchor, err := s.miningCapture(cal.anchor)
+	anchorReport := craftingDiagnosticDisplay{Bounds: cal.anchor, capture: anchor}
+	if anchor != nil {
+		anchorReport.OCRSize = anchor.Bounds().Size()
+	}
+	if err != nil {
+		anchorReport.Error = err.Error()
+	}
+	report.Displays = append(report.Displays, anchorReport)
+	if err != nil || anchor == nil || anchor.Bounds().Size() != cal.anchor.Size() || craftingImageHash(anchor) != cal.anchorHash {
+		return finish(craftingScreenReading{}, fmt.Errorf("construction window moved or is obscured"))
+	}
+	read := func(region image.Rectangle, oldHash *[32]byte, cache *[]skillOCRLine) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		img, err := s.miningCapture(region)
+		display := craftingDiagnosticDisplay{Bounds: region}
+		if err != nil || img == nil || img.Bounds().Size() != region.Size() {
+			if err == nil {
+				err = fmt.Errorf("incomplete capture")
+			}
+			display.Error = err.Error()
+			report.Displays = append(report.Displays, display)
+			return err
+		}
+		display.capture = img
+		display.OCRSize = img.Bounds().Size()
+		hash := craftingImageHash(img)
+		if *cache != nil && hash == *oldHash {
+			attempt := craftingDiagnosticAttempt{Engine: "cached"}
+			for _, line := range *cache {
+				attempt.Lines = append(attempt.Lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
+			}
+			display.Attempts = append(display.Attempts, attempt)
+			report.Displays = append(report.Displays, display)
+			return nil
+		}
+		report.Stage = "ocr"
+		begin := time.Now()
+		lines, err := s.genericOCR(ctx, img, skillPoint{X: region.Min.X, Y: region.Min.Y})
+		attempt := craftingDiagnosticAttempt{Engine: "automatic (RapidOCR with Tesseract fallback)", ElapsedMs: float64(time.Since(begin).Microseconds()) / 1000}
+		for _, line := range lines {
+			attempt.Lines = append(attempt.Lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
+		}
+		if err != nil {
+			attempt.Error = err.Error()
+		}
+		display.Attempts = append(display.Attempts, attempt)
+		report.Displays = append(report.Displays, display)
+		if err != nil {
+			return err
+		}
+		*cache = lines
+		*oldHash = hash
+		return nil
+	}
+	if err := read(cal.blueprint, &cal.blueprintHash, &cal.blueprintLines); err != nil {
+		return finish(craftingScreenReading{}, err)
+	}
+	if err := read(cal.results, &cal.resultsHash, &cal.resultLines); err != nil {
+		return finish(craftingScreenReading{}, err)
+	}
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}}
+	lines = append(lines, cal.blueprintLines...)
+	lines = append(lines, cal.resultLines...)
+	report.Stage = "validation"
+	reading, err := parseCraftingScreen(lines)
+	if err == nil {
+		err = verify(cal.window)
+	}
+	return finish(reading, err)
+}

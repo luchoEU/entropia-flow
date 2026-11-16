@@ -26,6 +26,7 @@ type craftingDiagnosticAttempt struct {
 type craftingDiagnosticDisplay struct {
 	Bounds   image.Rectangle             `json:"bounds"`
 	OCRSize  image.Point                 `json:"ocrSize"`
+	Regions  []image.Rectangle           `json:"regions,omitempty"`
 	Error    string                      `json:"error,omitempty"`
 	Attempts []craftingDiagnosticAttempt `json:"attempts,omitempty"`
 	capture  image.Image
@@ -83,6 +84,21 @@ func writeCraftingDiagnostic(dir string, report craftingDiagnostic) error {
 						annotated.Set(r.Max.X-1, y, ink)
 					}
 				}
+			}
+		}
+		for _, region := range display.Regions {
+			r := region.Sub(display.Bounds.Min).Intersect(annotated.Bounds())
+			if r.Empty() {
+				continue
+			}
+			ink := color.RGBA{40, 255, 40, 255}
+			for x := r.Min.X; x < r.Max.X; x++ {
+				annotated.Set(x, r.Min.Y, ink)
+				annotated.Set(x, r.Max.Y-1, ink)
+			}
+			for y := r.Min.Y; y < r.Max.Y; y++ {
+				annotated.Set(r.Min.X, y, ink)
+				annotated.Set(r.Max.X-1, y, ink)
 			}
 		}
 		if err := writeMiningDiagnosticPNG(filepath.Join(dir, fmt.Sprintf("annotated-%d.png", i)), annotated); err != nil {

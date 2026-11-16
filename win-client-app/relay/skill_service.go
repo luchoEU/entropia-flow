@@ -323,6 +323,9 @@ type skillRun struct {
 
 type skillService struct {
 	mining                   map[*directPeer]miningCalibration
+	crafting                 map[*directPeer]*craftingCalibration
+	craftingLocate           func() (*skillWindow, error)
+	craftingVerify           func(*skillWindow) error
 	miningDisplays           func() []image.Rectangle
 	miningCapture            func(image.Rectangle) (image.Image, error)
 	miningOCR                func(context.Context, image.Image, int, int, int) (string, error)
@@ -377,6 +380,7 @@ func (s *skillService) closeOwner(owner *directPeer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.mining, owner)
+	delete(s.crafting, owner)
 	delete(s.captures, owner)
 	delete(s.captureOverlays, owner)
 	if session := s.primitives[owner]; session != nil {
@@ -905,7 +909,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			skillRespond(owner, request.RequestID, result, err)
 		}()
 		return
-	case "crafting-read":
+	case "crafting-calibrate", "crafting-read":
 		go s.handleCraftingRead(owner, request)
 		return
 	case "mining-calibrate", "mining-read":

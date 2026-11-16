@@ -1,6 +1,21 @@
 import { applyCraftingScreenReading, craftingSelection, initialCraftingSession, recordCraftingGroups, summarizeCraftingClicks, updateCraftingSession } from './craftingSession'
 
 describe('crafting session', () => {
+    it('retains both click costs and each loot item markup as it arrives', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const selection = { blueprint: 'A', product: 'Product', cost: 1, costTT: 1, costMarkup: 1.5 }
+        const first = recordCraftingGroups([], [{ id: '1', total: 1, items: [{ name: 'Product', value: 1, quantity: 1 }] }], selection, { Product: { markup: { value: 150, unit: '%' } } })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const next = recordCraftingGroups(first, [{ id: '1', total: 3, items: [{ name: 'Product', value: 1, quantity: 1 }, { name: 'Oil', value: 2, quantity: 2 }] }], { ...selection, costTT: 9, costMarkup: 10 }, { Product: { markup: { value: 900, unit: '%' } }, Oil: { markup: { value: 200, unit: '%' } } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(next[0]).toMatchObject({ costTT: 1, costMarkup: 1.5, loot: 3, lootMarkupParts: [1.5, 4] })
+    })
     it('applies screen outcomes only when the complete numbered results match the loot groups', () => {
         // ============================================================================
         // ARRANGE

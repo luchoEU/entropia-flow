@@ -58,7 +58,13 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json) | Built-in Crafting overlay definition |
 | [chrome-extension/src/stream/craftingSession.ts](chrome-extension/src/stream/craftingSession.ts) | Crafting click recording and session totals |
 | [chrome-extension/src/stream/craftingLayout.test.ts](chrome-extension/src/stream/craftingLayout.test.ts) | Crafting overlay calculation and navigation coverage |
-| [win-client-app/relay/crafting_screen.go](win-client-app/relay/crafting_screen.go) | Optional construction screen OCR |
+| [win-client-app/relay/crafting_screen.go](win-client-app/relay/crafting_screen.go) | Automatic construction screen OCR |
+| [win-client-app/relay/crafting_calibration.go](win-client-app/relay/crafting_calibration.go) | Construction window calibration and bounded reading |
+| [win-client-app/relay/crafting_window_windows.go](win-client-app/relay/crafting_window_windows.go) | Windows game-window validation for crafting capture |
+| [win-client-app/relay/crafting_window_nonwindows.go](win-client-app/relay/crafting_window_nonwindows.go) | Non-Windows crafting window validation fallback |
+| [win-client-app/relay/crafting_calibration_test.go](win-client-app/relay/crafting_calibration_test.go) | Bounded crafting detection and OCR reuse coverage |
+| [win-client-app/src/craftingReader.ts](win-client-app/src/craftingReader.ts) | Crafting detection and reading lifecycle |
+| [win-client-app/src/craftingReader.test.ts](win-client-app/src/craftingReader.test.ts) | Crafting detection, recovery and timing coverage |
 | [win-client-app/relay/crafting_diagnostic.go](win-client-app/relay/crafting_diagnostic.go) | Local crafting scan captures and reports |
 | [win-client-app/src/craftingDiagnostic.ts](win-client-app/src/craftingDiagnostic.ts) | Crafting scan connection failure diagnostics |
 | [win-client-app/src/craftingDiagnostic.test.ts](win-client-app/src/craftingDiagnostic.test.ts) | Crafting scan connection failure coverage |
