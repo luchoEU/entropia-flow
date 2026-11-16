@@ -361,3 +361,48 @@ it('keeps the map point under the cursor during wheel and button zoom', async ()
         expect(emptyAfter[1]).toBeCloseTo(emptyBefore[1]);
     } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
 });
+
+it('keeps probe circles at their original location and radius', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previous = (globalThis as any).document;
+    (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'map-catalog' ? ['territories/calypsosystem/maps/02_calypso/'] : action === 'map-list' ? ['x1/01_01.jpg'] : 'YWJj' });
+    const view = new MiningMapView(channel as any, async () => '');
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.mount(root);
+        view.setReading({ location: 'Calypso', longitude: 'LON 65536', latitude: 'LAT 81920' });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const initial = root.querySelector<HTMLElement>('.miner-map-circle')!;
+        const original = { left: initial.style.left, width: initial.style.width };
+        view.setProbeActive(true);
+        view.setProbeActive(true);
+        view.setReading({ location: 'Calypso', longitude: 'LON 70000', latitude: 'LAT 81920' });
+        const during = root.querySelectorAll('.miner-map-circle');
+        const input = root.querySelector<HTMLInputElement>('[data-map-radius]')!;
+        input.value = '100'; input.dispatchEvent(new dom.window.Event('input'));
+        view.setProbeActive(false);
+        const circles = root.querySelectorAll<HTMLElement>('.miner-map-circle');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(during.length).toBe(1);
+        expect(circles.length).toBe(2);
+        expect(circles[0].classList.contains('history')).toBe(true);
+        expect(circles[0].style.left).toBe(original.left);
+        expect(circles[0].style.width).toBe(original.width);
+        expect(parseFloat(circles[1].style.width)).toBeCloseTo(2 * parseFloat(original.width));
+        expect(circles[1].style.left).not.toBe(original.left);
+    } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
+});

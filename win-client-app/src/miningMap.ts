@@ -5,9 +5,10 @@ import type { MiningReading } from './miningReader';
 export const MAP_LAYOUT_ID = 'entropiaflow.client.miner-map';
 export const MAP_LAYOUT = {
     name: 'Map', resizeMode: 'reflow' as const,
-    htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><button data-map-retry>Retry</button></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
+    htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><button data-map-retry>Retry</button><label data-map-radius-control hidden>Radius <input data-map-radius type="number" min="1" value="50" aria-label="Probe radius in meters"> m</label></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-circles" data-map-circles></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
     cssTemplate: `.miner-map{position:relative;width:100%;height:100%;overflow:hidden;background:#142b3d;color:white;font:14px sans-serif}.miner-map-toolbar{position:absolute;top:30px;left:8px;z-index:3;display:flex;gap:4px}.miner-map button{cursor:pointer}.miner-map-status{position:absolute;z-index:2;top:70px;left:8px;right:8px;pointer-events:none}.miner-map-viewport{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}.miner-map-plane{position:absolute;transform-origin:0 0}.miner-map-plane img{position:absolute;display:block}.miner-map-marker{position:absolute;z-index:2;transform:translate(-50%,-50%);color:white;font:bold 24px/1 sans-serif;text-shadow:0 0 3px black,0 0 3px black;pointer-events:none}`,
 };
+MAP_LAYOUT.cssTemplate += `.miner-map-circles{position:absolute;inset:0;pointer-events:none}.miner-map-circle{position:absolute;box-sizing:border-box;border:2px solid #8de65c;border-radius:50%;transform:translate(-50%,-50%)}.miner-map-circle.history{border-color:#ffcf61}.miner-map-toolbar input{width:4em}`;
 type Tile = { name: string; level: number; x: number; y: number };
 type Channel = Pick<SkillScannerChannel, 'open'|'request'|'close'>;
 export function parseMapTiles(names: string[]): Tile[] {
@@ -20,11 +21,15 @@ export function resolveMiningMap(location: string, catalog: string[]): string | 
  return matches.length === 1 ? matches[0] : undefined;
 }
 export class MiningMapView {
+    private radius=50; private probeActive=false; private history: {mapId:string; lon:number; lat:number; radius:number}[]=[];
     private root?: HTMLElement; private channel?: Channel; private controller?: AbortController; private tiles: Tile[]=[]; private images = new Map<string, string>(); private pending = new Set<string>(); private scale=1; private left=0; private top=0; private observer?: ResizeObserver; private generation=0; private loadedPath=''; private mapId=''; private location=''; private reading?: MiningReading; private automatic=false; private settingsTimer?: ReturnType<typeof setInterval>; private settingsGeneration=0;
     constructor(private readonly createChannel: () => Channel = () => new SkillScannerChannel(), private readonly readDirectory: () => Promise<string> = async () => (await readClientSettings()).gameDataDirectory ?? '') {}
     mount(root: HTMLElement) {
         if (this.root === root) return;
         const reading=this.reading; this.dispose(); this.reading=reading; this.root=root; this.automatic=!!root.closest('[data-mining]'); const viewport=root.querySelector<HTMLElement>('[data-map-viewport]')!;
+        const radiusControl=root.querySelector<HTMLElement>('[data-map-radius-control]')!; radiusControl.hidden=!this.automatic;
+        const radiusInput=root.querySelector<HTMLInputElement>('[data-map-radius]')!; radiusInput.value=String(this.radius);
+        radiusInput.oninput=()=>{const value=Number(radiusInput.value);if(Number.isFinite(value)&&value>0){this.radius=value;this.paintMarker()}};
         root.querySelector<HTMLButtonElement>('[data-map-retry]')!.onclick=()=>void this.load();
         root.querySelector<HTMLButtonElement>('[data-map-fit]')!.onclick=()=>this.fit();
         const zoomAtPointer = (factor: number, e: MouseEvent) => {
@@ -45,9 +50,16 @@ export class MiningMapView {
         this.settingsTimer=setInterval(() => void this.refreshDirectory(), 2000);
     }
     setReading(reading?: MiningReading) { this.reading=reading; this.setLocation(reading?.location); this.paintMarker(); }
+    setProbeActive(active: boolean) {
+        if(active && !this.probeActive && this.mapId && this.tiles.length && this.reading) {
+            const lon=/^LON\s+(\d+)$/i.exec(this.reading.longitude), lat=/^LAT\s+(\d+)$/i.exec(this.reading.latitude);
+            if(lon && lat) this.history.push({mapId:this.mapId,lon:Number(lon[1]),lat:Number(lat[1]),radius:this.radius});
+        }
+        this.probeActive=active; this.paintMarker();
+    }
     setLocation(location?: string) { const next=location?.trim() ?? ''; if(this.location===next)return; this.location=next; if(this.root && this.automatic)void this.load(); }
     private async refreshDirectory() { const version=++this.settingsGeneration; const directory=await this.readDirectory().catch(() => ''); if(version!==this.settingsGeneration || !this.root)return; if(directory!==this.loadedPath || !this.controller) { this.loadedPath=directory; void this.load(); } }
-    dispose(){this.settingsGeneration++; if(this.settingsTimer)clearInterval(this.settingsTimer);this.settingsTimer=undefined;this.generation++;this.controller?.abort();this.channel?.close();this.observer?.disconnect();this.controller=undefined;this.channel=undefined;this.observer=undefined;this.root=undefined;this.reading=undefined;this.tiles=[];this.images.clear();this.pending.clear()}
+    dispose(){this.settingsGeneration++; if(this.settingsTimer)clearInterval(this.settingsTimer);this.settingsTimer=undefined;this.generation++;this.controller?.abort();this.channel?.close();this.observer?.disconnect();this.controller=undefined;this.channel=undefined;this.observer=undefined;this.root=undefined;this.reading=undefined;this.history=[];this.probeActive=false;this.tiles=[];this.images.clear();this.pending.clear()}
     private async load(){
         const root=this.root; if(!root)return; const gen=++this.generation; this.controller?.abort(); this.channel?.close(); this.images.clear();this.pending.clear();this.tiles=[];
         const status=root.querySelector<HTMLElement>('[data-map-status]')!; root.querySelector<HTMLElement>('[data-map-plane]')!.replaceChildren(); this.mapId=''; this.paintMarker(); if (this.automatic && !this.location) { status.textContent='Waiting for radar location…'; return; } status.textContent='Loading map…';
@@ -66,6 +78,7 @@ export class MiningMapView {
     }
     private paintMarker() {
         const marker=this.root?.querySelector<HTMLElement>('[data-map-marker]'); if(!marker)return;
+        this.paintCircles();
         const lon=/^LON\s+(\d+)$/i.exec(this.reading?.longitude ?? ''), lat=/^LAT\s+(\d+)$/i.exec(this.reading?.latitude ?? '');
         if(!this.mapId || !lon || !lat || !this.tiles.length) { marker.hidden=true; return; }
         const x=Number(lon[1])/262144, y=Number(lat[1])/262144;
@@ -73,6 +86,21 @@ export class MiningMapView {
         const inside=tiles.some(t=>x >= (t.x-1)/level && x <= t.x/level && y >= (t.y-1)/level && y <= t.y/level);
         if(!Number.isFinite(x) || !Number.isFinite(y) || !inside) { marker.hidden=true; return; }
         marker.style.left=`${this.left+this.scale*x}px`; marker.style.top=`${this.top+this.scale*(1-y)}px`; marker.hidden=false;
+    }
+    private paintCircles() {
+        const layer=this.root?.querySelector<HTMLElement>('[data-map-circles]'); if(!layer)return;
+        layer.replaceChildren(); if(!this.automatic || !this.mapId || !this.tiles.length)return;
+        const circles=this.history.filter(circle=>circle.mapId===this.mapId).map(circle=>({...circle,history:true}));
+        const lon=/^LON\s+(\d+)$/i.exec(this.reading?.longitude ?? ''), lat=/^LAT\s+(\d+)$/i.exec(this.reading?.latitude ?? '');
+        if(!this.probeActive && lon && lat)circles.push({mapId:this.mapId,lon:Number(lon[1]),lat:Number(lat[1]),radius:this.radius,history:false});
+        const level=Math.max(...this.tiles.map(tile=>tile.level)), tiles=this.tiles.filter(tile=>tile.level===level);
+        for(const circle of circles) {
+            const x=circle.lon/262144, y=circle.lat/262144;
+            if(!tiles.some(tile=>x >= (tile.x-1)/level && x <= tile.x/level && y >= (tile.y-1)/level && y <= tile.y/level))continue;
+            const element=document.createElement('div'); element.className=`miner-map-circle${circle.history?' history':''}`;
+            element.style.left=`${this.left+this.scale*x}px`; element.style.top=`${this.top+this.scale*(1-y)}px`;
+            element.style.width=element.style.height=`${2*this.scale*circle.radius/262144}px`; layer.append(element);
+        }
     }
     private fetch(name:string){if(this.pending.has(name)||!this.channel)return;this.pending.add(name);const gen=this.generation;void this.channel.request('map-tile',{mapDirectory:this.loadedPath,mapId:this.mapId,mapTile:name}).then(data=>{if(gen!==this.generation)return;if(typeof data==='string'){this.images.set(name,`data:image/jpeg;base64,${data}`);this.pending.delete(name);this.paint()}}).catch(()=>{if(gen!==this.generation)return;this.pending.delete(name);if(this.root)this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Some map tiles could not be read. Use Retry to try again.'})}
 }

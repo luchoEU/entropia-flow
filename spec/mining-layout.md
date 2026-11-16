@@ -1,11 +1,11 @@
 # Mining Layout Specification
-**Status:** Final contract for the Miner role, radar location display, and map. | **Version:** 3.0.0 | **Last modified:** 2026-11-15
+**Status:** Final contract for the Miner role, radar location display, map, and finder monitoring. | **Version:** 3.1.0 | **Last modified:** 2026-11-15
 
 ## Display
 
 - Offer one Mining layout with radar readings and a map under the Miner role on Windows and macOS.
 - Place the radar header at the top of the layout without a reserved top gap. Provide an accessible drag handle to move the overlay. Dragging the map pans it.
-- Display only the three current radar texts: location name, `LON` and its number, and `LAT` and its number. The location name and numbers can change.
+- Display the current radar location name, `LON` and its number, and `LAT` and its number. The location name and numbers can change. Show the current finder and the latest claim details when available.
 - Show `Detecting...` with an elapsed timer while initially calibrating or automatically recalibrating the radar; reset the timer for each calibration attempt. After a successful reading, show the three current texts. Show an unavailable placeholder for a value that cannot be read; do not present a stale or guessed value as current.
 
 ## Map
@@ -15,6 +15,8 @@
 - Read the map images locally from the installed game data. Locate game data automatically by default. In client settings, allow a saved game-data folder override and a return to automatic discovery. Apply changes to open Mining overlays and report invalid or inaccessible folders. Do not offer folder selection in the overlay. Discover available maps and read their entries from the game archives, including their custom encryption and compression. Do not require a pre-extracted map or bundle game assets with the client.
 - Support the game data location on Windows and on macOS when the Windows installation is accessible through a mounted drive. Show a useful unavailable state if the installation, archives, or tiles cannot be read; allow retry after the location becomes available. Keep archive access read-only and keep tile requests local.
 - Preserve tile orientation and placement. Show a `+` at the current radar coordinates on every selected map: one x64 tile represents 4,096 LON and 4,096 LAT, with `(0, 0)` at the full tile grid’s lower-left corner. Update the marker as readings change and keep it aligned during pan, zoom, and resize. Hide it when readings are unavailable or outside the available map.
+- Show a circle centered on the current location, with an editable radius defaulting to 50 meters. Scale and position it using the map coordinates, and keep it aligned during movement, pan, zoom, and resize. Hide the live circle while a probe is in progress and show it again when the probe finishes.
+- When a probe is sent, retain a history circle at the most recently valid location on the corresponding map, using the radius selected at that moment. Keep history circles fixed as the player moves and during pan, zoom, and resize; show them only on their associated map. Keep the history for the active Mining session. If a valid location or map is unavailable, do not invent a history position.
 - The shared conversion is based on supplied ARIS and Calypso calibration points. Treat it as approximate on maps not checked in-game.
 
 ## Recognition
@@ -27,6 +29,15 @@
 - Handle movement, window changes, incomplete calibration or reading captures, missing or obscured radar, ambiguous detection across displays, and OCR failures without reporting unrelated text as a valid reading. Stop capture and recognition when the layout closes.
 - Use local screen capture and OCR on each platform, providing the required platform support. Do not send game input or require network OCR.
 
+## Finder and claims
+
+- Locate the visible finder window automatically on Windows. Read its finder name, including any suffix, and update it when the finder changes. Treat the supplied `TerraMaster 5 (L)` as an example, not a fixed name.
+- When the finder reports a claim, read the displayed depth, resource type, and estimated size, including its numeric class when shown. Preserve the displayed units and identify incomplete or unreadable fields as unavailable; do not invent values or report a previous claim as current.
+- Detect the transition into `Sending probe...` without OCR. Observe the calibrated finder status area independently of slower OCR and radar reads, with a target sampling interval of at most 200 ms. Use visual evidence that distinguishes the probe state from idle, claim, missing, obscured, and changed windows; a cleared second line alone is not sufficient evidence.
+- Emit one probe event per observed transition, with a timestamp or observation interval that reflects the actual samples. Do not invent an exact onset time between samples or generate duplicate events while the state remains visible. Do not infer a probe event from the initial screen or when the finder disappears or moves.
+- Reacquire the finder after movement, resizing, occlusion, or a window change. Reject ambiguous candidates and suspend readings and events until the window is reliably identified. Stop observation and release resources when the layout closes. Do not send game input or use network OCR.
+- Expose the current finder, probe events, and claim readings to the Mining layout independently of radar and map updates. Do not block the 200 ms observation loop while recognizing names or claim details.
+
 ## Diagnostics
 
 - Save local diagnostics for calibration and reading attempts, including captured screenshots, detected regions, raw OCR output, recognized values, stage, timing and errors. Keep the latest attempt and latest failure for calibration and reading separately in the client diagnostics directory; annotate screenshots with detected regions. Saving diagnostics must not change recognition or add controls or text to the layout. Screenshots may contain other visible screen content.
@@ -37,6 +48,8 @@
 
 ## Validation
 
+- Test finder identification and changes, claim depth/type/size extraction, unreadable values, non-OCR probe detection and event deduplication, missing or moved windows, and recovery. Measure actual capture intervals, latency, and missed transitions under sustained OCR load on Windows; do not claim 200 ms precision when the screen or runtime cannot supply it.
+- Test the default and edited radius, live-circle visibility during and after a probe, history-circle placement and fixed radius, unavailable positions, map changes, and alignment while moving, panning, zooming, and resizing.
 - Test full-boundary detection with divided radar interiors, scenery candidates, and the captured ARIS example; reject false candidates. Test detection and reading of changing location names and coordinates, including labels with and without spaces, and reject ambiguous or malformed readings. Verify candidate diagnostics and rejection of unresolved radar ambiguity.
 - Test three separate bounded OCR calls and numeric-only coordinate regions after calibration, 500 ms start cadence without overlapping slow reads, automatic recalibration after movement or invalid reads, recovery when the radar returns, and cleanup on close.
 - Test authenticated relay ownership, calibration and recovery, and Miner role selection, layout availability, display through the client renderer, refresh, and cleanup in new, existing and cloned client choosers. Verify Windows capture, detection, and recognition at supported scales and resolutions in the game.
