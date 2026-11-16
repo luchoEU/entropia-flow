@@ -11,6 +11,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -890,8 +891,17 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 		return
 	}
 	switch request.Action {
-	case "map-catalog", "map-list", "map-tile":
+	case "map-catalog", "map-list", "map-tile", "map-data-directory":
 		go func() {
+			if request.Action == "map-data-directory" {
+				archives, err := mapArchives("")
+				if err != nil {
+					skillRespond(owner, request.RequestID, nil, err)
+					return
+				}
+				skillRespond(owner, request.RequestID, filepath.Dir(archives[0]), nil)
+				return
+			}
 			wanted := ""
 			if request.Action == "map-tile" {
 				wanted = request.MapTile

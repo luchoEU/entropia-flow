@@ -27,6 +27,29 @@ interface ClientSettings {
 
 type OperatingMode = 'extension' | 'standalone';
 
+class GameDataDirectoryDisplay {
+    private path = '';
+    private revision = 0;
+    private running = false;
+    constructor(private readonly discover: () => Promise<string>, private readonly publish: (text: string) => void) {}
+    set(path: string): void {
+        this.path = path; this.revision++;
+        this.publish(path ? `Selected folder: ${path}` : 'Automatic detection: searching…');
+        if (!path) void this.refresh();
+    }
+    async refresh(): Promise<void> {
+        if (this.path || this.running) return;
+        const revision = this.revision;
+        this.running = true;
+        try {
+            const path = await this.discover();
+            if (revision === this.revision && !this.path) this.publish(path ? `Automatic detection: ${path}` : 'Automatic detection: game data unavailable');
+        } catch {
+            if (revision === this.revision && !this.path) this.publish('Automatic detection: game data unavailable');
+        } finally { this.running = false; }
+    }
+}
+
 function formatSelectedLogPath(path: string, os: string): string {
     return os === 'Windows' ? path.replace(/\//g, '\\') : path;
 }
@@ -97,6 +120,7 @@ function withInspectorEnabled(options: Neutralino.window.WindowOptions, settings
 
 export type { ClientSettings, OperatingMode };
 export {
+    GameDataDirectoryDisplay,
     DEFAULT_CLIENT_SETTINGS,
     normalizeClientSettings,
     normalizeManifestUrl,

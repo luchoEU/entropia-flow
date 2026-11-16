@@ -9,7 +9,8 @@ import { STORE_SETTINGS, STORE_STREAM } from "./const";
 import { receiveUpdates, sendMessageToMain } from "./messages";
 import { createDesktopShortcut } from "./shortcut";
 import { copyTextToClipboard } from "./utils";
-import { formatSelectedLogPath, normalizeManifestUrl, readClientSettings, saveClientSettings } from "./clientSettings";
+import { formatSelectedLogPath, GameDataDirectoryDisplay, normalizeManifestUrl, readClientSettings, saveClientSettings } from "./clientSettings";
+import { SkillScannerChannel } from './skillScannerChannel';
 
 const chooserLayout = document.getElementById('chooserLayout') as HTMLSelectElement;
 const chooserStatus = document.getElementById('chooserLayoutStatus') as HTMLElement;
@@ -324,8 +325,7 @@ function updateUrlDisplay(url: string) {
 async function loadClientSettings() {
     try {
         const settings = await readClientSettings();
-        const gameDataDisplay = document.getElementById('gameDataDirectory');
-        if (gameDataDisplay) gameDataDisplay.textContent = settings.gameDataDirectory || 'Automatic detection';
+        setGameDataDirectoryDisplay(settings.gameDataDirectory ?? '');
         if (!providerSettingsEdited) {
             selectedProvider = settings.chatProvider ?? 'gemini'; chatProvider.value = selectedProvider;
             void displayProvider(selectedProvider);
@@ -440,11 +440,23 @@ devToolsCheckbox?.addEventListener('change', async () => {
 
 const gameDataDisplay = document.getElementById('gameDataDirectory');
 const gameDataStatus = document.getElementById('gameDataDirectoryStatus');
+const gameDataPathDisplay = new GameDataDirectoryDisplay(async () => {
+    const channel = new SkillScannerChannel();
+    try {
+        await channel.open(new AbortController().signal);
+        const path = await channel.request('map-data-directory');
+        return typeof path === 'string' ? path : '';
+    } finally { channel.close(); }
+}, text => { if (gameDataDisplay) gameDataDisplay.textContent = text; });
+function setGameDataDirectoryDisplay(path: string) {
+    gameDataPathDisplay.set(path);
+}
+setInterval(() => void gameDataPathDisplay.refresh(), 5000);
 async function saveGameDataDirectory(path: string) {
     try {
         const settings = await readClientSettings();
         await saveClientSettings({ ...settings, gameDataDirectory: path });
-        if (gameDataDisplay) gameDataDisplay.textContent = path || 'Automatic detection';
+        setGameDataDirectoryDisplay(path);
         if (gameDataStatus) gameDataStatus.textContent = '';
     } catch { if (gameDataStatus) gameDataStatus.textContent = 'Could not save the game data setting. Try again.'; }
 }

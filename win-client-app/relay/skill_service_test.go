@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -2371,5 +2372,29 @@ func TestAmbiguousPanelNeverClicksWithoutVerifiedLabelsOnSavedCapture(t *testing
 	// ============================================================================
 	if response["error"] == nil || mouse.clicks != 0 {
 		t.Fatalf("response=%v clicks=%d", response, mouse.clicks)
+	}
+}
+
+func TestMapDataDirectoryReportsTheAutomaticArchiveDirectory(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	service := newSkillService()
+	peer := skillTestPeer()
+	archives, discoveryErr := mapArchives("")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.handle(peer, skillRPC{RequestID: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", Action: "map-data-directory", MapDirectory: "ignored-override"})
+	response := skillTestResponse(t, peer)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if discoveryErr != nil {
+		if response["error"] == nil {
+			t.Fatalf("expected unavailable result: %v", response)
+		}
+	} else if response["result"] != filepath.Dir(archives[0]) {
+		t.Fatalf("unexpected automatic directory: %v", response)
 	}
 }

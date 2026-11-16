@@ -7,9 +7,40 @@ import {
     saveClientSettings,
     withInspectorEnabled,
     formatSelectedLogPath,
+    GameDataDirectoryDisplay,
 } from "./clientSettings";
 
 describe('client settings', () => {
+    it('shows detected paths, recovers from missing data, and keeps overrides authoritative', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let discovered = '/Volumes/Game/ProgramData/entropia universe/public_users_data/dynamic_content';
+        let fail = false;
+        let finish!: (value: string) => void;
+        let delayed = false;
+        let text = '';
+        const display = new GameDataDirectoryDisplay(async () => {
+            if (fail) throw new Error('not found');
+            if (delayed) return await new Promise<string>(resolve => { finish = resolve; });
+            return discovered;
+        }, value => { text = value; });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        display.set(''); await new Promise(resolve => setTimeout(resolve, 0));
+        const automatic = text;
+        fail = true; await display.refresh(); const missing = text;
+        fail = false; discovered = '/new/game/data'; await display.refresh(); const recovered = text;
+        delayed = true; const pending = display.refresh(); display.set('/selected'); finish('/old'); await pending;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(automatic).toContain('/Volumes/Game/ProgramData/entropia universe/public_users_data/dynamic_content');
+        expect(missing).toBe('Automatic detection: game data unavailable');
+        expect(recovered).toBe('Automatic detection: /new/game/data');
+        expect(text).toBe('Selected folder: /selected');
+    });
     it('defaults legacy settings to Gemini and preserves separate OpenAI settings', () => {
         // ============================================================================
         // ARRANGE

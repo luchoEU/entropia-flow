@@ -1,5 +1,5 @@
 # Mining Layout Specification
-**Status:** Final contract for the Miner role, radar location display, map, and finder monitoring. | **Version:** 3.2.0 | **Last modified:** 2026-11-16
+**Status:** Final contract for the Miner role, radar location display, map, and finder monitoring. | **Version:** 3.2.1 | **Last modified:** 2026-11-16
 
 ## Display
 
@@ -13,6 +13,7 @@
 - Automatically select the map from the current radar location. Support Calypso, Arkadia, Cyrene, ROCKtropia, Next Island, Toulan, Monria, Arkadia Underground, Ancient Greece, ARIS, Setesh, Space, and other maps available in the installed game data. Resolve known location names to their maps; do not guess when the location is unknown or ambiguous.
 - Show the selected map as a tiled image with pan and zoom controls. When zooming with the pointer, keep the map location under it fixed; keyboard-activated zoom uses the viewport center. Load tiles as the view changes, fit the initial view, and resize the map with its window. When the location cannot be matched or its map is unavailable, explain the state and do not show a previous map as current.
 - Read the map images locally from the installed game data. Locate game data automatically by default. In client settings, allow a saved game-data folder override and a return to automatic discovery. Apply changes to open Mining overlays and report invalid or inaccessible folders. Do not offer folder selection in the overlay. Discover available maps and read their entries from the game archives, including their custom encryption and compression. Do not require a pre-extracted map or bundle game assets with the client.
+- In client settings, show the full discovered game-data folder path while automatic discovery is enabled, and distinguish it from a saved folder override. Refresh the displayed path when discovery changes; if no usable folder is found, show that it is unavailable rather than presenting a guessed path as detected. Showing the path does not save an override.
 - Support the game data location on Windows and on macOS when the Windows installation is accessible through a mounted drive. Show a useful unavailable state if the installation, archives, or tiles cannot be read. Retry an unavailable map automatically when the radar location name changes; do not show a Retry button. Keep archive access read-only and keep tile requests local.
 - Preserve tile orientation and placement. Show a `+` at the current radar coordinates on every selected map: one x64 tile represents 4,096 LON and 4,096 LAT, with `(0, 0)` at the full tile grid’s lower-left corner. Update the marker as readings change and keep it aligned during pan, zoom, and resize. Hide it when readings are unavailable or outside the available map.
 - Show a circle centered on the current location, with an editable radius defaulting to 50 meters. Scale and position it using the map coordinates, and keep it aligned during movement, pan, zoom, and resize. Hide the live circle while a probe is in progress and show it again when the probe finishes.
@@ -56,7 +57,7 @@
 - Test authenticated relay ownership, calibration and recovery, and Miner role selection, layout availability, display through the client renderer, refresh, and cleanup in new, existing and cloned client choosers. Verify Windows capture, detection, and recognition at supported scales and resolutions in the game.
 
 - Verify the marker against the supplied ARIS and Calypso points and additional in-game locations, including updates, pan, zoom, resize, invalid readings, and multiple maps.
-- Test map discovery, radar-driven map selection and changes, unknown and ambiguous locations, unavailable maps and automatic retry on a radar location name change, automatic discovery, settings overrides and reset, changes in open overlays, archive decoding and integrity checks, tile selection and placement, cursor-anchored zoom on tiles and empty areas, keyboard zoom, pan, resize, and the combined Mining layout on both clients. Verify overlay dragging, map panning, and map controls. Verify orientation and placement using game map references.
+- Test map discovery, radar-driven map selection and changes, unknown and ambiguous locations, unavailable maps and automatic retry on a radar location name change, automatic discovery and its displayed full path, unavailable discovery, settings overrides and reset, changes in open overlays, archive decoding and integrity checks, tile selection and placement, cursor-anchored zoom on tiles and empty areas, keyboard zoom, pan, resize, and the combined Mining layout on both clients. Verify overlay dragging, map panning, and map controls. Verify orientation and placement using game map references.
 
 ## Related specs
 
