@@ -18,7 +18,7 @@ type miningNumberOCRKey struct{}
 type miningSingleOCR func(context.Context, image.Image) ([]skillOCRLine, string, error)
 
 func miningPlatformOCR() miningSingleOCR {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		return runRapidSkillOCR
 	}
 	return nil

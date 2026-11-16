@@ -35,6 +35,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/mining_map_test.go](win-client-app/relay/mining_map_test.go) | Game archive decoding and tile lookup coverage |
 | [win-client-app/relay/mining_radar.go](win-client-app/relay/mining_radar.go) | Radar geometry detection for mining OCR |
 | [win-client-app/relay/mining_diagnostic.go](win-client-app/relay/mining_diagnostic.go) | Local Mining capture and OCR diagnostics |
+| [win-client-app/relay/rapidocr/mac_worker.py](win-client-app/relay/rapidocr/mac_worker.py) | Local macOS RapidOCR worker protocol |
 | [win-client-app/relay/mining_single_ocr.go](win-client-app/relay/mining_single_ocr.go) | Single-pass Mining OCR composition |
 | [win-client-app/relay/mining_radar_test.go](win-client-app/relay/mining_radar_test.go) | Radar detection regression coverage |
 | [win-client-app/relay/testdata/mining-radar.png](win-client-app/relay/testdata/mining-radar.png) | Radar reference capture for detection tests |

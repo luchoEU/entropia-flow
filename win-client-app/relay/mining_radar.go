@@ -474,6 +474,10 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 				regions, regionErr = calibrateMiningCandidate(ctx, img, regions, s.miningBatchOCR, s.miningOCR)
 				if regionErr != nil {
 					report.Candidates[candidateStart+candidateIndex].Error = regionErr.Error()
+					if strings.Contains(regionErr.Error(), "RapidOCR") {
+						err = regionErr
+						break
+					}
 					continue
 				}
 				offset := bounds.Min.Sub(img.Bounds().Min)
@@ -485,6 +489,9 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 				regions.LatitudeNumber = regions.LatitudeNumber.Add(offset)
 				matches = append(matches, miningCalibration{display, regions})
 				report.Regions = &regions
+			}
+			if err != nil {
+				break
 			}
 		}
 		if err == nil && len(matches) != 1 {

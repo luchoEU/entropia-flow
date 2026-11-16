@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -385,6 +386,9 @@ func rapidSkillPaths() (string, string, error) {
 		return "", "", err
 	}
 	root := filepath.Join(filepath.Dir(exe), "rapidocr")
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(root, "RapidOcrWorker"), filepath.Join(root, "models"), nil
+	}
 	return filepath.Join(root, "RapidOcrOnnx.exe"), filepath.Join(root, "models"), nil
 }
 
@@ -395,7 +399,11 @@ func prewarmRapidSkillOCR(ctx context.Context) {
 	}
 	worker := os.Getenv("ENTROPIA_RAPIDOCR_WORKER")
 	if worker == "" {
-		worker = filepath.Join(filepath.Dir(exe), "RapidOcrWorker.exe")
+		if runtime.GOOS == "darwin" && os.Getenv("ENTROPIA_RAPIDOCR_EXECUTABLE") == "" {
+			worker = exe
+		} else {
+			worker = filepath.Join(filepath.Dir(exe), "RapidOcrWorker.exe")
+		}
 	}
 	if info, err := os.Stat(worker); err != nil || !info.Mode().IsRegular() {
 		return
@@ -439,7 +447,11 @@ func runRapidSkillOCR(ctx context.Context, img image.Image) ([]skillOCRLine, str
 	}
 	worker := os.Getenv("ENTROPIA_RAPIDOCR_WORKER")
 	if worker == "" {
-		worker = filepath.Join(filepath.Dir(exe), "RapidOcrWorker.exe")
+		if runtime.GOOS == "darwin" && os.Getenv("ENTROPIA_RAPIDOCR_EXECUTABLE") == "" {
+			worker = exe
+		} else {
+			worker = filepath.Join(filepath.Dir(exe), "RapidOcrWorker.exe")
+		}
 	}
 	started = time.Now()
 	if info, workerErr := os.Stat(worker); workerErr == nil && info.Mode().IsRegular() {
@@ -459,6 +471,9 @@ func runRapidSkillOCR(ctx context.Context, img image.Image) ([]skillOCRLine, str
 			return nil, "", ctx.Err()
 		}
 		timing.Engine = "rapidocr-command-after-worker"
+		if runtime.GOOS == "darwin" && worker == exe {
+			return nil, "", fmt.Errorf("RapidOCR worker failed: %w", workerErr)
+		}
 	}
 	cmd := exec.CommandContext(ctx, exe, "--models", models, "--det", "ch_PP-OCRv4_det_infer.onnx", "--cls", "ch_ppocr_mobile_v2.0_cls_infer.onnx", "--rec", "ch_PP-OCRv4_rec_infer.onnx", "--keys", "ppocr_keys_v1.txt", "--image", path, "--numThread", "2", "--padding", "0", "--maxSideLen", "4096", "--boxScoreThresh", "0.5", "--boxThresh", "0.3", "--unClipRatio", "1.6", "--doAngle", "0", "--mostAngle", "0", "--GPU", "-1")
 	configureRapidProcess(cmd)

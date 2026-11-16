@@ -9,3 +9,5 @@ On Windows ARM64, the native detector uses the same detection model through a re
 - https://github.com/RapidAI/RapidOcrOnnx/releases/tag/1.2.2
 - https://pypi.org/project/rapidocr-onnxruntime/1.4.4/
 - https://github.com/PaddlePaddle/PaddleOCR/tree/release/2.7
+
+The macOS development build prepares a local Python environment using rapidocr-onnxruntime 1.4.4 and copies the models beside the relay. `mac_worker.py` maintains a persistent local worker for Mining calibration and readings. Python 3.9–3.12 and network access are needed for initial setup; recognition runs offline.

@@ -1,5 +1,5 @@
 # Mining Layout Specification
-**Status:** Final contract for the Miner role, radar location display, map, and finder monitoring. | **Version:** 3.1.1 | **Last modified:** 2026-11-16
+**Status:** Final contract for the Miner role, radar location display, map, and finder monitoring. | **Version:** 3.2.0 | **Last modified:** 2026-11-16
 
 ## Display
 
@@ -25,10 +25,10 @@
 - Locate the full circular radar boundary and its location and coordinate text regions automatically on initial calibration, even when markings divide the green interior. Validate candidates using the centered location and labeled coordinates; reject scenery and unresolved ambiguity. Read location names centered over the radar, combining nearby, aligned OCR fragments. Support names wider than the radar interior and names near display edges; reject off-center, clipped or ambiguous text. Use visual geometry and bounded OCR; do not OCR the entire screen or game window.
 - During calibration, identify `LON` and `LAT` and determine the numeric region for each. Accept labels immediately followed by digits or separated by whitespace. Reject malformed labels, missing numbers, and conflicting readings.
 - While the layout is active, start readings at a 500 ms cadence, measured from the start of each reading. Do not overlap readings; if a reading takes longer than 500 ms, start the next as soon as it finishes.
-- Capture one bounded frame per reading and verify the radar geometry in that frame and after OCR. On Windows, use three separate local RapidOCR invocations: one for the location name and one for each calibrated numeric coordinate region. Do not reread `LON` or `LAT` during normal readings; display each label with its recognized number. Package the OCR runtime and models locally.
+- Capture one bounded frame per reading and verify the radar geometry in that frame and after OCR. On Windows and macOS, use local RapidOCR for calibration and three separate invocations for each normal reading: one for the location name and one for each calibrated numeric coordinate region. Do not reread `LON` or `LAT` during normal readings; display each label with its recognized number. Supply the OCR runtime and models locally for each supported platform and architecture; report a useful error if they cannot run.
 - Validate the location and numeric coordinates; reject incomplete or ambiguous results. If a read fails or radar geometry no longer matches, invalidate the affected readings and recalibrate automatically. Retry when the radar becomes visible.
 - Handle movement, window changes, incomplete calibration or reading captures, missing or obscured radar, ambiguous detection across displays, and OCR failures without reporting unrelated text as a valid reading. Stop capture and recognition when the layout closes.
-- Use local screen capture and OCR on each platform, providing the required platform support. Do not send game input or require network OCR.
+- Use local screen capture and OCR on each platform, providing the required platform support. Do not fall back to Tesseract for Mining recognition, send game input, or require network OCR.
 
 ## Finder and claims
 
@@ -52,7 +52,7 @@
 - Test finder identification and changes, claim depth/type/size extraction, unreadable values, non-OCR probe detection and event deduplication, missing or moved windows, and recovery. Measure actual capture intervals, latency, and missed transitions under sustained OCR load on Windows; do not claim 200 ms precision when the screen or runtime cannot supply it.
 - Test the default and edited radius, hover and keyboard access to the pencil, check and Enter confirmation, invalid input, live-circle visibility during and after a probe, history-circle placement and fixed radius, unavailable positions, map changes, and alignment while moving, panning, zooming, and resizing.
 - Test full-boundary detection with divided radar interiors, scenery candidates, and the captured ARIS example; reject false candidates. Test detection and reading of changing location names and coordinates, including labels with and without spaces, and reject ambiguous or malformed readings. Verify candidate diagnostics and rejection of unresolved radar ambiguity.
-- Test three separate bounded OCR calls and numeric-only coordinate regions after calibration, 500 ms start cadence without overlapping slow reads, automatic recalibration after movement or invalid reads, recovery when the radar returns, and cleanup on close.
+- Test RapidOCR calibration and three separate bounded OCR calls on Windows and macOS, including local runtime and model availability, numeric-only coordinate regions after calibration, 500 ms start cadence without overlapping slow reads, automatic recalibration after movement or invalid reads, recovery when the radar returns, and cleanup on close. Verify the captured ARIS and Elevex Station examples on macOS.
 - Test authenticated relay ownership, calibration and recovery, and Miner role selection, layout availability, display through the client renderer, refresh, and cleanup in new, existing and cloned client choosers. Verify Windows capture, detection, and recognition at supported scales and resolutions in the game.
 
 - Verify the marker against the supplied ARIS and Calypso points and additional in-game locations, including updates, pan, zoom, resize, invalid readings, and multiple maps.

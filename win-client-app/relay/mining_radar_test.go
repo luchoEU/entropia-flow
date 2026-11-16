@@ -2004,3 +2004,45 @@ func TestMiningCalibrationRejectsTruncatedNumberOnlyOCR(t *testing.T) {
 		t.Fatalf("expected mismatched number crop to be rejected, calls=%d err=%v", calls, err)
 	}
 }
+
+func TestMiningRapidOCRSavedRadar(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if os.Getenv("ENTROPIA_MINING_RAPID_TEST") != "1" {
+		t.Skip("local RapidOCR integration not requested")
+	}
+	f, err := os.Open("testdata/mining-aris-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regions, err := findMiningRadar(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	regions, err = calibrateMiningCandidate(context.Background(), img, regions, runRapidSkillOCR, nil)
+	if err != nil {
+		t.Fatalf("RapidOCR calibration: %v", err)
+	}
+	capture := func(r image.Rectangle) (image.Image, error) {
+		dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+		draw.Draw(dst, dst.Bounds(), img, r.Min, draw.Src)
+		return dst, nil
+	}
+	ctx := context.WithValue(context.Background(), miningSingleOCRKey{}, miningSingleOCR(runRapidSkillOCR))
+	values, err := readMiningFromCapture(ctx, miningCalibration{Regions: regions}, img.Bounds(), capture, nil)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || strings.Trim(values["location"], " .") != "ARIS" || values["longitude"] != "LON 36044" || values["latitude"] != "LAT 19715" {
+		t.Fatalf("values=%v err=%v", values, err)
+	}
+}

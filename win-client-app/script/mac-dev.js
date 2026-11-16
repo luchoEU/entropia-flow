@@ -36,6 +36,22 @@ try {
     fs.mkdirSync(path.join(output, '.storage'), { recursive: true });
     const go = process.env.ENTROPIA_GO || 'go';
     run(go, ['build', '-buildvcs=false', '-o', path.join(output, 'relay', 'EntropiaFlowClient-relay'), '.'], path.join(client, 'relay'));
+    const rapidRoot = path.join(output, 'relay', 'rapidocr');
+    const rapidPython = path.join(rapidRoot, 'venv310', 'bin', 'python');
+    fs.mkdirSync(rapidRoot, { recursive: true });
+    const runtimeReady = spawnSync(rapidPython, ['-c', 'import rapidocr_onnxruntime, cv2, onnxruntime'], { stdio: 'ignore' }).status === 0;
+    if (!runtimeReady) {
+        const python = ['python3.12', 'python3.11', 'python3.10', 'python3.9'].find(name => spawnSync(name, ['-c', 'import sys; assert (3,9) <= sys.version_info[:2] < (3,13)'], { stdio: 'ignore' }).status === 0);
+        if (!python) throw new Error('RapidOCR requires Python 3.9–3.12 to prepare its local runtime');
+        run(python, ['-m', 'venv', path.join(rapidRoot, 'venv310')], client);
+        run(rapidPython, ['-m', 'pip', 'install', 'rapidocr-onnxruntime==1.4.4', 'numpy<2', 'opencv-python==4.10.0.84'], client);
+    }
+    fs.cpSync(path.join(client, 'relay', 'rapidocr', 'models'), path.join(rapidRoot, 'models'), { recursive: true, force: true });
+    fs.copyFileSync(path.join(client, 'relay', 'rapidocr', 'mac_worker.py'), path.join(rapidRoot, 'mac_worker.py'));
+    const shellQuote = value => `'${value.replace(/'/g, "'\\''")}'`;
+    const rapidLauncher = path.join(rapidRoot, 'RapidOcrWorker');
+    fs.writeFileSync(rapidLauncher, `#!/bin/sh\nexec ${shellQuote(rapidPython)} ${shellQuote(path.join(rapidRoot, 'mac_worker.py'))} "$@"\n`, { mode: 0o755 });
+    fs.chmodSync(rapidLauncher, 0o755);
     const loginSource = path.join(output, 'AccountLogin.generated.swift');
     fs.writeFileSync(loginSource, ['NavigationPolicy.swift', 'CredentialStore.swift', 'WindowBounds.swift', 'AccountLogin.swift'].map(name => fs.readFileSync(path.join(client, 'login', name), 'utf8')).join('\n'));
     const loginBuild = fs.mkdtempSync(path.join(os.tmpdir(), 'entropia-login-build-'));
