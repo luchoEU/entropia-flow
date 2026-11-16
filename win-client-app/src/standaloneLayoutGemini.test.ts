@@ -242,25 +242,81 @@ describe('standalone layout Gemini generator', () => {
             expect(JSON.stringify(record)).not.toContain('secret-key');
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
     });
-    it('records response parsing failures rather than marking the request complete', async () => {
+    it('retries plain text and displays the second answer', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
         const records = new Map<string, string>();
         (globalThis as any).Neutralino = { storage: { setData: async (key: string, value: string) => records.set(key, value) } };
-        globalThis.fetch = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'not JSON' }] } }] }))) as typeof fetch;
+        let calls = 0;
+        globalThis.fetch = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: ++calls === 1 ? 'first answer' : 'second answer' }] } }] }))) as typeof fetch;
         try {
             // ============================================================================
             // ACT
             // ============================================================================
-            await expect(createLayoutGenerator('key', 'model', '')({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [], 'Change', new AbortController().signal, 'one')).rejects.toThrow('JSON');
+            const result = await createLayoutGenerator('key', 'model', '')({ name: 'Layout', author: '', lastModified: 0, backgroundType: 0 }, [], 'Change', new AbortController().signal, 'one');
             const record = JSON.parse([...records.values()][0]);
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(record).toMatchObject({ status: 'failed', stage: 'response parsing', response: 'not JSON', error: { name: 'Error' } });
+            expect(result).toEqual({ explanation: 'second answer' });
+            expect(calls).toBe(2);
+            expect(record).toMatchObject({ status: 'completed', response: 'second answer' });
         } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+    });
+    for (const provider of ['gemini', 'openai'] as const) {
+        it(`accepts a structured correction from ${provider}`, async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const original = globalThis.fetch; const requests: any[] = [];
+            globalThis.fetch = (async (_url: any, init: any) => {
+                requests.push(JSON.parse(init.body));
+                const text = requests.length === 1 ? 'First answer' : '{"explanation":"Corrected"}';
+                return Response.json(provider === 'openai' ? { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] } : { candidates: [{ content: { parts: [{ text }] } }] });
+            }) as typeof fetch;
+            try {
+                // ============================================================================
+                // ACT
+                // ============================================================================
+                const result = await createLayoutGenerator('key', 'model', '', undefined, undefined, provider)({ name: 'Layout', author: '', lastModified: 0 }, [], 'Explain', new AbortController().signal, 'one');
+                // ============================================================================
+                // ASSERT
+                // ============================================================================
+                expect(result).toEqual({ explanation: 'Corrected' });
+                expect(requests).toHaveLength(2);
+                expect(JSON.stringify(requests[1])).toContain('First answer');
+            } finally { globalThis.fetch = original; }
+        });
+    }
+    it('rejects malformed JSON without retrying it as plain text', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = globalThis.fetch; let calls = 0;
+        globalThis.fetch = (async () => { calls++; return Response.json({ candidates: [{ content: { parts: [{ text: '{"explanation":' }] } }] }); }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT / ASSERT
+            // ============================================================================
+            await expect(createLayoutGenerator('key', 'model', '')({ name: 'Layout', author: '', lastModified: 0 }, [], 'Change', new AbortController().signal, 'one')).rejects.toThrow();
+            expect(calls).toBe(1);
+        } finally { globalThis.fetch = original; }
+    });
+    it('does not retry after cancellation', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = globalThis.fetch; const controller = new AbortController(); let calls = 0;
+        globalThis.fetch = (async () => { calls++; controller.abort(); return Response.json({ candidates: [{ content: { parts: [{ text: 'Answer' }] } }] }); }) as typeof fetch;
+        try {
+            // ============================================================================
+            // ACT / ASSERT
+            // ============================================================================
+            await expect(createLayoutGenerator('key', 'model', '')({ name: 'Layout', author: '', lastModified: 0 }, [], 'Explain', controller.signal, 'one')).rejects.toThrow();
+            expect(calls).toBe(1);
+        } finally { globalThis.fetch = original; }
     });
     it('does not send custom component definitions without approval', async () => {
         // ============================================================================

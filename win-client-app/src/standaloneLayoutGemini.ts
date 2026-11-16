@@ -135,11 +135,11 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
                     delete response.system_instruction;
                     if (Array.isArray(response.output)) response.output = response.output.filter((item: any) => item.type !== 'reasoning');
                 } catch { /* Retain a non-JSON response for diagnosis. */ }
-                return { round: round.round, status: round.status, startedAt: round.startedAt, durationMs: round.durationMs, response };
+                return { attempt: round.attempt, round: round.round, status: round.status, startedAt: round.startedAt, durationMs: round.durationMs, response };
             });
             const body = (diagnostic.rounds ?? []).find((round: any) => round.request)?.request ?? {};
             const settings = Object.fromEntries(['generationConfig', 'generation_config', 'temperature', 'top_p', 'max_output_tokens', 'reasoning', 'text', 'tool_choice'].filter(key => body[key] !== undefined).map(key => [key, body[key]]));
-            const compact = { model, provider, settings, time: snapshot.time, status: diagnostic.status, stage: diagnostic.stage, request: diagnostic.request, error: diagnostic.error, toolExchanges: diagnostic.toolExchanges, rounds: compactRounds, ...(compactRounds.length ? {} : { response: diagnostic.response }) };
+            const compact = { model, provider, settings, time: snapshot.time, status: diagnostic.status, stage: diagnostic.stage, request: diagnostic.request, error: diagnostic.error, attempts: diagnostic.attempts?.map((item: { outcome: string }) => ({ outcome: item.outcome })), toolExchanges: diagnostic.toolExchanges, rounds: compactRounds, ...(compactRounds.length ? {} : { response: diagnostic.response }) };
             writes = writes.then(() => correlationId ? updateRequestDebug(layoutId, correlationId, 'main', `attempt-${requestId}`, compact, submittedAt ?? snapshot.time, apiKey) : writeDebug(layoutId, 'editing', requestId, value, apiKey, true)).catch(() => { console.error('Could not save layout editing diagnostics.'); });
             return correlationId ? Promise.resolve() : writes;
         };
@@ -159,21 +159,43 @@ function createLayoutGenerator(apiKey: string, model: string, variableTypes: str
         const requestSources = sources ? { ...sources, capture: allowCapture ? restrict(sources.capture!) : undefined, rendered: allowRendered ? restrict(sources.rendered!) : undefined, liveVariables: allowVariables ? async (id: string, overlayId: string | undefined, names: string[]) => restrict((layout, overlay) => sources.liveVariables!(layout, overlay, names))(id, overlayId) : undefined } : undefined;
         const toolExchanges: unknown[] = [];
         const rounds: unknown[] = [];
+        const attempts: { response: string; outcome: string }[] = [];
+        let attempt = 1;
         try {
-            raw = provider === 'openai' ? await callOpenAI(apiKey, system, history, input, model, signal, requestSources ? definitionLookup(requestSources) : undefined, status => { httpStatus = status; }, async exchange => { toolExchanges.push(exchange); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }, async event => { rounds.push(event); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }, !!sources?.capture, !!sources?.rendered, allowVariables) : requestSources ? await callGeminiWithTools(apiKey, system, history, input, model, signal, definitionLookup(requestSources), status => { httpStatus = status; }, async exchange => { toolExchanges.push(exchange); }, async event => { rounds.push(event); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }, !!sources?.capture, !!sources?.rendered, allowVariables) : await callGemini(apiKey, system, history, input, model, signal, status => { httpStatus = status; }, async event => { rounds.push(event); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); });
+            const send = async (requestHistory: GeminiMessage[], requestInput: string) => provider === 'openai' ? await callOpenAI(apiKey, system, requestHistory, requestInput, model, signal, requestSources ? definitionLookup(requestSources) : undefined, status => { httpStatus = status; }, async exchange => { toolExchanges.push(exchange); await record({ ...snapshot, toolExchanges, rounds, stage: 'request', status: 'pending' }); }, async event => { rounds.push({ ...event, attempt }); await record({ ...snapshot, attempts, toolExchanges, rounds, stage: 'request', status: 'pending' }); }, !!sources?.capture, !!sources?.rendered, allowVariables) : requestSources ? await callGeminiWithTools(apiKey, system, requestHistory, requestInput, model, signal, definitionLookup(requestSources), status => { httpStatus = status; }, async exchange => { toolExchanges.push(exchange); }, async event => { rounds.push({ ...event, attempt }); await record({ ...snapshot, attempts, toolExchanges, rounds, stage: 'request', status: 'pending' }); }, !!sources?.capture, !!sources?.rendered, allowVariables) : await callGemini(apiKey, system, requestHistory, requestInput, model, signal, status => { httpStatus = status; }, async event => { rounds.push({ ...event, attempt }); await record({ ...snapshot, attempts, toolExchanges, rounds, stage: 'request', status: 'pending' }); });
+            raw = await send(history, input);
             stage = 'response parsing';
+            const isPlainText = (value: string) => !/[{}]/.test(value) && !/^\s*(?:\[|```(?:json)?\s*[\[{])/i.test(value);
+            if (isPlainText(raw)) {
+                attempts.push({ response: raw, outcome: 'plain text; correction requested' });
+                await record({ ...snapshot, attempts, toolExchanges, rounds, stage, status: 'pending' });
+                if (signal.aborted) throw new DOMException('Request cancelled', 'AbortError');
+                const correctionHistory: GeminiMessage[] = [...history, { role: 'user', parts: [{ text: input }] }, { role: 'model', parts: [{ text: raw }] }];
+                attempt = 2;
+                stage = 'request';
+                raw = await send(correctionHistory, 'Return your previous response as the required JSON object. Preserve its meaning and do not invent changes.');
+                stage = 'response parsing';
+                if (signal.aborted) throw new DOMException('Request cancelled', 'AbortError');
+                if (isPlainText(raw)) {
+                    if (!raw.trim()) throw new Error('Model returned an empty response');
+                    attempts.push({ response: raw, outcome: 'plain text displayed' });
+                    await record({ ...snapshot, attempts, toolExchanges, rounds, response: raw, stage, status: 'completed', request: { durationMs: Date.now() - requestStarted, httpStatus: httpStatus ?? null } });
+                    return { explanation: raw };
+                }
+            }
             const match = raw.match(/\{[\s\S]*\}/);
-            if (!match) throw new Error('Model did not return a JSON object');
+            if (!match) throw new Error('Model did not return a valid JSON object');
             const result = JSON.parse(match[0]) as AgentResult;
+            attempts.push({ response: raw, outcome: 'structured response' });
             stage = 'response validation';
             if (!result || typeof result.explanation !== 'string' || (result.action !== undefined && result.action !== 'undo' && result.action !== 'redo') || (result.action && result.changes)) throw new Error('Invalid agent response');
             if (result.changes !== undefined && (!result.changes || typeof result.changes !== 'object' || Array.isArray(result.changes))) throw new Error('Invalid layout changes');
-            await record({ ...snapshot, toolExchanges, rounds, response: raw, stage, status: 'completed', request: { durationMs: Date.now() - requestStarted, httpStatus: httpStatus ?? null } });
+            await record({ ...snapshot, attempts, toolExchanges, rounds, response: raw, stage, status: 'completed', request: { durationMs: Date.now() - requestStarted, httpStatus: httpStatus ?? null } });
             return result;
         } catch (error) {
             const failure = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; cause?: unknown };
             const cause = failure?.cause as { name?: unknown; message?: unknown; code?: unknown } | undefined;
-            await record({ ...snapshot, toolExchanges, rounds, response: raw, stage: signal.aborted ? 'interruption' : stage, status: signal.aborted ? 'interrupted' : 'failed', request: { durationMs: Date.now() - requestStarted, serviceHost: provider === 'openai' ? 'api.openai.com' : 'generativelanguage.googleapis.com', operation: provider === 'openai' ? 'responses' : 'generateContent', responseReceived: httpStatus !== undefined, httpStatus: httpStatus ?? null, interrupted: signal.aborted, online: typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : null, platform: typeof NL_OS !== 'undefined' ? NL_OS : null, runtimeVersion: typeof NL_VERSION !== 'undefined' ? NL_VERSION : null, clientVersion }, error: { name: typeof failure?.name === 'string' ? failure.name : 'Error', message: typeof failure?.message === 'string' ? failure.message : String(error), code: failure?.code, status: failure?.status, cause: cause ? { name: cause.name, message: cause.message ?? (typeof cause === 'string' ? cause : undefined), code: cause.code } : undefined } });
+            await record({ ...snapshot, attempts, toolExchanges, rounds, response: raw, stage: signal.aborted ? 'interruption' : stage, status: signal.aborted ? 'interrupted' : 'failed', request: { durationMs: Date.now() - requestStarted, serviceHost: provider === 'openai' ? 'api.openai.com' : 'generativelanguage.googleapis.com', operation: provider === 'openai' ? 'responses' : 'generateContent', responseReceived: httpStatus !== undefined, httpStatus: httpStatus ?? null, interrupted: signal.aborted, online: typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : null, platform: typeof NL_OS !== 'undefined' ? NL_OS : null, runtimeVersion: typeof NL_VERSION !== 'undefined' ? NL_VERSION : null, clientVersion }, error: { name: typeof failure?.name === 'string' ? failure.name : 'Error', message: typeof failure?.message === 'string' ? failure.message : String(error), code: failure?.code, status: failure?.status, cause: cause ? { name: cause.name, message: cause.message ?? (typeof cause === 'string' ? cause : undefined), code: cause.code } : undefined } });
             if (provider === 'gemini' && httpStatus === 503) throw new GeminiApiError(503, 'UNAVAILABLE', error instanceof Error ? error.message : 'Gemini is temporarily unavailable.');
             throw error;
         }
