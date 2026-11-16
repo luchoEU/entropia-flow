@@ -3952,6 +3952,32 @@ test('uses edited version module source and reports a deleted module', async () 
     expect(versions.source).toContain('custom ')
 })
 
+test('labels runtime source inputs in layout definition snapshots', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const storage = new MockApiStorage() as any
+    storage.loadCrafterState = jest.fn().mockResolvedValue({ catalog: ['Widget Blueprint'], favorites: [], blueprints: {} })
+    const layouts = {
+        inspector: { name: 'Inspector', builtinDataSources: ['layoutCatalog'], state: { layoutSnapshotIds: 'crafter' }, formulaJavaScript: 'return { snapshots: layoutSnapshots };' },
+        crafter: { name: 'Crafter', formulaJavaScript: 'return { count: crafterSource.catalog.length };' },
+    }
+    storage.loadStreamMock.mockResolvedValue({ layouts, modules: [] })
+    const builder = new StreamDataBuilder(storage)
+    await builder.updateState('stream')
+    await builder.prepareLayoutSources(layouts as any)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['inspector', 'crafter']))
+    const rows = (result.renderData.layoutData.inspector.snapshots as any).crafter.referencedVariables
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'crafterSource', source: 'crafter', description: 'Cached blueprint catalog, recipes, and favorites.' })]))
+    expect(rows.filter((row: any) => row.name === 'crafterSource')).toHaveLength(1)
+})
+
 test('supplies the Crafter source only when a layout requests it', async () => {
     // ============================================================================
     // ARRANGE

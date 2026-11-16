@@ -1180,6 +1180,10 @@ class StreamDataBuilder {
                 delete snapshotData.layoutCatalog; delete snapshotData.layoutSnapshots; delete snapshotData.layoutSources;
                 if (!explicitReferenced.has('variablesCatalog') && !dynamicGlobals) delete snapshotData.variablesCatalog;
                 const inputs = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula').flatMap(([source, entries]) => entries.filter(v => !v.isImage).map(v => ({ source, name: v.name, value: v.name === 'layoutSources' ? backComputed.layoutSources : snapshotData[v.name], description: v.description })));
+                for (const name of Object.keys(sourceInputs)) {
+                    const metadata = streamVariableMetadata[name];
+                    if (metadata && (explicitReferenced.has(name) || dynamicGlobals) && !inputs.some(variable => variable.name === name)) inputs.push({ name, source: metadata.source, value: snapshotData[name], description: metadata.description });
+                }
                 const compatibility = Object.entries(legacyInputs).map(([name, value]) => ({ source: 'compatibility', name, value, description: legacyModuleReferences[name] ?? 'Legacy game-log value.' }));
                 if ((explicitReferenced.has('layoutSources') || dynamicGlobals) && !inputs.some(variable => variable.name === 'layoutSources') && Object.prototype.hasOwnProperty.call(sourceInputs, 'layoutSources')) inputs.push({ source: 'layouts', name: 'layoutSources', value: backComputed.layoutSources, description: streamVariableMetadata.layoutSources?.description });
                 if (explicitReferenced.has('overlayBackgroundType') && !Object.prototype.hasOwnProperty.call(state, 'overlayBackgroundType')) inputs.push({ source: 'overlay', name: 'overlayBackgroundType', value: backComputed.overlayBackgroundType, description: 'Selected background type for this overlay.' });
