@@ -821,7 +821,8 @@ function panelReady(){
 if(s.phase==='digitCountMismatch')throw new Error('Digit count unclear: initial '+s.initialDigitCount+', final '+s.finalDigitCount+', rechecked '+s.recheckedDigitCount);
 if(s.phase==='digitCountRecheck'){var p=s.panel;s.quickPanel=true;s.sub={step:'white',panelRegion:p.rectangle,heading:p.heading,close:p.close,confirm:p.confirm,forbidden:p.forbidden,search:p.search};return act('components','panel',{region:p.search,colorFilter:{minRed:90,minGreen:90,minBlue:90}});}
 
-function readFast(){var p=s.panel.value,w=s.window.bounds;s.phase='fastValue';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,p.left-4),top:Math.max(w.top,p.top-4),right:Math.min(w.right,p.right+4),bottom:Math.min(w.bottom,p.bottom+4)},numeric:true},recover:true};}
+function valueRegion(){var p=s.panel.value,w=s.window.bounds;return {left:Math.max(w.left,p.left-4),top:Math.max(w.top,p.top-4),right:Math.min(w.right,p.right+4),bottom:Math.min(w.bottom,p.bottom+4)};}
+function readFast(){s.phase='fastValue';return {action:'ocr',state:s,args:{region:valueRegion(),numeric:true},recover:true};}
 if(s.phase==='fastValue'){var fast=String(r.text||'').trim();if(numeric(fast)&&fast.length===s.panel.pairs.length){s.digitText=fast;s.phase='value';}else s.phase='readDigit';}
 if(s.phase==='readDigit'){
  if(s.digitIndex>=s.panel.pairs.length){s.phase='value';}else{var d=s.panel.pairs[s.digitIndex].digit;s.digitRegion={left:d.left-2,top:d.top-2,right:d.right+2,bottom:d.bottom+2};return act('step','startDigit',{label:'Reading extraction digit '+(s.digitIndex+1)+' of '+s.panel.pairs.length,reuseFrame:true});}
@@ -834,7 +835,7 @@ if(s.phase==='digitValue'||s.phase==='digitFallback'||s.phase==='fullValue'){
   else value='';
  }
  if(!numeric(value)||value.length!==1){
-  if(s.phase==='digitValue'){var p=s.panel.value,w=s.window.bounds;s.phase='fullValue';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,p.left-4),top:Math.max(w.top,p.top-4),right:Math.min(w.right,p.right+4),bottom:Math.min(w.bottom,p.bottom+4)},numeric:true},recover:true};}
+  if(s.phase==='digitValue'){s.phase='fullValue';return {action:'ocr',state:s,args:{region:valueRegion(),numeric:true},recover:true};}
   if(s.phase==='fullValue'){var d=s.digitRegion,w=s.window.bounds;s.phase='digitFallback';return {action:'ocr',state:s,args:{region:{left:Math.max(w.left,d.left-4),top:Math.max(w.top,d.top-4),right:Math.min(w.right,d.right+4),bottom:Math.min(w.bottom,d.bottom+4)},engine:'tesseract',numeric:true,singleCharacter:true},recover:true};}
   throw new Error('Extraction digit is unreadable');
  }
@@ -853,11 +854,11 @@ if(s.phase==='valueWaitCompare'){if(!r.rgb)throw new Error('Extraction value ima
 if(s.phase==='value'){
  var value=s.digitText;if(!numeric(value)||value.length!==s.panel.pairs.length)throw new Error('Extraction value is unreadable');
  if(Number(value)===1){if(!s.valueWaitMs)s.valueWaitMs=0;return act('step','valueWaitBaseline',{label:'Waiting for extraction value',reuseFrame:true});}
- if(!s.valueVerified&&(value.indexOf('1')>=0||value.indexOf('7')>=0)){s.valueFirst=value;return act('ocr','valueVerify',{region:s.panel.value,numeric:true,engine:'rapid',scale:2,diagnostic:'numeric-verification',candidate:value});}
+ if(!s.valueVerified&&(value.indexOf('1')>=0||value.indexOf('7')>=0)){s.valueFirst=value;return act('ocr','valueVerify',{region:valueRegion(),numeric:true,engine:'rapid',scale:2,diagnostic:'numeric-verification',candidate:value});}
  s.valueWaitMs=0;
  if(s.clicks!==10)throw new Error('Extraction clicks are incomplete');s.maximum=value;s.closeAttempts=1;var close={x:Math.floor((s.panel.close.left+s.panel.close.right)/2),y:Math.floor((s.panel.close.top+s.panel.close.bottom)/2)};return proof(close,s.panel.forbidden,'verifyClosed');
 }
-if(s.phase==='valueVerify'){s.valueSecond=String(r.text||'').trim();if(numeric(s.valueSecond)&&s.valueSecond===s.valueFirst){s.valueVerified=true;return act('wait','value',0);}return act('ocr','valueTie',{region:s.panel.value,numeric:true,engine:'tesseract',scale:2,diagnostic:'numeric-verification',candidate:s.valueFirst+' / '+s.valueSecond});}
+if(s.phase==='valueVerify'){s.valueSecond=String(r.text||'').trim();if(numeric(s.valueSecond)&&s.valueSecond===s.valueFirst){s.valueVerified=true;return act('wait','value',0);}return act('ocr','valueTie',{region:valueRegion(),numeric:true,engine:'tesseract',scale:2,diagnostic:'numeric-verification',candidate:s.valueFirst+' / '+s.valueSecond});}
 if(s.phase==='valueTie'){var third=String(r.text||'').trim();if(numeric(third)&&third.length===s.panel.pairs.length&&(third===s.valueFirst||third===s.valueSecond)){s.digitText=third;s.valueVerified=true;return act('wait','value',0);}throw new Error('Extraction value OCR disagreed: '+s.valueFirst+' / '+s.valueSecond+' / '+third);}
 if(s.phase==='recoverClosed'){var c=s.panel.confirm,w=s.window.bounds;return act('ocr','recoverClosedText',{region:{left:Math.max(w.left,c.left-12),top:Math.max(w.top,c.top-12),right:Math.min(w.right,c.right+12),bottom:Math.min(w.bottom,c.bottom+12)}});}
 if(s.phase==='recoverClosedText'){for(var i=0;i<(r.lines||[]).length;i++)if(clean(r.lines[i].text)==='confirm'){if((s.recoveryCloseAttempts||1)>=2)throw new Error('Extraction panel did not close after retry');s.recoveryCloseRetry=true;return act('step','recoverRetryStart',{label:'Rechecking extraction panel',freshFrame:true});}s.panel=null;s.recoveryCloseRetry=false;s.recoveryCloseAttempts=0;s.sub={step:'hidden',recovered:true};s.pending={window:s.window};return act('wait','grid',0);}

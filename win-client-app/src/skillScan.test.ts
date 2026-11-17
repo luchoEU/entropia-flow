@@ -2426,6 +2426,26 @@ it('uses a double-size RapidOCR reading and Tesseract to resolve a 1 or 7 disagr
     expect(calls.map(c => [c.engine, c.scale])).toEqual([['rapid', 2], ['tesseract', 2]]);
 });
 
+it('uses the same padded capture for the initial extraction read and both verification reads', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'valueStableCapture', valueStableImage: 'stable', panel: { pairs: [{}, {}], value: { left: 2, top: 10, right: 30, bottom: 98 }, close: { left: 40, top: 10, right: 50, bottom: 20 }, forbidden: { left: 0, top: 0, right: 1, bottom: 1 } }, window: { bounds: { left: 0, top: 0, right: 100, bottom: 100 } }, clicks: 10 };
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const calls: any[] = [];
+    const operations = { sample: async () => ({ rgb: 'stable' }), ocr: async (args: any) => { calls.push(args); return { text: calls.length === 2 ? '' : '12' }; }, wait: async () => null, step: async () => { throw new Error('verified'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('verified');
+    expect(calls.map(call => call.region)).toEqual(Array(3).fill({ left: 0, top: 6, right: 34, bottom: 100 }));
+    expect(calls.slice(1).map(call => [call.engine, call.scale])).toEqual([['rapid', 2], ['tesseract', 2]]);
+});
+
 it('verifies points containing 1 or 7 and rejects unresolved OCR disagreement', async () => {
     // ============================================================================
     // ARRANGE
