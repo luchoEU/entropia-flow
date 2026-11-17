@@ -1,0 +1,663 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"testing"
+	"time"
+
+	xdraw "golang.org/x/image/draw"
+)
+
+func TestMiningFinderLiveSampling(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if os.Getenv("ENTROPIA_MINING_FINDER_LIVE_TEST") != "1" {
+		t.Skip("live finder sampling is opt-in")
+	}
+	if runtime.GOOS != "windows" {
+		t.Skip("finder monitoring is supported on Windows")
+	}
+	seconds := 30
+	if value := os.Getenv("ENTROPIA_MINING_SAMPLE_SECONDS"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 1 || parsed > 300 {
+			t.Fatal("ENTROPIA_MINING_SAMPLE_SECONDS must be between 1 and 300")
+		}
+		seconds = parsed
+	}
+	expected := -1
+	if value := os.Getenv("ENTROPIA_MINING_EXPECTED_PROBES"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 0 {
+			t.Fatal("ENTROPIA_MINING_EXPECTED_PROBES must be a nonnegative integer")
+		}
+		expected = parsed
+	}
+	service := newSkillService()
+	service.saveMiningDiagnostic = nil
+	owner := skillTestPeer()
+	defer service.closeOwner(owner)
+	service.handleMining(owner, skillRPC{Action: "mining-calibrate", RequestID: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})
+	var message struct {
+		Payload map[string]interface{} `json:"data"`
+	}
+	select {
+	case payload := <-owner.queue:
+		if err := json.Unmarshal(payload, &message); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(90 * time.Second):
+		t.Fatal("live calibration timed out")
+	}
+	if message.Payload["error"] != nil {
+		t.Fatalf("live calibration failed: %v", message.Payload["error"])
+	}
+	calibration, ok := service.mining[owner]
+	if !ok {
+		t.Fatal("live calibration was not saved")
+	}
+	deadline := time.Now().Add(time.Duration(seconds) * time.Second)
+	var lastCapture time.Time
+	var previousName, previousID, previousState string
+	var samples, validFinder, validState, probes int
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	for time.Now().Before(deadline) {
+		started := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		reading, err := service.readMiningCalibration(ctx, calibration)
+		cancel()
+		if err != nil {
+			t.Fatalf("live reading %d failed: %v", samples+1, err)
+		}
+		captureStart, err := time.Parse(time.RFC3339Nano, reading["captureStart"])
+		if err != nil {
+			t.Fatalf("reading lacks a capture start: %v", err)
+		}
+		captureEnd, err := time.Parse(time.RFC3339Nano, reading["captureEnd"])
+		if err != nil || captureEnd.Before(captureStart) {
+			t.Fatalf("reading has an invalid capture interval: %v", err)
+		}
+		gap := time.Duration(0)
+		if !lastCapture.IsZero() {
+			gap = captureStart.Sub(lastCapture)
+		}
+		lastCapture = captureStart
+		name, identity, state := reading["finderName"], reading["finderIdentity"], reading["probeState"]
+		if name != "" {
+			validFinder++
+		}
+		if name != "" && identity != "" && state != "" {
+			validState++
+		}
+		if name != "" && state == "sending" && previousState == "idle" && previousName == name && previousID == identity {
+			probes++
+		}
+		if name == "" || identity == "" || state == "" {
+			previousName, previousID, previousState = "", "", ""
+		} else {
+			previousName, previousID, previousState = name, identity, state
+		}
+		samples++
+		t.Logf("sample %d: capture=%s, interval since previous capture=%s, total read=%s, finder=%t, state=%q, observed probes=%d", samples, captureEnd.Sub(captureStart), gap, time.Since(started), name != "", state, probes)
+		if wait, remaining := 500*time.Millisecond-time.Since(started), time.Until(deadline); wait > 0 && remaining > 0 {
+			time.Sleep(min(wait, remaining))
+		}
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if validFinder == 0 {
+		t.Fatal("no finder window was recognized during the live check")
+	}
+	if validState == 0 {
+		t.Fatal("the finder was found, but no status was recognized during the live check")
+	}
+	if expected < 0 {
+		t.Logf("observed %d probes; missed transitions were not measured because no expected count was provided", probes)
+		return
+	}
+	missed := max(0, expected-probes)
+	t.Logf("expected %d probes, observed %d; missed %d", expected, probes, missed)
+	if probes != expected {
+		t.Fatalf("observed probe count differs from the tester's count")
+	}
+}
+
+func TestMiningFinderHeader(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{
+		{text: "TerraMaster 5 (L)", bounds: skillRect{Left: 40, Top: 15, Right: 190, Bottom: 35}},
+		{text: "RANGE", bounds: skillRect{Left: 250, Top: 20, Right: 310, Bottom: 40}},
+		{text: "DEPTH", bounds: skillRect{Left: 250, Top: 55, Right: 310, Bottom: 75}},
+		{text: "TYPE", bounds: skillRect{Left: 250, Top: 90, Right: 300, Bottom: 110}},
+	}
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) { return lines, "", nil }
+	window := image.NewRGBA(image.Rect(0, 0, 495, 345))
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	name, err := recognizeMiningFinderHeader(context.Background(), window, ocr)
+	lines = lines[:3]
+	_, incomplete := recognizeMiningFinderHeader(context.Background(), window, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || name != "TerraMaster 5 (L)" || incomplete == nil {
+		t.Fatalf("name=%q, err=%v, incomplete=%v", name, err, incomplete)
+	}
+}
+
+func TestMiningFinderDiagnosticsContainBoundedEvidence(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := image.NewRGBA(image.Rect(0, 0, 900, 650))
+	draw.Draw(screen, screen.Bounds(), image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+	draw.Draw(screen, reference.Bounds().Add(image.Pt(200, 120)), reference, reference.Bounds().Min, draw.Src)
+	report := &miningDiagnostic{}
+	ctx := context.WithValue(context.Background(), miningDiagnosticKey{}, report)
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+		return []skillOCRLine{
+			{text: "TerraMaster 5 (L)", bounds: skillRect{Left: 40, Top: 15, Right: 190, Bottom: 35}},
+			{text: "RANGE", bounds: skillRect{Left: 250, Top: 20, Right: 310, Bottom: 40}},
+			{text: "DEPTH", bounds: skillRect{Left: 250, Top: 55, Right: 310, Bottom: 75}},
+			{text: "TYPE", bounds: skillRect{Left: 250, Top: 90, Right: 300, Bottom: 110}},
+		}, "raw finder header", nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	observation := observeMiningFinder(ctx, screen, image.Point{}, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if observation.State != "sending" || report.OCR["finderHeaderRapidOCR"] != "raw finder header" {
+		t.Fatalf("observation=%+v OCR=%v", observation, report.OCR)
+	}
+	if report.Finder == nil || report.Finder.Outcome != "recognized" || report.Finder.State != "sending" || len(report.Finder.Candidates) != 1 {
+		t.Fatalf("finder diagnostics=%+v", report.Finder)
+	}
+	if len(report.Captures) != 1 || report.Captures[0].Name != "finder-candidate-1" || report.Captures[0].Bounds.Dx() >= screen.Bounds().Dx() || report.Captures[0].Bounds.Dy() >= screen.Bounds().Dy() {
+		t.Fatalf("captures=%+v", report.Captures)
+	}
+	dir := t.TempDir()
+	if _, err := writeMiningDiagnostic(dir, *report); err != nil {
+		t.Fatal(err)
+	}
+	annotatedFile, err := os.Open(filepath.Join(dir, "annotated-0.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer annotatedFile.Close()
+	annotated, err := png.Decode(annotatedFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, b, _ := annotated.At(0, 0).RGBA()
+	if r != 0xffff || g != 0xffff || b != 0xffff {
+		t.Fatal("finder bounds were not annotated in white")
+	}
+}
+
+func TestMiningFinderDiagnosticsRetainSingleUnreadableCandidate(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := image.NewRGBA(image.Rect(0, 0, 900, 650))
+	draw.Draw(screen, screen.Bounds(), image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+	draw.Draw(screen, reference.Bounds().Add(image.Pt(200, 120)), reference, reference.Bounds().Min, draw.Src)
+	report := &miningDiagnostic{}
+	ctx := context.WithValue(context.Background(), miningDiagnosticKey{}, report)
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+		return nil, "unreadable finder header", nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	observation := observeMiningFinder(ctx, screen, image.Point{}, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if observation.Name != "" || observation.State != "" {
+		t.Fatalf("unreadable finder was accepted: %+v", observation)
+	}
+	if report.Finder == nil || report.Finder.Outcome != "unavailable" || len(report.Finder.Candidates) != 1 || report.Finder.Candidates[0].Error == "" {
+		t.Fatalf("finder diagnostics=%+v", report.Finder)
+	}
+	if report.OCR["finderHeaderRapidOCR"] != "unreadable finder header" || len(report.Captures) != 1 || report.Captures[0].Name != "finder-candidate-1" {
+		t.Fatalf("OCR=%v captures=%+v", report.OCR, report.Captures)
+	}
+	if report.Captures[0].Bounds.Dx() >= screen.Bounds().Dx() || report.Captures[0].Bounds.Dy() >= screen.Bounds().Dy() {
+		t.Fatal("finder diagnostics captured the whole display")
+	}
+}
+
+func TestMiningFinderClaimFields(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := image.NewRGBA(image.Rect(0, 0, 495, 345))
+	lines := []skillOCRLine{
+		{text: "627 m", bounds: skillRect{Left: 155, Top: 58, Right: 220, Bottom: 75}},
+		{text: "Petonium", bounds: skillRect{Left: 155, Top: 91, Right: 225, Bottom: 103}},
+		{text: "Stone", bounds: skillRect{Left: 165, Top: 104, Right: 220, Bottom: 116}},
+		{text: "You have found a resource.", bounds: skillRect{Left: 5, Top: 140, Right: 200, Bottom: 152}},
+		{text: "Estimated size: Abundant", bounds: skillRect{Left: 5, Top: 180, Right: 210, Bottom: 193}},
+		{text: "(13)", bounds: skillRect{Left: 5, Top: 194, Right: 40, Bottom: 205}},
+	}
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) { return lines, "", nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	claim := recognizeMiningFinderClaim(context.Background(), window, ocr)
+	lines = lines[3:]
+	partial := recognizeMiningFinderClaim(context.Background(), window, ocr)
+	lines = lines[:0]
+	missing := recognizeMiningFinderClaim(context.Background(), window, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !claim.Active || claim.Depth != "627 m" || claim.Type != "Petonium Stone" || claim.Size != "Abundant (13)" || !partial.Active || partial.Depth != "" || partial.Type != "" || missing.Active {
+		t.Fatalf("claim=%+v partial=%+v missing=%+v", claim, partial, missing)
+	}
+}
+
+// The opt-in crop comes from https://enjargames.com/entropia-universe-d-class-amp-mining-on-foma.
+func TestMiningFinderClaimReferenceRapidOCR(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_MINING_CLAIM_FRAME")
+	if path == "" {
+		t.Skip("no claim reference supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	frame, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	claim := recognizeMiningFinderClaim(context.Background(), frame, runRapidSkillOCR)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !claim.Active || claim.Depth != "627 m" || claim.Type != "Petonium Stone" || claim.Size != "Abundant (13)" {
+		t.Fatalf("claim=%+v", claim)
+	}
+}
+
+func TestMiningFinderReferenceRapidOCR(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	if os.Getenv("ENTROPIA_MINING_FINDER_OCR_TEST") == "" {
+		t.Skip("RapidOCR reference check is opt-in")
+	}
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	name, err := recognizeMiningFinderHeader(context.Background(), reference, runRapidSkillOCR)
+	scaled := image.NewRGBA(image.Rect(0, 0, 396, 276))
+	xdraw.CatmullRom.Scale(scaled, scaled.Bounds(), reference, reference.Bounds(), draw.Src, nil)
+	scaledName, scaledErr := recognizeMiningFinderHeader(context.Background(), scaled, runRapidSkillOCR)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || name != "TerraMaster 5 (L)" || scaledErr != nil || scaledName != name {
+		t.Fatalf("name=%q err=%v scaled=%q scaledErr=%v", name, err, scaledName, scaledErr)
+	}
+}
+
+func TestMiningFinderAndRadarUseSameFrame(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/mining-radar.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	radar, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finder, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds := image.Rect(0, 0, 1400, 800)
+	base := image.NewRGBA(bounds)
+	draw.Draw(base, bounds, image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+	draw.Draw(base, radar.Bounds().Add(image.Pt(40, 40)), radar, radar.Bounds().Min, draw.Src)
+	window := finder.Bounds().Add(image.Pt(800, 150))
+	draw.Draw(base, window, finder, finder.Bounds().Min, draw.Src)
+	regions, err := findMiningRadar(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	capture := func(region image.Rectangle) (image.Image, error) {
+		count++
+		frame := image.NewRGBA(bounds)
+		draw.Draw(frame, bounds, base, bounds.Min, draw.Src)
+		if count > 1 {
+			draw.Draw(frame, window, image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+		}
+		crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
+		draw.Draw(crop, crop.Bounds(), frame, region.Min, draw.Src)
+		return crop, nil
+	}
+	headerOCR := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+		return []skillOCRLine{
+			{text: "TerraMaster 5 (L)", bounds: skillRect{Left: 40, Top: 15, Right: 190, Bottom: 35}},
+			{text: "RANGE", bounds: skillRect{Left: 250, Top: 20, Right: 310, Bottom: 40}},
+			{text: "DEPTH", bounds: skillRect{Left: 250, Top: 55, Right: 310, Bottom: 75}},
+			{text: "TYPE", bounds: skillRect{Left: 250, Top: 90, Right: 300, Bottom: 110}},
+		}, "", nil
+	}
+	radarOCR := func(_ context.Context, _ image.Image, i, _, _ int) (string, error) {
+		return []string{"Calypso", "LON 72021", "LAT 71120"}[i], nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	reading, err := readMiningWithFinder(context.Background(), miningCalibration{Regions: regions}, bounds, capture, radarOCR, headerOCR)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reading["finderName"] != "TerraMaster 5 (L)" || reading["probeState"] != "sending" || reading["longitude"] != "LON 72021" || count != 2 {
+		t.Fatalf("reading=%v captures=%d", reading, count)
+	}
+	start, startErr := time.Parse(time.RFC3339Nano, reading["captureStart"])
+	end, endErr := time.Parse(time.RFC3339Nano, reading["captureEnd"])
+	if startErr != nil || endErr != nil || end.Before(start) {
+		t.Fatalf("invalid capture interval: %v, %v", startErr, endErr)
+	}
+}
+
+func TestMiningFinderIdleReference(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	f, err := os.Open("testdata/mining-finder-idle.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	frame, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	candidates := findMiningFinderCandidates(frame)
+	found := false
+	obscuredAccepted := false
+	for _, candidate := range candidates {
+		crop := image.NewRGBA(image.Rect(0, 0, candidate.Dx(), candidate.Dy()))
+		draw.Draw(crop, crop.Bounds(), frame, candidate.Min, draw.Src)
+		if miningFinderStatus(crop) != "idle" {
+			continue
+		}
+		found = true
+		w, h := crop.Bounds().Dx(), crop.Bounds().Dy()
+		draw.Draw(crop, image.Rect(w*49/100, h*39/100, w*95/100, h*54/100), image.NewUniform(color.RGBA{15, 16, 9, 255}), image.Point{}, draw.Src)
+		obscuredAccepted = obscuredAccepted || miningFinderStatus(crop) != ""
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !found {
+		t.Fatalf("idle finder not found among %v", candidates)
+	}
+	if obscuredAccepted {
+		t.Fatal("finder with its status obscured was accepted")
+	}
+}
+
+func TestMiningFinderFullFrame(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_MINING_FINDER_FRAME")
+	if path == "" {
+		t.Skip("no full finder frame supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	frame, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	candidates := findMiningFinderCandidates(frame)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	found := false
+	for _, candidate := range candidates {
+		crop := image.NewRGBA(image.Rect(0, 0, candidate.Dx(), candidate.Dy()))
+		draw.Draw(crop, crop.Bounds(), frame, candidate.Min, draw.Src)
+		found = found || miningSendingSignature(crop)
+	}
+	if !found {
+		t.Fatalf("sending finder not found among %v", candidates)
+	}
+	if os.Getenv("ENTROPIA_MINING_FINDER_OCR_TEST") != "" {
+		observation := observeMiningFinder(context.Background(), frame, image.Point{}, runRapidSkillOCR)
+		if observation.Name != "TerraMaster 5 (L)" || observation.State != "sending" {
+			t.Fatalf("observation=%+v", observation)
+		}
+	}
+}
+
+func TestFindMiningFinderCandidate(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := image.NewRGBA(image.Rect(0, 0, 900, 650))
+	draw.Draw(screen, screen.Bounds(), image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+	window := image.Rect(200, 120, 200+reference.Bounds().Dx(), 120+reference.Bounds().Dy())
+	draw.Draw(screen, window, reference, reference.Bounds().Min, draw.Src)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got := findMiningFinderCandidates(screen)
+	abs := func(n int) int {
+		if n < 0 {
+			return -n
+		}
+		return n
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if len(got) != 1 {
+		t.Fatalf("got %v", got)
+	}
+	if abs(got[0].Min.X-window.Min.X) > 8 || abs(got[0].Min.Y-window.Min.Y) > 8 || abs(got[0].Max.X-window.Max.X) > 8 || abs(got[0].Max.Y-window.Max.Y) > 8 {
+		t.Fatalf("got %v, want %v", got[0], window)
+	}
+}
+
+func TestFindMiningFinderAgainstDarkBackground(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := image.NewRGBA(image.Rect(0, 0, 900, 650))
+	draw.Draw(screen, screen.Bounds(), image.NewUniform(color.RGBA{8, 8, 8, 255}), image.Point{}, draw.Src)
+	window := reference.Bounds().Add(image.Pt(200, 120))
+	draw.Draw(screen, window, reference, reference.Bounds().Min, draw.Src)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	candidates := findMiningFinderCandidates(screen)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	found := false
+	for _, rect := range candidates {
+		if rect.Overlaps(window) && rect.Dx() < window.Dx()+15 && rect.Dy() < window.Dy()+15 {
+			crop := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
+			draw.Draw(crop, crop.Bounds(), screen, rect.Min, draw.Src)
+			found = miningSendingSignature(crop)
+		}
+	}
+	if !found {
+		t.Fatalf("finder not located against dark background: %v", candidates)
+	}
+}
+
+func TestMiningFinderBoundsStableAcrossBackgroundChanges(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bounds []image.Rectangle
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	for _, background := range []color.RGBA{{130, 95, 65, 255}, {8, 8, 8, 255}} {
+		screen := image.NewRGBA(image.Rect(0, 0, 900, 650))
+		draw.Draw(screen, screen.Bounds(), image.NewUniform(background), image.Point{}, draw.Src)
+		draw.Draw(screen, reference.Bounds().Add(image.Pt(200, 120)), reference, reference.Bounds().Min, draw.Src)
+		for _, rect := range findMiningFinderCandidates(screen) {
+			crop := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
+			draw.Draw(crop, crop.Bounds(), screen, rect.Min, draw.Src)
+			if miningSendingSignature(crop) {
+				bounds = append(bounds, rect)
+			}
+		}
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if len(bounds) != 2 || bounds[0] != bounds[1] {
+		t.Fatalf("finder bounds changed with the background: %v", bounds)
+	}
+}
+
+func TestMiningFinderRejectsAmbiguousWindows(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := image.NewRGBA(image.Rect(0, 0, 1200, 500))
+	draw.Draw(screen, screen.Bounds(), image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+	for _, offset := range []image.Point{{50, 50}, {650, 50}} {
+		draw.Draw(screen, reference.Bounds().Add(offset), reference, reference.Bounds().Min, draw.Src)
+	}
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+		return []skillOCRLine{
+			{text: "Finder", bounds: skillRect{Left: 40, Top: 15, Right: 190, Bottom: 35}},
+			{text: "RANGE", bounds: skillRect{Left: 250, Top: 20, Right: 310, Bottom: 40}},
+			{text: "DEPTH", bounds: skillRect{Left: 250, Top: 55, Right: 310, Bottom: 75}},
+			{text: "TYPE", bounds: skillRect{Left: 250, Top: 90, Right: 300, Bottom: 110}},
+		}, "", nil
+	}
+	report := &miningDiagnostic{}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	observation := observeMiningFinder(context.WithValue(context.Background(), miningDiagnosticKey{}, report), screen, image.Point{}, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if observation.Name != "" || observation.State != "" {
+		t.Fatalf("ambiguous finder accepted: %+v", observation)
+	}
+	if report.Finder == nil || report.Finder.Outcome != "ambiguous" || len(report.Finder.Candidates) != 2 || len(report.Captures) != 2 {
+		t.Fatalf("unexpected ambiguity diagnostics: %+v", report.Finder)
+	}
+}
+
+func TestMiningSendingSignature(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := image.NewRGBA(reference.Bounds())
+	draw.Draw(cleared, cleared.Bounds(), reference, reference.Bounds().Min, draw.Src)
+	draw.Draw(cleared, image.Rect(244, 134, 390, 160), image.NewUniform(color.RGBA{15, 16, 9, 255}), image.Point{}, draw.Src)
+	obscured := image.NewRGBA(reference.Bounds())
+	draw.Draw(obscured, obscured.Bounds(), reference, reference.Bounds().Min, draw.Src)
+	draw.Draw(obscured, image.Rect(244, 134, 300, 160), image.NewUniform(color.RGBA{15, 16, 9, 255}), image.Point{}, draw.Src)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	sending := miningSendingSignature(reference)
+	missing := miningSendingSignature(cleared)
+	clearedStatus := miningFinderStatus(cleared)
+	obscuredStatus := miningFinderStatus(obscured)
+	scaled := image.NewRGBA(image.Rect(0, 0, 742, 517))
+	xdraw.CatmullRom.Scale(scaled, scaled.Bounds(), reference, reference.Bounds(), draw.Src, nil)
+	scaledSending := miningSendingSignature(scaled)
+	smaller := image.NewRGBA(image.Rect(0, 0, 396, 276))
+	xdraw.CatmullRom.Scale(smaller, smaller.Bounds(), reference, reference.Bounds(), draw.Src, nil)
+	smallerSending := miningSendingSignature(smaller)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !sending || missing || clearedStatus != "" || obscuredStatus != "" || !scaledSending || !smallerSending {
+		t.Fatalf("sending=%v, cleared=%v, cleared status=%q, obscured status=%q, scaled=%v, smaller=%v", sending, missing, clearedStatus, obscuredStatus, scaledSending, smallerSending)
+	}
+}

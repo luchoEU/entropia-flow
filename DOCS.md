@@ -36,12 +36,16 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/mining_map.go](win-client-app/relay/mining_map.go) | Read-only Calypso map archive indexing and tile decoding |
 | [win-client-app/relay/mining_map_test.go](win-client-app/relay/mining_map_test.go) | Game archive decoding and tile lookup coverage |
 | [win-client-app/relay/mining_radar.go](win-client-app/relay/mining_radar.go) | Radar geometry detection for mining OCR |
+| [win-client-app/relay/mining_finder.go](win-client-app/relay/mining_finder.go) | Finder status visual recognition |
+| [win-client-app/relay/mining_finder_test.go](win-client-app/relay/mining_finder_test.go) | Finder status visual recognition coverage |
 | [win-client-app/relay/mining_diagnostic.go](win-client-app/relay/mining_diagnostic.go) | Local Mining capture and OCR diagnostics |
 | [win-client-app/relay/rapidocr/mac_worker.py](win-client-app/relay/rapidocr/mac_worker.py) | Local macOS RapidOCR worker protocol |
 | [win-client-app/relay/mining_single_ocr.go](win-client-app/relay/mining_single_ocr.go) | Single-pass Mining OCR composition |
 | [win-client-app/relay/mining_radar_test.go](win-client-app/relay/mining_radar_test.go) | Radar detection regression coverage |
 | [win-client-app/relay/testdata/mining-radar.png](win-client-app/relay/testdata/mining-radar.png) | Radar reference capture for detection tests |
 | [win-client-app/relay/testdata/mining-aris-radar.png](win-client-app/relay/testdata/mining-aris-radar.png) | Cropped ARIS radar reference for calibration tests |
+| [win-client-app/relay/testdata/mining-finder-sending.png](win-client-app/relay/testdata/mining-finder-sending.png) | Cropped finder sending-state reference for detection tests |
+| [win-client-app/relay/testdata/mining-finder-idle.png](win-client-app/relay/testdata/mining-finder-idle.png) | Windows VM screenshot of the finder in its ready state |
 | [win-client-app/src/miningReader.ts](win-client-app/src/miningReader.ts) | Mining reading validation and recalibration loop |
 | [win-client-app/src/miningReader.test.ts](win-client-app/src/miningReader.test.ts) | Mining reading and recovery tests |
 | [spec/stream.md](spec/stream.md) | Inventory history stream data and stream actions |

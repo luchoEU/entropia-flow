@@ -27,6 +27,15 @@ type miningCandidate struct {
 	Pixels int             `json:"pixels"`
 	Error  string          `json:"error,omitempty"`
 }
+type miningFinderCandidateDiagnostic struct {
+	Bounds image.Rectangle `json:"bounds"`
+	Error  string          `json:"error,omitempty"`
+}
+type miningFinderDiagnostic struct {
+	Outcome    string                            `json:"outcome"`
+	State      string                            `json:"state,omitempty"`
+	Candidates []miningFinderCandidateDiagnostic `json:"candidates,omitempty"`
+}
 type miningDiagnostic struct {
 	Time       time.Time                 `json:"time"`
 	ElapsedMs  float64                   `json:"elapsedMs"`
@@ -37,6 +46,7 @@ type miningDiagnostic struct {
 	Values     map[string]string         `json:"values,omitempty"`
 	OCR        map[string]string         `json:"ocr,omitempty"`
 	Candidates []miningCandidate         `json:"candidates,omitempty"`
+	Finder     *miningFinderDiagnostic   `json:"finder,omitempty"`
 	Captures   []miningDiagnosticCapture `json:"captures,omitempty"`
 }
 
@@ -151,7 +161,7 @@ func writeMiningDiagnostic(dir string, report miningDiagnostic) (string, error) 
 		if err := writeMiningDiagnosticPNG(filepath.Join(dir, fmt.Sprintf("capture-%d.png", i)), img); err != nil {
 			return "", err
 		}
-		if report.Regions != nil || len(report.Candidates) > 0 {
+		if report.Regions != nil || len(report.Candidates) > 0 || report.Finder != nil && len(report.Finder.Candidates) > 0 {
 			annotated := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
 			draw.Draw(annotated, annotated.Bounds(), img, img.Bounds().Min, draw.Src)
 			regions := []image.Rectangle{}
@@ -174,6 +184,23 @@ func writeMiningDiagnostic(dir string, report miningDiagnostic) (string, error) 
 				for y := r.Min.Y; y < r.Max.Y; y++ {
 					annotated.Set(r.Min.X, y, colors[j%len(colors)])
 					annotated.Set(r.Max.X-1, y, colors[j%len(colors)])
+				}
+			}
+			if report.Finder != nil {
+				for _, candidate := range report.Finder.Candidates {
+					r := candidate.Bounds.Sub(capture.Bounds.Min).Intersect(annotated.Bounds())
+					if r.Empty() {
+						continue
+					}
+					white := color.RGBA{255, 255, 255, 255}
+					for x := r.Min.X; x < r.Max.X; x++ {
+						annotated.Set(x, r.Min.Y, white)
+						annotated.Set(x, r.Max.Y-1, white)
+					}
+					for y := r.Min.Y; y < r.Max.Y; y++ {
+						annotated.Set(r.Min.X, y, white)
+						annotated.Set(r.Max.X-1, y, white)
+					}
 				}
 			}
 			if err := writeMiningDiagnosticPNG(filepath.Join(dir, fmt.Sprintf("annotated-%d.png", i)), annotated); err != nil {

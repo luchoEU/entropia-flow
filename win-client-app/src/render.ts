@@ -474,7 +474,7 @@ const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefine
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
 const _miningMapView = new MiningMapView();
-const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading));
+const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading), (active, detected, interval) => _miningMapView.setProbeActive(active, detected, interval));
 const _craftingView = new CraftingView(async reading => {
     if (_layoutId !== 'entropiaflow.crafting' || _minimized) return;
     await sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: 'craftingScreenReading', value: reading }, 'chrome-extension');

@@ -102,11 +102,11 @@ The Mac sign-in window also offers an optional native credential form with **Loa
 
 ### Mining radar live check
 
-On Windows, Mining targets a reading every 500 ms using separate OCR calls for the location and the two calibrated number-only regions. Readings do not overlap, so slower OCR limits the actual update rate.
+On Windows, Mining targets a reading every 500 ms using separate OCR calls for the location and the two calibrated number-only regions. It captures the display containing the radar once per reading so finder recognition and radar coordinates use the same frame; finder header OCR is bounded to candidate windows. Readings do not overlap, so slower OCR limits the actual update rate and can miss short probe states.
 
 Mining maps keep the location under the pointer fixed when zooming and show a `+` at the current radar coordinates using the shared tile conversion. The conversion uses ARIS and Calypso calibration points; other maps have not yet been checked in-game.
 
-The Mining layout saves local calibration and read diagnostics under `diagnostics/mining-calibration` and `diagnostics/mining-read`. Calibration `timings.json` retains the five most recent attempt start times, elapsed milliseconds, and outcomes across restarts. The latest attempt replaces the preceding files in each directory; `mining-calibration-failure` and `mining-read-failure` retain the latest failures across successful retries. JSON reports include the stage, detected regions, raw OCR output, recognized values, and errors; screenshots include the captured screen or radar frame and annotated regions where detection succeeded (red: radar, yellow: location, cyan: longitude, magenta: latitude). Captures can include other visible screen content.
+The Mining layout saves local calibration and read diagnostics under `diagnostics/mining-calibration` and `diagnostics/mining-read`. Calibration `timings.json` retains the five most recent attempt start times, elapsed milliseconds, and outcomes across restarts. The latest attempt replaces the preceding files in each directory; `mining-calibration-failure` and `mining-read-failure` retain the latest failures across successful retries. JSON reports include the stage, detected regions, raw OCR output, recognized values, and errors. On Windows, reading diagnostics also include finder candidate bounds, recognition outcome, status, OCR output, and bounded images of identified candidates; a single visual candidate is captured even if its name is unreadable. Annotated screenshots mark radar in red, location in yellow, longitude in cyan, latitude in magenta, and finder candidates in white. Captures can include other visible screen content.
 
 With the game radar visible, the opt-in relay test captures the screen and prints the three recognized texts without sending game input. On macOS, from `win-client-app/relay`, run `ENTROPIA_MINING_LIVE_TEST=1 go test -run '^TestMiningLiveScreen$' -v`. Screen-recording permission and local Tesseract are required.
 
@@ -118,6 +118,18 @@ $env:ENTROPIA_MINING_LIVE_TEST = '1'
 .\mining-live-test.exe -test.run '^TestMiningLiveScreen$' -test.v
 Remove-Item Env:ENTROPIA_MINING_LIVE_TEST
 Remove-Item .\mining-live-test.exe
+```
+
+To check finder monitoring on Windows, keep both the radar and finder visible and run the opt-in test below from `win-client-app/relay`. It uses the bundled RapidOCR runtime and models, captures the same display frame for finder and radar, and logs capture duration, intervals between captures, total read time, finder status, and observed probe transitions. The test does not send game input. For a missed-transition check, set the expected count to the number of probes you will send manually after the test begins and an idle status has been reported. Omit that variable to inspect sampling without asserting a count; missed transitions are then reported as unknown. The sample duration defaults to 30 seconds and can be set from 1 to 300 seconds.
+
+```powershell
+go test -c -o mining-finder-test.exe .
+$env:ENTROPIA_MINING_FINDER_LIVE_TEST = '1'
+$env:ENTROPIA_MINING_SAMPLE_SECONDS = '30'
+$env:ENTROPIA_MINING_EXPECTED_PROBES = '2'
+.\mining-finder-test.exe -test.run '^TestMiningFinderLiveSampling$' -test.v
+Remove-Item Env:ENTROPIA_MINING_FINDER_LIVE_TEST, Env:ENTROPIA_MINING_SAMPLE_SECONDS, Env:ENTROPIA_MINING_EXPECTED_PROBES
+Remove-Item .\mining-finder-test.exe
 ```
 
 ### Relay for production

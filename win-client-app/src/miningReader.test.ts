@@ -1,6 +1,100 @@
 import { expect, it } from 'bun:test';
 import { runMiningReader, validateMiningReading } from './miningReader';
 
+it('displays available claim details and clears them with the next reading', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningView, MINING_LAYOUT } = await import('./miningReader');
+    const dom = new JSDOM(`<main>${MINING_LAYOUT.htmlTemplate}</main>`);
+    const root = dom.window.document.querySelector('[data-mining]') as HTMLElement;
+    let resume: (() => void) | undefined;
+    let count = 0;
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'mining-calibrate' ? {} : { location: 'ARIS', longitude: 'LON 1', latitude: 'LAT 2', finderName: 'Finder', ...(++count === 1 ? { claimActive: true, claimDepth: '450 m', claimType: 'Lysterium', claimSize: 'III' } : {}) } });
+    const view = new MiningView(channel, () => new Promise<void>(resolve => { resume = resolve; }));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    view.mount(root);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const claim = root.querySelector<HTMLElement>('[data-mining-claim]')!;
+    const first = claim.textContent;
+    resume?.();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first).toContain('450 m');
+    expect(first).toContain('Lysterium');
+    expect(first).toContain('III');
+    expect(claim.hidden).toBe(true);
+    view.dispose();
+});
+
+it('reports only observed idle to sending transitions for the same finder', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningView, MINING_LAYOUT } = await import('./miningReader');
+    const dom = new JSDOM(`<main>${MINING_LAYOUT.htmlTemplate}</main>`);
+    const root = dom.window.document.querySelector('[data-mining]') as HTMLElement;
+    const states = ['sending', 'sending', 'idle', 'sending', 'sending', undefined, 'sending', 'idle', 'sending', 'idle', 'sending', 'sending'];
+    let index = 0;
+    const observations: [boolean, boolean][] = [];
+    let resume: (() => void) | undefined;
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => {
+        if (action === 'mining-calibrate') return {};
+        const position = index++;
+        return { location: 'ARIS', longitude: 'LON 1', latitude: 'LAT 2', finderName: 'Finder', probeState: states[position], finderIdentity: position < 10 ? 'original' : 'moved' };
+    } });
+    const view = new MiningView(channel, () => new Promise<void>(resolve => { resume = resolve; }), () => {}, (active, detected) => observations.push([active, detected]));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    view.mount(root);
+    for (let i = 0; i < states.length; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (i < states.length - 1) resume?.();
+    }
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(observations.filter(([, detected]) => detected)).toEqual([[true, true], [true, true]]);
+    expect(observations.some(([active, detected]) => active && !detected)).toBe(true);
+    view.dispose();
+});
+
+it('shows the finder name from a reading and clears it on failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningView, MINING_LAYOUT } = await import('./miningReader');
+    const dom = new JSDOM(`<main>${MINING_LAYOUT.htmlTemplate}</main>`);
+    const root = dom.window.document.querySelector('[data-mining]') as HTMLElement;
+    let next: (() => void) | undefined;
+    let count = 0;
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'mining-calibrate' ? {} : ++count === 1 ? { location: 'ARIS', longitude: 'LON 1', latitude: 'LAT 2', finderName: 'TerraMaster 5 (L)' } : { location: '', longitude: '', latitude: '' } });
+    const view = new MiningView(channel, () => new Promise<void>(resolve => { next = resolve; }));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    view.mount(root);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const label = root.querySelector('[data-mining-finder]') as HTMLElement;
+    const visible = !label.hidden && label.textContent === 'TerraMaster 5 (L)';
+    next?.();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(visible).toBe(true);
+    expect(label.hidden).toBe(true);
+    view.dispose();
+});
+
 it('accepts changing location and labeled coordinates and rejects malformed readings', () => {
     // ============================================================================
     // ARRANGE

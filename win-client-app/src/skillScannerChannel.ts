@@ -66,7 +66,7 @@ export class SkillScannerChannel {
         if (!this.authenticated || !socket || socket.readyState !== 1 || this.stopped) return Promise.reject(new Error('Scanner connection is unavailable.'));
         const requestId = this.uuid();
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { this.close(); }, action === 'auto-calibrate' ? 210000 : ['map-catalog', 'map-list'].includes(action) ? 210000 : ['crafting-calibrate', 'crafting-read', 'mining-calibrate', 'primitive-ocr', 'primitive-click', 'primitive-bind-regions', 'primitive-reference-button', 'primitive-read-rows', 'primitive-select-skill', 'primitive-verify-selected', 'primitive-open-panel', 'primitive-close-panel', 'primitive-read-value', 'primitive-increment', 'primitive-rearm'].includes(action) ? 90000 : action === 'primitive-find-panel' ? 30000 : 15000);
+            const timer = setTimeout(() => { this.close(); }, action === 'auto-calibrate' ? 210000 : ['map-catalog', 'map-list'].includes(action) ? 210000 : ['crafting-calibrate', 'crafting-read', 'mining-calibrate', 'mining-read', 'primitive-ocr', 'primitive-click', 'primitive-bind-regions', 'primitive-reference-button', 'primitive-read-rows', 'primitive-select-skill', 'primitive-verify-selected', 'primitive-open-panel', 'primitive-close-panel', 'primitive-read-value', 'primitive-increment', 'primitive-rearm'].includes(action) ? 90000 : action === 'primitive-find-panel' ? 30000 : 15000);
             this.pending.set(requestId, { resolve, reject, timer, progress });
             try { socket.send(JSON.stringify({ type: 'skill_scan_request', to: 'skill-scanner', data: { ...data, action, requestId } })); }
             catch { this.close(); }

@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -608,6 +609,9 @@ func (s *skillService) readMiningCalibration(ctx context.Context, calibration mi
 	}
 	if s.miningNumberOCR != nil {
 		ctx = context.WithValue(ctx, miningNumberOCRKey{}, s.miningNumberOCR)
+	}
+	if runtime.GOOS == "windows" {
+		return readMiningWithFinder(ctx, calibration, displays[calibration.Display], s.miningCapture, s.miningOCR, s.miningBatchOCR)
 	}
 	return readMiningFromCapture(ctx, calibration, displays[calibration.Display], s.miningCapture, s.miningOCR)
 }

@@ -1,7 +1,8 @@
 import { MAP_LAYOUT } from './miningMap';
 
 export interface MiningRegions { location: unknown; longitude: unknown; latitude: unknown }
-export interface MiningReading { location: string; longitude: string; latitude: string }
+export interface MiningReading { location: string; longitude: string; latitude: string; finderName?: string; finderIdentity?: string; probeState?: 'idle' | 'sending'; captureStart?: string; captureEnd?: string; claimActive?: boolean | string; claimDepth?: string; claimType?: string; claimSize?: string }
+export interface MiningObservationInterval { start: string; end: string }
 export interface MiningAdapter {
     calibrate(signal: AbortSignal): Promise<MiningRegions>;
     read(regions: MiningRegions, signal: AbortSignal): Promise<MiningReading>;
@@ -13,7 +14,16 @@ export function validateMiningReading(value: MiningReading): MiningReading | und
     const lon = /^LON\s+(\d+)$/i.exec(value.longitude.trim());
     const lat = /^LAT\s+(\d+)$/i.exec(value.latitude.trim());
     if (!location || !/\p{L}/u.test(location) || !lon || !lat || /[\r\n]/.test(location)) return undefined;
-    return { location, longitude: `LON ${lon[1]}`, latitude: `LAT ${lat[1]}` };
+    const name = typeof value.finderName === 'string' ? value.finderName.trim() : '';
+    const finderName = name && !/[\r\n]/.test(name) ? name : '';
+    const probeState = value.probeState === 'idle' || value.probeState === 'sending' ? value.probeState : undefined;
+    const finderIdentity = typeof value.finderIdentity === 'string' ? value.finderIdentity : '';
+    const field = (text?: string) => typeof text === 'string' && !/[\r\n]/.test(text) ? text.trim() : '';
+    const claimDepth = field(value.claimDepth), claimType = field(value.claimType), claimSize = field(value.claimSize);
+    const start = Date.parse(value.captureStart ?? ''), end = Date.parse(value.captureEnd ?? '');
+    const interval = Number.isFinite(start) && Number.isFinite(end) && start <= end ? { captureStart: value.captureStart, captureEnd: value.captureEnd } : {};
+    const claimActive = value.claimActive === true || value.claimActive === 'true';
+    return { location, longitude: `LON ${lon[1]}`, latitude: `LAT ${lat[1]}`, ...(finderName ? { finderName } : {}), ...(finderName && probeState ? { probeState, ...interval } : {}), ...(finderName && finderIdentity ? { finderIdentity } : {}), ...(finderName && claimActive ? { claimActive: true, claimDepth, claimType, claimSize } : {}) };
 }
 
 /** A failed or ambiguous reading clears the output and forces a new calibration. */
@@ -39,8 +49,8 @@ export async function runMiningReader(adapter: MiningAdapter, signal: AbortSigna
 export const MINING_LAYOUT_ID = 'entropiaflow.client.mining';
 export const MINING_LAYOUT = {
     name: 'Mining', resizeMode: 'reflow' as const,
-    htmlTemplate: `<div class="mining flow-text" data-mining><div class="mining-header"><span class="mining-drag" data-flow-drag-handle title="Drag to move" aria-label="Drag to move">⠿</span><div data-mining-location>--</div><div data-mining-longitude>--</div><div data-mining-latitude>--</div></div>${MAP_LAYOUT.htmlTemplate}</div>`,
-    cssTemplate: `${MAP_LAYOUT.cssTemplate} .mining{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;font-size:18px}.mining-header{display:flex;align-items:center;gap:12px;padding:4px 8px;flex-wrap:wrap}.mining-drag{cursor:move;user-select:none}.mining .miner-map{flex:1;min-height:0}.mining .miner-map-toolbar{top:8px}.mining .miner-map-status{top:48px}`,
+    htmlTemplate: `<div class="mining flow-text" data-mining><div class="mining-header"><span class="mining-drag" data-flow-drag-handle title="Drag to move" aria-label="Drag to move">⠿</span><div data-mining-location>--</div><div data-mining-longitude>--</div><div data-mining-latitude>--</div></div><div class="mining-map-container">${MAP_LAYOUT.htmlTemplate}<div class="mining-finder-panel"><div data-mining-finder hidden></div><div data-mining-claim hidden></div></div></div></div>`,
+    cssTemplate: `${MAP_LAYOUT.cssTemplate} .mining{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;font-size:18px}.mining-header{display:flex;align-items:center;gap:12px;padding:4px 8px;flex-wrap:wrap}.mining-drag{cursor:move;user-select:none}.mining-map-container{position:relative;flex:1;min-height:0}.mining-finder-panel{position:absolute;z-index:4;top:8px;right:8px;text-align:right;pointer-events:none;text-shadow:0 0 3px black}.mining .miner-map-toolbar{top:8px}.mining .miner-map-status{top:48px}`,
 };
 
 type MiningChannel = {
@@ -65,11 +75,12 @@ function miningDelay(signal: AbortSignal, ms: number): Promise<void> {
 
 /** Owns the authenticated connection and stops immediately when unmounted. */
 export class MiningView {
-    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}) {}
+    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}, private readonly onProbe: (active: boolean, detected: boolean, interval?: MiningObservationInterval) => void = () => {}) {}
     private controller?: AbortController;
     private root?: HTMLElement;
     private reading?: MiningReading;
     private detecting = true;
+    private previousProbe?: { finderName: string; identity?: string; state: 'idle' | 'sending' };
     mount(root: HTMLElement): void {
         this.root = root;
         if (!this.controller) this.detecting = true;
@@ -79,12 +90,25 @@ export class MiningView {
         this.controller = controller;
         void this.start(controller.signal);
     }
-    dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.reading = undefined; this.onReading(undefined); }
+    dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.reading = undefined; this.previousProbe = undefined; this.onReading(undefined); this.onProbe(false, false); }
+    private publish(reading?: MiningReading): void {
+        this.detecting = false; this.reading = reading; this.onReading(reading);
+        const current = reading?.finderName && reading.probeState ? { finderName: reading.finderName, identity: reading.finderIdentity, state: reading.probeState } : undefined;
+        const detected = current?.state === 'sending' && this.previousProbe?.state === 'idle' && this.previousProbe.finderName === current.finderName && this.previousProbe.identity === current.identity;
+        this.previousProbe = current;
+        const interval = reading?.captureStart && reading.captureEnd ? { start: reading.captureStart, end: reading.captureEnd } : undefined;
+        this.onProbe(current?.state === 'sending', !!detected, interval);
+        this.paint();
+    }
     private paint(): void {
         for (const [key, value] of Object.entries({ location: this.reading?.location, longitude: this.reading?.longitude, latitude: this.reading?.latitude })) {
             const element = this.root?.querySelector(`[data-mining-${key}]`) as HTMLElement | null | undefined;
             if (element) { element.hidden = this.detecting && key !== 'location'; element.textContent = this.detecting && key === 'location' ? 'Detecting...' : value ?? '--'; }
         }
+        const finder = this.root?.querySelector<HTMLElement>('[data-mining-finder]');
+        if (finder) { finder.textContent = this.reading?.finderName ?? ''; finder.hidden = !this.reading?.finderName; }
+        const claim = this.root?.querySelector<HTMLElement>('[data-mining-claim]');
+        if (claim) { const { claimActive, claimDepth, claimType, claimSize } = this.reading ?? {}; claim.hidden = !claimActive; claim.textContent = claim.hidden ? '' : `Depth ${claimDepth || '--'} · Type ${claimType || '--'} · Size ${claimSize || '--'}`; }
     }
     private async start(signal: AbortSignal): Promise<void> {
         let channel: MiningChannel | undefined;
@@ -93,7 +117,7 @@ export class MiningView {
         try {
             await runMiningReader({
                 calibrate: async () => {
-                    this.detecting = true; this.reading = undefined; this.onReading(undefined); this.paint();
+                    this.detecting = true; this.reading = undefined; this.previousProbe = undefined; this.onReading(undefined); this.onProbe(false, false); this.paint();
                     close();
                     const created = await this.createChannel();
                     signal.throwIfAborted();
@@ -103,7 +127,7 @@ export class MiningView {
                     return { location: null, longitude: null, latitude: null };
                 },
                 read: async () => await channel!.request('mining-read') as MiningReading,
-            }, signal, value => { this.detecting = false; this.reading = value; this.onReading(value); this.paint(); }, this.delay);
+            }, signal, value => this.publish(value), this.delay);
         } finally { close(); signal.removeEventListener('abort', close); }
     }
 }

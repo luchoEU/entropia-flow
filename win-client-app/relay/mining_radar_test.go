@@ -1470,6 +1470,7 @@ func TestMiningSingleOCRCombinesThreeCrops(t *testing.T) {
 	// ARRANGE
 	// ============================================================================
 	crops := []image.Image{image.NewRGBA(image.Rect(0, 0, 400, 40)), image.NewRGBA(image.Rect(0, 0, 200, 40)), image.NewRGBA(image.Rect(0, 0, 200, 40))}
+	report := &miningDiagnostic{OCR: map[string]string{"finderHeaderRapidOCR": "finder output"}}
 	calls := 0
 	ocr := func(_ context.Context, _ image.Image) ([]skillOCRLine, string, error) {
 		calls++
@@ -1482,12 +1483,15 @@ func TestMiningSingleOCRCombinesThreeCrops(t *testing.T) {
 	// ============================================================================
 	// ACT
 	// ============================================================================
-	values, err := recognizeMiningRegions(context.Background(), crops, 200, 50, ocr)
+	values, err := recognizeMiningRegions(context.WithValue(context.Background(), miningDiagnosticKey{}, report), crops, 200, 50, ocr)
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
 	if err != nil || calls != 1 || !reflect.DeepEqual(values, []string{"Calypso", "LON 72021", "LAT 71120"}) {
 		t.Fatalf("readings %v, OCR calls %d, error %v", values, calls, err)
+	}
+	if report.OCR["finderHeaderRapidOCR"] != "finder output" || report.OCR["rapidOCR"] != "output" {
+		t.Fatalf("diagnostics lost OCR output: %v", report.OCR)
 	}
 }
 

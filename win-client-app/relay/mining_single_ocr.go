@@ -49,7 +49,11 @@ func recognizeMiningRegions(ctx context.Context, crops []image.Image, center, to
 	started := time.Now()
 	lines, raw, err := ocr(ctx, sheet)
 	if report := miningReport(ctx); report != nil {
-		report.OCR = map[string]string{"rapidOCR": raw, "elapsedMs": fmt.Sprintf("%.1f", float64(time.Since(started).Microseconds())/1000)}
+		if report.OCR == nil {
+			report.OCR = map[string]string{}
+		}
+		report.OCR["rapidOCR"] = raw
+		report.OCR["elapsedMs"] = fmt.Sprintf("%.1f", float64(time.Since(started).Microseconds())/1000)
 		report.capture("ocr-input", sheet.Bounds(), sheet)
 	}
 	if err != nil {
