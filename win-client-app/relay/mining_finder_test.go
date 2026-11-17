@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"sync/atomic"
@@ -759,9 +760,19 @@ func TestMiningResultOCRRunsOnlyDuringObservedAttempt(t *testing.T) {
 	secondSending := observeMiningFinder(ctx, makeFrame(true), image.Point{}, ocr)
 	secondResult := readResult()
 	gate.finish(secondResult.Identity, secondResult.State)
+	gate.mu.Lock()
+	var stages []string
+	for _, event := range gate.attempt.Events {
+		stages = append(stages, event.Stage)
+	}
+	resultImage := gate.attempt.FinderImage
+	gate.mu.Unlock()
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
+	if resultImage == nil || !reflect.DeepEqual(stages, []string{"sending-detected", "result-ocr-scheduled", "result-ocr-completed", "result-recognized"}) {
+		t.Fatalf("attempt events=%v image present=%v", stages, resultImage != nil)
+	}
 	if before.State == "empty" || sending.State != "sending" || result.State != "empty" || after.State == "empty" || secondSending.State != "sending" || secondResult.State != "empty" || resultCalls.Load() != 2 {
 		t.Fatalf("before=%+v sending=%+v result=%+v after=%+v second=%+v/%+v result calls=%d", before, sending, result, after, secondSending, secondResult, resultCalls.Load())
 	}
@@ -1012,5 +1023,44 @@ func TestMiningFinderLossDiscardsPendingResult(t *testing.T) {
 	// ============================================================================
 	if result != nil {
 		t.Fatalf("a result from before finder loss was reused: %+v", result)
+	}
+}
+
+func TestMiningAttemptDiagnosticRecordsResultAndFinderLoss(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	gate := &miningResultGate{}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	gate.observe("finder", "sending")
+	gate.invalidateFinder()
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if gate.attempt == nil || len(gate.attempt.Events) < 2 || gate.attempt.Events[len(gate.attempt.Events)-1].Stage != "finder-unavailable" {
+		t.Fatalf("missing finder-loss diagnostic: %+v", gate.attempt)
+	}
+}
+
+func TestMiningAttemptDiagnosticRetainsLatestResult(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := t.TempDir()
+	attempt := miningAttemptDiagnostic{Started: time.Now().UTC(), Events: []miningAttemptEvent{{Stage: "result-ocr-completed", Detail: "found"}}, OCR: "Crude Oil", FinderImage: image.NewRGBA(image.Rect(0, 0, 8, 8))}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := saveMiningAttemptDiagnostic(documents, attempt)
+	dir := filepath.Join(skillDiagnosticRoot(documents), "mining-attempt")
+	data, readErr := os.ReadFile(filepath.Join(dir, "diagnostic.json"))
+	_, imageErr := os.Stat(filepath.Join(dir, "finder-result.png"))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || readErr != nil || imageErr != nil || !bytes.Contains(data, []byte("Crude Oil")) || !bytes.Contains(data, []byte("result-ocr-completed")) {
+		t.Fatalf("save=%v read=%v image=%v data=%s", err, readErr, imageErr, data)
 	}
 }

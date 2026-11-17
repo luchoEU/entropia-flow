@@ -238,3 +238,46 @@ func persistMiningDiagnostic(report miningDiagnostic) {
 		log.Printf("Mining diagnostic could not be saved: %v", err)
 	}
 }
+
+type miningAttemptEvent struct {
+	Time   time.Time `json:"time"`
+	Stage  string    `json:"stage"`
+	Detail string    `json:"detail,omitempty"`
+}
+type miningAttemptDiagnostic struct {
+	Started     time.Time            `json:"started"`
+	Events      []miningAttemptEvent `json:"events"`
+	OCR         string               `json:"ocr,omitempty"`
+	FinderImage image.Image          `json:"-"`
+}
+
+func saveMiningAttemptDiagnostic(documents string, a miningAttemptDiagnostic) error {
+	miningDiagnosticMu.Lock()
+	defer miningDiagnosticMu.Unlock()
+	dir := filepath.Join(skillDiagnosticRoot(documents), "mining-attempt")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "finder-result.png")
+	if a.FinderImage != nil {
+		if err := writeMiningDiagnosticPNG(path, a.FinderImage); err != nil {
+			return err
+		}
+	} else if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	data, err := json.MarshalIndent(a, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "diagnostic.json"), data, 0600)
+}
+func persistMiningAttemptDiagnostic(a miningAttemptDiagnostic) {
+	documents, err := getMyDocumentsFolder()
+	if err == nil {
+		err = saveMiningAttemptDiagnostic(documents, a)
+	}
+	if err != nil {
+		log.Printf("Mining attempt diagnostic: %v", err)
+	}
+}

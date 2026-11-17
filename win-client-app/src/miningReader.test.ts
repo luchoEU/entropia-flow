@@ -299,3 +299,22 @@ it('records a found resource against the first sending frame', async () => {
         expect(events.map(event => [event.active, event.detected, event.found])).toEqual([[true,true,false], [true,false,false], [false,false,true], [false,false,false]]);
     } finally { view.dispose(); (globalThis as any).Neutralino = previous; }
 });
+
+it('ends an active attempt when the finder becomes unavailable', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { MiningView } = await import('./miningReader');
+    const events: boolean[] = [];
+    const view = new MiningView(undefined, undefined, () => {}, active => events.push(active));
+    const reading = { location: 'ARIS', longitude: 'LON 1', latitude: 'LAT 2', finderName: 'Finder', finderIdentity: 'one', probeState: 'sending' };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    (view as any).publish(reading);
+    (view as any).publish({ location: 'ARIS', longitude: 'LON 1', latitude: 'LAT 2' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(events).toEqual([true, false]);
+});

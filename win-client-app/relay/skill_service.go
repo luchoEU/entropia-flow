@@ -323,39 +323,40 @@ type skillRun struct {
 }
 
 type skillService struct {
-	mining                    map[*directPeer]miningCalibration
-	miningGates               map[*directPeer]*miningResultGate
-	crafting                  map[*directPeer]*craftingCalibration
-	craftingLocate            func() (*skillWindow, error)
-	craftingVerify            func(*skillWindow) error
-	miningDisplays            func() []image.Rectangle
-	miningCalibrationDisplays func([]image.Rectangle) ([]int, error)
-	miningCapture             func(image.Rectangle) (image.Image, error)
-	miningOCR                 func(context.Context, image.Image, int, int, int) (string, error)
-	miningNumberOCR           func(context.Context, image.Image, int) (string, error)
-	miningBatchOCR            miningSingleOCR
-	saveMiningDiagnostic      func(miningDiagnostic)
-	saveCraftingDiagnostic    func(craftingDiagnostic) (string, error)
-	mu                        sync.Mutex
-	captures                  map[*directPeer]skillWindow
-	captureOverlays           map[*directPeer]string
-	runs                      map[string]*skillRun
-	active                    *skillRun
-	primitives                map[*directPeer]*skillPrimitiveSession
-	newMouse                  func() (skillMouse, error)
-	readPixel                 func(skillPoint) (skillColor, error)
-	autoCapture               func(skillRect) (image.Image, error)
-	primitiveOCR              func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
-	genericOCR                func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
-	genericFallbackOCR        func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
-	primitivePanelOCR         func(context.Context, image.Image, skillPoint, skillRect) ([]skillOCRLine, error)
-	primitiveNumeric          func(context.Context, image.Image, bool) (string, error)
-	primitiveSingleCharacter  func(context.Context, image.Image) (string, error)
-	verifyGridReference       func(image.Image, skillRect, skillRect, skillRect) error
-	autoEnvironment           func(context.Context, string) skillCaptureEnvironment
-	autoDetect                func(context.Context, image.Image, skillWindow, skillMouse) (skillVisionCalibration, skillCalibrationPreview, error)
-	saveDiagnostic            func(image.Image, skillDiagnostic) string
-	saveScanDiagnostic        func(skillScanDiagnostic) string
+	mining                      map[*directPeer]miningCalibration
+	miningGates                 map[*directPeer]*miningResultGate
+	crafting                    map[*directPeer]*craftingCalibration
+	craftingLocate              func() (*skillWindow, error)
+	craftingVerify              func(*skillWindow) error
+	miningDisplays              func() []image.Rectangle
+	miningCalibrationDisplays   func([]image.Rectangle) ([]int, error)
+	miningCapture               func(image.Rectangle) (image.Image, error)
+	miningOCR                   func(context.Context, image.Image, int, int, int) (string, error)
+	miningNumberOCR             func(context.Context, image.Image, int) (string, error)
+	miningBatchOCR              miningSingleOCR
+	saveMiningDiagnostic        func(miningDiagnostic)
+	saveMiningAttemptDiagnostic func(miningAttemptDiagnostic)
+	saveCraftingDiagnostic      func(craftingDiagnostic) (string, error)
+	mu                          sync.Mutex
+	captures                    map[*directPeer]skillWindow
+	captureOverlays             map[*directPeer]string
+	runs                        map[string]*skillRun
+	active                      *skillRun
+	primitives                  map[*directPeer]*skillPrimitiveSession
+	newMouse                    func() (skillMouse, error)
+	readPixel                   func(skillPoint) (skillColor, error)
+	autoCapture                 func(skillRect) (image.Image, error)
+	primitiveOCR                func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
+	genericOCR                  func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
+	genericFallbackOCR          func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)
+	primitivePanelOCR           func(context.Context, image.Image, skillPoint, skillRect) ([]skillOCRLine, error)
+	primitiveNumeric            func(context.Context, image.Image, bool) (string, error)
+	primitiveSingleCharacter    func(context.Context, image.Image) (string, error)
+	verifyGridReference         func(image.Image, skillRect, skillRect, skillRect) error
+	autoEnvironment             func(context.Context, string) skillCaptureEnvironment
+	autoDetect                  func(context.Context, image.Image, skillWindow, skillMouse) (skillVisionCalibration, skillCalibrationPreview, error)
+	saveDiagnostic              func(image.Image, skillDiagnostic) string
+	saveScanDiagnostic          func(skillScanDiagnostic) string
 }
 
 func newSkillService() *skillService {
@@ -365,7 +366,7 @@ func newSkillService() *skillService {
 			displays = append(displays, screenshot.GetDisplayBounds(i))
 		}
 		return displays
-	}, miningCalibrationDisplays: platformMiningCalibrationDisplays, miningBatchOCR: miningPlatformOCR(), saveMiningDiagnostic: persistMiningDiagnostic, saveCraftingDiagnostic: persistCraftingDiagnostic, miningCapture: func(region image.Rectangle) (image.Image, error) { return screenshot.CaptureRect(region) }, miningOCR: recognizeMiningText, captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, primitives: map[*directPeer]*skillPrimitiveSession{}, newMouse: newPlatformSkillMouse, primitiveOCR: autoSkillOCR, genericOCR: genericSkillOCR, genericFallbackOCR: func(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+	}, miningCalibrationDisplays: platformMiningCalibrationDisplays, miningBatchOCR: miningPlatformOCR(), saveMiningDiagnostic: persistMiningDiagnostic, saveMiningAttemptDiagnostic: persistMiningAttemptDiagnostic, saveCraftingDiagnostic: persistCraftingDiagnostic, miningCapture: func(region image.Rectangle) (image.Image, error) { return screenshot.CaptureRect(region) }, miningOCR: recognizeMiningText, captures: map[*directPeer]skillWindow{}, captureOverlays: map[*directPeer]string{}, runs: map[string]*skillRun{}, primitives: map[*directPeer]*skillPrimitiveSession{}, newMouse: newPlatformSkillMouse, primitiveOCR: autoSkillOCR, genericOCR: genericSkillOCR, genericFallbackOCR: func(ctx context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
 		return genericSkillOCRForEngine(ctx, img, origin, "tesseract")
 	}, primitivePanelOCR: autoSkillPanelOCR, primitiveNumeric: recognizeSkillImage, primitiveSingleCharacter: tesseractSkillSingleDigit, verifyGridReference: primitiveVerifyGridReference, autoEnvironment: func(context.Context, string) skillCaptureEnvironment { return newSkillCaptureEnvironment() }, saveDiagnostic: persistSkillDiagnostic, saveScanDiagnostic: persistSkillScanDiagnostic, autoCapture: func(r skillRect) (image.Image, error) {
 		return screenshot.CaptureRect(image.Rect(r.Left, r.Top, r.Right, r.Bottom))

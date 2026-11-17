@@ -8,8 +8,8 @@ export const MAP_LAYOUT = {
     htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><button data-map-center aria-label="Follow current location" title="Follow current location" aria-pressed="false" disabled>⌖</button><span class="miner-map-radius" data-map-radius-control hidden><span data-map-radius-view>Radius <span data-map-radius-value>50</span> m <button class="miner-map-radius-edit" data-map-radius-edit aria-label="Edit probe radius">✎</button></span><span data-map-radius-editor hidden><label>Radius <input data-map-radius type="number" min="1" step="any" value="50" aria-label="Probe radius in meters"> m</label> <button data-map-radius-save aria-label="Confirm probe radius">✓</button></span></span></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-circles" data-map-circles></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
     cssTemplate: `.miner-map{position:relative;width:100%;height:100%;overflow:hidden;background:#142b3d;color:white;font:14px sans-serif}.miner-map-toolbar{position:absolute;top:30px;left:8px;z-index:3;display:flex;gap:4px}.miner-map button{cursor:pointer}.miner-map button[data-map-center][aria-pressed="true"]{background:#8de65c;color:#142b3d}.miner-map-status{position:absolute;z-index:2;top:70px;left:8px;right:8px;pointer-events:none}.miner-map-viewport{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}.miner-map-plane{position:absolute;transform-origin:0 0}.miner-map-plane img{position:absolute;display:block}.miner-map-marker{position:absolute;z-index:2;transform:translate(-50%,-50%);color:white;font:bold 24px/1 sans-serif;text-shadow:0 0 3px black,0 0 3px black;pointer-events:none}`,
 };
-MAP_LAYOUT.cssTemplate += `.miner-map-circles{position:absolute;inset:0;pointer-events:none}.miner-map-circle{position:absolute;box-sizing:border-box;border:2px solid #8de65c;border-radius:50%;transform:translate(-50%,-50%)}.miner-map-circle.history{border-color:#ffcf61}.miner-map-toolbar input{width:4em}`;
-MAP_LAYOUT.cssTemplate += `.miner-map-circle.found{background:rgba(255,230,120,.18)}`;
+MAP_LAYOUT.cssTemplate += `.miner-map-circles{position:absolute;inset:0;pointer-events:none}.miner-map-circle{position:absolute;box-sizing:border-box;border:2px solid #57aaff;border-radius:50%;transform:translate(-50%,-50%)}.miner-map-circle.history{border-color:#ffcf61}.miner-map-toolbar input{width:4em}`;
+MAP_LAYOUT.cssTemplate += `.miner-map-circle.history.found{border-color:#8de65c;background:rgba(141,230,92,.18)}.miner-map-circle.history.empty{border-color:#ff5e5e}`;
 MAP_LAYOUT.cssTemplate += `.miner-map-radius-edit{opacity:0}.miner-map-radius:hover .miner-map-radius-edit,.miner-map-radius:focus-within .miner-map-radius-edit{opacity:1}`;
 type Tile = { name: string; level: number; x: number; y: number };
 type Channel = Pick<SkillScannerChannel, 'open'|'request'|'close'>;
@@ -29,7 +29,7 @@ export function miningMapError(error: unknown, directory: string, location: stri
     return `Map unavailable${location ? ` for ${location}` : ''}: ${message}`;
 }
 type SavedMapView = { scale:number; x:number; y:number };
-type ProbeCircle = { lon:number; lat:number; radius:number; interval?:MiningObservationInterval; found?:boolean };
+type ProbeCircle = { lon:number; lat:number; radius:number; interval?:MiningObservationInterval; found?:boolean; empty?:boolean };
 type PendingProbe = ProbeCircle & { location:string };
 const miningLocationKey = (location:string) => location.trim().toLowerCase().replace(/[.,]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
 const mapViewKey = (id:string) => 'mining-map-view-' + Array.from(id).map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
@@ -72,8 +72,9 @@ export class MiningMapView {
         this.settingsTimer=setInterval(() => void this.refreshDirectory(), 2000);
     }
     setReading(reading?: MiningReading) { this.reading=reading; this.setLocation(reading?.location); if(this.followLocation && this.tiles.length) this.paint(); else this.paintMarker(); }
-    setProbeActive(active: boolean, detected = active && !this.probeActive, interval?: MiningObservationInterval, found = false) {
+    setProbeActive(active: boolean, detected = active && !this.probeActive, interval?: MiningObservationInterval, found = false, empty = false) {
         if(found && this.activeCircle)this.activeCircle.found=true;
+        if(empty && this.activeCircle)this.activeCircle.empty=true;
         if(detected && active && this.reading && this.automatic) {
             const lon=/^LON\s+(\d+)$/i.exec(this.reading.longitude), lat=/^LAT\s+(\d+)$/i.exec(this.reading.latitude);
             const at = interval ? Date.parse(interval.end) : NaN;
@@ -141,7 +142,7 @@ export class MiningMapView {
         for(const circle of circles) {
             const x=circle.lon/262144, y=circle.lat/262144;
             if(!tiles.some(tile=>x >= (tile.x-1)/level && x <= tile.x/level && y >= (tile.y-1)/level && y <= tile.y/level))continue;
-            const element=document.createElement('div'); element.className=`miner-map-circle${circle.history?' history':''}${circle.found?' found':''}`;
+            const element=document.createElement('div'); element.className=`miner-map-circle${circle.history?' history':''}${circle.found?' found':''}${circle.empty?' empty':''}`;
             element.style.left=`${this.left+this.scale*x}px`; element.style.top=`${this.top+this.scale*(1-y)}px`;
             element.style.width=element.style.height=`${2*this.scale*circle.radius/262144}px`; layer.append(element);
         }

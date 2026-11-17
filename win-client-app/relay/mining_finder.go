@@ -166,6 +166,7 @@ func recognizeMiningFinderResult(ctx context.Context, finder image.Image, ocr mi
 	lines, raw, err := ocr(ctx, input)
 	recordMiningFinderOCR(ctx, "finderClaimRapidOCR", raw)
 	if err != nil {
+		recordMiningFinderOCR(ctx, "finderClaimRapidOCRError", err.Error())
 		return miningFinderClaim{}, ""
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].bounds.Top < lines[j].bounds.Top })
@@ -245,11 +246,60 @@ type miningResultGate struct {
 	resultEpoch        uint64
 	pendingResult      *miningFinderAsyncResult
 	done               <-chan struct{}
+	attempt            *miningAttemptDiagnostic
+	attemptSave        func(miningAttemptDiagnostic)
+	attemptQueue       chan miningAttemptDiagnostic
 }
 
 type miningFinderAsyncResult struct {
 	claim      miningFinderClaim
 	state, raw string
+}
+
+func (g *miningResultGate) eventLocked(stage, detail string) {
+	if g.attempt == nil {
+		return
+	}
+	g.attempt.Events = append(g.attempt.Events, miningAttemptEvent{Time: time.Now().UTC(), Stage: stage, Detail: detail})
+	if len(g.attempt.Events) > 64 {
+		g.attempt.Events = append(g.attempt.Events[:1], g.attempt.Events[len(g.attempt.Events)-63:]...)
+	}
+	if g.attemptSave == nil {
+		return
+	}
+	if g.attemptQueue == nil {
+		g.attemptQueue = make(chan miningAttemptDiagnostic, 1)
+		queue, save, done := g.attemptQueue, g.attemptSave, g.done
+		go func() {
+			for {
+				select {
+				case a := <-queue:
+					save(a)
+				case <-done:
+					select {
+					case a := <-queue:
+						save(a)
+					default:
+					}
+					return
+				}
+			}
+		}()
+	}
+	snapshot := *g.attempt
+	snapshot.Events = append([]miningAttemptEvent(nil), g.attempt.Events...)
+	select {
+	case g.attemptQueue <- snapshot:
+	default:
+		select {
+		case <-g.attemptQueue:
+		default:
+		}
+		select {
+		case g.attemptQueue <- snapshot:
+		default:
+		}
+	}
 }
 
 func (g *miningResultGate) backgroundContext(lane string) (context.Context, context.CancelFunc) {
@@ -283,6 +333,10 @@ func (g *miningResultGate) scheduleResult(identity string, crop image.Image, ocr
 		return
 	}
 	g.resultRunning = true
+	if g.attempt != nil {
+		g.attempt.FinderImage = crop
+	}
+	g.eventLocked("result-ocr-scheduled", "")
 	epoch := g.resultEpoch
 	g.mu.Unlock()
 	go func() {
@@ -295,6 +349,23 @@ func (g *miningResultGate) scheduleResult(identity string, crop image.Image, ocr
 		if epoch != g.resultEpoch {
 			return
 		}
+		if g.attempt != nil {
+			g.attempt.OCR = report.OCR["finderClaimRapidOCR"]
+			if len(g.attempt.OCR) > 32768 {
+				g.attempt.OCR = g.attempt.OCR[:32768]
+			}
+		}
+		detail := state
+		if detail == "" {
+			detail = "unrecognized"
+			if ocrErr := report.OCR["finderClaimRapidOCRError"]; ocrErr != "" {
+				detail = "OCR failed: " + ocrErr
+			}
+		}
+		if ctx.Err() != nil {
+			detail = ctx.Err().Error()
+		}
+		g.eventLocked("result-ocr-completed", detail)
 		g.resultRunning = false
 		if ctx.Err() == nil && (state == "found" || state == "empty") {
 			g.pendingResult = &miningFinderAsyncResult{claim: claim, state: state, raw: report.OCR["finderClaimRapidOCR"]}
@@ -408,6 +479,7 @@ func (g *miningResultGate) observe(identity, state string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.active && g.identity != identity {
+		g.eventLocked("finder-unavailable", "finder identity changed")
 		g.identity, g.active = "", false
 		g.resultEpoch++
 		g.resultRunning = false
@@ -417,6 +489,8 @@ func (g *miningResultGate) observe(identity, state string) bool {
 		if !g.active {
 			g.identity, g.active = identity, true
 			g.resultEpoch++
+			g.attempt = &miningAttemptDiagnostic{Started: time.Now().UTC()}
+			g.eventLocked("sending-detected", identity)
 		}
 		return false
 	}
@@ -429,6 +503,7 @@ func (g *miningResultGate) finish(identity, state string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.identity == identity {
+		g.eventLocked("result-recognized", state)
 		g.active = false
 		g.identity = ""
 		g.resultEpoch++
@@ -440,6 +515,9 @@ func (g *miningResultGate) finish(identity, state string) {
 func (g *miningResultGate) invalidateFinder() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.active {
+		g.eventLocked("finder-unavailable", "finder missing, ambiguous, or unreadable")
+	}
 	g.identity, g.active = "", false
 	g.finderIdentity, g.finderName, g.finderMask = "", "", nil
 	g.finderRefreshing = false

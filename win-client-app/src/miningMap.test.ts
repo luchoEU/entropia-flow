@@ -402,7 +402,8 @@ it('keeps probe circles at their original location and radius', async () => {
         const earlier = new Date(Date.now() - 10000).toISOString();
         view.setProbeActive(true, true, { start: earlier, end: earlier });
         const delayed = root.querySelectorAll<HTMLElement>('.miner-map-circle.history');
-        view.setProbeActive(false);
+        view.setProbeActive(false, false, undefined, false, true);
+        const empty = root.querySelectorAll<HTMLElement>('.miner-map-circle.history')[1];
         view.setReading(undefined);
         view.setProbeActive(true, true);
         const withoutLocation = root.querySelectorAll<HTMLElement>('.miner-map-circle.history');
@@ -419,6 +420,10 @@ it('keeps probe circles at their original location and radius', async () => {
         expect(parseFloat(circles[1].style.width)).toBeCloseTo(2 * parseFloat(original.width));
         expect(circles[1].style.left).not.toBe(original.left);
         expect(delayed[1].style.width).toBe(original.width);
+        expect(empty.classList.contains('empty')).toBe(true);
+        expect(MAP_LAYOUT.cssTemplate).toContain('border:2px solid #57aaff');
+        expect(MAP_LAYOUT.cssTemplate).toContain('history.found{border-color:#8de65c');
+        expect(MAP_LAYOUT.cssTemplate).toContain('history.empty{border-color:#ff5e5e');
         expect(withoutLocation.length).toBe(2);
     } finally { view.dispose(); (globalThis as any).document = previous; dom.window.close(); }
 });

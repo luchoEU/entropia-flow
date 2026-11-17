@@ -550,7 +550,7 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 			s.miningGates = make(map[*directPeer]*miningResultGate)
 		}
 		if s.miningGates[owner] == nil {
-			s.miningGates[owner] = &miningResultGate{done: owner.done}
+			s.miningGates[owner] = &miningResultGate{done: owner.done, attemptSave: s.saveMiningAttemptDiagnostic}
 		}
 		gate := s.miningGates[owner]
 		s.mu.Unlock()
@@ -579,6 +579,16 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 	}
 	if ctx.Err() == nil {
 		skillRespond(owner, request.RequestID, result, err)
+		if values, ok := result.(map[string]string); ok && (values["probeState"] == "found" || values["probeState"] == "empty") {
+			s.mu.Lock()
+			gate := s.miningGates[owner]
+			s.mu.Unlock()
+			if gate != nil {
+				gate.mu.Lock()
+				gate.eventLocked("result-response-issued", values["probeState"])
+				gate.mu.Unlock()
+			}
+		}
 	}
 }
 

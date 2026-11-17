@@ -76,7 +76,7 @@ function miningDelay(signal: AbortSignal, ms: number): Promise<void> {
 
 /** Owns the authenticated connection and stops immediately when unmounted. */
 export class MiningView {
-    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}, private readonly onProbe: (active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean) => void = () => {}) {}
+    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}, private readonly onProbe: (active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean, empty?: boolean) => void = () => {}) {}
     private controller?: AbortController;
     private root?: HTMLElement;
     private reading?: MiningReading;
@@ -96,6 +96,8 @@ export class MiningView {
     private publish(reading?: MiningReading): void {
         this.detecting = false; this.reading = reading; this.onReading(reading);
         const state = reading?.probeState;
+        const finderLost = !!reading && (!reading.finderName || (!!this.attempt?.identity && !!reading.finderIdentity && this.attempt.identity !== reading.finderIdentity));
+        if (finderLost) { this.probeActive = false; this.attempt = undefined; }
         const detected = state === 'sending' && !this.probeActive && !!reading;
         if (detected && reading) this.attempt = { reading, identity: reading.finderIdentity };
         if (state === 'sending' || state === 'searching') this.probeActive = true;
@@ -105,10 +107,10 @@ export class MiningView {
             const drop = this.attempt.reading;
             void saveMiningResource({ id: `${drop.captureEnd || Date.now()}|${drop.finderIdentity || ''}`, location: drop.location, longitude: drop.longitude, latitude: drop.latitude, finderName: drop.finderName || '', type: reading.claimType || '', depth: reading.claimDepth || '', size: reading.claimSize || '', time: drop.captureEnd || '' }).catch(() => {});
         }
-        if (result) this.probeActive = false;
+        if (result || (finderLost && state !== 'sending')) this.probeActive = false;
         const interval = reading?.captureStart && reading.captureEnd ? { start: reading.captureStart, end: reading.captureEnd } : undefined;
-        this.onProbe(this.probeActive, !!detected, interval, !!found);
-        if (result) this.attempt = undefined;
+        this.onProbe(this.probeActive, !!detected, interval, !!found, state === 'empty' && !!this.attempt);
+        if (result || (finderLost && state !== 'sending')) this.attempt = undefined;
         this.paint();
     }
     private paint(): void {
