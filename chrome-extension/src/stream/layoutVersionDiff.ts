@@ -19,11 +19,18 @@ export function layoutVersionDiff(layout: StreamSavedLayout | undefined, history
         return { id: `${base}-${occurrence}`, label: `Version ${index + 1}`, snapshot };
     });
     const clone = source ? { id: 'cloned', label: 'Cloned', snapshot: normalize({ ...source, name: layout.name, author: layout.author }) } : undefined;
-    const firstVersions = [...(clone ? [clone] : []), ...versions.filter((_, index) => index !== position)];
+    const matchesClone = (snapshot: Snapshot) => !!clone && JSON.stringify(snapshot) === JSON.stringify(clone.snapshot);
+    const matchingClone = versions.find(version => matchesClone(version.snapshot));
+    const firstVersions = [
+        ...(clone && !matchingClone ? [clone] : []),
+        ...versions.filter((version, index) => index !== position || matchesClone(version.snapshot))
+            .map(version => matchesClone(version.snapshot) ? { ...version, label: `${version.label} (cloned)` } : version),
+    ];
     const firstId = typeof first === 'string' ? first : '', secondId = typeof second === 'string' ? second : '';
-    const a = firstVersions.find(v => v.id === firstId) ?? (position > 0 ? versions[position - 1] : clone ?? firstVersions[0]);
+    const selectedFirstId = firstId === 'cloned' && matchingClone ? matchingClone.id : firstId;
+    const a = firstVersions.find(v => v.id === selectedFirstId) ?? (position > 0 ? firstVersions.find(v => v.id === versions[position - 1].id) : undefined) ?? (matchingClone ? firstVersions.find(v => v.id === matchingClone.id) : clone) ?? firstVersions[0];
     const b = versions.find(v => v.id === secondId) ?? versions[position];
-    const changed = (!!firstId && firstId !== a?.id) || (!!secondId && secondId !== b.id);
+    const changed = (!!firstId && selectedFirstId !== a?.id) || (!!secondId && secondId !== b.id);
     const display = (value: unknown) => value === undefined ? '(not set)' : typeof value === 'string' ? value : JSON.stringify(value, null, 2);
     const changes: { field: string; lines: { kind: string; text: string }[] }[] = [];
     for (const field of a ? fields : []) {

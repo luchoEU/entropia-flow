@@ -40,7 +40,7 @@ describe('layout version comparison', () => {
         expect(discarded.changed).toBe(true);
         expect(discarded.empty).toBe(true);
     });
-    it('offers the cloned source before history and excludes the current version', () => {
+    it('labels matching history versions as cloned and includes the current version', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -55,10 +55,26 @@ describe('layout version comparison', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(result.firstVersions.map(v => v.label)).toEqual(['Cloned', 'Version 1', 'Version 3']);
+        expect(result.firstVersions.map(v => v.label)).toEqual(['Version 1 (cloned)', 'Version 2 (cloned)', 'Version 3']);
         expect(result.firstVersions[0].first).toBe(true);
         expect(result.same).toBe(true);
-        expect(initial.firstVersions[0]).toMatchObject({ label: 'Cloned', first: true });
+        expect(initial.firstVersions[0]).toMatchObject({ label: 'Version 1 (cloned)', first: true });
+    });
+
+    it('offers a separate cloned choice when no version matches', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const source = { name: 'Source', htmlTemplate: 'original' };
+        const current = { name: 'Copy', htmlTemplate: 'edited' };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = layoutVersionDiff(current as any, undefined, undefined, undefined, source as any);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.firstVersions).toEqual([expect.objectContaining({ label: 'Cloned', first: true })]);
     });
 
 });
