@@ -1795,9 +1795,9 @@ it('rechecks the enabled button before retrying a missing extraction panel once'
     // ARRANGE
     const prefix = `function panelMachine(){throw new Error('Extraction panel rectangle is unclear');} function buttonMachine(){return {done:true,result:{available:true}};}\n`;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'panel', sub: { step: 'panelRectangle' }, clicks: 0, row: { name: 'Aim' }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1070, bottom: 640 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
+    const state = { phase: 'panel', sub: { step: 'panelRectangle' }, clicks: 0, row: { name: 'Aim' }, detail: { left: 10, top: 600, right: 900, bottom: 700 }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1070, bottom: 640 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
     let checked = 0;
-    const operations = { wait: async () => { checked++; return {}; }, step: async () => { throw new Error('retry ready'); } };
+    const operations = { wait: async () => { checked++; return {}; }, step: async (arg: any) => { if (arg === 'Opening extraction panel') throw new Error('retry ready'); }, ocr: async () => ({ lines: [{ text: 'Aim' }] }) };
     // ACT
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
     // ASSERT
@@ -1805,13 +1805,58 @@ it('rechecks the enabled button before retrying a missing extraction panel once'
     expect(checked).toBe(1);
 });
 
+it('rechecks the selected skill after an ambiguous panel search finds no labels', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const prefix = `function panelMachine(){throw new Error('Confirm label is unclear');}\n`;
+    const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'panel', sub: { step: 'labelsFallback', panelSearchAmbiguous: true, sawPanelHeading: false, sawConfirm: false }, clicks: 0, row: { name: 'Aim' }, detail: { left: 10, top: 600, right: 900, bottom: 700 }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1070, bottom: 700 }, buttons: { right: { left: 1030, top: 650, right: 1049, bottom: 670 } } } };
+    const operations = { step: async () => ({}), ocr: async () => { throw new Error('selected skill rechecked'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('selected skill rechecked');
+});
+
+it('retries opening once after fresh safety, skill and button checks', async () => {
+    // ARRANGE
+    const source = `function buttonMachine(){return {done:true,result:{available:true}};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'retryOpenCapture', panelOpenRetried: true, row: { name: 'Aim' }, detail: { left: 10, top: 600, right: 900, bottom: 700 }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1070, bottom: 700 }, buttons: { right: { left: 1030, top: 650, right: 1049, bottom: 670 } } } };
+    let reads = 0, clicks = 0;
+    const operations = { ocr: async () => ({ lines: ++reads === 1 ? [] : [{ text: 'Aim' }] }), wait: async () => ({}), step: async () => ({}), sample: async () => ({ rgb: 'proof' }), click: async () => { clicks++; throw new Error('retry sent'); } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('retry sent');
+    expect(reads).toBe(2);
+    expect(clicks).toBe(1);
+});
+
+it('does not retry when a dialog is visible in the fresh capture', async () => {
+    // ARRANGE
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'retryOpenCapture', grid: { rectangle: { left: 0, top: 0, right: 100, bottom: 100 } } };
+    let clicks = 0;
+    const operations = { ocr: async () => ({ lines: [{ text: 'OK' }] }), click: async () => { clicks++; } };
+    // ACT
+    const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
+    // ASSERT
+    await expect(run).rejects.toThrow('dialog or panel may be open');
+    expect(clicks).toBe(0);
+});
+
 it('does not retry a missing panel when the extraction button is unavailable', async () => {
     // ARRANGE
     const prefix = `function panelMachine(){throw new Error('Extraction panel rectangle is unclear');} function buttonMachine(){return {done:true,result:{available:false}};}\n`;
     const source = prefix + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'panel', sub: { step: 'panelRectangle' }, clicks: 0, row: { name: 'Aim' }, grid: { buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
+    const state = { phase: 'panel', sub: { step: 'panelRectangle' }, clicks: 0, row: { name: 'Aim' }, detail: { left: 10, top: 600, right: 900, bottom: 700 }, grid: { rectangle: { left: 0, top: 0, right: 1070, bottom: 700 }, buttons: { right: { left: 1030, top: 577, right: 1049, bottom: 596 } } } };
     let clicks = 0;
-    const operations = { wait: async () => ({}), click: async () => { clicks++; return {}; } };
+    const operations = { step: async () => ({}), ocr: async () => ({ lines: [{ text: 'Aim' }] }), wait: async () => ({}), click: async () => { clicks++; return {}; } };
     // ACT
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, state);
     // ASSERT
