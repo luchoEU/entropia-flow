@@ -383,6 +383,22 @@ export async function respondToOverlaySave(pid: string, storage: SaveStorage, sa
     if (await storage.read(key) === request) await storage.write(key, `done:${request}`);
 }
 
+/** Ignore exited registered windows, but never copy an unacknowledged live window. */
+export async function selectLiveOverlaySource(api: {
+    select(): { pid: number; overlayId: string } | undefined;
+    save(source: { pid: number; overlayId: string }): Promise<boolean>;
+    isAlive(pid: string): Promise<boolean>;
+    discard(source: { pid: number; overlayId: string }): void;
+}): Promise<{ pid: number; overlayId: string } | undefined> {
+    while (true) {
+        const source = api.select();
+        if (!source) return undefined;
+        if (await api.save(source)) return source;
+        if (await api.isAlive(String(source.pid))) throw new Error('Could not read the open overlay position. Please try again.');
+        api.discard(source);
+    }
+}
+
 /** Ask live overlays to flush their geometry before the clean-shutdown snapshot. */
 export async function requestOverlaySaves(pids: string[], token: string, storage: SaveStorage & { now(): number; sleep(ms: number): Promise<void> }, timeoutMs = 4000, wake: () => void = () => {}, report: (name: string) => void = () => {}, afterWait?: (timedOut: string[]) => Promise<void>, direct?: (pids: string[], token: string) => Promise<string[] | undefined>): Promise<string[]> {
     const stage = (name: string) => { try { report(name); } catch { /* Optional diagnostics. */ } };

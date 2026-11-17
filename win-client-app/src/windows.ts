@@ -12,7 +12,7 @@ import { readClientSettings, withInspectorEnabled, type ClientSettings } from ".
 import { WindowLayoutRegistry } from './windowLayoutRegistry';
 import { captureOverlayScreenshot, inspectRenderedOverlay, requestOverlayData, inspectOverlayVariables } from './overlayScreenshot';
 import { openMacEditorWindow, openOverlayWindow } from './clientPlatform';
-import { removeClosedOverlayRecords, ActiveOverlayRole, readAcknowledgedOverlayRecords, chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, launchRestoredOverlaysWithSettings, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, snapshotRoleOverlays, switchRoleOverlays, planRoleWindowReuse, requestRoleReuse, MINIMIZED_OVERLAY_SIZE, PREPARED_DEFINITION_GEOMETRY, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
+import { removeClosedOverlayRecords, ActiveOverlayRole, readAcknowledgedOverlayRecords, chooseOverlayGeometry, excludeClosed, launchRestoredOverlays, launchRestoredOverlaysWithSettings, PendingOverlayLaunches, publishRememberedOverlayGeometry, rememberedOverlayGeometryKey, requestOverlaySaves, selectRestoredWindows, SerializedOverlayCloses, snapshotRoleOverlays, selectLiveOverlaySource, switchRoleOverlays, planRoleWindowReuse, requestRoleReuse, MINIMIZED_OVERLAY_SIZE, PREPARED_DEFINITION_GEOMETRY, type OverlayGeometry, type OverlaySnapshot, type RememberedOverlayGeometry } from './overlayLifecycle';
 
 const overlaySnapshotKey = 'overlay-session';
 const rememberedOverlayOperations = new SerializedOverlayCloses();
@@ -81,16 +81,22 @@ function inspectOpenOverlayVariables(layoutId: string, overlayId: string | undef
 /** Select a live source or the last closed geometry before initializing a chooser. */
 function prepareOverlayOpening(layoutId: string, chooserPid: number, chooserPosition: { x: number; y: number }): Promise<{ source: 'open' | 'remembered' | 'new'; sourceOverlayId?: string; snapshotId?: string; geometry?: OverlayGeometry }> {
     return rememberedOverlayOperations.run(layoutId, async () => {
-        const active = usedLayouts.mostRecentlyOpened(layoutId, chooserPid);
-        if (active) {
-            const timedOut = await requestOverlaySaves([String(active.pid)], crypto.randomUUID(), {
+        const active = await selectLiveOverlaySource({
+            select: () => usedLayouts.mostRecentlyOpened(layoutId, chooserPid),
+            save: async source => {
+                const timedOut = await requestOverlaySaves([String(source.pid)], crypto.randomUUID(), {
                 read: async key => { try { return await Neutralino.storage.getData(key); } catch { return undefined; } },
                 write: (key, value) => Neutralino.storage.setData(key, value),
                 remove: key => Neutralino.storage.setData(key, null!),
                 now: Date.now,
                 sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
-            }, 4000, wakeOverlayStorage, undefined, undefined, async (pids, token) => requestDirectOverlaySaves(pids, token));
-            if (timedOut.length) throw new Error('Could not read the open overlay position. Please try again.');
+                }, 4000, wakeOverlayStorage, undefined, undefined, async (pids, token) => requestDirectOverlaySaves(pids, token));
+                return timedOut.length === 0;
+            },
+            isAlive: overlayProcessAlive,
+            discard: source => { if (usedLayouts.overlayFor(source.pid, layoutId) === source.overlayId) usedLayouts.remove(source.pid); },
+        });
+        if (active) {
             if (usedLayouts.overlayFor(active.pid, layoutId) !== active.overlayId) throw new Error('The open overlay changed while it was being copied. Please try again.');
             const live = JSON.parse(await Neutralino.storage.getData(interpolate(STORE_WINDOW, String(active.pid)))) as WindowData;
             if (live.overlayId !== active.overlayId || live.layoutId !== layoutId) throw new Error('The open overlay changed while it was being copied. Please try again.');

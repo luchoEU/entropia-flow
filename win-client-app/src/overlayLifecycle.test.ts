@@ -1,3 +1,4 @@
+import { selectLiveOverlaySource } from './overlayLifecycle';
 import { describe, expect, it } from 'bun:test';
 import { removeClosedOverlayRecords, rememberCurrentOverlay, prepareAndInitializeOverlay } from './overlayLifecycle';
 import { scheduleIdentificationFallback } from './overlayLifecycle';
@@ -1322,4 +1323,55 @@ it('queues a close without waiting for main-client processing', async () => {
     // ASSERT
     // ============================================================================
     expect(messages).toEqual([{ type: 'overlay-close-request', payload, to: 'entropia-flow-client' }]);
+});
+
+describe('opening an overlay from a registered source', () => {
+    it('skips an exited source and saves the next source', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const entries = [{ pid: 1, overlayId: 'stale' }, { pid: 2, overlayId: 'live' }];
+        const discarded: number[] = [];
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await selectLiveOverlaySource({
+            select: () => entries[0], save: async source => source.pid === 2,
+            isAlive: async () => false, discard: source => { discarded.push(source.pid); entries.shift(); },
+        });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({ pid: 2, overlayId: 'live' });
+        expect(discarded).toEqual([1]);
+    });
+    it('reports a failed save for a live source without discarding it', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let discarded = false;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = selectLiveOverlaySource({ select: () => ({ pid: 1, overlayId: 'live' }), save: async () => false, isAlive: async () => true, discard: () => { discarded = true; } });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(result).rejects.toThrow('Could not read the open overlay position');
+        expect(discarded).toBe(false);
+    });
+    it('falls back when the only registered source has exited', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        let present = true;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await selectLiveOverlaySource({ select: () => present ? { pid: 1, overlayId: 'stale' } : undefined, save: async () => false, isAlive: async () => false, discard: () => { present = false; } });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toBeUndefined();
+    });
 });
