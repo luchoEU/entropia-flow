@@ -1,5 +1,5 @@
 # Crafting Layout Specification
-**Status:** Final contract for the Crafting layout. | **Version:** 1.7.1 | **Last modified:** 2026-11-17
+**Status:** Final contract for the Crafting layout. | **Version:** 1.8.0 | **Last modified:** 2026-11-17
 
 ## Contract
 
@@ -11,7 +11,7 @@
 - Retain each click's TT and markup costs and loot values as recorded when it occurs. Blueprint, recipe, or markup changes apply to later clicks; toggling valuation uses the recorded values for earlier clicks. Show unavailable results when the selected valuation is unknown, including for older records that lack it.
 - Automatically locate the construction window and the blueprint and result regions when the Crafting layout opens. Show a detecting status while locating them; do not offer a scan button.
 - Read the detected regions every second without overlapping reads. Capture only the bounded regions needed to verify the window and recognize changes; reuse unchanged observations and perform OCR only when needed.
-- On macOS, support the game displayed inside a visible Parallels window using local screen capture and the same blueprint and result recognition, validation, deduplication, and recovery behavior as Windows. Detect on the displays first, then read only the calibrated regions. Respect macOS screen-recording permission; when capture or OCR is unavailable, report an actionable status and keep the rest of Crafting usable.
+- On macOS, support the game displayed inside a visible Parallels window using local screen capture and the same blueprint and result recognition, validation, deduplication, and recovery behavior as Windows. Locate the Parallels game window before detection and scan only the display area intersecting that window, then read only the calibrated regions. If the window cannot be located unambiguously, report an actionable status and retry without scanning unrelated displays. Respect macOS screen-recording permission; when capture or OCR is unavailable, report an actionable status and keep the rest of Crafting usable.
 - Detect blueprint changes and numbered Success, Near Success, and Failed results on the construction screen. Deduplicate numbered results and match them to clicks only when the match is reliable; keep ambiguous or mismatched screen outcomes unavailable.
 - When the window or regions move, resize, disappear, become obscured, or cannot be read reliably, reject stale readings and automatically detect again. Stop capture and recognition when the layout closes. Use local capture and OCR without sending game input.
 - Verify the calibrated construction-window anchor tolerantly so minor capture or rendering variations do not trigger redetection, while a moved, missing, or obscured anchor still rejects stale readings.
@@ -34,7 +34,7 @@
 - Verify the layout presentation, reset and refresh behavior, selection sharing, navigation, click cost, return, success percentage and outcome counts, and missing blueprint or cost states. Verify the shared image renders through the client renderer on opening and refresh, including light and dark backgrounds.
 - Verify TT and markup toggling, current click cost, historical values, unknown older records, blueprint and recipe changes, and behavior across inventory refreshes.
 - Verify game-log classification of loot with and without the crafted item, and screen classification of success, near success, and failure. Verify automatic detection, one-second non-overlapping reads, bounded captures and OCR reuse, result deduplication, blueprint changes, movement, resizing, obscured screens, automatic recovery, and cleanup when the layout closes. Leave ambiguous screen matches unavailable and verify continued operation without recognition.
-- Test successful and failed scan diagnostics, image and annotation output, multiple displays, replacement and preservation, OCR and capture errors, cancellation, and diagnostic-save failure. Verify macOS capture of a visible Parallels game window, including screen-recording permission, display scaling, movement, resizing, occlusion, and automatic recovery.
+- Test successful and failed scan diagnostics, image and annotation output, multiple displays, replacement and preservation, OCR and capture errors, cancellation, and diagnostic-save failure. Verify macOS detection scans only the visible Parallels window area, including when it spans or moves between displays, and handles missing or ambiguous windows, screen-recording permission, display scaling, resizing, occlusion, and automatic recovery.
 
 ## Related specs
 

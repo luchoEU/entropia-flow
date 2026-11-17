@@ -108,3 +108,27 @@ func TestCraftingReadRejectsMovedGameWindow(t *testing.T) {
 		t.Fatalf("report %#v error %v captures %d", report, err, captures)
 	}
 }
+
+func TestCraftingDetectionCapturesOnlyWindowIntersections(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := &skillWindow{Bounds: skillRect{Left: 80, Top: 10, Right: 130, Bottom: 80}}
+	var captures []image.Rectangle
+	service := &skillService{miningDisplays: func() []image.Rectangle {
+		return []image.Rectangle{image.Rect(0, 0, 100, 100), image.Rect(100, 0, 200, 100), image.Rect(200, 0, 300, 100)}
+	}, miningCapture: func(r image.Rectangle) (image.Image, error) {
+		captures = append(captures, r)
+		return image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy())), nil
+	}, genericOCR: func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error) { return nil, nil }}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, _, _ = service.readCraftingScreenInWindow(context.Background(), window)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if len(captures) != 2 || captures[0] != image.Rect(80, 10, 100, 80) || captures[1] != image.Rect(100, 10, 130, 80) {
+		t.Fatalf("unexpected captures: %v", captures)
+	}
+}

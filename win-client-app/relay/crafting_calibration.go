@@ -126,7 +126,7 @@ func (s *skillService) calibrateCrafting(ctx context.Context, owner *directPeer)
 	if windowErr != nil {
 		return craftingScreenReading{}, craftingDiagnostic{Time: time.Now().UTC(), Stage: "window", Outcome: "failure", Error: windowErr.Error()}, windowErr
 	}
-	reading, report, err := s.readCraftingScreen(ctx)
+	reading, report, err := s.readCraftingScreenInWindow(ctx, window)
 	if err != nil {
 		return reading, report, err
 	}

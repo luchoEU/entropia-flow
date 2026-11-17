@@ -166,6 +166,10 @@ func finishCraftingDiagnostic(reading craftingScreenReading, report craftingDiag
 }
 
 func (s *skillService) readCraftingScreen(ctx context.Context) (craftingScreenReading, craftingDiagnostic, error) {
+	return s.readCraftingScreenInWindow(ctx, nil)
+}
+
+func (s *skillService) readCraftingScreenInWindow(ctx context.Context, window *skillWindow) (craftingScreenReading, craftingDiagnostic, error) {
 	started := time.Now()
 	report := craftingDiagnostic{Time: started.UTC(), Stage: "capture", Outcome: "failure"}
 	finish := func(reading craftingScreenReading, err error) (craftingScreenReading, craftingDiagnostic, error) {
@@ -184,6 +188,12 @@ func (s *skillService) readCraftingScreen(ctx context.Context) (craftingScreenRe
 	captured, recognized := 0, 0
 	var captureErr, ocrErr error
 	for _, bounds := range s.miningDisplays() {
+		if window != nil {
+			bounds = bounds.Intersect(image.Rect(window.Bounds.Left, window.Bounds.Top, window.Bounds.Right, window.Bounds.Bottom))
+			if bounds.Empty() {
+				continue
+			}
+		}
 		if ctx.Err() != nil {
 			return finish(craftingScreenReading{}, ctx.Err())
 		}
