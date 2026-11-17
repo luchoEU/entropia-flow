@@ -65,7 +65,7 @@ export function recordCraftingGroups(previous: CraftingClick[], groups: Crafting
         const index = seen.get(group.id)
         if (index !== undefined) {
             const existing = result[index]
-            const outcome = existing.outcome === 'unknown' && existing.product && group.items.some(item => item.name === existing.product) ? 'success' : existing.outcome
+            const outcome = existing.product && group.items.length && (existing.outcome === 'unknown' || existing.outcome === 'near') ? (group.items.some(item => item.name === existing.product) ? 'success' : 'near') : existing.outcome
             const loot = typeof group.total === 'number' && Number.isFinite(group.total) ? group.total : existing.loot
             const parts = existing.lootMarkupParts && metadata && group.items.length > existing.lootMarkupParts.length ? [...existing.lootMarkupParts, ...group.items.slice(existing.lootMarkupParts.length).map(item => craftingLootMarkup(item, metadata))] : existing.lootMarkupParts
             if (outcome !== existing.outcome || loot !== existing.loot || parts !== existing.lootMarkupParts) result[index] = { ...existing, outcome, loot, ...(parts ? { lootMarkupParts: parts } : {}) }
@@ -76,7 +76,7 @@ export function recordCraftingGroups(previous: CraftingClick[], groups: Crafting
         result.push({ id: group.id, blueprint: selection?.blueprint ?? '', product: selection?.product ?? '', loot: typeof group.total === 'number' && Number.isFinite(group.total) ? group.total : null,
             cost: typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null,
             ...(selection && 'costTT' in selection ? { costTT: selection.costTT ?? null, costMarkup: selection.costMarkup ?? null, lootMarkupParts: group.items.map(item => craftingLootMarkup(item, metadata ?? {})) } : {}),
-            outcome: selection?.product && group.items.some(item => item.name === selection.product) ? 'success' : 'unknown' })
+            outcome: selection?.product && group.items.length ? (group.items.some(item => item.name === selection.product) ? 'success' : 'near') : 'unknown' })
     }
     return result
 }

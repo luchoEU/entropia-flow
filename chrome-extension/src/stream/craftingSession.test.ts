@@ -1,6 +1,24 @@
 import { applyCraftingScreenReading, craftingSelection, initialCraftingSession, recordCraftingGroups, summarizeCraftingClicks, updateCraftingSession } from './craftingSession'
 
 describe('crafting session', () => {
+    it('classifies loot without the product as near success and updates when the product arrives', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const selection = { blueprint: 'A', product: 'Product', cost: 1 }
+        const group = { id: '1', items: [{ name: 'Residue' }] }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const near = recordCraftingGroups([], [group], selection)
+        const success = recordCraftingGroups(near, [{ ...group, items: [...group.items, { name: 'Product' }] }], selection)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(near[0].outcome).toBe('near')
+        expect(success[0].outcome).toBe('success')
+        expect(recordCraftingGroups([], [group], null)[0].outcome).toBe('unknown')
+    })
     it('retains both click costs and each loot item markup as it arrives', () => {
         // ============================================================================
         // ARRANGE

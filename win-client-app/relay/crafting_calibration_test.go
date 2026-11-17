@@ -4,8 +4,36 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 	"testing"
 )
+
+func TestCraftingAnchorAllowsSmallChangesButRejectsObstruction(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference := image.NewRGBA(image.Rect(0, 0, 100, 20))
+	for y := 0; y < 20; y++ {
+		for x := 0; x < 100; x++ {
+			reference.SetRGBA(x, y, color.RGBA{40, 40, 40, 255})
+		}
+	}
+	changed := image.NewRGBA(reference.Bounds())
+	copy(changed.Pix, reference.Pix)
+	changed.SetRGBA(10, 10, color.RGBA{45, 45, 45, 255})
+	obscured := image.NewRGBA(reference.Bounds())
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	minorMatches := craftingAnchorMatches(reference, changed)
+	obscuredMatches := craftingAnchorMatches(reference, obscured)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !minorMatches || obscuredMatches {
+		t.Fatalf("minor: %v, obscured: %v", minorMatches, obscuredMatches)
+	}
+}
 
 func TestCraftingCalibrationUsesBoundedCachedReads(t *testing.T) {
 	// ============================================================================

@@ -15,8 +15,30 @@ type craftingCalibration struct {
 	mu                                     sync.Mutex
 	display, anchor, blueprint, results    image.Rectangle
 	window                                 *skillWindow
+	anchorImage                            image.Image
 	anchorHash, blueprintHash, resultsHash [32]byte
 	blueprintLines, resultLines            []skillOCRLine
+}
+
+// Allow small capture variations without accepting a substantially different anchor.
+func craftingAnchorMatches(reference, current image.Image) bool {
+	if reference == nil || current == nil || reference.Bounds().Size() != current.Bounds().Size() {
+		return false
+	}
+	a, b := reference.Bounds(), current.Bounds()
+	total, changed := 0, 0
+	for y := 0; y < a.Dy(); y++ {
+		for x := 0; x < a.Dx(); x++ {
+			ar, ag, ab, _ := reference.At(a.Min.X+x, a.Min.Y+y).RGBA()
+			br, bg, bb, _ := current.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			diff := func(v, w uint32) int { return absPanel(int(v>>8) - int(w>>8)) }
+			if diff(ar, br)+diff(ag, bg)+diff(ab, bb) > 36 {
+				changed++
+			}
+			total++
+		}
+	}
+	return total > 0 && changed*100 <= total*5
 }
 
 func craftingImageHash(img image.Image) [32]byte {
@@ -146,6 +168,9 @@ func (s *skillService) calibrateCrafting(ctx context.Context, owner *directPeer)
 		return craftingScreenReading{}, report, err
 	}
 	cal.anchorHash = craftingImageHash(img)
+	copyAnchor := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
+	draw.Draw(copyAnchor, copyAnchor.Bounds(), img, img.Bounds().Min, draw.Src)
+	cal.anchorImage = copyAnchor
 	verify := s.craftingVerify
 	if verify == nil {
 		verify = verifyCraftingGameWindow
@@ -205,7 +230,7 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 		anchorReport.Error = err.Error()
 	}
 	report.Displays = append(report.Displays, anchorReport)
-	if err != nil || anchor == nil || anchor.Bounds().Size() != cal.anchor.Size() || craftingImageHash(anchor) != cal.anchorHash {
+	if err != nil || anchor == nil || anchor.Bounds().Size() != cal.anchor.Size() || (craftingImageHash(anchor) != cal.anchorHash && !craftingAnchorMatches(cal.anchorImage, anchor)) {
 		return finish(craftingScreenReading{}, fmt.Errorf("construction window moved or is obscured"))
 	}
 	read := func(region image.Rectangle, oldHash *[32]byte, cache *[]skillOCRLine) error {
