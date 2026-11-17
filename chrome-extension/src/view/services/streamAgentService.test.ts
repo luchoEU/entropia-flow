@@ -19,6 +19,8 @@ describe('streamAgentService', () => {
         expect(prompt).toContain('{{image.name}}')
         expect(prompt).toContain('- input (number)')
         expect(prompt).toContain('"resizeMode": "scale"')
+        expect(prompt).toContain('data-stream-action="inventory-session-start"')
+        expect(prompt).toContain('without clearing the game log')
         for (const field of ['author', 'roles', 'dependencies', 'description', 'resizeMode']) expect(prompt).toContain(`"${field}"`)
     })
     describe('extractVarsFromRenderData', () => {

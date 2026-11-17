@@ -1,4 +1,4 @@
-import { HunterSessionReset } from './hunterSessionReset'
+import { HunterSessionReset, selectInventorySessionStart } from './hunterSessionReset'
 import { CraftingTracker } from './craftingTracker'
 import { highlightOverviewCode, overviewRows, legacyModuleReferences } from './overviewVariables'
 import { legacyDerivedBindings } from '../background/client/sharedFormulaModules'
@@ -326,6 +326,9 @@ class StandaloneStream {
 
     async resetHunterSession(owner: string): Promise<void> { await this.hunterSession.reset(owner) }
     async undoHunterSession(owner: string): Promise<void> { await this.hunterSession.undo(owner) }
+    async selectInventorySessionStart(value: unknown): Promise<void> {
+        await selectInventorySessionStart(value, () => this.inventory.getList(), timestamp => this.settings.setLast(timestamp), () => this.builder.updateState(STORAGE_VIEW_LAST))
+    }
 
     private async latestInventoryDate(validOnly = false): Promise<number | undefined> {
         if (typeof this.inventory.getLatestInventoryDate === 'function') {

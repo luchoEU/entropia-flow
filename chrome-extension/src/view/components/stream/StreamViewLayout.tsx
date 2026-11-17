@@ -79,7 +79,7 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
             } else if (action.type === 'markup' || action.type === 'refined-markup') {
                 const result = await getDefaultStore().set(streamActionAtom, { type: 'markup', name: action.name, value: action.value ?? '', unit: action.unit as '%' | '+' | '/k' });
                 if ('error' in result) throw new Error(result.error);
-            } else if (action.type.startsWith('crafter-') || action.type.startsWith('trader-')) {
+            } else if (action.type === 'inventory-session-start' || action.type.startsWith('crafter-') || action.type.startsWith('trader-')) {
                 return await messagesApi.saveTraderActionConfirmed(action);
             } else throw new Error('This action is unavailable.');
         };

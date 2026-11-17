@@ -53,6 +53,8 @@ If a variable is a complex array of objects (like a list of log entries or event
 Do NOT specify or override background properties (like background-color, background-image, background, opacity) on root layout containers in CSS, because the overlay background is configured separately by the user in the editor UI options.
 
 ## Interactive Elements & State Toggles (\`data-click\`)
+To select an inventory snapshot as the session start, use a button with \`data-stream-action="inventory-session-start"\` and \`data-action-value="{{timestamp}}"\`, where timestamp is the numeric \`meta.date\` of a valid \`inventoryHistory\` snapshot. The action validates the snapshot, updates the shared session boundary without clearing the game log, and reports failures through \`streamActionError\`. Do not offer it for log entries or invalid snapshots.
+
 The overlay engine supports element click handlers via the HTML \`data-click\` attribute. Use this to create interactive tabs, toggles, or reset buttons:
 1. **Overlay-Scoped State Toggles**: Use \`data-click="set:variableName=value"\`. When clicked, it stores the state value in the current overlay and triggers a re-render. E.g.:
    - Single Set: \`<span class="tab" data-click="set:viewMode=detailed">Detailed View</span>\`

@@ -1484,6 +1484,25 @@ it('routes Hunter session reset and undo to the owning overlay', async () => {
     expect(calls).toEqual(['reset:overlay-a', 'undo:overlay-a']);
 });
 
+it('routes historical session selection to the publisher', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const calls: unknown[] = [];
+    const publisher = { initialize: async () => {}, tick: async () => true, selectInventorySessionStart: async (value: unknown) => { calls.push(value); } };
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), { loadStream: async () => ({ layouts: {} }) } as any, {} as any, async () => {});
+    await runtime.start();
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    try { await runtime.command('hunter-item-action', { type: 'inventory-session-start', value: '123' }); }
+    finally { await runtime.stop(); }
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(calls).toEqual(['123']);
+});
+
 it('saves overlay-only filter state without scheduling a stream tick', async () => {
     // ARRANGE
     const writes: unknown[] = [];

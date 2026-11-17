@@ -1,4 +1,44 @@
-import { HunterSessionReset } from './hunterSessionReset'
+import { HunterSessionReset, selectInventorySessionStart } from './hunterSessionReset'
+
+it('selects only a valid recorded inventory snapshot without resetting the log', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const history = async () => [{ meta: { date: 10 }, itemlist: [] }, { meta: { date: 20 }, log: {} }, { meta: { date: 30 } }]
+    const setBaseline = jest.fn(async (_value: number) => {})
+    const refresh = jest.fn(async () => {})
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await selectInventorySessionStart('10', history, setBaseline, refresh)
+    for (const invalid of ['20', '30', '', '10x', '-1']) await expect(selectInventorySessionStart(invalid, history, setBaseline, refresh)).rejects.toThrow()
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(setBaseline).toHaveBeenCalledTimes(1)
+    expect(setBaseline).toHaveBeenCalledWith(10)
+    expect(refresh).toHaveBeenCalledTimes(1)
+})
+
+it('reports a failed baseline write without refreshing', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const history = async () => [{ meta: { date: 10 }, itemlist: [] }]
+    const setBaseline = jest.fn(async (_value: number) => { throw new Error('Storage unavailable') })
+    const refresh = jest.fn(async () => {})
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = selectInventorySessionStart('10', history, setBaseline, refresh)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(result).rejects.toThrow('Storage unavailable')
+    expect(refresh).not.toHaveBeenCalled()
+})
 
 it('resets and restores the prior session during the undo window', async () => {
     // ============================================================================

@@ -29,6 +29,7 @@ import { WebSocketStateCode } from "./client/webSocketInterface"
 import MockWebSocketClient from "./client/webSocketMock"
 import ContentTabManager from "./content/contentTab"
 import RefreshManager from "./content/refreshManager"
+import InventoryManager from './inventory/inventory'
 import {
     DATE_CONST,
     STATE_LOADING_PAGE_MONITORING_OFF,
@@ -125,6 +126,35 @@ describe('full', () => {
         expect(save).toHaveBeenCalledWith(action)
         expect(success).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 1 })
         expect(failure).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 2, error: 'Save failed' })
+    })
+
+    test('selects a historical session baseline from preview and client actions', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const history = jest.spyOn(InventoryManager.prototype, 'getList').mockResolvedValue([{ meta: { date: 10, total: '0' }, itemlist: [] }, { meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+        const reload = jest.spyOn(ViewStateManager.prototype, 'reload')
+        try {
+            await doWiring()
+            const handler = viewPortManager.handlers[MSG_NAME_TRADER_ACTION]
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const success = await handler({ action: { type: 'inventory-session-start', value: '10' }, requestId: 1 })
+            const invalid = await handler({ action: { type: 'inventory-session-start', value: '30' }, requestId: 2 })
+            await webSocketClient.onMessage({ type: 'hunter-item-action', data: { requestId, action: { type: 'inventory-session-start', value: '20' } } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(success).toEqual({ name: MSG_NAME_STREAM_ACTION_RESULT, requestId: 1 })
+            expect(invalid.error).toMatch(/unavailable/i)
+            expect(settingsStorage.setMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ last: 10 }))
+            expect(settingsStorage.setMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ last: 20 }))
+            expect(settingsStorage.setMock).not.toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ last: 30 }))
+            expect(reload).toHaveBeenCalledTimes(2)
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('hunter-item-action-result', { requestId })
+        } finally { history.mockRestore(); reload.mockRestore() }
     })
 
     test('returns the saved recipe to a Crafter view', async () => {

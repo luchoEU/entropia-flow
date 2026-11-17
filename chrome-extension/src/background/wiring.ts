@@ -1,4 +1,4 @@
-import { HunterSessionReset } from '../stream/hunterSessionReset'
+import { HunterSessionReset, selectInventorySessionStart } from '../stream/hunterSessionReset'
 import { CraftingTracker } from '../stream/craftingTracker'
 import { markItemActionTiming, type ItemActionTiming } from '../stream/itemActionTiming'
 import { itemActionError } from '../stream/traderFavorites'
@@ -144,6 +144,7 @@ async function wiring(
         last: () => apiStorage.loadLast(), setLast: value => { if (!apiStorage.saveHunterSessionLast) throw new Error('Session storage is unavailable'); return apiStorage.saveHunterSessionLast(value) },
         refresh: async () => { await streamDataBuilder.updateState(STORAGE_VIEW_LAST) },
     })
+    const selectSessionStart = (value: unknown) => selectInventorySessionStart(value, () => inventoryManager.getList(), timestamp => viewSettings.setLast(timestamp), async () => { await streamDataBuilder.updateState(STORAGE_VIEW_LAST); await viewStateManager.reload() })
 
     // stream
     const lastDeltaBuilder = new LastDeltaVariablesBuilder(viewSettings, inventoryManager)
@@ -196,7 +197,8 @@ async function wiring(
                 try {
                     if (typeof action?.type === 'string' && (action.type === 'markup' || action.type.startsWith('crafter-'))) try { await craftingTracker?.observe(gameLogHistory.getGameLog().kills) } catch { /* The tracking error is visible in Crafting. */ }
                     markItemActionTiming(action?.timing, 'queue-start')
-                    if (action?.type === 'session-reset') { await hunterSession.reset(String(action.name ?? ''))
+                    if (action?.type === 'inventory-session-start') { await selectSessionStart(action.value)
+                    } else if (action?.type === 'session-reset') { await hunterSession.reset(String(action.name ?? ''))
                     } else if (action?.type === 'session-undo') { await hunterSession.undo(String(action.name ?? ''))
                     } else if (action?.type === 'markup') {
                         if (!apiStorage.saveHunterMarkup) throw new Error('Markup saving is unavailable')
@@ -474,6 +476,11 @@ async function wiring(
         },
         [MSG_NAME_TRADER_ACTION]: async (m: { action: { type: string, name?: string, value?: string, unit?: string, timing?: ItemActionTiming }, requestId: number }) => {
             try {
+                if (m.action.type === 'inventory-session-start') {
+                    await selectSessionStart(m.action.value)
+                    await streamDataBuilder.tick()
+                    return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
+                }
                 if (m.action.type.startsWith('crafter-')) {
                     try { await craftingTracker?.observe(gameLogHistory.getGameLog().kills) } catch { /* The tracking error is visible in Crafting. */ }
                     const action = m.action

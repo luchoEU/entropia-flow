@@ -14,8 +14,10 @@ const groundingInstruction = 'Base factual claims on retrieved definitions. Dist
 // Runtime authoring contract: keep in sync with layoutSearch and layoutClick.
 const interactionReference = {
     id: 'overlay-interactions', name: 'Overlay inputs and local search', version: 'current application runtime',
-    description: 'State inputs, local filtering, and Crafter recipe queue',
+    description: 'State inputs, local filtering, inventory session start, and Crafter recipe queue',
     content: `A text input or textarea with data-state-input="key" sends its value to per-overlay state on input. Normal state updates can trigger layout recalculation and rendering; they do not themselves refresh inventory. Adding data-local-state="true" requests state persistence without a recalculation in standalone mode.
+
+To select an inventory snapshot as session start, render a button with data-stream-action="inventory-session-start" and data-action-value="{{timestamp}}", where timestamp is the numeric meta.date of a valid inventoryHistory snapshot. The action validates that snapshot, updates the shared baseline without clearing the game log, and reports failures through streamActionError. Do not offer it for log or invalid entries.
 
 For immediate overlay-local filtering, place data-search-scope on a container, data-search-input on an input inside it, and data-search-row on each row to filter. On input the overlay immediately hides nonmatching rows; it trims the query and performs a locale-aware case-insensitive substring match against each row's entire textContent. Render all candidate rows rather than filtering them in the formula. Numeric cells and button text also participate; this mechanism has no name-only selector. Do not claim it implements name-only matching if rows contain other text.
 

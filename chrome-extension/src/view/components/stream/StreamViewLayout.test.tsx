@@ -7,6 +7,23 @@ import { getDefaultStore } from 'jotai'
 jest.mock('../hooks/UseBackground', () => () => {})
 jest.mock('../../services/api/messages', () => ({ __esModule: true, default: { changeLayoutState: jest.fn(() => true), saveTraderFavoriteConfirmed: jest.fn().mockResolvedValue(undefined), saveTraderActionConfirmed: jest.fn().mockResolvedValue(undefined) } }))
 
+it('routes a historical session selection from a layout', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    const layout = { name: 'History copy', backgroundType: 0, htmlTemplate: '<button data-stream-action="inventory-session-start" data-action-value="123">Session Start</button>', cssTemplate: '' }
+    const { container } = render(<StreamViewLayout id="history-preview" layoutId="copy" single={{ layout, data: {} } as any} />)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    fireEvent.click(container.firstElementChild!.shadowRoot!.querySelector('button')!)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith({ type: 'inventory-session-start', name: '', value: '123' }))
+})
+
 it('routes preview inputs, literal state and favorite actions to their layout', async () => {
     // ============================================================================
     // ARRANGE
@@ -255,4 +272,28 @@ it('edits the rendered Crafter recipe without exposing its serialized draft', as
     expect(draft.style.display).toBe('none')
     expect(draft.value).toBe(JSON.stringify([{ name: 'Iron', quantity: '2' }]))
     expect(messages.changeLayoutState).toHaveBeenCalledWith({ crafterRecipeDraft: JSON.stringify([{ name: 'Iron', quantity: '2' }]) }, undefined, 'crafter')
+})
+
+it('saves the edited recipe through the confirmed action', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    if (!crypto.randomUUID) Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => '33333333-3333-4333-8333-333333333333' })
+    const { createInitialStreamState } = await import('../../../stream/defaultLayouts')
+    const { executeLayoutJavaScript } = await import('../../../background/client/formulaJavaScript')
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const context = { crafterEdit: 'yes', crafterSelected: 'Widget Blueprint', crafterSource: { catalog: ['Widget Blueprint'], favorites: [], blueprints: { 'Widget Blueprint': { user: { materials: [{ name: 'Ore', quantity: '2' }] } } } } }
+    const data = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(v => [v.name, v.value]))
+    const { container } = render(<StreamViewLayout id="recipe-save" layoutId="crafter" single={{ layout, data } as any} />)
+    const root = container.firstElementChild!.shadowRoot!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    fireEvent.input(root.querySelector('[data-crafter-field="name"]')!, { target: { value: 'Iron' } })
+    fireEvent.click(root.querySelector('[data-stream-action="crafter-recipe-save"]')!)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith(expect.objectContaining({ type: 'crafter-recipe-save', name: 'Widget Blueprint', value: JSON.stringify([{ name: 'Iron', quantity: '2' }]) })))
 })

@@ -1,5 +1,5 @@
 # Blueprint Layout Specification
-**Status:** Final contract for the Blueprint layout. | **Version:** 2.0.0 | **Last modified:** 2026-11-15
+**Status:** Final contract for the Blueprint layout. | **Version:** 2.0.1 | **Last modified:** 2026-11-17
 
 ## Contract
 
@@ -10,6 +10,7 @@
 - Share the latest selected blueprint with Crafting while keeping the Blueprint overlay's navigation and filters local.
 - Show the selected blueprint's metadata, effective recipe, ingredient availability, locations, markup and costs, material-limited attempts, and executable attempts when known. Support location selection and explicit remaining uses for limited blueprints.
 - Support shared favorite and markup changes, recipe editing, material and product details, and navigation through craftable ingredients. Persist shared edits as in the Crafter role and keep layout navigation and filter state independent between overlays.
+- Expose a structured recipe editor with a hidden serialized draft, validated save, cancel, and reset controls. Limited blueprint stack quantity does not substitute for an unknown remaining-uses value.
 - Do not include the residue calculator, crafting sessions, or Google Sheets budgets and their actions in this layout.
 - Keep the layout usable when catalog, inventory, or recipe data is unavailable; offer retry where supported. Preserve the current selection and input during data refresh.
 - Blueprint layouts can automatically queue missing recipes in the filtered blueprint list. Use custom or cached recipes when available; show each queued, loading, or failed recipe and offer retry. Remove no-longer-listed items from the queue, retain completed results, and preserve filters, selection, and scroll.

@@ -1,3 +1,12 @@
+/** Select a recorded inventory baseline without resetting the game log. */
+export async function selectInventorySessionStart(value: unknown, history: () => Promise<any[]>, setBaseline: (value: number) => Promise<void>, refresh: () => Promise<void>): Promise<void> {
+    if (typeof value !== 'string' || !/^\d+$/.test(value)) throw new Error('Invalid inventory snapshot timestamp');
+    const timestamp = Number(value);
+    if (!Number.isSafeInteger(timestamp) || timestamp <= 0 || !(await history()).some(entry => entry?.log === undefined && Array.isArray(entry?.itemlist) && entry?.meta?.date === timestamp)) throw new Error('Inventory snapshot is unavailable');
+    await setBaseline(timestamp);
+    await refresh();
+}
+
 /** Reset and restore one Hunter session without exposing its snapshot to overlays. */
 export class HunterSessionReset {
     private pending: Promise<unknown> = Promise.resolve();

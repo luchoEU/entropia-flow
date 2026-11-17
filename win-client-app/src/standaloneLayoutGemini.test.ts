@@ -441,6 +441,8 @@ describe('definition lookup', () => {
         expect(recipeReferences).toEqual([expect.objectContaining({ id: 'overlay-interactions' })]);
         expect(JSON.stringify(reference)).toContain('data-crafter-queue-name');
         expect(JSON.stringify(reference)).toContain('three downloads concurrently');
+        expect(JSON.stringify(reference)).toContain('inventory-session-start');
+        expect(JSON.stringify(reference)).toContain('without clearing the game log');
         expect(examples).toEqual([expect.objectContaining({ id: 'inventory' })]);
         expect(JSON.stringify(examples)).not.toContain('private-live-value');
         expect(missing).toEqual([]);

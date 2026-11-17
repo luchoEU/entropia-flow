@@ -334,6 +334,49 @@ describe('standalone stream publisher', () => {
         expect(samples.every(([, duration]) => Number.isFinite(duration) && duration >= 0)).toBe(true)
         expect(JSON.stringify(samples)).not.toContain('Shrapnel')
     })
+    it('selects a historical baseline and preserves the game log', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = {}
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = JSON.parse(JSON.stringify(value)) }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        const layoutState = createInitialStreamState()
+        layoutState.layouts['session-test'] = { name: 'Session test', author: '', lastModified: 0, backgroundType: 0, htmlTemplate: '{{inventorySessionBoundary}}', cssTemplate: '' }
+        api.loadStreamMock.mockResolvedValue(layoutState)
+        const manager = new InventoryManager(new InventoryStorage(area))
+        const history = [{ meta: { date: 10, total: '0' }, itemlist: [] }, { meta: { date: 20, total: '0' }, itemlist: [] }] as any
+        jest.spyOn(manager, 'getList').mockResolvedValue(history)
+        jest.spyOn(manager, 'getListForStream').mockResolvedValue(history)
+        jest.spyOn(manager, 'isPreparedHistoryCurrent').mockReturnValue(true)
+        const settings = new ViewSettings(area)
+        await settings.setLast(20)
+        const logStorage = new GameLogStorage(area)
+        let published: any = {}
+        const stream = new StandaloneStream(api, manager, settings, () => '', async delta => { published = applyDelta(published, delta) }, logStorage)
+        await stream.initialize()
+        stream.setUsedLayouts(['session-test'])
+        await stream.tick()
+        await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Shrapnel x (23362) Value: 2.33 PED')
+        await new Promise(resolve => setTimeout(resolve, 150))
+        const previousLog = await logStorage.get()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.selectInventorySessionStart('10')
+        await stream.tick()
+        await expect(stream.selectInventorySessionStart('30')).rejects.toThrow('unavailable')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(await new ViewSettings(area).getLast()).toBe(10)
+        expect(published.commonData.inventorySessionBoundary).toBe(10)
+        expect(await logStorage.get()).toEqual(previousLog)
+        expect(previousLog.loot).toHaveLength(1)
+    })
+
     it('resets the baseline and persisted game log to start a new session', async () => {
         // ============================================================================
         // ARRANGE

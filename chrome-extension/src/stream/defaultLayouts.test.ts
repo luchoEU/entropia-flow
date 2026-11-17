@@ -740,8 +740,8 @@ it('builds Crafter results and recipe totals from shared data', () => {
     expect(layout.roles).toContain('crafter')
     expect(values.crafterCount).toBe(2)
     expect(values.crafterAttempts).toBe(4)
-    expect(values.crafterTT).toBe('0.2')
-    expect(values.crafterMU).toBe('0.3')
+    expect(values.crafterTT).toBe('0.20')
+    expect(values.crafterMU).toBe('0.30')
     expect(html).toContain('Widget Blueprint')
     expect(html).not.toMatch(/residue|session|budget/i)
 })
@@ -767,7 +767,10 @@ it('keeps ownership and limited blueprint attempts unknown without reliable inpu
     expect(offline.crafterExecutable).toBe('—')
     expect(noUses.crafterAttempts).toBe(4)
     expect(noUses.crafterExecutable).toBe('—')
+    expect(noUses.crafterTotalClicks).toBe(4)
+    expect(noUses.crafterBlueprintClicks).toBe('—')
     expect(knownUses.crafterExecutable).toBe('2')
+    expect(knownUses.crafterBlueprintClicks).toBe(2)
 })
 
 it('scopes nested inventory and guards recipe-chain cycles', () => {
@@ -852,7 +855,7 @@ it('recalculates a Crafter material markup draft without changing shared data', 
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(editing.crafterMU).toBe('0.3')
+    expect(editing.crafterMU).toBe('0.30')
     expect(canceled.crafterMU).toBe('0.24')
     expect(metadata.Ore.markup.value).toBe('120')
 })

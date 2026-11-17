@@ -1,5 +1,5 @@
 # Stream specification: inventory history and actions
-**Status:** Final contract for inventory history and stream actions. | **Version:** 4.3.0 | **Last modified:** 2026-11-04
+**Status:** Final contract for inventory history and stream actions. | **Version:** 4.4.0 | **Last modified:** 2026-11-17
 
 The Stream view shown across screens contains each starred layout once. Unstarred layouts, including the built-in default, do not appear there.
 
@@ -11,7 +11,7 @@ The Variables layout and its editable clones receive source inputs as `streamVar
 
 In both client modes, expose primitive account and refresh inputs, including status, monitoring state, next-refresh deadline and actionable errors. Layouts or shared modules construct status messages. Preserve supported legacy layouts. `accountStatus.accountAvatar` is the applicable avatar name, and legacy layouts receive the corresponding compatibility value. Keep inputs current across account and monitoring changes, clear stale values, and discard events from earlier sessions.
 
-The hunting layout uses RefreshManager's wording: `updates in MM:SS` while monitoring, `safe to refresh in MM:SS` when monitoring is paused, and `updates now` or `safe to refresh now` when due. Update scheduled countdowns at least once per second. A persistent loading or error status takes precedence over the countdown. Never expose credentials or session secrets.
+The hunting layout uses RefreshManager's wording: `updates in MM:SS` while monitoring, `safe to refresh in MM:SS` when monitoring is paused, and `updates now` or `safe to refresh now` when due. Show this status independently of whether inventory-based hunting totals are available. Update scheduled countdowns at least once per second. A persistent loading or error status takes precedence over the countdown. Never expose credentials or session secrets.
 
 Standalone layouts, including the hunting layout, display consecutive countdown seconds during normal operation even when a full stream calculation takes longer than one second. Derive the displayed value from the actual scheduled deadline and current time; delayed or suspended presentation catches up to the deadline rather than extending it. Account-state and deadline changes promptly replace or remove the countdown. Countdown updates must not change refresh scheduling, suppress other stream updates, or discard common, layout-local, or overlay data.
 
@@ -44,8 +44,11 @@ Expose stream actions for domain-data changes needed by stream consumers, includ
 - Item inclusion and exclusion
 - Markup changes
 - Session reset and undo
+- Select a valid historical inventory snapshot as the session baseline by its timestamp, with the same semantics as the legacy History tab and without resetting the game log.
 
 Actions must report success or failure and cause affected stream variables and formulas to refresh after successful changes. Consumers read the resulting domain state from the stream rather than modifying it directly. Presentation-only choices such as filtering and sorting can remain local to the consumer.
+
+Expose the historical baseline action to layout interactions in both client modes and document its syntax and parameters in the reference available to the customization chat. Validate the timestamp against available inventory snapshots and reject invalid requests without changing the baseline. Verify selection, refresh, errors, and preservation of the game log.
 
 ## Acceptance coverage
 
