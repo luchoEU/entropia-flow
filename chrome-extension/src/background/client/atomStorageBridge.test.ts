@@ -27,7 +27,7 @@ it('refreshes saved built-in metadata without changing editable copies', async (
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect(loaded.layouts['entropiaflow.history']).toMatchObject({ name: 'Inventory History', author: 'Entropia Flow', stared: true })
+    expect(loaded.layouts['entropiaflow.history']).toMatchObject({ name: 'History', author: 'Entropia Flow', stared: true })
     expect(loaded.layouts.copy).toMatchObject({ name: 'Entropia Flow Inventory History', author: 'Player' })
 })
 

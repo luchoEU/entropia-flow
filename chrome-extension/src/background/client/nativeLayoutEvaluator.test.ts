@@ -9,7 +9,7 @@ import traderOwned from '../../view/application/helpers/layout/trader-owned-item
 import inventory from '../../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import variables from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import refined from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
-import history from '../../view/application/helpers/layout/history.entropiaflow.layout.json'
+import history from '../../view/application/helpers/layout/collector-history.entropiaflow.layout.json'
 import crafter from '../../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json'
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage'

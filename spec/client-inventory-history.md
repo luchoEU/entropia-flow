@@ -1,8 +1,9 @@
-# Client Inventory History Layout Specification
-**Status:** Final contract for the Inventory History layout. | **Version:** 1.2.1 | **Last modified:** 2026-11-08
+# Client History Layout Specification
+**Status:** Final contract for the History layout. | **Version:** 1.2.2 | **Last modified:** 2026-11-17
 
 ## Contract
 
+- Name the built-in layout and its displayed title `History`. Store its definition in `collector-history.entropiaflow.layout.json` and retain the layout ID `entropiaflow.history`.
 - Expand and collapse each snapshot immediately in the local view without waiting for a stream recalculation. Keep the control keyboard accessible and its expanded state accurate.
 - Preserve each overlay's independent expanded rows across layout refreshes and restore its saved choices when reopened.
 - Show the extension copy icon at the right of each entry header with changes, on hover or keyboard focus. Copy that entry’s changes as tab-separated item name, quantity, and raw value, one item per line. Respect the decimal-separator setting.

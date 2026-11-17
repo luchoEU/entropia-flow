@@ -13,7 +13,7 @@ import traderAuctionLayout from '../view/application/helpers/layout/trader-aucti
 import lootLayout from '../view/application/helpers/layout/loot.entropiaflow.layout.json'
 import globalsLayout from '../view/application/helpers/layout/globals.entropiaflow.layout.json'
 import variablesLayout from '../view/application/helpers/layout/variables.entropiaflow.layout.json'
-import historyLayout from '../view/application/helpers/layout/history.entropiaflow.layout.json'
+import historyLayout from '../view/application/helpers/layout/collector-history.entropiaflow.layout.json'
 import inventoryLayout from '../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import crafterLayout from '../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json'
 import craftingLayout from '../view/application/helpers/layout/crafting.entropiaflow.layout.json'
@@ -65,7 +65,7 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.refined': loadBuiltinLayout(refinedLayout),
             'entropiaflow.crafter': loadBuiltinLayout(crafterLayout as StreamExportLayout),
             'entropiaflow.crafting': loadBuiltinLayout(craftingLayout as StreamExportLayout),
-            'entropiaflow.history': loadBuiltinLayout(historyLayout),
+            'entropiaflow.history': loadBuiltinLayout(historyLayout as StreamExportLayout),
         },
         trashLayouts: {},
     }

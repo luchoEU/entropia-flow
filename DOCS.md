@@ -91,7 +91,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/backgroundFavorites.test.ts](win-client-app/src/backgroundFavorites.test.ts) | Background favorite persistence and ordering coverage |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
 | [spec/client-hunter-items.md](spec/client-hunter-items.md) | Client layout matching the Hunter Items section |
-| [spec/client-inventory-history.md](spec/client-inventory-history.md) | Inventory History layout expansion and copy actions |
+| [spec/client-inventory-history.md](spec/client-inventory-history.md) | History layout expansion and copy actions |
 | [spec/chat-trade-layout.md](spec/chat-trade-layout.md) | Chat Trade layout and notification behavior |
 | [spec/client-trader-auction.md](spec/client-trader-auction.md) | Client layout matching the Trader auction and favorites section |
 | [spec/client-trader-owned-items.md](spec/client-trader-owned-items.md) | Client layout matching the Trader Owned Items section |
@@ -326,7 +326,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/globals.entropiaflow.layout.json) | Built-in globals overlay and legacy specification |
 | [chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/skills.entropiaflow.layout.json) | Built-in skills overlay and legacy specification |
 | [chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/variables.entropiaflow.layout.json) | Searchable stream variables overlay and legacy specification |
-| [chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/history.entropiaflow.layout.json) | Built-in inventory history overlay and legacy specification |
+| [chrome-extension/src/view/application/helpers/layout/collector-history.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/collector-history.entropiaflow.layout.json) | Built-in inventory history overlay and legacy specification |
 | [chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/inventory.entropiaflow.layout.json) | Searchable inventory overlay and legacy specification |
 | [chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/refined.entropiaflow.layout.json) | Refined calculator layout source and calculations |
 | [chrome-extension/src/stream/standaloneVariableTypes.ts](chrome-extension/src/stream/standaloneVariableTypes.ts) | Privacy-preserving variable types for the standalone agent |

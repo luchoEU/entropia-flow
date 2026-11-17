@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.8.1 | **Last modified:** 2026-11-16
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.8.2 | **Last modified:** 2026-11-17
 
 ## Purpose and scope
 
@@ -97,7 +97,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 | Miner | Follow radar location and coordinates and view the local Calypso map on Windows and macOS. | [Mining](mining-layout.md). |
 | Pilot | Follow pilot activity and skills. | Skills, Received Damage. |
 | Trader | Manage owned items, auctions, trade chat, and refining calculations. | Trader Owned Items, Trader Auction, Chat Trade, Refined Calculator. |
-| Collector | Inspect inventory and its history. | Inventory, Inventory History. |
+| Collector | Inspect inventory and its history. | Inventory, History. |
 | Angler | Support fishing activity. | Layouts assigned to the fishing role. |
 | Crafter | Support crafting activity. | Layouts assigned to the crafter role. |
 | Design | Create and style layouts. | Layout Chooser, Variables, Layout Definition, Customization chat, Backgrounds, Design Systems. |
@@ -131,7 +131,7 @@ The chooser supports assigning a layout to multiple roles. **All** shows every l
 - Layout-action busy status is transient per overlay: publish it while the action is running and clear it afterward without writing it to persistent overlay state. Persistent state updates remain durable, and closing or reusing an overlay clears its transient status. Verify busy status, concurrent persistent updates, and independent overlays.
 - Inventory-history fingerprint diagnostics distinguish validation, cloning, and serialization time without recording inventory values. Diagnostic reporting does not affect calculation or cache behavior.
 - Overlay initialization diagnostics identify definition validation, layout-source preparation, and active-source validation as separate stages without recording layout or inventory data. A failed stage remains visible in the diagnostic record.
-- The unchanged built-in chooser and Inventory History formulas are safe for tracked inventory and trader result caching. Edited formulas remain untrusted and disable this caching when active.
+- The unchanged built-in chooser and History formulas are safe for tracked inventory and trader result caching. Edited formulas remain untrusted and disable this caching when active.
 - For the unchanged bundled inventory formula, calculate single added or removed item groups directly while retaining the same output and ordering as the original matcher. Custom module source continues to execute unchanged.
 - For the unchanged bundled inventory formula, process one-sided groups containing multiple stacks directly as well, retaining the original matcher's values and ordering.
 - For the unchanged bundled inventory formula, skip the full matcher for same-name stack groups whose primitive quantity, value, and container fields are identical in the same order. Use the full matcher for changed groups and unusual inputs, and preserve the original output and ordering.

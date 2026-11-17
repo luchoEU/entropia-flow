@@ -9,7 +9,7 @@ import { exportToSavedLayout, savedToExportLayout } from '../../stream/data.conv
 import globalsLayout from "../../view/application/helpers/layout/globals.entropiaflow.layout.json"
 import skillsLayout from "../../view/application/helpers/layout/skills.entropiaflow.layout.json"
 import huntLayout from "../../view/application/helpers/layout/hunt.entropiaflow.layout.json"
-import historyLayout from "../../view/application/helpers/layout/history.entropiaflow.layout.json"
+import historyLayout from "../../view/application/helpers/layout/collector-history.entropiaflow.layout.json"
 import crafterLayout from "../../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json"
 import ownedLayout from "../../view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json"
 import { OwnedPending } from '../../stream/ownedPending'

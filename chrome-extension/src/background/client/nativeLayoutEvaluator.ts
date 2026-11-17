@@ -11,7 +11,7 @@ import traderOwnedLayout from '../../view/application/helpers/layout/trader-owne
 import inventoryLayout from '../../view/application/helpers/layout/inventory.entropiaflow.layout.json'
 import variablesLayout from '../../view/application/helpers/layout/variables.entropiaflow.layout.json'
 import refinedLayout from '../../view/application/helpers/layout/refined.entropiaflow.layout.json'
-import historyLayout from '../../view/application/helpers/layout/history.entropiaflow.layout.json'
+import historyLayout from '../../view/application/helpers/layout/collector-history.entropiaflow.layout.json'
 import crafterLayout from '../../view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json'
 import { STANDARD_CHOOSER_FORMULA } from '../../stream/chooserTemplate'
 
