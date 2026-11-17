@@ -255,7 +255,7 @@ describe('standalone stream publisher', () => {
         const api = new MockApiStorage()
         api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
         api.loadItemsMock.mockResolvedValue({ map: {} })
-        api.loadStreamMock.mockResolvedValue({ layouts: { loot: { name: 'Loot', author: '', lastModified: 0, backgroundType: 0, htmlTemplate: '{{loot}}' } } })
+        api.loadStreamMock.mockResolvedValue({ layouts: { loot: { name: 'Loot', dependencies: ['gameLogSummary'], author: '', lastModified: 0, backgroundType: 0, htmlTemplate: '{{loot}}' } } })
         let published: any = {}
         const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { published = applyDelta(published, delta) }, new GameLogStorage(area))
         await stream.initialize()
@@ -535,7 +535,7 @@ describe('standalone stream publisher', () => {
         const api = new MockApiStorage()
         api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
         api.loadItemsMock.mockResolvedValue({ map: {} })
-        api.loadStreamMock.mockResolvedValue({ layouts: { log: { name: 'Log', author: 'test', lastModified: 0, backgroundType: 0, htmlTemplate: '{{loot}}', cssTemplate: '' } } })
+        api.loadStreamMock.mockResolvedValue({ layouts: { log: { name: 'Log', dependencies: ['gameLogSummary'], author: 'test', lastModified: 0, backgroundType: 0, htmlTemplate: '{{loot}}', cssTemplate: '' } } })
         const makeStream = (send: (delta: any) => Promise<void>) => new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '/logo.svg', send, new GameLogStorage(area))
         const first = makeStream(async () => {})
         await first.initialize()
@@ -566,7 +566,7 @@ describe('standalone stream publisher', () => {
         api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
         api.loadItemsMock.mockResolvedValue({ map: {} })
         api.loadStreamMock.mockResolvedValue({ layouts: { log: {
-            name: 'Log', author: 'test', lastModified: 0, backgroundType: 0,
+            name: 'Log', dependencies: ['gameLogSummary'], author: 'test', lastModified: 0, backgroundType: 0,
             htmlTemplate: '{{loot}}', cssTemplate: '',
         } } })
         const sent: any[] = []
@@ -705,7 +705,7 @@ describe('standalone stream publisher', () => {
         api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
         api.loadItemsMock.mockResolvedValue({ map: {} })
         const state = createInitialStreamState()
-        state.layouts.first = { name: 'First', backgroundType: 0, author: '', lastModified: 0, formulaJavaScript: 'var alpha = 7;' }
+        state.layouts.first = { name: 'First', dependencies: ['overlayAppearance'], backgroundType: 0, author: '', lastModified: 0, formulaJavaScript: 'var alpha = 7;' }
         state.layouts.second = { name: 'Second', backgroundType: 0, author: '', lastModified: 0, formulaJavaScript: 'var beta = 9;' }
         api.loadStreamMock.mockResolvedValue(state)
         const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '/logo.svg', async () => {})
@@ -757,6 +757,92 @@ describe('standalone stream publisher', () => {
         expect(rows.some(row => row.name.startsWith('image.') || row.name.startsWith('img.'))).toBe(false)
     })
 
+    it('shows a declared legacy alias when an undeclared module has the same name', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        const state = createInitialStreamState()
+        state.modules = [
+            { id: 'message', name: 'Message', dependencies: [], source: 'var value = "module";' },
+            { id: 'accountStatus', name: 'Account status', dependencies: [], source: 'var statusMessage = "status";' },
+        ]
+        state.layouts.example = { name: 'Example', author: '', lastModified: 0, dependencies: ['accountStatus'], formulaJavaScript: 'return { result: message };' }
+        api.loadStreamMock.mockResolvedValue(state)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        await stream.initialize()
+        stream.setOverviewLayouts(['example'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        const variables = stream.overviewVariables('example')!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'message', source: 'compatibility', value: 'status' })]))
+        expect(variables.some(variable => variable.source === 'module:message')).toBe(false)
+    })
+
+    it('does not list an undeclared module that succeeds only in the overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        const state = createInitialStreamState()
+        state.modules = [
+            { id: 'overlayAppearance', name: 'Appearance', dependencies: [], source: 'var backDark = overlayBackgroundType === 1;' },
+            { id: 'message', name: 'Message module', dependencies: ['overlayAppearance'], source: 'if (!overlayAppearance.backDark) throw new Error("No dark background"); var value = "module";' },
+            { id: 'accountStatus', name: 'Account status', dependencies: [], source: 'var statusMessage = "status";' },
+        ]
+        state.layouts.example = { name: 'Example', author: '', lastModified: 0, backgroundType: 1, dependencies: ['accountStatus', 'overlayAppearance'], formulaJavaScript: 'return { result: message };' }
+        api.loadStreamMock.mockResolvedValue(state)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        await stream.initialize()
+        stream.setOverviewLayouts(['example'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        const variables = stream.overviewVariables('example')!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'message', source: 'compatibility', value: 'status' })]))
+        expect(variables.some(variable => variable.source === 'module:message')).toBe(false)
+    })
+
+    it('shows layout-version compatibility data when a different module has the same ID', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+        const api = new MockApiStorage()
+        const state = createInitialStreamState()
+        state.modules = [
+            { id: 'layoutVersions', name: 'Versions', dependencies: [], source: 'var output = { targetName: "target" };' },
+            { id: 'layoutVersionData', name: 'Other module', dependencies: [], source: 'var marker = "module";' },
+        ]
+        state.layouts.example = { name: 'Example', author: '', lastModified: 0, dependencies: ['layoutVersions'], state: { layoutDiffTarget: 'target' }, formulaJavaScript: 'return { result: layoutVersionData.targetName };' }
+        state.layouts.target = { name: 'Target', author: '', lastModified: 0 }
+        api.loadStreamMock.mockResolvedValue(state)
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        await stream.initialize()
+        stream.setOverviewLayouts(['example'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.tick()
+        const variables = stream.overviewVariables('example')!
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(variables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'layoutVersionData', source: 'compatibility', value: expect.objectContaining({ targetName: 'target' }) })]))
+        expect(variables.some(variable => variable.source === 'module:layoutVersionData')).toBe(false)
+    })
+
     it('labels module outputs with their originating module in the overview', async () => {
         // ============================================================================
         // ARRANGE
@@ -767,7 +853,7 @@ describe('standalone stream publisher', () => {
         api.loadItemsMock.mockResolvedValue({ map: {} })
         const state = createInitialStreamState()
         state.modules = [{ id: 'metrics', name: 'Metrics', dependencies: [], source: 'var total = 7;' }]
-        state.layouts.example = { name: 'Example', author: '', lastModified: 0, backgroundType: 0, formulaJavaScript: 'var localValue = 2;' }
+        state.layouts.example = { name: 'Example', dependencies: ['metrics'], author: '', lastModified: 0, backgroundType: 0, formulaJavaScript: 'var localValue = 2;' }
         api.loadStreamMock.mockResolvedValue(state)
         const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
         await stream.initialize(); stream.setOverviewLayouts(['example'])

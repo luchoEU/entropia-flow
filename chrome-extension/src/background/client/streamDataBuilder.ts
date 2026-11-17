@@ -2,7 +2,7 @@ import Mustache from 'mustache';
 import { DiagnosticQueue, type Step } from '../../stream/queueDiagnostics';
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../stream/itemActionTiming';
 import { StreamRenderData, StreamRenderLayoutSet, StreamRenderObject, OverlayInstance, StreamSavedLayout, StreamSavedLayoutSet, StreamStateVariable, StreamStateVariablesSet } from "../../stream/data";
-import { savedToRenderLayout } from "../../stream/data.convert";
+import { savedToRenderLayout, scopeLayoutSnapshot } from "../../stream/data.convert";
 import { applyDelta, getDelta } from "../../stream/delta"
 import { computeFormulas } from "../../stream/formulaCompute";
 import { parseFormula } from "../../stream/formulaParser";
@@ -18,7 +18,7 @@ import { RoleFavorites } from "../../view/application/state/role";
 import { DEFAULT_CRAFTER_STATUS_MODULE, DEFAULT_OVERLAY_APPEARANCE_MODULE, initialSharedModules } from "../../stream/defaultFormulaModules";
 import { executeLayoutJavaScript, executeDirectJavaScript, hasCacheableFormulaSyntax } from "./formulaJavaScript";
 import { isAuditedDirectLayout, isInventoryPreservingCustomLayout, tryEvaluateNativeLayout } from './nativeLayoutEvaluator';
-import { cloneLegacyValue, isolateLayoutSourceContext, dataSnapshot, areDirectModulesAudited, evaluateSharedModulesAsync, legacyDerivedBindings, SharedFormulaCache } from "./sharedFormulaModules";
+import { cloneLegacyValue, isolateLayoutSourceContext, dataSnapshot, areDirectModulesAudited, evaluateSharedModulesAsync, legacyDerivedBindings, legacyOutputValue, SharedFormulaCache } from "./sharedFormulaModules";
 import huntingLayout from '../../view/application/helpers/layout/hunt.entropiaflow.layout.json';
 import { SettingsState } from "../../view/application/state/settings";
 import { usesCommonVariables } from '../../stream/data';
@@ -823,7 +823,8 @@ class StreamDataBuilder {
         const data = Object.fromEntries(vars.filter(v => !v.isImage).map(v => [v.name, v.value]));
         const sharedImages = Object.fromEntries(Object.entries(variables.single).filter(([source]) => source !== 'layout').flatMap(([, entries]) => entries.filter(v => v.isImage).map(v => [v.name, v.value])));
         data.img = sharedImages;
-        const commonImageConflict = Object.prototype.hasOwnProperty.call(data, 'image') || (this._builderState.modules ?? []).some(module => module.id === 'image');
+        const rawImageConflict = Object.prototype.hasOwnProperty.call(data, 'image');
+        const commonImageConflict = rawImageConflict || (this._builderState.modules ?? []).some(module => module.id === 'image');
         if (!commonImageConflict) data.image = sharedImages;
         const tObj = Object.fromEntries(Object.values(variables.temporal).flat().map(v => [v.name, v.value]))
         const layoutsToRender: StreamRenderLayoutSet = Object.fromEntries(Object.entries(layouts).map(([k, v]) => [k, savedToRenderLayout(v)]));
@@ -941,7 +942,7 @@ class StreamDataBuilder {
         const moduleResults = await evaluateSharedModulesAsync(this._builderState.modules ?? [], moduleInputs, this._sharedFormulaCache, (event, index) => this.trace('module', event, index), { signal, timeoutMs: this.moduleTimeoutMs, timing: this.timing, trustedPlainContext: this.trustedPlainContext, trackedInventoryRevision, trackedHistoryRevision, directEvaluation: this.directEvaluation, directCacheSafe, inventoryOwnershipCurrent: () => inventorySnapshotCurrent() && (!ownership || this._inventoryOwnership === ownership && ownership.isSafe()), verifiedOwnedHistory: ownership?.isVerified ? () => inventorySnapshotCurrent() && this._inventoryOwnership === ownership && ownership.isVerified!() : false });
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         if (this.directEvaluation && performance.now() - modulesStarted >= 16) { await yieldToEvents(); this.throwIfCancelled(signal) }
-        Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors });
+        Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors, __sharedModuleIds: Object.keys(moduleResults.outputs) });
         // Existing layouts can continue reading their old names without
         // exposing calculated aggregates as common source variables. Real user
         // values and overlay state always take precedence.
@@ -1021,6 +1022,7 @@ class StreamDataBuilder {
                 ? Object.entries(value).map(([name, nested]) => ({ name: `${id}.${name}`, value: nested, moduleId: id })) : [])
         ]);
         const layoutTuple: [string, StreamStateVariable[], StreamRenderObject][] = []
+        const snapshotProjections = new Map<string, { entries: [string, any][]; value: Record<string, any> }>()
         const refreshResults = new Map<string, { key: string; variables: StreamStateVariable[] }>()
         let sliceStarted = performance.now()
         let layoutIndex = 0
@@ -1081,7 +1083,7 @@ class StreamDataBuilder {
                 } catch (error) { layoutVersionSource = { error: `Could not load versions: ${error instanceof Error ? error.message : String(error)}. Please retry.` }; }
             }
             const imageAssets = { ...sharedImages, ...Object.fromEntries((layout.images ?? []).map(v => [v.name, v.value])) };
-            const namespaceConflict = sharedImageConflict || Object.prototype.hasOwnProperty.call(state, 'image');
+            const namespaceConflict = rawImageConflict || ((layout.dependencies ?? []).includes('image') && sharedImageConflict) || Object.prototype.hasOwnProperty.call(state, 'image');
             const appearanceModule = (this._builderState.modules ?? []).find(module => module.id === 'overlayAppearance');
             const appearanceNeeded = /\b(?:overlayAppearance|backDark|logoUrl)\b/.test([layout.htmlTemplate, layout.cssTemplate, layout.formulaJavaScript].join(' ')) || (layout.dependencies ?? []).some(id => appearanceDependents.has(id)) || appearanceRoots.some(id => appearanceDependents.has(id)) || Object.keys(backDarkFormulaObj).length > 0;
             let overlayOutputs = moduleResults.outputs, overlayErrors = moduleResults.errors;
@@ -1106,6 +1108,15 @@ class StreamDataBuilder {
             const backDark = typeof appearance?.backDark === 'boolean' ? appearance.backDark : false;
             const perOverlayValues = { ...legacyValues };
             if (overlayOutputs !== moduleResults.outputs) {
+                for (const [name, binding] of Object.entries(legacyDerivedBindings)) {
+                    if (!scopedModuleIds.has(binding.module) || binding.module === 'variablesCatalog') continue;
+                    delete perOverlayValues[name];
+                    try {
+                        const value = legacyOutputValue(name, binding, overlayOutputs, true);
+                        if (value === undefined || (name === 'backDark' && typeof value !== 'boolean') || (name === 'logoUrl' && typeof value !== 'string')) continue;
+                        perOverlayValues[name] = value;
+                    } catch { /* Report invalid compatibility outputs as unavailable. */ }
+                }
                 delete perOverlayValues.variableRows; delete perOverlayValues.streamVariables; delete perOverlayValues.streamVariableMetadata;
                 const scopedCatalog: any = overlayOutputs.variablesCatalog;
                 if (scopedCatalog && scopedCatalog.available !== false) {
@@ -1136,14 +1147,35 @@ class StreamDataBuilder {
             const dynamicGlobals = usage.uncertain && /\b(?:this|window|self|globalThis|eval)\b/.test(layout.formulaJavaScript ?? '');
             if (Object.keys(backDarkFormulaObj).length) explicitReferenced.add('backDark');
             const referenced = new Set([...explicitReferenced, ...(dynamicGlobals ? Object.keys(perOverlayValues) : [])]);
+            const declaredModules = new Set(layout.dependencies ?? []);
+            const moduleIds = new Set((this._builderState.modules ?? []).map(module => module.id));
+            const moduleOutputIds = new Set(Object.keys(moduleResults.outputs));
+            const hiddenModuleIds = new Set([...moduleOutputIds].filter(id => !declaredModules.has(id) || (scopedModuleIds.has(id) && !Object.prototype.hasOwnProperty.call(overlayOutputs, id))));
+            const layoutCommon = Object.fromEntries(Object.entries(commonData).filter(([name]) => name !== '__sharedModuleIds' && !hiddenModuleIds.has(name)));
+            const layoutOutputs = Object.fromEntries(Object.entries(overlayOutputs).filter(([name]) => declaredModules.has(name)));
+            const layoutInputs = { ...layoutCommon, ...layoutOutputs };
+            let scopedSnapshots: Record<string, any> = {};
+            if (hasCatalog) {
+                const entries = Object.entries(snapshots);
+                const projectionKey = JSON.stringify([...declaredModules].sort());
+                const cached = snapshotProjections.get(projectionKey);
+                if (cached && cached.entries.length === entries.length && entries.every(([id, snapshot], index) => cached.entries[index][0] === id && cached.entries[index][1] === snapshot)) scopedSnapshots = cached.value;
+                else {
+                    scopedSnapshots = Object.fromEntries(entries.map(([snapshotId, snapshot]) => [snapshotId, scopeLayoutSnapshot(snapshot, declaredModules, moduleOutputIds, legacyDerivedBindings)]));
+                    snapshotProjections.set(projectionKey, { entries, value: scopedSnapshots });
+                }
+            }
             const legacyInputs: StreamRenderObject = {};
             for (const [name, value] of Object.entries(perOverlayValues)) {
-                if (!referenced.has(name) || Object.prototype.hasOwnProperty.call(commonData, name) || Object.prototype.hasOwnProperty.call(state, name)) continue;
+                if (legacyDerivedBindings[name] && !declaredModules.has(legacyDerivedBindings[name].module)) continue;
+                if (declaredModules.has(name)) continue;
+                if (!referenced.has(name) || Object.prototype.hasOwnProperty.call(layoutInputs, name) || Object.prototype.hasOwnProperty.call(state, name)) continue;
                 try { legacyInputs[name] = cloneLegacyValue(value); } catch { /* Report unverifiable compatibility inputs as unavailable. */ }
             }
             const legacyTemporal = Object.fromEntries(gameLogStatsKeys.filter(name => Object.prototype.hasOwnProperty.call(legacyInputs, name)).map(name => [name, legacyInputs[name]])) as unknown as Record<string, import('../../common/state').TemporalValue>;
             const hasLegacyFormulaInputs = [...formulaReferences].some(name => Object.prototype.hasOwnProperty.call(legacyInputs, name));
-            const backComputed = computeFormulas({ ...commonData, ...overlayOutputs, ...(scopedModuleIds.size ? { sharedModuleErrors: overlayErrors } : {}), ...(hasLegacyFormulaInputs ? sourceFormulas : {}), ...legacyInputs, conversationData: conversationData as any, ...(versionSourceRequested ? { layoutVersionSource: cloneLegacyValue(layoutVersionSource) } : {}), ...(versionsNeeded && !Object.prototype.hasOwnProperty.call(commonData, 'layoutVersionData') ? { layoutVersionData: layoutVersionData as any } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: snapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') ? { overlayBackgroundType: layout.backgroundType ?? null } : {}), ...backDarkFormulaObj, ...state }, { ...tObj, ...legacyTemporal });
+            const useVersionAlias = versionsNeeded && declaredModules.has('layoutVersions') && !declaredModules.has('layoutVersionData') && !Object.prototype.hasOwnProperty.call(layoutInputs, 'layoutVersionData');
+            const backComputed = computeFormulas({ ...layoutInputs, ...(scopedModuleIds.size ? { sharedModuleErrors: overlayErrors } : {}), ...(hasLegacyFormulaInputs ? sourceFormulas : {}), ...legacyInputs, conversationData: conversationData as any, ...(versionSourceRequested ? { layoutVersionSource: cloneLegacyValue(layoutVersionSource) } : {}), ...(useVersionAlias ? { layoutVersionData: layoutVersionData as any } : {}), ...(hasCatalog ? { layoutCatalog: catalog as any, layoutSnapshots: scopedSnapshots } : {}), img: imageAssets, ...(!namespaceConflict ? { image: imageAssets } : {}), ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') ? { overlayBackgroundType: layout.backgroundType ?? null } : {}), ...backDarkFormulaObj, ...state }, { ...tObj, ...legacyTemporal });
             const failedDependency = layout.dependencies?.find(dependency =>
                 !Object.prototype.hasOwnProperty.call(overlayOutputs, dependency))
             const layoutStarted = performance.now()
@@ -1166,18 +1198,19 @@ class StreamDataBuilder {
             try { this.timing?.('layout.calculate', performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             const layoutObj: StreamRenderObject = {
-                ...Object.fromEntries([...scopedModuleIds].filter(id => Object.prototype.hasOwnProperty.call(overlayOutputs, id)).map(id => [id, overlayOutputs[id]])),
-                ...(scopedModuleIds.size ? { sharedModuleErrors: overlayErrors, __overlayModuleIds: [...scopedModuleIds].filter(id => Object.prototype.hasOwnProperty.call(overlayOutputs, id)) } : {}),
+                ...layoutOutputs,
+                ...(scopedModuleIds.size ? { sharedModuleErrors: overlayErrors, __overlayModuleIds: [...scopedModuleIds].filter(id => declaredModules.has(id) && Object.prototype.hasOwnProperty.call(overlayOutputs, id)) } : {}),
                 ...(!Object.prototype.hasOwnProperty.call(commonData, 'overlayBackgroundType') ? { overlayBackgroundType: layout.backgroundType ?? null } : {}),
                 ...legacyInputs,
                 ...(hasLegacyFormulaInputs ? Object.fromEntries(Object.keys(sourceFormulas).map(name => [name, backComputed[name]])) : {}),
                 ...Object.fromEntries(layoutVariables.map(v => [v.name, v.value])),
                 conversationData: conversationData as any,
                 ...(versionSourceRequested ? { layoutVersionSource: cloneLegacyValue(layoutVersionSource) } : {}),
-                ...(versionsNeeded && !Object.prototype.hasOwnProperty.call(commonData, 'layoutVersionData') ? { layoutVersionData: layoutVersionData as any } : {}),
+                ...(useVersionAlias ? { layoutVersionData: layoutVersionData as any } : {}),
                 ...Object.fromEntries(Object.entries(backComputed).filter(([k]) => Object.keys(backDarkFormulaObj).includes(k))),
                 ...state
             };
+            layoutObj.__excludedModuleIds = [...hiddenModuleIds];
             if (id.startsWith('overlay:')) { layoutObj.__backgroundType = layout.backgroundType; layoutObj.__definitionId = definitionId; }
             const layoutError = layoutVariables.find(variable => variable.name === '!error')?.value;
             const rootReferences = new Set([...usage.names].map(name => name.split('.')[0]).concat([...formulaReferences]));
@@ -1186,9 +1219,17 @@ class StreamDataBuilder {
             for (const template of [layout.htmlTemplate, layout.cssTemplate]) if (template) {
                 try { for (const token of Mustache.parse(template)) if (['name', '&', '{', '#', '^'].includes(token[0])) rootReferences.add(String(token[1]).split('.')[0]); } catch { /* Incomplete templates remain editable. */ }
             }
+            const undeclared = [...rootReferences].map(name => {
+                const aliasModule = legacyDerivedBindings[name]?.module ?? (name === 'layoutVersionData' ? 'layoutVersions' : undefined);
+                const directDeclared = moduleIds.has(name) && declaredModules.has(name);
+                const aliasAvailable = aliasModule && declaredModules.has(aliasModule) && !Object.prototype.hasOwnProperty.call(layoutInputs, name);
+                const module = directDeclared ? name : aliasAvailable ? aliasModule : moduleOutputIds.has(name) ? name : aliasModule ?? (moduleIds.has(name) ? name : undefined);
+                return { name, module };
+            })
+                .find(({ name, module }) => module && !declaredModules.has(module) && !(name === 'image' && !namespaceConflict) && !Object.prototype.hasOwnProperty.call(state, name) && !layoutVariables.some(variable => variable.name === name) && (moduleOutputIds.has(name) || !Object.prototype.hasOwnProperty.call(commonData, name)));
             const missingLegacy = [...rootReferences].find(name => {
                 const binding = legacyDerivedBindings[name];
-                if (!binding || Object.prototype.hasOwnProperty.call(legacyInputs, name) || Object.prototype.hasOwnProperty.call(commonData, name) || Object.prototype.hasOwnProperty.call(state, name) || layoutVariables.some(variable => variable.name === name)) return false;
+                if (!binding || declaredModules.has(name) || Object.prototype.hasOwnProperty.call(legacyInputs, name) || Object.prototype.hasOwnProperty.call(layoutInputs, name) || Object.prototype.hasOwnProperty.call(state, name) || layoutVariables.some(variable => variable.name === name)) return false;
                 if ((name === 'inventorySourceError' || name === 'traderSourceError') && (overlayOutputs[binding.module] as any)?.[binding.key] === '') return false;
                 if (name === 'crafterSourceError' && (overlayOutputs[binding.module] as any)?.[binding.key] === '') return false;
                 if (binding.module === 'currentInventory' && (moduleResults.outputs.currentInventory as any)?.inventoryAvailable === false) return false;
@@ -1203,7 +1244,10 @@ class StreamDataBuilder {
                 if (binding.module === 'inventorySettings') return Object.prototype.hasOwnProperty.call(commonData, 'traderItemMetadata');
                 return Object.prototype.hasOwnProperty.call(commonData, 'accountStatusSource');
             });
-            if (missingLegacy) {
+            if (undeclared) {
+                layoutObj.__layoutError = `Add the ${undeclared.module} dependency to use ${undeclared.name}.`;
+                layoutObj['!error'] = layoutObj.__layoutError;
+            } else if (missingLegacy) {
                 const moduleId = legacyDerivedBindings[missingLegacy].module;
                 const output: any = overlayOutputs[moduleId];
                 layoutObj.__layoutError = `Legacy ${missingLegacy} is unavailable: ${overlayErrors[moduleId] ?? output?.error ?? commonData.gameLogSourceError ?? `restore or enable ${moduleId}`}. ${legacyModuleReferences[missingLegacy] ?? ''}`;
@@ -1216,7 +1260,7 @@ class StreamDataBuilder {
             layoutObj.img = imageAssets;
             if (!imageConflict) layoutObj.image = imageAssets;
             else layoutObj.__imageNamespaceError = 'The name image is already used. Rename that value to use image.name; img.name remains available.';
-            if (hasCatalog) { layoutObj.layoutCatalog = catalog as any; layoutObj.layoutSnapshots = snapshots as any; }
+            if (hasCatalog) { layoutObj.layoutCatalog = catalog as any; layoutObj.layoutSnapshots = scopedSnapshots as any; }
             layoutTuple.push([id, layoutVariables, layoutObj]);
             if (useCatalog && snapshotKeys.has(id)) {
                 const snapshotData: Record<string, any> = { ...backComputed, ...layoutObj };
@@ -1229,9 +1273,10 @@ class StreamDataBuilder {
                     if (metadata && (explicitReferenced.has(name) || dynamicGlobals) && !inputs.some(variable => variable.name === name)) inputs.push({ name, source: metadata.source, value: snapshotData[name], description: metadata.description });
                 }
                 const compatibility = Object.entries(legacyInputs).map(([name, value]) => ({ source: 'compatibility', name, value, description: legacyModuleReferences[name] ?? 'Legacy game-log value.' }));
+                if (useVersionAlias && !Object.prototype.hasOwnProperty.call(state, 'layoutVersionData')) compatibility.push({ source: 'compatibility', name: 'layoutVersionData', value: layoutVersionData, description: 'Legacy layout version comparison output.' });
                 if ((explicitReferenced.has('layoutSources') || dynamicGlobals) && !inputs.some(variable => variable.name === 'layoutSources') && Object.prototype.hasOwnProperty.call(sourceInputs, 'layoutSources')) inputs.push({ source: 'layouts', name: 'layoutSources', value: backComputed.layoutSources, description: streamVariableMetadata.layoutSources?.description });
                 if (explicitReferenced.has('overlayBackgroundType') && !Object.prototype.hasOwnProperty.call(state, 'overlayBackgroundType')) inputs.push({ source: 'overlay', name: 'overlayBackgroundType', value: backComputed.overlayBackgroundType, description: 'Selected background type for this overlay.' });
-                const overlayShared = Object.entries(overlayOutputs).filter(([moduleId]) => moduleId !== 'variablesCatalog' || explicitReferenced.has('variablesCatalog') || dynamicGlobals).flatMap(([moduleId, value]) => [
+                const overlayShared = Object.entries(layoutOutputs).filter(([moduleId]) => moduleId !== 'variablesCatalog' || explicitReferenced.has('variablesCatalog') || dynamicGlobals).flatMap(([moduleId, value]) => [
                     { name: moduleId, value, moduleId },
                     ...(value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value).map(([name, nested]) => ({ name: `${moduleId}.${name}`, value: nested, moduleId })) : []),
                 ]);
@@ -1357,6 +1402,7 @@ class StreamDataBuilder {
         }
         const keyTree = buildKeyTree(usedVariables);
         const commonData = filterObject(data.commonData, keyTree);
+        commonData.__sharedModuleIds = data.commonData.__sharedModuleIds;
         let sharedDefinitionCatalog: unknown;
         let sharedDefinitionSnapshots: unknown;
         const compactedDefinitionSnapshots = new WeakMap<object, Promise<Record<string, unknown>>>();
@@ -1368,8 +1414,9 @@ class StreamDataBuilder {
                 .map(async ([id, data]) => {
                     const sourceId = id.startsWith('overlay:') ? this._overlayInstances[id.slice(8)]?.definitionId : id;
                     const usedLayoutVariables = computed[sourceId]?.usedVariables
-                    if (!usedLayoutVariables?.length && !(sourceId && catalogConsumers.has(sourceId))) return [id, { ...(typeof data.__layoutError === 'string' ? { __layoutError: data.__layoutError } : {}), ...(id.startsWith('overlay:') ? { __backgroundType: data.__backgroundType, __definitionId: data.__definitionId } : {}) }]
+                    if (!usedLayoutVariables?.length && !(sourceId && catalogConsumers.has(sourceId))) return [id, { __excludedModuleIds: data.__excludedModuleIds, ...(typeof data.__layoutError === 'string' ? { __layoutError: data.__layoutError } : {}), ...(id.startsWith('overlay:') ? { __backgroundType: data.__backgroundType, __definitionId: data.__definitionId } : {}) }]
                     const filtered = filterObject(data, keyTree);
+                    filtered.__excludedModuleIds = data.__excludedModuleIds;
                     const state = id.startsWith('overlay:') ? this._overlayInstances[id.slice(8)]?.state : this._builderState.layouts?.[sourceId]?.state
                     const sourceLayout = this._builderState.layouts?.[sourceId];
                     for (const key of ['layoutCatalog', 'layoutSnapshots']) {

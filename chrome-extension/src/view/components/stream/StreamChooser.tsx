@@ -12,6 +12,7 @@ import { createStreamChooserConfig } from "../../application/configs/streamTable
 import { setStreamStaredAtom, removeStreamLayoutAtom } from "../../application/atoms/stream"
 import StreamViewLayout from "./StreamViewLayout"
 import SharedModulesEditor from "./SharedModulesEditor"
+import { layoutRenderContext } from '../../../stream/data.convert'
 
 /**
  * Preview component that reads streamRenderDataAtom directly
@@ -20,7 +21,7 @@ import SharedModulesEditor from "./SharedModulesEditor"
 const StreamPreview = memo(({ item }: { item: StreamChooserLine }) => {
     const streamRenderData = useAtomValue(streamRenderDataAtom)
     const single = useMemo(() => ({
-        data: { ...streamRenderData.commonData, ...streamRenderData.layoutData?.[item.id] },
+        data: layoutRenderContext(streamRenderData.commonData, streamRenderData.layoutData?.[item.id]),
         layout: item.layout
     }), [streamRenderData.commonData, streamRenderData.layoutData, item.id, item.layout])
 

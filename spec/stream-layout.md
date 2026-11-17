@@ -1,5 +1,5 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.4.1 | **Last modified:** 2026-11-16
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.5.0 | **Last modified:** 2026-11-17
 
 ## Purpose
 
@@ -23,7 +23,7 @@ A definition has an internal identifier that is not presented to users. Its save
 | Resize mode | mode | Definition-level choice of Scale or Reflow. |
 | `roles` | string array, optional | Roles associated with the layout. |
 | `dependencies` | string array, optional | IDs of shared formula modules used by the layout. |
-| `builtinDataSources` | string array, optional | Legacy data dependencies retained by cloned and exported layouts; `commonVariables` provides raw variables, metadata, and legacy rows. Layout definitions and requested snapshots are ordinary stream variables. |
+| `builtinDataSources` | string array, optional | Legacy data dependencies retained by cloned and exported layouts; `commonVariables` provides raw variables and metadata. Legacy rows supplied by a shared module require that module in `dependencies`. Layout definitions and requested snapshots are ordinary stream variables, subject to the consuming layout's module dependencies. |
 | `formulaJavaScript` | string, optional | JavaScript used to calculate layout variables. |
 | `scannerWorkflow` | string, optional | Skill Scanner workflow code. |
 | `htmlTemplate` | string, optional | Mustache template for the overlay HTML. |
@@ -73,7 +73,7 @@ Initialization from a fresh chooser follows these rules in preference to the lay
 - All bundled layouts with layout JavaScript use an explicit top-level return object. Preserve every value previously exposed by each bundled script, including values not referenced by its own template, as well as calculation, state, rendering, and interaction behavior across supported runtimes. Keep helper functions private. Cover representative inputs and edge cases by comparing previous and converted exports and rendered behavior, including conditional and empty data. Newly created, cloned, and supported imported layouts retain their code and compatibility behavior.
 - HTML and CSS templates use Mustache interpolation to render the overlay. Expose layout and shared images through the `image` namespace, such as `{{image.new}}`; layout images take precedence over shared images with the same name. Make the same namespace available to layout and shared JavaScript calculations and formula expressions where image data is available. The background belongs to the overlay instance.
 - Preserve compatibility with supported imported and cloned layouts: `img.name` remains an alias for `image.name` in templates and calculations, including shared logo selection. Do not silently rewrite user-owned templates or source during load, import, export, or upgrade. Built-in layouts and new agent-generated examples use `image.name`. If an existing top-level value named `image` conflicts with the image namespace, preserve the existing value and report an actionable conflict; the legacy `img` alias remains available.
-- Layouts can declare shared formula module dependencies. Their evaluation and error behavior are specified in [Stream formula modules](stream-formula-module.md).
+- Layouts declare every shared formula module whose outputs or legacy aliases they use. Their access, evaluation, and error behavior are specified in [Stream formula modules](stream-formula-module.md).
 - Calculate layout-specific JavaScript for layouts whose current data is needed by an active overlay, an extension stream preview, an open Definition or editor, a role dashboard, validation, or an explicit data request. Make newly requested layouts available without requiring another window to be open, and refresh their values and errors as inputs or the relevant overlay state change. Layouts with no current consumer need not run their calculations. Shared module evaluation and layout management remain available independently of which overlays are open.
 - Evaluate layout JavaScript natively in a separate execution environment when supported, including the cost of transferring its inputs. Keep input mutations isolated, preserve explicit-return and legacy exports and errors, and cancel or terminate obsolete or runaway calculations without blocking other layouts. Use the bounded interpreter where native evaluation cannot preserve the required behavior or is unavailable under the runtime's content security policy.
 - Isolate user-authored layout code from application storage, network, credentials, and host APIs. A worker alone is not a security boundary; use native evaluation only where the execution environment enforces this isolation.

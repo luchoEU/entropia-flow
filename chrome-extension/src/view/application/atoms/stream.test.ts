@@ -1,9 +1,30 @@
 import { describe, expect, test } from '@jest/globals'
 import { createStore } from 'jotai'
-import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamVariablesAtom, pushStreamHistoryAtom, undoStreamLayoutAtom, redoStreamLayoutAtom, setStreamLayoutAuthorAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, setStreamResizeModeAtom, cloneStreamLayoutAtom } from './stream'
+import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamUiAtom, streamVariablesAtom, pushStreamHistoryAtom, undoStreamLayoutAtom, redoStreamLayoutAtom, setStreamLayoutAuthorAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, setStreamResizeModeAtom, cloneStreamLayoutAtom } from './stream'
+import { streamVariablesItemsAtom } from './streamTables'
 import { LEGACY_VARIABLES_TEMPLATE } from '../../../stream/data'
 import { savedToExportLayout, exportToSavedLayout } from '../../../stream/data.convert'
 import { favoritesAtom } from './role'
+
+test('shows only declared module variables in a layout editor', () => {
+  // ============================================================================
+  // ARRANGE
+  // ============================================================================
+  const store = createStore()
+  const state = store.get(streamInAtom)
+  store.set(streamInAtom, { ...state, layouts: { ...state.layouts, example: { name: 'Example', author: '', lastModified: 0, dependencies: ['allowed'] } } })
+  store.set(streamUiAtom, { showingLayoutId: 'example' })
+  store.set(streamVariablesAtom, { single: { formula: [{ name: 'allowed.value', value: 1, moduleId: 'allowed' }, { name: 'hidden.value', value: 2, moduleId: 'hidden' }, { name: 'local', value: 3 }] }, temporal: {} })
+  // ============================================================================
+  // ACT
+  // ============================================================================
+  const names = store.get(streamVariablesItemsAtom).map(variable => variable.name)
+  // ============================================================================
+  // ASSERT
+  // ============================================================================
+  expect(names).toEqual(expect.arrayContaining(['allowed.value', 'local']))
+  expect(names).not.toContain('hidden.value')
+})
 
 describe('layout information history', () => {
   test('restores model changes to author, roles, dependencies and resize mode', () => {

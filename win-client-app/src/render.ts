@@ -10,6 +10,7 @@ import { buildClientTheme, paletteNotice, styleClientLayout, watchClientDesignTh
 import type { DesignState } from './overlayDesignSystems';
 import { render as clientRender, applyDelta, loadBackground, executeLayoutJavaScript, evaluateSharedModulesAsync } from "clientStream";
 import { liveStatusData } from './accountRefreshCountdown';
+import { layoutRenderContext } from '../../chrome-extension/src/stream/data.convert';
 import type { StandaloneAccountStatus } from '../../chrome-extension/src/stream/accountRefreshCountdown';
 import { StreamRenderSingle } from "../resources/stream/stream/data";
 import { SettingsData } from "./data";
@@ -869,14 +870,7 @@ async function renderNow(s: RenderRequest) {
     const commonData = _standaloneMenu && d.commonData ? liveStatusData(d.commonData, _liveAccount, Date.now()) : d.commonData;
     const single: StreamRenderSingle & { viewId: string } = {
         viewId: s.layoutId,
-        data: layoutData ? {
-            ...commonData,
-            ...layoutData,
-            img: {
-                ...commonData?.img as object,
-                ...layoutData.img as object
-            }
-        } : commonData!,
+        data: layoutRenderContext(commonData, layoutData),
         layout: layout as any
     };
     const resizeIdentity = `${s.layoutId}:${layout?.resizeMode ?? 'scale'}`;
@@ -1097,7 +1091,7 @@ function currentOverlayVariables(): Record<string, unknown> | undefined {
     const instance = overlayDataForLayout(_lastData.layoutData, _overlayId, _layoutId);
     if (!instance) return undefined;
     const common = _standaloneMenu && _lastData.commonData ? liveStatusData(_lastData.commonData, _liveAccount, Date.now()) : _lastData.commonData;
-    return { ...common, ...instance };
+    return layoutRenderContext(common, instance);
 }
 function currentCaptureIdentity(): { layoutId: string; overlayId: string } { return { layoutId: _layoutId, overlayId: _overlayId }; }
 //let _scale = 1;

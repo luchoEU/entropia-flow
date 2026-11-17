@@ -356,17 +356,25 @@ export function isolateLayoutSourceContext<T extends StreamRenderObject>(context
     return { ...context, ...(layout ? { layoutSources: cloneLegacyValue(context.layoutSources) } : {}), ...(records ? { streamSourceRecords: cloneLegacyValue(context.streamSourceRecords) } : {}), ...(catalog ? { variablesCatalog: cloneLegacyValue(context.variablesCatalog) } : {}), ...(log ? { gameLogSource: cloneLegacyValue(context.gameLogSource) } : {}), ...(raw ? { raw: cloneLegacyValue(context.raw) } : {}) }
 }
 
+export function legacyOutputValue(name: string, binding: { module: string; key: string }, outputs: StreamRenderObject, layoutProjection = false): any {
+    const output: any = outputs[binding.module]
+    if (!output) return undefined
+    const unavailableSource = layoutProjection
+        ? (binding.module === 'gameLogEvents' && output.sourceAvailable === false) || (binding.module === 'gameLogSummary' && output.summarySourceAvailable === false) || (binding.module === 'gameLogStats' && output.statsSourceAvailable === false)
+        : output.sourceAvailable === false || output.summarySourceAvailable === false || output.statsSourceAvailable === false
+    if (unavailableSource || (binding.module === 'inventoryChanges' && output.available === false && name !== 'inventorySourceError') || (binding.module === 'currentInventory' && output.inventoryAvailable === false && name !== 'inventoryAvatarName')) return undefined
+    const value = binding.key === '__self' ? output : binding.module === 'gameLogStats' ? output.statistics?.[binding.key] : output[binding.key]
+    if (value === undefined || ((name === 'inventorySourceError' || name === 'traderSourceError' || name === 'crafterSourceError') && value === '')) return undefined
+    if (layoutProjection && ((name === 'traderAuction' && !value) || (['traderAuctionError', 'inventorySourceError', 'traderSourceError', 'crafterSourceError'].includes(name) && typeof value !== 'string'))) return undefined
+    if (binding.module === 'inventoryChanges' && (name === 'deltaNoMarkup' || name === 'deltaWithMarkup')) return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : undefined
+    return value
+}
+
 function legacyContext(bindings: Array<[string, { module: string; key: string }]>, outputs: StreamRenderObject): StreamRenderObject {
     const result: StreamRenderObject = {}
     for (const [name, binding] of bindings) {
-        const output: any = outputs[binding.module]
-        if (!output || output.sourceAvailable === false || output.summarySourceAvailable === false || output.statsSourceAvailable === false || (binding.module === 'inventoryChanges' && output.available === false && name !== 'inventorySourceError') || (binding.module === 'currentInventory' && output.inventoryAvailable === false && name !== 'inventoryAvatarName')) continue
-        const value = binding.key === '__self' ? output : binding.module === 'gameLogStats' ? output.statistics?.[binding.key] : output[binding.key]
-        if (value === undefined) continue
-        if ((name === 'inventorySourceError' || name === 'traderSourceError' || name === 'crafterSourceError') && value === '') continue
-        if (binding.module === 'inventoryChanges' && (name === 'deltaNoMarkup' || name === 'deltaWithMarkup')) {
-            if (typeof value === 'number' && Number.isFinite(value)) result[name] = value.toFixed(2)
-        } else result[name] = cloneLegacyValue(value)
+        const value = legacyOutputValue(name, binding, outputs)
+        if (value !== undefined) result[name] = cloneLegacyValue(value)
     }
     return result
 }

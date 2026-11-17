@@ -1,5 +1,5 @@
 import { atom } from 'jotai'
-import { streamInAtom, streamVariablesAtom } from './stream'
+import { streamInAtom, streamUiAtom, streamVariablesAtom } from './stream'
 import { StreamComputedVariable, StreamRenderLayout } from '../../../stream/data'
 import { computeFormulas } from '../../../stream/formulaCompute'
 import { savedToRenderLayout } from '../../../stream/data.convert'
@@ -59,6 +59,8 @@ export const streamTrashItemsAtom = atom<StreamTrashLine[]>((get) => {
  */
 export const streamVariablesItemsAtom = atom<StreamComputedVariable[]>((get) => {
   const variables = get(streamVariablesAtom)
+  const ui = get(streamUiAtom)
+  const dependencies = !ui.showingModuleId && ui.showingLayoutId ? new Set(get(streamInAtom).layouts[ui.showingLayoutId]?.dependencies ?? []) : undefined
 
   // Get all variables from all sources, flatten
   const allVars = Object.entries(variables.single)
@@ -66,7 +68,7 @@ export const streamVariablesItemsAtom = atom<StreamComputedVariable[]>((get) => 
     .flat()
 
   // Filter to non-image, non-parameter variables
-  const noImages = allVars.filter(v => !v.isImage)
+  const noImages = allVars.filter(v => !v.isImage && (!dependencies || !v.moduleId || dependencies.has(v.moduleId)))
 
   // Compute formulas
   const obj = Object.fromEntries(noImages.map(v => [v.name, v.value]))

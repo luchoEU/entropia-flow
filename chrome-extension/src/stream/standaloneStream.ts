@@ -23,6 +23,7 @@ import type { StreamSavedLayout } from './data'
 import { commonVariableRows, usesCommonVariables } from './data'
 import { describeStandaloneVariableTypes } from './standaloneVariableTypes'
 import { StandaloneStatusVariablesBuilder, type StandaloneAccountStatus } from './standaloneStatus'
+import { layoutRenderContext, scopeLayoutSnapshot } from './data.convert'
 
 /** Runs the same layout and game-log builders used by the extension. */
 class StandaloneStream {
@@ -130,7 +131,7 @@ class StandaloneStream {
         await this.builder.prepareLayoutSources(undefined, new Set([layoutId]))
         const { variables, renderData } = await this.builder.getVariablesAndData(undefined, undefined, new Set([layoutId]))
         const descriptions = Object.fromEntries(Object.values(variables.single).flat().filter(variable => variable.description).map(variable => [variable.name, variable.description!]))
-        return describeStandaloneVariableTypes(renderData.commonData, renderData.layoutData[layoutId] ?? {}, descriptions)
+        return describeStandaloneVariableTypes({}, layoutRenderContext(renderData.commonData, renderData.layoutData[layoutId]), descriptions)
     }
 
     overviewData(layoutId: string, overlayId?: string): Record<string, any> | undefined {
@@ -145,11 +146,12 @@ class StandaloneStream {
         // references; revision-only reuse must stop before they escape.
         this.inventory.markHistoryExposed?.()
         const layouts = this.builder.getSavedLayouts()
-        if (usesCommonVariables(layoutId, layouts[layoutId], layouts['entropiaflow.variables'])
+        if ((layouts[layoutId]?.dependencies ?? []).includes('variablesCatalog') && local?.variablesCatalog && (local.variablesCatalog as any).available !== false
+            && usesCommonVariables(layoutId, layouts[layoutId], layouts['entropiaflow.variables'])
             && !Object.prototype.hasOwnProperty.call(local ?? {}, 'variableRows')) {
-            local = { ...local, variableRows: commonVariableRows(data.commonData) }
+            local = { ...local, variableRows: commonVariableRows(layoutRenderContext(data.commonData, local)) }
         }
-        return local ? { ...data.commonData, ...local, img: { ...data.commonData.img as object, ...local.img as object } } : data.commonData
+        return layoutRenderContext(data.commonData, local)
     }
 
     overviewVariables(layoutId: string, overlayId?: string): { source: string, name: string, value: unknown, description?: string }[] | undefined {
@@ -162,14 +164,15 @@ class StandaloneStream {
         if (!common.some(variable => variable.name === 'layoutSources') && Object.prototype.hasOwnProperty.call(this.latestRenderData?.commonData ?? {}, 'layoutSources')) common.push({ source: 'layouts', name: 'layoutSources', formula: undefined, value: this.latestRenderData!.commonData.layoutSources, description: 'Saved layouts, trash, client layouts, roles, favorites and host capabilities.' })
         const overlayKey = overlayId && this.builder.overviewOverlayState(overlayId, layoutId) !== undefined ? `overlay:${overlayId}` : layoutId
         const overlayData = this.latestRenderData?.layoutData[overlayKey] ?? {}
-        const shared = sharedFormulaVariables.map(v => {
+        const excluded = new Set(Array.isArray(overlayData.__excludedModuleIds) ? overlayData.__excludedModuleIds : Array.isArray(this.latestRenderData?.commonData.__sharedModuleIds) ? this.latestRenderData!.commonData.__sharedModuleIds : [])
+        const shared = sharedFormulaVariables.filter(v => !v.moduleId || !excluded.has(v.moduleId)).map(v => {
             const moduleId = v.moduleId
             const value: any = moduleId && Object.prototype.hasOwnProperty.call(overlayData, moduleId) ? overlayData[moduleId] : undefined
             const projected = value === undefined ? v.value : v.name === moduleId ? value : value?.[v.name.slice(moduleId!.length + 1)]
             return { ...v, value: projected, source: moduleId ? `module:${moduleId}` : 'local' }
         })
         for (const moduleId of Array.isArray(overlayData.__overlayModuleIds) ? overlayData.__overlayModuleIds : []) {
-            if (typeof moduleId !== 'string' || shared.some(variable => variable.name === moduleId && variable.moduleId === moduleId)) continue
+            if (typeof moduleId !== 'string' || excluded.has(moduleId) || shared.some(variable => variable.name === moduleId && variable.moduleId === moduleId)) continue
             const value: any = overlayData[moduleId]
             shared.push({ name: moduleId, value, moduleId, source: `module:${moduleId}` })
             if (value && typeof value === 'object' && !Array.isArray(value)) for (const [name, nested] of Object.entries(value)) shared.push({ name: `${moduleId}.${name}`, value: nested as any, moduleId, source: `module:${moduleId}` })
@@ -180,11 +183,11 @@ class StandaloneStream {
         const state = overlayId ? this.builder.overviewOverlayState(overlayId, layoutId) : layout?.state
         const localData = this.latestRenderData?.layoutData[associated] ?? {}
         const overlayInputs = Object.prototype.hasOwnProperty.call(state ?? {}, 'overlayBackgroundType') ? [] : [{ source: 'overlay', name: 'overlayBackgroundType', value: localData.overlayBackgroundType, description: 'Selected background type for this overlay.' }]
-        const compatibility = Object.keys(legacyDerivedBindings).filter(name => Object.prototype.hasOwnProperty.call(localData, name)
-            && !Object.prototype.hasOwnProperty.call(this.latestRenderData?.commonData ?? {}, name)
+        const compatibility = [...Object.keys(legacyDerivedBindings), 'layoutVersionData'].filter(name => Object.prototype.hasOwnProperty.call(localData, name)
+            && (excluded.has(name) || !Object.prototype.hasOwnProperty.call(this.latestRenderData?.commonData ?? {}, name))
             && !Object.prototype.hasOwnProperty.call(state ?? {}, name)
             && !local.some(variable => variable.name === name))
-            .map(name => ({ source: 'compatibility', name, value: localData[name], description: legacyModuleReferences[name] }))
+            .map(name => ({ source: 'compatibility', name, value: localData[name], description: legacyModuleReferences[name] ?? 'Legacy layout version comparison output.' }))
         const imageEntries = Object.entries(variables.single).filter(([source]) => source !== 'layout' && source !== 'formula')
             .flatMap(([, entries]) => entries.filter(v => v.isImage))
         const images = new Map(imageEntries.map(v => [v.name, v]))
@@ -224,10 +227,16 @@ class StandaloneStream {
                 roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '',
                 cssTemplate: layout.cssTemplate ?? '', images: showImages ? layout.images ?? [] : [], ...(id === targetId ? { highlightedSource: highlighted } : {}),
             }))
-            const snapshot = { definitionId: targetId, data, variables, referencedVariables: showVariables ? overviewRows(target, data, variables, state) : [] }
+            const snapshot = scopeLayoutSnapshot(
+                { definitionId: targetId, data, variables, referencedVariables: showVariables ? overviewRows(target, data, variables, state) : [] },
+                new Set(definition.dependencies ?? []),
+                variables.flatMap(variable => variable.source.startsWith('module:') ? [variable.source.slice(7)] : []),
+                legacyDerivedBindings,
+            )
             const context = { layoutCatalog: catalog, layoutSnapshots: { [originId ? `overlay:${originId}` : targetId]: snapshot }, ...initialState }
             const calculated = Object.fromEntries(executeDirectJavaScript(definition.formulaJavaScript, context, true).map(item => [item.name, item.value]))
-            return { ...calculated, ...initialState, __definitionId: definitionId, ...(catalogOnly ? { __definitionPreviewSource: 'catalog' } : {}) }
+            const excludedModules = [...new Set((this.latestVariables?.sharedFormulaVariables ?? []).flatMap(variable => variable.moduleId && !(definition.dependencies ?? []).includes(variable.moduleId) ? [variable.moduleId] : []))]
+            return { ...calculated, ...initialState, __definitionId: definitionId, __excludedModuleIds: excludedModules, ...(catalogOnly ? { __definitionPreviewSource: 'catalog' } : {}) }
         } catch { return undefined }
     }
 

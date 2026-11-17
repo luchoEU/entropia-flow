@@ -19,6 +19,7 @@ import {
     setStreamResizeModeAtom,
 } from '../../application/atoms/stream'
 import { sendAgentMessage, AgentResponse, extractVarsFromRenderData, parseAgentResponse } from '../../services/streamAgentService'
+import { layoutRenderContext } from '../../../stream/data.convert'
 import { GeminiApiError } from '../../services/geminiService'
 import { GeminiMessage } from '../../services/geminiService'
 import ExpandableSection from '../common/ExpandableSection'
@@ -248,8 +249,9 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
         setLoading(true)
 
         try {
+            const scopedData = layoutRenderContext(streamRenderData.commonData, streamRenderData.layoutData[layoutId])
             const availableVars = extractVarsFromRenderData(
-                streamRenderData.commonData,
+                scopedData,
                 streamRenderData.layoutData[layoutId] ?? {}
             )
 
@@ -265,7 +267,7 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
                 apiKey,
                 trimmed,
                 layout,
-                streamRenderData.commonData,
+                scopedData,
                 streamRenderData.layoutData[layoutId] ?? {},
                 varDescMap,
                 geminiHistory,

@@ -19,7 +19,7 @@ import { TabId } from "../../application/state/navigation"
 import { Role, ROLES, ROLE_LABELS } from "../../application/state/role"
 import ImgButton from "../common/ImgButton"
 import { StreamSavedLayout } from "../../../stream/data"
-import { savedToExportLayout, savedToRenderLayout } from "../../../stream/data.convert"
+import { layoutRenderContext, savedToExportLayout, savedToRenderLayout } from "../../../stream/data.convert"
 import { favoritesAtom } from '../../application/atoms/role'
 
 function StreamLayoutEditor({ layoutId }: { layoutId: string }) {
@@ -73,7 +73,7 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
         if (!layout) return ''
         const common = streamRenderData.commonData
         const local = streamRenderData.layoutData[layoutId]
-        return layoutOverview(layout, local ? { ...common, ...local, img: { ...common?.img as object, ...local.img as object } } : common, true, true)
+        return layoutOverview(layout, layoutRenderContext(common, local), true, true)
     }, [layout, layoutId, streamRenderData])
     const advanced = streamIn.advanced
     const showingLayoutId = streamUi.showingLayoutId
@@ -134,7 +134,7 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
     const previewSingle = useMemo(() => {
         if (!layout) return undefined
         return {
-            data: streamRenderData.layoutData[layoutId] ?? streamRenderData.commonData,
+            data: layoutRenderContext(streamRenderData.commonData, streamRenderData.layoutData[layoutId]),
             layout: savedToRenderLayout(layout)
         }
     }, [streamRenderData.layoutData, streamRenderData.commonData, layoutId, layout])

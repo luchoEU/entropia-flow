@@ -5,6 +5,7 @@ import { modeAtom, pinStreamViewAtom } from '../../application/atoms/mode';
 import StreamViewLayout from './StreamViewLayout';
 import ExpandableSection from '../common/ExpandableSection';
 import ImgButton from '../common/ImgButton';
+import { layoutRenderContext } from '../../../stream/data.convert';
 
 function StreamView() {
     const streamIn = useAtomValue(streamInAtom)
@@ -27,7 +28,7 @@ function StreamView() {
                 action={() => { setPinStreamView(!streamViewPinned); return true }}
             /> : undefined}
         >
-            {view.map((w, i) => d.layoutData[w] && <StreamViewLayout key={w} id={`stream-view-${i}`} layoutId={w} single={{ data: { ...d.commonData, ...d.layoutData[w] }, layout: d.layouts[w] }} />)}
+            {view.map((w, i) => d.layoutData[w] && <StreamViewLayout key={w} id={`stream-view-${i}`} layoutId={w} single={{ data: layoutRenderContext(d.commonData, d.layoutData[w]), layout: d.layouts[w] }} />)}
         </ExpandableSection>
     )
 }
