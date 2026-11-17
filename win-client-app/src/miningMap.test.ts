@@ -386,6 +386,9 @@ it('keeps probe circles at their original location and radius', async () => {
         await new Promise(resolve => setTimeout(resolve, 20));
         const initial = root.querySelector<HTMLElement>('.miner-map-circle')!;
         const original = { left: initial.style.left, width: initial.style.width };
+        view.setProbeActive(true, false);
+        const unconfirmed = root.querySelectorAll('.miner-map-circle:not(.history)').length;
+        view.setProbeActive(false, false);
         view.setProbeActive(true);
         view.setProbeActive(true);
         view.setReading({ location: 'Calypso', longitude: 'LON 70000', latitude: 'LAT 81920' });
@@ -394,7 +397,7 @@ it('keeps probe circles at their original location and radius', async () => {
         root.querySelector<HTMLButtonElement>('[data-map-radius-edit]')!.click();
         input.value = '100'; input.dispatchEvent(new dom.window.Event('input'));
         root.querySelector<HTMLButtonElement>('[data-map-radius-save]')!.click();
-        view.setProbeActive(false);
+        view.setProbeActive(false, false, undefined, true);
         const circles = root.querySelectorAll<HTMLElement>('.miner-map-circle');
         const earlier = new Date(Date.now() - 10000).toISOString();
         view.setProbeActive(true, true, { start: earlier, end: earlier });
@@ -406,9 +409,11 @@ it('keeps probe circles at their original location and radius', async () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
+        expect(unconfirmed).toBe(0);
         expect(during.length).toBe(1);
         expect(circles.length).toBe(2);
         expect(circles[0].classList.contains('history')).toBe(true);
+        expect(circles[0].classList.contains('found')).toBe(true);
         expect(circles[0].style.left).toBe(original.left);
         expect(circles[0].style.width).toBe(original.width);
         expect(parseFloat(circles[1].style.width)).toBeCloseTo(2 * parseFloat(original.width));

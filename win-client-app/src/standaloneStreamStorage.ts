@@ -59,7 +59,7 @@ class StandaloneStreamStorage {
     }
 
     get clientLayoutNavigation() {
-        const layouts = [{ id: 'entropiaflow.client.mining', name: 'Mining', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }, { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }];
+        const layouts = [{ id: 'entropiaflow.client.mining', name: 'Mining', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }, { id: 'entropiaflow.client.mining-resources', name: 'Mining Resources', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }, { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }];
         if (this.platform === 'Windows') layouts.push({ id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true });
         return layouts;
     }

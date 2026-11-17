@@ -1,7 +1,8 @@
 import { MAP_LAYOUT } from './miningMap';
+import { saveMiningResource } from './miningResources';
 
 export interface MiningRegions { location: unknown; longitude: unknown; latitude: unknown }
-export interface MiningReading { location: string; longitude: string; latitude: string; finderName?: string; finderIdentity?: string; probeState?: 'idle' | 'sending'; captureStart?: string; captureEnd?: string; claimActive?: boolean | string; claimDepth?: string; claimType?: string; claimSize?: string }
+export interface MiningReading { location: string; longitude: string; latitude: string; finderName?: string; finderIdentity?: string; probeState?: 'idle' | 'sending' | 'searching' | 'empty' | 'found'; captureStart?: string; captureEnd?: string; claimActive?: boolean | string; claimDepth?: string; claimType?: string; claimSize?: string }
 export interface MiningObservationInterval { start: string; end: string }
 export interface MiningAdapter {
     calibrate(signal: AbortSignal): Promise<MiningRegions>;
@@ -16,7 +17,7 @@ export function validateMiningReading(value: MiningReading): MiningReading | und
     if (!location || !/\p{L}/u.test(location) || !lon || !lat || /[\r\n]/.test(location)) return undefined;
     const name = typeof value.finderName === 'string' ? value.finderName.trim() : '';
     const finderName = name && !/[\r\n]/.test(name) ? name : '';
-    const probeState = value.probeState === 'idle' || value.probeState === 'sending' ? value.probeState : undefined;
+    const probeState = value.probeState && ['idle', 'sending', 'searching', 'empty', 'found'].includes(value.probeState) ? value.probeState : undefined;
     const finderIdentity = typeof value.finderIdentity === 'string' ? value.finderIdentity : '';
     const field = (text?: string) => typeof text === 'string' && !/[\r\n]/.test(text) ? text.trim() : '';
     const claimDepth = field(value.claimDepth), claimType = field(value.claimType), claimSize = field(value.claimSize);
@@ -75,12 +76,13 @@ function miningDelay(signal: AbortSignal, ms: number): Promise<void> {
 
 /** Owns the authenticated connection and stops immediately when unmounted. */
 export class MiningView {
-    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}, private readonly onProbe: (active: boolean, detected: boolean, interval?: MiningObservationInterval) => void = () => {}) {}
+    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}, private readonly onProbe: (active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean) => void = () => {}) {}
     private controller?: AbortController;
     private root?: HTMLElement;
     private reading?: MiningReading;
     private detecting = true;
-    private previousProbe?: { finderName: string; identity?: string; state: 'idle' | 'sending' };
+    private attempt?: { reading: MiningReading; identity?: string };
+    private probeActive = false;
     mount(root: HTMLElement): void {
         this.root = root;
         if (!this.controller) this.detecting = true;
@@ -90,14 +92,23 @@ export class MiningView {
         this.controller = controller;
         void this.start(controller.signal);
     }
-    dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.reading = undefined; this.previousProbe = undefined; this.onReading(undefined); this.onProbe(false, false); }
+    dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.reading = undefined; this.attempt = undefined; this.probeActive = false; this.onReading(undefined); this.onProbe(false, false); }
     private publish(reading?: MiningReading): void {
         this.detecting = false; this.reading = reading; this.onReading(reading);
-        const current = reading?.finderName && reading.probeState ? { finderName: reading.finderName, identity: reading.finderIdentity, state: reading.probeState } : undefined;
-        const detected = current?.state === 'sending' && this.previousProbe?.state === 'idle' && this.previousProbe.finderName === current.finderName && this.previousProbe.identity === current.identity;
-        this.previousProbe = current;
+        const state = reading?.probeState;
+        const detected = state === 'sending' && !this.probeActive && !!reading;
+        if (detected && reading) this.attempt = { reading, identity: reading.finderIdentity };
+        if (state === 'sending' || state === 'searching') this.probeActive = true;
+        const result = state === 'found' || state === 'empty';
+        const found = state === 'found' && !!this.attempt && this.attempt.identity === reading?.finderIdentity;
+        if (found && reading && this.attempt) {
+            const drop = this.attempt.reading;
+            void saveMiningResource({ id: `${drop.captureEnd || Date.now()}|${drop.finderIdentity || ''}`, location: drop.location, longitude: drop.longitude, latitude: drop.latitude, finderName: drop.finderName || '', type: reading.claimType || '', depth: reading.claimDepth || '', size: reading.claimSize || '', time: drop.captureEnd || '' }).catch(() => {});
+        }
+        if (result) this.probeActive = false;
         const interval = reading?.captureStart && reading.captureEnd ? { start: reading.captureStart, end: reading.captureEnd } : undefined;
-        this.onProbe(current?.state === 'sending', !!detected, interval);
+        this.onProbe(this.probeActive, !!detected, interval, !!found);
+        if (result) this.attempt = undefined;
         this.paint();
     }
     private paint(): void {
@@ -117,7 +128,7 @@ export class MiningView {
         try {
             await runMiningReader({
                 calibrate: async () => {
-                    this.detecting = true; this.reading = undefined; this.previousProbe = undefined; this.onReading(undefined); this.onProbe(false, false); this.paint();
+                    this.detecting = true; this.reading = undefined; this.onReading(undefined); this.onProbe(this.probeActive, false); this.paint();
                     close();
                     const created = await this.createChannel();
                     signal.throwIfAborted();

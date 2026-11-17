@@ -138,13 +138,18 @@ var miningClaimDepth = regexp.MustCompile(`(?i)^(\d+(?:[.,]\d+)?)\s*(m|meters?)$
 var miningClaimSize = regexp.MustCompile(`(?i)estimated\s+size\s*[:\-]\s*(.*)$`)
 
 func recognizeMiningFinderClaim(ctx context.Context, finder image.Image, ocr miningSingleOCR) miningFinderClaim {
+	claim, _ := recognizeMiningFinderResult(ctx, finder, ocr)
+	return claim
+}
+
+func recognizeMiningFinderResult(ctx context.Context, finder image.Image, ocr miningSingleOCR) (miningFinderClaim, string) {
 	if finder == nil || ocr == nil {
-		return miningFinderClaim{}
+		return miningFinderClaim{}, ""
 	}
 	b := finder.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w < 200 || h < 130 {
-		return miningFinderClaim{}
+		return miningFinderClaim{}, ""
 	}
 	region := image.Rect(b.Min.X+w*48/100, b.Min.Y, b.Max.X, b.Min.Y+h*76/100)
 	crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
@@ -160,7 +165,7 @@ func recognizeMiningFinderClaim(ctx context.Context, finder image.Image, ocr min
 	lines, raw, err := ocr(ctx, input)
 	recordMiningFinderOCR(ctx, "finderClaimRapidOCR", raw)
 	if err != nil {
-		return miningFinderClaim{}
+		return miningFinderClaim{}, ""
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].bounds.Top < lines[j].bounds.Top })
 	var depth string
@@ -195,9 +200,16 @@ func recognizeMiningFinderClaim(ctx context.Context, finder image.Image, ocr min
 		}
 	}
 	statusText := strings.Join(status, " ")
+	lower := strings.ToLower(statusText)
+	if strings.Contains(lower, "searching") {
+		return miningFinderClaim{}, "searching"
+	}
+	if strings.Contains(lower, "no resources found") {
+		return miningFinderClaim{}, "empty"
+	}
 	match := miningClaimSize.FindStringSubmatch(statusText)
 	if len(match) != 2 && !strings.Contains(strings.ToLower(statusText), "found a resource") {
-		return miningFinderClaim{}
+		return miningFinderClaim{}, ""
 	}
 	size := ""
 	if len(match) == 2 {
@@ -206,7 +218,7 @@ func recognizeMiningFinderClaim(ctx context.Context, finder image.Image, ocr min
 	if depth == "?" {
 		depth = ""
 	}
-	return miningFinderClaim{Active: true, Depth: depth, Type: strings.Join(types, " "), Size: size}
+	return miningFinderClaim{Active: true, Depth: depth, Type: strings.Join(types, " "), Size: size}, "found"
 }
 
 type miningFinderObservation struct {
@@ -259,7 +271,11 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 		state := miningFinderStatus(crop)
 		var claim miningFinderClaim
 		if state != "sending" {
-			claim = recognizeMiningFinderClaim(ctx, crop, ocr)
+			var resultState string
+			claim, resultState = recognizeMiningFinderResult(ctx, crop, ocr)
+			if resultState != "" {
+				state = resultState
+			}
 		}
 		observations = append(observations, miningFinderObservation{Name: name, State: state, Claim: claim, Identity: fmt.Sprintf("%d,%d,%d,%d", absolute.Min.X, absolute.Min.Y, absolute.Max.X, absolute.Max.Y)})
 	}

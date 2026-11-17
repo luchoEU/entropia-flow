@@ -684,3 +684,25 @@ func TestMiningSendingSignature(t *testing.T) {
 		t.Fatalf("sending=%v, cleared=%v, cleared status=%q, obscured status=%q, scaled=%v, smaller=%v", sending, missing, clearedStatus, obscuredStatus, scaledSending, smallerSending)
 	}
 }
+
+func TestMiningFinderRecognizesSearchAndEmptyResults(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	finder := image.NewRGBA(image.Rect(0, 0, 500, 350))
+	for _, test := range []struct{ text, state string }{{"Searching...", "searching"}, {"No resources found. Try again", "empty"}} {
+		ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+			return []skillOCRLine{{text: test.text, bounds: skillRect{Left: 10, Top: 150, Right: 200, Bottom: 170}}}, "", nil
+		}
+		// ============================================================================
+		// ACT
+		// ============================================================================
+		claim, state := recognizeMiningFinderResult(context.Background(), finder, ocr)
+		// ============================================================================
+		// ASSERT
+		// ============================================================================
+		if state != test.state || claim.Active {
+			t.Fatalf("text=%q state=%q claim=%+v", test.text, state, claim)
+		}
+	}
+}

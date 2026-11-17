@@ -47,6 +47,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/testdata/mining-finder-sending.png](win-client-app/relay/testdata/mining-finder-sending.png) | Cropped finder sending-state reference for detection tests |
 | [win-client-app/relay/testdata/mining-finder-idle.png](win-client-app/relay/testdata/mining-finder-idle.png) | Windows VM screenshot of the finder in its ready state |
 | [win-client-app/src/miningReader.ts](win-client-app/src/miningReader.ts) | Mining reading validation and recalibration loop |
+| [win-client-app/src/miningResources.ts](win-client-app/src/miningResources.ts) | Persistent found-resource history and Mining Resources layout |
+| [win-client-app/src/miningResources.test.ts](win-client-app/src/miningResources.test.ts) | Found-resource persistence and layout coverage |
 | [win-client-app/src/miningReader.test.ts](win-client-app/src/miningReader.test.ts) | Mining reading and recovery tests |
 | [spec/stream.md](spec/stream.md) | Inventory history stream data and stream actions |
 | [spec/stream-variables.md](spec/stream-variables.md) | Stream data, calculations, and layout presentation ownership |

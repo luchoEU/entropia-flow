@@ -659,7 +659,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(ids).toEqual(['entropiaflow.client.mining', 'entropiaflow.client.ocr']);
+        expect(ids).toEqual(['entropiaflow.client.mining', 'entropiaflow.client.mining-resources', 'entropiaflow.client.ocr']);
     });
     it('updates the saved read-only Variables layout to its bundled reflow mode', async () => {
         // ============================================================================

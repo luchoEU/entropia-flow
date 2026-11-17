@@ -32,7 +32,7 @@ it('displays available claim details and clears them with the next reading', asy
     view.dispose();
 });
 
-it('reports only observed idle to sending transitions for the same finder', async () => {
+it('tracks sending through searching and completes on results', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
@@ -40,14 +40,14 @@ it('reports only observed idle to sending transitions for the same finder', asyn
     const { MiningView, MINING_LAYOUT } = await import('./miningReader');
     const dom = new JSDOM(`<main>${MINING_LAYOUT.htmlTemplate}</main>`);
     const root = dom.window.document.querySelector('[data-mining]') as HTMLElement;
-    const states = ['sending', 'sending', 'idle', 'sending', 'sending', undefined, 'sending', 'idle', 'sending', 'idle', 'sending', 'sending'];
+    const states = ['sending', 'sending', 'searching', undefined, 'empty', 'sending', 'searching', 'found'];
     let index = 0;
     const observations: [boolean, boolean][] = [];
     let resume: (() => void) | undefined;
     const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => {
         if (action === 'mining-calibrate') return {};
         const position = index++;
-        return { location: 'ARIS', longitude: 'LON 1', latitude: 'LAT 2', finderName: 'Finder', probeState: states[position], finderIdentity: position < 10 ? 'original' : 'moved' };
+        return { location: 'ARIS', longitude: 'LON 1', latitude: 'LAT 2', finderName: 'Finder', probeState: states[position], finderIdentity: 'original' };
     } });
     const view = new MiningView(channel, () => new Promise<void>(resolve => { resume = resolve; }), () => {}, (active, detected) => observations.push([active, detected]));
     // ============================================================================
@@ -62,7 +62,7 @@ it('reports only observed idle to sending transitions for the same finder', asyn
     // ASSERT
     // ============================================================================
     expect(observations.filter(([, detected]) => detected)).toEqual([[true, true], [true, true]]);
-    expect(observations.some(([active, detected]) => active && !detected)).toBe(true);
+    expect(observations).toEqual([[false,false], [true,true], [true,false], [true,false], [true,false], [false,false], [true,true], [true,false], [false,false]]);
     view.dispose();
 });
 
@@ -135,12 +135,12 @@ it('clears failed readings and recalibrates before recovering', async () => {
     expect(values[2]).toEqual(values[0]);
 });
 
-it('offers the Mining layout under the Miner chooser role', async () => {
+it('offers mining layouts under the Miner chooser role', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
     const { buildMenuData } = await import('./menuLayout');
-    const data = { layouts: { 'entropiaflow.client.mining': { name: 'Mining' } } };
+    const data = { layouts: { 'entropiaflow.client.mining': { name: 'Mining' }, 'entropiaflow.client.mining-resources': { name: 'Mining Resources' } } };
     // ============================================================================
     // ACT
     // ============================================================================
@@ -150,6 +150,7 @@ it('offers the Mining layout under the Miner chooser role', async () => {
     // ============================================================================
     expect(menu.roles.find(role => role.id === 'miner')?.icon).toBe('⛏️');
     expect(menu.layouts.map(layout => layout.id)).toContain('entropiaflow.client.mining');
+    expect(menu.layouts.map(layout => layout.id)).toContain('entropiaflow.client.mining-resources');
 });
 
 it('stops without publishing when closed during calibration', async () => {
@@ -267,4 +268,34 @@ it('starts readings at 500 ms intervals without overlapping slow reads', async (
     // ============================================================================
     expect(starts).toEqual([0, 500, 1200]);
     expect(waits).toEqual([300, 0]);
+});
+
+it('records a found resource against the first sending frame', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    let stored = '';
+    (globalThis as any).Neutralino = { storage: { getData: async () => stored, setData: async (_: string, value: string) => { stored = value; } } };
+    const { MiningView } = await import('./miningReader');
+    const events: any[] = [];
+    const view = new MiningView(undefined, undefined, () => {}, (active, detected, interval, found) => events.push({active, detected, interval, found}));
+    const drop = { location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 200', finderName: 'Finder', finderIdentity: 'window', probeState: 'sending', captureStart: '2026-11-17T00:00:00Z', captureEnd: '2026-11-17T00:00:01Z' };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        (view as any).publish(drop);
+        (view as any).publish({ ...drop, longitude: 'LON 300', probeState: 'searching' });
+        (view as any).publish({ ...drop, longitude: 'LON 400', probeState: 'found', claimType: 'Aether Dust', claimDepth: '344 m', claimSize: 'Minimal (1)' });
+        (view as any).publish({ ...drop, longitude: 'LON 400', probeState: 'found', claimType: 'Aether Dust' });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        const resources = JSON.parse(stored);
+        expect(resources).toHaveLength(1);
+        expect(resources[0]).toMatchObject({ longitude: 'LON 100', latitude: 'LAT 200', type: 'Aether Dust', depth: '344 m', size: 'Minimal (1)' });
+        expect(events.map(event => [event.active, event.detected, event.found])).toEqual([[true,true,false], [true,false,false], [false,false,true], [false,false,false]]);
+    } finally { view.dispose(); (globalThis as any).Neutralino = previous; }
 });

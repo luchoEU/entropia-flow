@@ -37,6 +37,7 @@ import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowData
 import { requestOverlayGeometry, requestRoleSwitch, requestConversationTarget } from './overlayInstanceBridge';
 import { SkillScannerUi } from './skillScannerUi';
 import { MINING_LAYOUT, MINING_LAYOUT_ID, MiningView } from './miningReader';
+import { MINING_RESOURCES_ID, MINING_RESOURCES_LAYOUT, MiningResourcesView } from './miningResources';
 import { MAP_LAYOUT, MAP_LAYOUT_ID, MiningMapView } from './miningMap';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
@@ -391,6 +392,7 @@ let _lastData: StreamWindowRenderData = {
             cssTemplate: '',
         },
         [MINING_LAYOUT_ID]: MINING_LAYOUT,
+        [MINING_RESOURCES_ID]: MINING_RESOURCES_LAYOUT,
         [MAP_LAYOUT_ID]: MAP_LAYOUT,
         [OCR_LAYOUT_ID]: {
             name: 'Entropia Flow Scanner',
@@ -474,7 +476,8 @@ const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefine
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
 const _miningMapView = new MiningMapView();
-const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading), (active, detected, interval) => _miningMapView.setProbeActive(active, detected, interval));
+const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading), (active, detected, interval, found) => _miningMapView.setProbeActive(active, detected, interval, found));
+const _miningResourcesView = new MiningResourcesView();
 const _craftingView = new CraftingView(async reading => {
     if (_layoutId !== 'entropiaflow.crafting' || _minimized) return;
     await sendMessageToMain('change-state', { overlayId: _overlayId, layoutId: _layoutId, key: 'craftingScreenReading', value: reading }, 'chrome-extension');
@@ -826,6 +829,7 @@ async function renderNow(s: RenderRequest) {
     definitionFirstContentTiming.mark(s.layoutId, 'render-start', Date.now());
     if (_disableRender) return; // for debugging
     if (s.layoutId !== MINING_LAYOUT_ID || s.minimized) _miningView.dispose();
+    if (s.layoutId !== MINING_RESOURCES_ID || s.minimized) _miningResourcesView.dispose();
     if (s.layoutId !== 'entropiaflow.crafting' || s.minimized) _craftingView.dispose();
     if ((s.layoutId !== MAP_LAYOUT_ID && s.layoutId !== MINING_LAYOUT_ID) || s.minimized) _miningMapView.dispose();
     if (_skillScannerLayoutId && s.layoutId !== _skillScannerLayoutId) { _skillScannerUi.dispose(); _skillScannerLayoutId = ''; }
@@ -1051,6 +1055,10 @@ async function renderNow(s: RenderRequest) {
     if (s.layoutId === MINING_LAYOUT_ID && !s.minimized) {
         const mining = document.querySelector<HTMLElement>('[data-mining]');
         if (mining) _miningView.mount(mining);
+    }
+    if (s.layoutId === MINING_RESOURCES_ID && !s.minimized) {
+        const resources = document.querySelector<HTMLElement>('[data-mining-resources]');
+        if (resources) _miningResourcesView.mount(resources);
     }
     if (s.layoutId === 'entropiaflow.crafting' && !s.minimized) {
         const crafting = document.querySelector<HTMLElement>('[data-crafting-overlay]');
