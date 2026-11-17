@@ -1061,7 +1061,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(22);
+        expect(Object.keys(initial.layouts)).toHaveLength(23);
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-conversation']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.received-damage']).toBeDefined();
@@ -1598,4 +1598,65 @@ it('persists standalone Crafter favorites, recipe overrides, and item details', 
     expect(source?.favorites).toEqual(['Widget Blueprint']);
     expect(source?.blueprints['Widget Blueprint'].user.materials).toEqual([{ name: 'Ore', quantity: '2' }]);
     expect(items.map.Ore.user).toMatchObject({ name: 'Ore', type: 'Ore', value: 0.2 });
+});
+
+it('persists module changes and updates dependencies when an ID changes', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage(area);
+    await storage.saveModule('', { id: 'exampleModule', name: 'Example', source: 'var value = 1;', dependencies: [] });
+    await storage.saveModule('', { id: 'dependentModule', name: 'Dependent', source: '', dependencies: ['exampleModule'] });
+    const before = await storage.loadStream();
+    before.layouts.moduleConsumer = { ...before.layouts['entropiaflow.hunt'], dependencies: ['exampleModule'] };
+    before.trashLayouts.trashedConsumer = { ...before.layouts.moduleConsumer };
+    await area.set(STORAGE_VIEW_STREAM, before);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await storage.saveModule('exampleModule', { id: 'renamedModule', name: 'Renamed', source: 'var value = 2;', dependencies: [] });
+    const restored = await new StandaloneStreamStorage(area).loadStream();
+    await storage.deleteModule('renamedModule');
+    const afterDelete = await storage.loadStream();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(restored.modules?.find(item => item.id === 'renamedModule')?.source).toBe('var value = 2;');
+    expect(restored.modules!.findIndex(item => item.id === 'renamedModule')).toBeLessThan(restored.modules!.findIndex(item => item.id === 'dependentModule'));
+    expect(restored.modules?.find(item => item.id === 'dependentModule')?.dependencies).toEqual(['renamedModule']);
+    expect(restored.layouts.moduleConsumer.dependencies).toEqual(['renamedModule']);
+    expect(restored.trashLayouts.trashedConsumer.dependencies).toEqual(['renamedModule']);
+    expect(afterDelete.modules?.some(item => item.id === 'renamedModule')).toBe(false);
+    expect(afterDelete.modules?.find(item => item.id === 'dependentModule')?.dependencies).toEqual(['renamedModule']);
+    await expect(storage.saveModule('', { id: 'for', name: 'Invalid', source: '', dependencies: [] })).rejects.toThrow();
+    await storage.saveModule('', { id: 'renamedModule', name: 'Renamed', source: '', dependencies: [] });
+    await expect(storage.saveModule('renamedModule', { id: 'renamedModule', name: 'Renamed', source: '', dependencies: ['dependentModule'] })).rejects.toThrow('cycle');
+    expect((await storage.loadStream()).modules?.find(item => item.id === 'renamedModule')?.dependencies).toEqual([]);
+});
+
+it('publishes module definitions to the Modules layout and the Design chooser', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage(area, false, 'Darwin');
+    await storage.saveModule('', { id: 'brokenModule', name: 'Broken', source: 'throw new Error("broken");', dependencies: [] });
+    const stream = await storage.loadStream();
+    stream.layouts['entropiaflow.chooser'].state = { activeOverlayRole: 'design' };
+    await area.set(STORAGE_VIEW_STREAM, stream);
+    const builder = new StreamDataBuilder(storage);
+    await builder.updateState('stream');
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData();
+    const view = (result.renderData.layoutData['entropiaflow.modules'] as any).moduleView;
+    const chooser = (result.renderData.layoutData['entropiaflow.chooser'] as any).chooserData;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(view.list.some((item: any) => item.id === 'inventoryChanges')).toBe(true);
+    expect(view.list.find((item: any) => item.id === 'brokenModule')?.error).toContain('broken');
+    expect(chooser.rows.some((item: any) => item.id === 'entropiaflow.modules')).toBe(true);
 });

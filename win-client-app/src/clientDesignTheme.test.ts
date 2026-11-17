@@ -416,3 +416,26 @@ describe('client layout design system', () => {
     });
 
 });
+
+it('filters and edits standalone modules in the Design role', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { modulesLayout, MODULES_LAYOUT_ID, buildMenuData } = require('./menuLayout');
+    const layout = modulesLayout();
+    const data = { moduleSources: [{ id: 'alpha', name: 'Alpha', source: 'var x = 1;', dependencies: [], lastModified: 1735689600000 }, { id: 'beta', name: 'Beta', source: '', dependencies: [] }], moduleSearch: 'alpha', moduleSelection: 'alpha', moduleDraftName: 'Edited', moduleManagerInfo: { errors: { alpha: 'Failure' }, variables: [{ name: 'inventory', source: 'inventory' }] } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript, data).map(value => [value.name, value.value])) as any;
+    const menu = buildMenuData({ activeRole: 'design', searchQuery: '' }, { layouts: { [MODULES_LAYOUT_ID]: layout } }, true);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(menu.layouts.map((item: any) => item.id)).toContain(MODULES_LAYOUT_ID);
+    expect(values.moduleView.list.map((item: any) => item.id)).toEqual(['alpha']);
+    expect(values.moduleView.item.name).toBe('Edited');
+    expect(values.moduleView.modified).toBe('2025-01-01T00:00:00.000Z');
+    expect(values.moduleView.error).toBe('Failure');
+    expect(values.moduleView.variables[0].name).toBe('inventory');
+});

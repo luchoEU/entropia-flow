@@ -2089,3 +2089,37 @@ it('renders Layout Definition Variables toggles within 500 ms with large target 
         expect(Math.max(...samples)).toBeLessThan(500);
     } finally { onPublication = undefined; await runtime.stop(); }
 }, 60000);
+
+it('validates and publishes standalone module management actions', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const operations: string[] = [];
+    const publisher = {
+        initialize: async () => {}, tick: async () => true,
+        refreshLayouts: async () => { operations.push('refresh'); },
+        overviewData: () => ({ moduleManagerInfo: { variables: [{ name: 'inventoryHistory' }] } }),
+    };
+    const api = {
+        loadStream: async () => ({ layouts: {} }),
+        saveModule: async (_id: string, module: { id: string }) => { operations.push(`save:${module.id}`); },
+        deleteModule: async (id: string) => { operations.push(`delete:${id}`); },
+    };
+    const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream: () => publisher } as any), api as any, {} as any, async () => {});
+    await runtime.start();
+    operations.length = 0;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const invalid = runtime.command('save-module', { originalId: '', module: { id: 'inventoryHistory' } });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    try {
+        await expect(invalid).rejects.toThrow('conflicts with a source variable');
+        expect(operations).toEqual([]);
+        expect(await runtime.command('save-module', { originalId: '', module: { id: 'custom' } })).toBe(true);
+        expect(await runtime.command('delete-module', { id: 'custom' })).toBe(true);
+        expect(operations).toEqual(['save:custom', 'refresh', 'delete:custom', 'refresh']);
+    } finally { await runtime.stop(); }
+});

@@ -47,7 +47,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/stream.md](spec/stream.md) | Inventory history stream data and stream actions |
 | [spec/stream-variables.md](spec/stream-variables.md) | Stream data, calculations, and layout presentation ownership |
 | [chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx](chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx) | Extension preview layout interaction coverage |
-| [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules and default inventory-change module |
+| [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules, standalone management, and default inventory-change module |
 | [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
 | [chrome-extension/src/view/application/helpers/layout/received-damage.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/received-damage.entropiaflow.layout.json) | Pilot received damage and hit timing layout |
 | [spec/hunting-layout.md](spec/hunting-layout.md) | Hunting layout calculation and presentation |
@@ -410,7 +410,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/definitionLayout.ts](win-client-app/src/definitionLayout.ts) | Bundled Definition layout JavaScript, HTML, and CSS |
 | [win-client-app/src/legacyDefinitionTemplate.json](win-client-app/src/legacyDefinitionTemplate.json) | Identifies unmodified legacy Definition copies for migration |
 | [win-client-app/src/definitionLayout.test.ts](win-client-app/src/definitionLayout.test.ts) | Definition layout rendering and independent state coverage |
-| [win-client-app/src/layoutManagementActions.ts](win-client-app/src/layoutManagementActions.ts) | Generic confirmed layout-management actions |
+| [win-client-app/src/layoutManagementActions.ts](win-client-app/src/layoutManagementActions.ts) | Generic confirmed layout and module management actions |
 | [win-client-app/src/layoutManagementActions.test.ts](win-client-app/src/layoutManagementActions.test.ts) | Generic layout action tests |
 | [win-client-app/src/layoutOverview.test.ts](win-client-app/src/layoutOverview.test.ts) | Generated overview variable and escaping coverage |
 | [win-client-app/resources/layoutEditor.html](win-client-app/resources/layoutEditor.html) | Standalone layout editor window shell |
@@ -478,6 +478,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/domParser.ts](chrome-extension/src/stream/domParser.ts) | Overlay HTML and SVG conversion, including keyboard focus attributes |
 | [chrome-extension/src/stream/ReactToSnabb.test.ts](chrome-extension/src/stream/ReactToSnabb.test.ts) | Overlay conversion of multi-root layouts and accessible attributes to Snabbdom nodes |
 | [win-client-app/src/menuSelector.test.ts](win-client-app/src/menuSelector.test.ts) | Layout menu selectors and standalone action visibility tests |
+| [win-client-app/src/menuLayout.ts](win-client-app/src/menuLayout.ts) | Standalone layout chooser and design-system and module management layouts |
 | [chrome-extension/webpack.standalone.js](chrome-extension/webpack.standalone.js) | Standalone stream publisher bundle configuration |
 | [win-client-app/src/buildConfig.test.ts](win-client-app/src/buildConfig.test.ts) | Cross-directory Windows TypeScript build configuration coverage |
 | [win-client-app/src/updaterResources.test.ts](win-client-app/src/updaterResources.test.ts) | Resource-update failure recovery coverage |
@@ -557,7 +558,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/crafterRecipeQueue.ts](chrome-extension/src/stream/crafterRecipeQueue.ts) | Overlay recipe queue interest, status, and retry controls |
 | [chrome-extension/src/stream/crafterRecipeQueue.test.ts](chrome-extension/src/stream/crafterRecipeQueue.test.ts) | Recipe queue overlay state and lifecycle tests |
 | [win-client-app/src/crafterQueueRender.test.ts](win-client-app/src/crafterQueueRender.test.ts) | Native Crafter queue rendering and navigation tests |
-| [chrome-extension/src/background/client/streamDataBuilder.ts](chrome-extension/src/background/client/streamDataBuilder.ts) | Shared stream computation, standalone design styles, and layout result validation |
+| [chrome-extension/src/background/client/streamDataBuilder.ts](chrome-extension/src/background/client/streamDataBuilder.ts) | Shared stream computation, standalone management sources and design styles, and layout result validation |
 | [chrome-extension/src/stream/compactCopy.ts](chrome-extension/src/stream/compactCopy.ts) | Compact transport and lossless restoration of large Definition copy values |
 | [chrome-extension/src/stream/compactCopy.test.ts](chrome-extension/src/stream/compactCopy.test.ts) | Large Definition copy value round-trip coverage |
 | [chrome-extension/src/background/client/streamDataBuilder.test.ts](chrome-extension/src/background/client/streamDataBuilder.test.ts) | Stream builder refresh, formula validation, background, shared-module, and hunting unavailable-state coverage |

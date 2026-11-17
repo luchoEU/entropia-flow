@@ -3,7 +3,7 @@ import { LAYOUT_DIFF_ID, layoutDiffLayout } from './layoutDiffLayout';
 import { DiagnosticQueue, type Step } from '../../chrome-extension/src/stream/queueDiagnostics';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { savedToExportLayout, exportToSavedLayout, removeLegacyLayoutSpecifications, definitionOnly } from '../../chrome-extension/src/stream/data.convert';
-import type { StreamExportLayout, StreamSavedLayout } from '../../chrome-extension/src/stream/data';
+import type { StreamExportLayout, StreamSavedLayout, SharedFormulaModule } from '../../chrome-extension/src/stream/data';
 import { usesCommonVariables } from '../../chrome-extension/src/stream/data';
 import type { StreamStateIn } from '../../chrome-extension/src/view/application/state/stream';
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
@@ -20,7 +20,7 @@ import { validateCss, validateNoAutoplay } from './overlayValidation';
 import type IStorageArea from '../../chrome-extension/src/chrome/IStorageArea';
 import { getUsedVariablesInTemplate } from '../../chrome-extension/src/stream/templateVariables';
 import { validateFormulaJavaScript } from '../../chrome-extension/src/view/services/streamAgentService';
-import { DESIGN_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, designSystemLayout } from './menuLayout';
+import { DESIGN_LAYOUT_ID, MODULES_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, designSystemLayout, modulesLayout } from './menuLayout';
 import { skillScannerLayout } from './skillScan';
 import { DEFINITION_LAYOUT_ID } from './editorOpen';
 import { definitionSystemLayout } from './definitionLayout';
@@ -219,6 +219,7 @@ class StandaloneStreamStorage {
         if (existing) {
             const defaults = createInitialStreamState();
             defaults.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
+            defaults.layouts[MODULES_LAYOUT_ID] = modulesLayout();
             defaults.layouts[DEFINITION_LAYOUT_ID] = definitionSystemLayout();
             defaults.layouts[CONVERSATION_LAYOUT_ID] = conversationSystemLayout();
             defaults.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
@@ -306,6 +307,7 @@ class StandaloneStreamStorage {
                 }
             }
             if (this.platform === 'Windows' && !existing.layouts[SKILL_SCANNER_LAYOUT_ID]) { existing.layouts[SKILL_SCANNER_LAYOUT_ID] = defaults.layouts[SKILL_SCANNER_LAYOUT_ID]; changed = true; }
+            if (!existing.layouts[MODULES_LAYOUT_ID] && !existing.trashLayouts?.[MODULES_LAYOUT_ID]) { existing.layouts[MODULES_LAYOUT_ID] = defaults.layouts[MODULES_LAYOUT_ID]; changed = true; }
             // Legacy copies predate explicit data-source metadata. Preserve the
             // dependency when a later edit writes their loaded stream state.
             for (const [id, layout] of Object.entries(existing.layouts) as [string, StreamSavedLayout][]) {
@@ -318,6 +320,7 @@ class StandaloneStreamStorage {
         }
         const initial = createInitialStreamState();
         initial.layouts[DESIGN_LAYOUT_ID] = designSystemLayout();
+        initial.layouts[MODULES_LAYOUT_ID] = modulesLayout();
         initial.layouts[DEFINITION_LAYOUT_ID] = definitionSystemLayout();
         initial.layouts[CONVERSATION_LAYOUT_ID] = conversationSystemLayout();
         initial.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
@@ -335,6 +338,46 @@ class StandaloneStreamStorage {
     }
 
     async createLayout(id: string, layout: StreamSavedLayout): Promise<void> { return this.mutate(() => this.createLayoutUnlocked(id, layout), 'create-layout'); }
+
+    async saveModule(originalId: string, module: SharedFormulaModule): Promise<void> {
+        return this.mutate(async () => {
+            const stream = await this.loadStream();
+            const modules = stream.modules ?? [];
+            const previous = modules.find(item => item.id === originalId);
+            if (originalId && !previous) throw new Error('Module not found');
+            const reserved = new Set('await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield output self window sharedModuleErrors sharedModuleOutputs hunterInventoryModuleId moduleSources moduleManagerInfo Array Boolean Date Error Infinity JSON Math NaN Number Object RegExp String undefined eval arguments __proto__ constructor prototype'.split(' '));
+            if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(module.id) || reserved.has(module.id)) throw new Error('Enter a valid, non-reserved JavaScript identifier for the module ID.');
+            if (modules.some(item => item.id === module.id && item.id !== originalId)) throw new Error('Module ID already exists.');
+            if (typeof module.name !== 'string' || !module.name.trim() || typeof module.source !== 'string' || !Array.isArray(module.dependencies) || module.dependencies.some(id => typeof id !== 'string')) throw new Error('A name, source and dependencies are required.');
+            const dependencies = [...new Set(module.dependencies.map(id => id.trim()).filter(Boolean))];
+            if (dependencies.includes(module.id) || dependencies.some(id => !modules.some(item => item.id === id && item.id !== originalId))) throw new Error('Dependencies must name existing, different modules.');
+            const reachesCurrent = (id: string, seen: Set<string>): boolean => {
+                if (id === originalId || id === module.id) return true;
+                if (seen.has(id)) return false;
+                seen.add(id);
+                return (modules.find(item => item.id === id)?.dependencies ?? []).some(next => reachesCurrent(next, seen));
+            };
+            if (dependencies.some(id => reachesCurrent(id, new Set()))) throw new Error('Module dependencies must not form a cycle.');
+            validateFormulaJavaScript(module.source);
+            const saved = { ...previous, ...module, dependencies, lastModified: Date.now() };
+            stream.modules = modules.map(item => item.id === originalId ? saved : originalId && originalId !== module.id && item.dependencies.includes(originalId) ? { ...item, dependencies: item.dependencies.map(id => id === originalId ? module.id : id), lastModified: Date.now() } : item);
+            if (!previous) stream.modules.push(saved);
+            if (originalId && originalId !== module.id) {
+                for (const collection of [stream.layouts, stream.trashLayouts ?? {}]) for (const layout of Object.values(collection)) if (layout.dependencies?.includes(originalId)) { layout.dependencies = layout.dependencies.map(id => id === originalId ? module.id : id); layout.lastModified = Date.now(); }
+                if ((stream.hunterModuleId ?? 'inventoryChanges') === originalId) stream.hunterModuleId = module.id;
+            }
+            await this.area.set(STORAGE_VIEW_STREAM, stream);
+        }, 'save-module');
+    }
+
+    async deleteModule(id: string): Promise<void> {
+        return this.mutate(async () => {
+            const stream = await this.loadStream();
+            if (!(stream.modules ?? []).some(item => item.id === id)) throw new Error('Module not found');
+            stream.modules = (stream.modules ?? []).filter(item => item.id !== id);
+            await this.area.set(STORAGE_VIEW_STREAM, stream);
+        }, 'delete-module');
+    }
 
     private async createLayoutUnlocked(id: string, layout: StreamSavedLayout): Promise<void> {
         const stream = await this.loadStream();

@@ -452,6 +452,12 @@ class StandaloneStreamRuntime {
                 await this.api.createLayout(payload.id, { ...payload.layout, author: this.accountState.avatar?.trim() || '' });
                 await this.publisher.refreshLayouts(); break;
             }
+            case 'save-module': {
+                const variables = this.publisher.overviewData('entropiaflow.modules')?.moduleManagerInfo?.variables;
+                if (payload.module?.id !== payload.originalId && Array.isArray(variables) && variables.some((item: { name?: string }) => item.name === payload.module?.id)) throw new Error('Module ID conflicts with a source variable.');
+                await this.api.saveModule(payload.originalId, payload.module); await this.publisher.refreshLayouts(); break;
+            }
+            case 'delete-module': await this.api.deleteModule(payload.id); await this.publisher.refreshLayouts(); break;
             case 'import-layout': await this.api.importLayout(payload.id, payload.content); await this.publisher.refreshLayouts(); break;
             case 'clone-layout': await this.api.cloneLayout(payload.sourceId, payload.id, payload.name, this.accountState.avatar?.trim() || '', payload.lastModified); await this.publisher.refreshLayouts(); break;
             case 'delete-layout': await this.api.deleteLayout(payload.id); await this.publisher.refreshLayouts(); break;

@@ -85,6 +85,12 @@ Avoid repeating expensive custom-module work when the source and every observabl
 
 Provide an optimized execution path for computationally intensive user-owned modules, including large inventory comparisons, on their first evaluation and after inputs change. Preserve their source, results, dependency and error behavior, cancellation, and execution limits; do not grant network, storage, or host access beyond the existing interpreter. Use the bounded interpreter when equivalent behavior and isolation cannot be established. Validate output equivalence and measure first, unchanged-input, and changed-input evaluations in the desktop runtime using representative saved modules and inventory data.
 
+## Standalone Modules layout
+
+Provide a **Modules** layout in the Design role, styled and navigated like Design systems. List and filter shared modules, with controls to create, edit and delete them. The editor exposes module metadata, dependencies, JavaScript source, help, variables and errors. Changes persist across restarts and apply to all consumers. Validate changes, report failures, and keep the layout usable if a module fails.
+
+Verify navigation, filtering, module management, validation and persistence in the standalone client.
+
 ## Default inventory-change module and migration
 
 Provide an editable user-owned default module that derives session inventory differences from `inventoryHistory` using the legacy History comparison rules. Its output includes the rows and exclusion information needed by consumers. The module declares an `inventorySettings` dependency and reads its markup settings as part of the calculation. The module can expose additional per-update results for the Hunter auction behavior specified in [hunter.md](hunter.md).

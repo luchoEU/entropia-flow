@@ -58,6 +58,12 @@
     "file": "loot.entropiaflow.layout.json"
   },
   {
+    "id": "entropiaflow.modules",
+    "file": "menuLayout.ts",
+    "function": "modulesLayout",
+    "client": true
+  },
+  {
     "id": "entropiaflow.received-damage",
     "file": "received-damage.entropiaflow.layout.json"
   },

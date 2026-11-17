@@ -20,7 +20,7 @@ export function isRoleIndependentBuiltin(layout: { formulaJavaScript?: string; h
 const PREFIX_LAYOUT_ID = 'entropiaflow.client.';
 const OCR_LAYOUT_ID = PREFIX_LAYOUT_ID + 'ocr';
 export const SKILL_SCANNER_LAYOUT_ID = PREFIX_LAYOUT_ID + 'skill-scanner';
-const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, MINING_LAYOUT_ID, MAP_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds'].map(id => `entropiaflow.${id}`)]);
+const BUILTIN_LAYOUT_IDS = new Set([OCR_LAYOUT_ID, SKILL_SCANNER_LAYOUT_ID, MINING_LAYOUT_ID, MAP_LAYOUT_ID, ...['chooser', 'default', 'hunt', 'loot', 'globals', 'skills', 'received-damage', 'inventory', 'variables', 'refined', 'history', 'design-systems', 'backgrounds', 'modules'].map(id => `entropiaflow.${id}`)]);
 
 export const UNAVAILABLE_LAYOUT_ID = PREFIX_LAYOUT_ID + 'unavailable';
 export const WAITING_LAYOUT_ID = PREFIX_LAYOUT_ID + 'waiting';
@@ -38,6 +38,7 @@ export class LayoutTargetTracker {
 }
 export const MENU_LAYOUT_ID = UNAVAILABLE_LAYOUT_ID;
 export const DESIGN_LAYOUT_ID = 'entropiaflow.design-systems';
+export const MODULES_LAYOUT_ID = 'entropiaflow.modules';
 
 /** Serialize settings writes while discarding choices superseded before saving. */
 export class LayoutSelectionWriter<T extends object> {
@@ -136,6 +137,28 @@ return { designView:{ systems:systems, trash:trash, notice:data.notice || '', se
     };
 }
 
+/** Standalone shared formula module management. */
+export function modulesLayout() {
+    return {
+        name: 'Modules', author: 'Entropia Flow', lastModified: 0,
+        description: 'Manage shared formula modules.', roles: ['design'], readonly: true, stared: false, purpose: 'normal' as const, resizeMode: 'reflow' as const,
+        formulaJavaScript: `
+var modules = typeof moduleSources !== 'undefined' && Array.isArray(moduleSources) ? moduleSources : [];
+var query = typeof moduleSearch === 'string' ? moduleSearch.toLowerCase() : '';
+var selected = typeof moduleSelection === 'string' ? moduleSelection : '';
+var found = modules.filter(function(m) { return m.id === selected; })[0];
+var item = selected === '@new' ? {id:'',name:'',description:'',author:'',source:'',help:'',dependencies:[]} : found;
+if (item) { var copy = {}; for (var key in item) copy[key] = item[key]; item = copy; ['name','id','description','author','source','help'].forEach(function(k) { var drafts = {name:typeof moduleDraftName === 'string' ? moduleDraftName : null,id:typeof moduleDraftId === 'string' ? moduleDraftId : null,description:typeof moduleDraftDescription === 'string' ? moduleDraftDescription : null,author:typeof moduleDraftAuthor === 'string' ? moduleDraftAuthor : null,source:typeof moduleDraftSource === 'string' ? moduleDraftSource : null,help:typeof moduleDraftHelp === 'string' ? moduleDraftHelp : null}; if (drafts[k] !== null) item[k] = drafts[k]; }); }
+var modified = item && typeof item.lastModified === 'number' ? new Date(item.lastModified).toISOString() : 'Not recorded';
+var info = typeof moduleManagerInfo === 'object' && moduleManagerInfo ? moduleManagerInfo : {};
+var errors = info.errors || {};
+return { moduleView: { search: typeof moduleSearch === 'string' ? moduleSearch : '', list: modules.filter(function(m) { return !query || (m.name+' '+m.id+' '+(m.description || '')).toLowerCase().indexOf(query) >= 0; }).map(function(m) { return { id:m.id, name:m.name, description:m.description, error:errors[m.id] }; }), editing: !!item, modified:modified, variables:info.variables || [], originalId:selected === '@new' ? '' : selected, item:item, isNew:selected === '@new', dependencies:typeof moduleDraftDependencies === 'string' ? moduleDraftDependencies : item && item.dependencies ? item.dependencies.join(', ') : '', error:item ? errors[item.id] : '' } };
+`,
+        htmlTemplate: `<section class="menu-container flow-panel flow-text"><div class="menu-header"><input class="menu-search flow-text" aria-label="Filter modules" placeholder="Filter modules…" data-state-input="moduleSearch" value="{{moduleView.search}}"><button class="flow-button" data-state-clear="moduleDraftName,moduleDraftId,moduleDraftDescription,moduleDraftAuthor,moduleDraftSource,moduleDraftHelp,moduleDraftDependencies" data-state-key="moduleSelection" data-state-value="@new">New module</button></div><div class="menu-body"><div role="alert">{{streamActionError}}</div>{{^moduleView.editing}}<div class="manage-list">{{#moduleView.list}}<div class="manage-row"><span class="manage-name">{{name}} <small>{{id}} {{description}}</small> <span role="status">{{error}}</span></span><button class="flow-button" data-state-clear="moduleDraftName,moduleDraftId,moduleDraftDescription,moduleDraftAuthor,moduleDraftSource,moduleDraftHelp,moduleDraftDependencies" data-state-key="moduleSelection" data-state-value="{{id}}" aria-label="Edit {{name}}">Edit</button><button class="flow-button" data-stream-action="module-delete" data-action-name="{{id}}" aria-label="Delete {{name}}">Delete</button></div>{{/moduleView.list}}</div>{{/moduleView.editing}}{{#moduleView.editing}}<div class="module-editor"><h2>{{#moduleView.isNew}}New module{{/moduleView.isNew}}{{^moduleView.isNew}}Edit {{moduleView.item.name}}{{/moduleView.isNew}}</h2><p role="status">{{moduleView.error}}</p><label>Name <input data-module-field="name" data-state-input="moduleDraftName" value="{{moduleView.item.name}}"></label><label>ID <input data-module-field="id" data-state-input="moduleDraftId" value="{{moduleView.item.id}}"></label><label>Description <input data-module-field="description" data-state-input="moduleDraftDescription" value="{{moduleView.item.description}}"></label><label>Author <input data-module-field="author" data-state-input="moduleDraftAuthor" value="{{moduleView.item.author}}"></label><p>Last modified: {{moduleView.modified}}</p><label>Dependencies <input data-module-field="dependencies" data-state-input="moduleDraftDependencies" value="{{moduleView.dependencies}}" placeholder="Comma-separated module IDs"></label><label>JavaScript source <textarea data-module-field="source" data-state-input="moduleDraftSource" rows="14">{{moduleView.item.source}}</textarea></label><details><summary>Available variables</summary><ul>{{#moduleView.variables}}<li><code>{{name}}</code> — {{source}} {{description}}</li>{{/moduleView.variables}}</ul></details><label>Help <textarea data-module-field="help" data-state-input="moduleDraftHelp" rows="5">{{moduleView.item.help}}</textarea></label><button class="flow-button" data-stream-action="module-save" data-action-name="{{moduleView.originalId}}">Save</button><button class="flow-button" data-state-clear="moduleDraftName,moduleDraftId,moduleDraftDescription,moduleDraftAuthor,moduleDraftSource,moduleDraftHelp,moduleDraftDependencies" data-state-key="moduleSelection" data-state-value="">Cancel</button></div>{{/moduleView.editing}}</div></section>`,
+        cssTemplate: MENU_CSS_TEMPLATE + '\n.menu-container{width:100%;height:100%;min-height:0;max-height:none}.module-editor{display:grid;gap:8px}.module-editor label{display:grid;gap:3px}.module-editor input,.module-editor textarea{width:100%;box-sizing:border-box}.module-editor textarea{font-family:monospace}',
+    };
+}
+
 export async function startManagementSession(clear: () => Promise<void>, refresh: () => void): Promise<void> {
     await clear();
     refresh();
@@ -188,7 +211,7 @@ export function buildMenuData(menuState: MenuState, data: MenuDataInput, standal
             if (['entropiaflow.trader-owned-items', 'entropiaflow.trader-auction', 'entropiaflow.refined'].includes(id)) return activeRole === 'trader';
             if (['entropiaflow.inventory', 'entropiaflow.history'].includes(id)) return activeRole === 'collector';
             if (['entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner'].includes(id)) return activeRole === 'tools';
-            if (['entropiaflow.chooser', 'entropiaflow.variables', 'entropiaflow.layout-definition', 'entropiaflow.layout-conversation', 'entropiaflow.backgrounds', 'entropiaflow.design-systems'].includes(id)) return activeRole === 'design';
+            if (['entropiaflow.chooser', 'entropiaflow.variables', 'entropiaflow.layout-definition', 'entropiaflow.layout-conversation', 'entropiaflow.backgrounds', 'entropiaflow.design-systems', MODULES_LAYOUT_ID].includes(id)) return activeRole === 'design';
             return activeRole === 'tools';
         })
         .filter(([id]) => !managing || !id.startsWith(PREFIX_LAYOUT_ID))

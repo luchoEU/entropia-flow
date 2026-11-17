@@ -195,6 +195,15 @@ const layoutActions = createLayoutManagementActions({
     selectConversation: id => { if (genericVoice && genericVoice.target !== id) stopGenericVoice(); return requestConversationTarget(_overlayId, _layoutId, id); },
     conversationAction: (type, payload) => sendMessageToMain(type, payload, 'chrome-extension'),
     conversationVoice,
+    moduleAction: async (type, id) => {
+        const field = (name: string) => document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-module-field="${name}"]`)?.value ?? '';
+        const module = type === 'module-save' ? { id: field('id').trim(), name: field('name').trim(), description: field('description'), author: field('author'), source: field('source'), help: field('help'), dependencies: field('dependencies').split(',').map(value => value.trim()).filter(Boolean) } : undefined;
+        await requestEditorOpen(id, crypto.randomUUID(), {
+            read: key => Neutralino.storage.getData(key), remove: key => Neutralino.storage.setData(key, null!), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+            send: (target, requestId) => sendMessageToMain('manage-module', { requestId, action: type === 'module-save' ? 'save' : 'delete', id: target, module }, 'entropia-flow-client'),
+        }, 15000, 'The module action could not be confirmed.');
+        if (type === 'module-save') changeState('moduleSelection', '');
+    },
     designAction: async (type, id) => {
         if (type === 'design-create') return sendMessageToMain('create-design-system-editor', {}, 'entropia-flow-client');
         if (type === 'design-import') {

@@ -839,6 +839,8 @@ class StreamDataBuilder {
         this.trace('common', 'start', 0)
         const commonStarted = performance.now()
         const commonData: StreamRenderObject = computeFormulas(vObjNoBackDark, tObj);
+        const needsModuleManager = this.apiStorage.traderSourceMode === 'standalone' && Object.entries(layouts).some(([id, layout]) => (!requestedLayouts || requestedLayouts.has(id) || id === showingLayoutId) && /\b(?:moduleSources|moduleManagerInfo)\b/.test([layout.formulaJavaScript, layout.htmlTemplate].join(' ')));
+        if (needsModuleManager && !Object.prototype.hasOwnProperty.call(commonData, 'moduleSources') && !(this._builderState.modules ?? []).some(module => module.id === 'moduleSources')) commonData.moduleSources = cloneLegacyValue(this._builderState.modules ?? []);
         try { this.timing?.('stream.common.formulas', performance.now() - commonStarted) } catch { /* Diagnostics are optional. */ }
         if (!Object.prototype.hasOwnProperty.call(commonData, 'designSystemData') && !(this._builderState.modules ?? []).some(module => module.id === 'designSystemData')) commonData.designSystemData = this._designSystemData as any;
         if (!Object.prototype.hasOwnProperty.call(commonData, 'layoutSources') && !(this._builderState.modules ?? []).some(module => module.id === 'layoutSources')) {
@@ -943,6 +945,10 @@ class StreamDataBuilder {
         try { this.timing?.('stream.modules', performance.now() - modulesStarted) } catch { /* Diagnostics are optional. */ }
         if (this.directEvaluation && performance.now() - modulesStarted >= 16) { await yieldToEvents(); this.throwIfCancelled(signal) }
         Object.assign(commonData, moduleResults.outputs, { sharedModuleErrors: moduleResults.errors, __sharedModuleIds: Object.keys(moduleResults.outputs) });
+        if (needsModuleManager && !Object.prototype.hasOwnProperty.call(commonData, 'moduleManagerInfo') && !(this._builderState.modules ?? []).some(module => module.id === 'moduleManagerInfo')) commonData.moduleManagerInfo = { errors: cloneLegacyValue(moduleResults.errors), variables: [
+            ...Object.entries(streamVariableMetadata).map(([name, metadata]) => ({ name, ...metadata })),
+            ...Object.entries(moduleResults.outputs).flatMap(([id, output]) => Object.keys(output ?? {}).map(name => ({ name: `${id}.${name}`, source: `module:${id}`, description: '' }))),
+        ] } as any;
         // Existing layouts can continue reading their old names without
         // exposing calculated aggregates as common source variables. Real user
         // values and overlay state always take precedence.

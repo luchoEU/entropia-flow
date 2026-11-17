@@ -266,3 +266,27 @@ describe('generic layout management actions', () => {
         expect(state.selected).toBe('original');
     });
 });
+
+it('routes module actions and releases busy state after a failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { api, calls } = fixture();
+    api.moduleAction = async (type, id) => {
+        calls.push(['module', { type, id }]);
+        if (type === 'module-save') throw new Error('Invalid module');
+    };
+    const actions = createLayoutManagementActions(api);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const failure = actions.execute({ type: 'module-save', name: 'example' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(failure).rejects.toThrow('Invalid module');
+    await actions.execute({ type: 'module-delete', name: 'example' });
+    expect(calls).toContainEqual(['module', { type: 'module-save', id: 'example' }]);
+    expect(calls).toContainEqual(['module', { type: 'module-delete', id: 'example' }]);
+    expect(calls.at(-1)).toEqual(['busy', false]);
+});

@@ -4,7 +4,7 @@ import { restoreCopy } from '../../chrome-extension/src/stream/compactCopy';
 
 /** Actions are available to every layout through data-stream-action. */
 export type LayoutManagementAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean };
-const supported = new Set(['conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-chat', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-author', 'copy']);
+const supported = new Set(['module-save', 'module-delete', 'conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-chat', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-author', 'copy']);
 export function handlesLayoutManagementAction(type: string): boolean { return supported.has(type); }
 
 export interface LayoutManagementApi {
@@ -31,6 +31,7 @@ export interface LayoutManagementApi {
     restoreLayout(id: string): Promise<void>;
     purgeLayout(id: string): Promise<void>;
     designAction(type: string, id: string): Promise<void>;
+    moduleAction?(type: string, id: string): Promise<void>;
     selectConversation(id: string): Promise<void>;
     conversationAction(type: string, payload: Record<string, unknown>): Promise<void>;
     conversationVoice(type: 'start' | 'stop', id: string): void;
@@ -64,6 +65,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
             if (action.type === 'conversation-send') { const input = (action.value ?? '').trim(); if (input) await api.conversationAction('layout-agent-message', { id: action.name, input, timing: { requestId: crypto.randomUUID(), submittedAt: Date.now() } }); return; }
             if (action.type === 'conversation-clear') { await api.conversationAction('clear-layout-conversation', { id: action.name }); return; }
             if (action.type === 'conversation-voice-start' || action.type === 'conversation-voice-stop') { api.conversationVoice(action.type === 'conversation-voice-start' ? 'start' : 'stop', action.name); return; }
+            if (action.type.startsWith('module-')) { if (!api.moduleAction) throw new Error('Module management is unavailable.'); await api.moduleAction(action.type, action.name); return; }
             if (action.type.startsWith('design-')) { await api.designAction(action.type, action.name); return; }
             if (action.type === 'layout-create') { await api.createLayout(); return; }
             if (action.type === 'layout-import') { await api.importLayout(); return; }

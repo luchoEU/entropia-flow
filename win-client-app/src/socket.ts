@@ -663,6 +663,17 @@ function forwardDirectState(payload: unknown): Promise<void> {
 async function processWindowMessage(message: any, key: string, originChoice?: Promise<string | undefined>): Promise<void> {
             if (message.to === clientId) {
                 switch (message.type) {
+                    case 'manage-module': {
+                        const { requestId, action, id, module } = message.payload ?? {};
+                        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        try {
+                            if (operatingMode !== 'standalone' || !['save', 'delete'].includes(action) || typeof id !== 'string') throw new Error('Module management is unavailable.');
+                            const stream = await standaloneRuntimeGate.wait();
+                            if (!stream || !await stream.command(action === 'save' ? 'save-module' : 'delete-module', action === 'save' ? { originalId: id, module } : { id })) throw new Error('Module management is unavailable.');
+                            await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                        } catch (error) { await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : 'Module action failed.' })); }
+                        break;
+                    }
                     case 'overlay-role-request': {
                         const { requestId, role, pid } = message.payload ?? {};
                         if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
