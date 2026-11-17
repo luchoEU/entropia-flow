@@ -444,6 +444,28 @@ func miningSameTextMask(a, b []bool) bool {
 	return either >= 20 && either*3 < len(a) && both*100 >= either*80
 }
 
+// Preserve an attempt's identity when the same finder header is detected with
+// slightly different bounds. Larger changes or a different header remain new identities.
+func (g *miningResultGate) stableFinderIdentity(identity string, mask []bool) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.active || g.finderIdentity != g.identity || !miningSameTextMask(g.finderMask, mask) {
+		return identity
+	}
+	var a, b, c, d, w, x, y, z int
+	if n, _ := fmt.Sscanf(g.identity, "%d,%d,%d,%d", &a, &b, &c, &d); n != 4 {
+		return identity
+	}
+	if n, _ := fmt.Sscanf(identity, "%d,%d,%d,%d", &w, &x, &y, &z); n != 4 {
+		return identity
+	}
+	near := func(a, b int) bool { return a-b >= -8 && a-b <= 8 }
+	if near(a, w) && near(b, x) && near(c, y) && near(d, z) {
+		return g.identity
+	}
+	return identity
+}
+
 func (g *miningResultGate) cachedFinder(identity string, mask []bool) (string, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -567,6 +589,7 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 		refresh := false
 		if gate != nil && len(candidates) == 1 {
 			mask = miningFinderNameMask(crop)
+			identity = gate.stableFinderIdentity(identity, mask)
 			name, refresh = gate.cachedFinder(identity, mask)
 		}
 		var err error

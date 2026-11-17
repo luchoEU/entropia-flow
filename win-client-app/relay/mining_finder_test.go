@@ -1064,3 +1064,30 @@ func TestMiningAttemptDiagnosticRetainsLatestResult(t *testing.T) {
 		t.Fatalf("save=%v read=%v image=%v data=%s", err, readErr, imageErr, data)
 	}
 }
+
+func TestMiningFinderIdentityToleratesSmallBoundsVariation(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	mask := make([]bool, 200)
+	for i := 0; i < 30; i++ {
+		mask[i] = true
+	}
+	gate := &miningResultGate{finderIdentity: "-558,-750,-81,-417", finderName: "Finder", finderMask: mask}
+	gate.observe(gate.finderIdentity, "sending")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	stable := gate.stableFinderIdentity("-557,-750,-81,-417", mask)
+	changed := gate.stableFinderIdentity("-500,-750,-81,-417", mask)
+	other := gate.stableFinderIdentity("-557,-750,-81,-417", make([]bool, 200))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if stable != "-558,-750,-81,-417" || changed != "-500,-750,-81,-417" || other != "-557,-750,-81,-417" {
+		t.Fatalf("stable=%q changed=%q other=%q", stable, changed, other)
+	}
+	if !gate.observe(stable, "searching") {
+		t.Fatal("attempt did not survive bounds variation")
+	}
+}

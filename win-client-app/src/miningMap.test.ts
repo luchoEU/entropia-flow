@@ -786,3 +786,39 @@ it('follows valid locations until the location toggle is turned off', async () =
         expect(button.getAttribute('aria-pressed')).toBe('false'); expect(marker.style.left).not.toBe('500px');
     } finally { view.dispose(); (globalThis as any).document=previous; dom.window.close(); }
 });
+
+it('turns lost and superseded pending circles red without showing yellow beside blue', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previous = (globalThis as any).document;
+    (globalThis as any).document = dom.window.document;
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'map-catalog' ? ['territories/calypsosystem/maps/02_calypso/'] : action === 'map-list' ? ['x1/01_01.jpg'] : 'YWJj' });
+    const view = new MiningMapView(channel as any, async () => '');
+    try {
+        view.mount(root);
+        view.setReading({ location: 'Calypso', longitude: 'LON 65536', latitude: 'LAT 81920' });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.setProbeActive(true, true);
+        view.setProbeActive(true, true);
+        const pending = root.querySelectorAll('.miner-map-circle.history:not(.empty):not(.found)').length;
+        view.setProbeActive(false, false);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(pending).toBe(1);
+        expect(root.querySelectorAll('.miner-map-circle.history.empty').length).toBe(2);
+        expect(root.querySelectorAll('.miner-map-circle.history:not(.empty):not(.found)').length).toBe(0);
+        expect(root.querySelectorAll('.miner-map-circle:not(.history)').length).toBe(1);
+    } finally { view.dispose(); (globalThis as any).document = previous; }
+});

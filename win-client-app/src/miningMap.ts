@@ -75,6 +75,7 @@ export class MiningMapView {
     setProbeActive(active: boolean, detected = active && !this.probeActive, interval?: MiningObservationInterval, found = false, empty = false) {
         if(found && this.activeCircle)this.activeCircle.found=true;
         if(empty && this.activeCircle)this.activeCircle.empty=true;
+        if(this.activeCircle && (detected || !active) && !this.activeCircle.found && !this.activeCircle.empty)this.activeCircle.empty=true;
         if(detected && active && this.reading && this.automatic) {
             const lon=/^LON\s+(\d+)$/i.exec(this.reading.longitude), lat=/^LAT\s+(\d+)$/i.exec(this.reading.latitude);
             const at = interval ? Date.parse(interval.end) : NaN;
