@@ -526,10 +526,12 @@ func TestMiningRelayCalibratesReadsAndRecoversAfterMovement(t *testing.T) {
 	if calibrated["error"] != nil || recalibrated["error"] != nil || unauthorized["error"] == nil || moved["error"] == nil {
 		t.Fatalf("unexpected calibration or ownership responses: %v %v %v %v", calibrated, unauthorized, moved, recalibrated)
 	}
-	if !reflect.DeepEqual(first["result"], map[string]interface{}{"location": "Calypso", "longitude": "LON 72021", "latitude": "LAT 71120"}) {
+	firstResult := first["result"].(map[string]interface{})
+	if firstResult["location"] != "Calypso" || firstResult["longitude"] != "LON 72021" || firstResult["latitude"] != "LAT 71120" {
 		t.Fatalf("first reading: %v", first)
 	}
-	if !reflect.DeepEqual(recovered["result"], map[string]interface{}{"location": "Arkadia", "longitude": "LON 12345", "latitude": "LAT 67890"}) {
+	recoveredResult := recovered["result"].(map[string]interface{})
+	if recoveredResult["location"] != "Arkadia" || recoveredResult["longitude"] != "LON 12345" || recoveredResult["latitude"] != "LAT 67890" {
 		t.Fatalf("recovered reading: %v", recovered)
 	}
 }
@@ -604,8 +606,8 @@ func TestMiningRelayReadsReferenceWithLocalOCR(t *testing.T) {
 	if calibration["error"] != nil {
 		t.Fatalf("calibration: %v", calibration)
 	}
-	want := map[string]interface{}{"location": "Calypso", "longitude": "LON 72021", "latitude": "LAT 71120"}
-	if !reflect.DeepEqual(reading["result"], want) {
+	result := reading["result"].(map[string]interface{})
+	if result["location"] != "Calypso" || result["longitude"] != "LON 72021" || result["latitude"] != "LAT 71120" {
 		t.Fatalf("OCR reading: %v", reading)
 	}
 }

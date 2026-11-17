@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -408,6 +409,28 @@ func TestMiningFinderAndRadarUseSameFrame(t *testing.T) {
 	end, endErr := time.Parse(time.RFC3339Nano, reading["captureEnd"])
 	if startErr != nil || endErr != nil || end.Before(start) {
 		t.Fatalf("invalid capture interval: %v, %v", startErr, endErr)
+	}
+}
+
+func TestMiningServiceCapturesDisplayForFinder(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	bounds := image.Rect(0, 0, 1400, 800)
+	var captured image.Rectangle
+	service := &skillService{miningDisplays: func() []image.Rectangle { return []image.Rectangle{bounds} }, miningCapture: func(region image.Rectangle) (image.Image, error) {
+		captured = region
+		return nil, fmt.Errorf("stop after capture")
+	}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := service.readMiningCalibration(context.Background(), miningCalibration{Regions: miningRegions{Radar: image.Rect(10, 10, 100, 100)}})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || captured != bounds {
+		t.Fatalf("capture=%v, error=%v", captured, err)
 	}
 }
 

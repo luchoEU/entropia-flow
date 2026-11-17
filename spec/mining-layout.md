@@ -37,7 +37,7 @@
 
 ## Finder and claims
 
-- Locate the visible finder window automatically on Windows. Read its finder name, including any suffix, and update it when the finder changes. Treat the supplied `TerraMaster 5 (L)` as an example, not a fixed name.
+- Locate the visible finder window automatically on Windows and macOS. Read its finder name, including any suffix, and update it when the finder changes. Treat the supplied `TerraMaster 5 (L)` as an example, not a fixed name.
 - When the finder reports a claim, read the displayed depth, resource type, and estimated size, including its numeric class when shown. Preserve the displayed units and identify incomplete or unreadable fields as unavailable; do not invent values or report a previous claim as current.
 - Detect the transition into `Sending probe...` without OCR, using the same captured frame as the radar location reading. Use visual evidence that distinguishes the probe state from idle, claim, missing, obscured, and changed windows; a cleared second line alone is not sufficient evidence.
 - Recognize the displayed ready and completed-result messages to rearm probe detection.
