@@ -102,7 +102,7 @@ The Mac sign-in window also offers an optional native credential form with **Loa
 
 ### Mining radar live check
 
-On Windows and macOS, Mining targets a reading every 500 ms using separate OCR calls for the location and the two calibrated number-only regions. It captures the display containing the radar once per reading so finder recognition and radar coordinates use the same frame; finder header OCR is bounded to candidate windows. Readings do not overlap, so slower OCR limits the actual update rate and can miss short probe states.
+On macOS, Mining calibration captures only displays intersecting a visible Parallels Desktop virtual-machine window. If no such window is visible or calibration is ambiguous, calibration fails instead of checking other displays. Windows calibration checks active displays. On Windows and macOS, Mining targets a reading every 500 ms. It captures the display containing the radar once per reading so visual probe detection and the two coordinate OCR reads use the same frame. An unchanged finder name and location name are reused between scheduled refreshes, and result OCR runs only after sending has been observed and stops after the first result. Scheduled name and result work uses separate local OCR workers from the coordinate reads. Initial acquisition, changed name pixels, slow coordinates, or slow captures can still lengthen the interval and miss short probe states.
 
 Mining maps keep the location under the pointer fixed when zooming and show a `+` at the current radar coordinates using the shared tile conversion. The conversion uses ARIS and Calypso calibration points; other maps have not yet been checked in-game.
 
@@ -133,6 +133,10 @@ $env:ENTROPIA_MINING_EXPECTED_PROBES = '2'
 Remove-Item Env:ENTROPIA_MINING_FINDER_LIVE_TEST, Env:ENTROPIA_MINING_SAMPLE_SECONDS, Env:ENTROPIA_MINING_EXPECTED_PROBES
 Remove-Item .\mining-finder-test.exe
 ```
+
+The same live check runs on macOS after preparing the macOS development client. From `win-client-app/relay`, set `ENTROPIA_RAPIDOCR_EXECUTABLE` and `ENTROPIA_RAPIDOCR_WORKER` to the development relay's `rapidocr/RapidOcrWorker`, set `ENTROPIA_RAPIDOCR_MODELS` to its `rapidocr/models` directory, and run `ENTROPIA_MINING_FINDER_LIVE_TEST=1 go test -run '^TestMiningFinderLiveSampling$' -v`. The test logs observed intervals; it does not assume the target cadence was achieved.
+
+For a repeatable offline check of the recognition path, set `ENTROPIA_MINING_SAMPLE_FRAME` to a PNG showing both the radar and a sending finder, then run `go test -run '^TestMiningRecordedFrameSampling$' -v`. This reports processing durations on the saved frame; it does not measure screen capture cadence or missed live transitions.
 
 ### Relay for production
 

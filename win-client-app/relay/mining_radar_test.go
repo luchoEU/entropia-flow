@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -473,6 +474,7 @@ func TestMiningRelayCalibratesReadsAndRecoversAfterMovement(t *testing.T) {
 	service := newSkillService()
 	service.saveMiningDiagnostic = nil
 	service.miningBatchOCR = nil
+	service.miningCalibrationDisplays = allMiningCalibrationDisplays
 	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{bounds} }
 	service.miningCapture = func(region image.Rectangle) (image.Image, error) {
 		canvas := image.NewRGBA(bounds)
@@ -556,6 +558,7 @@ func TestMiningRelayReadsReferenceWithLocalOCR(t *testing.T) {
 	service := newSkillService()
 	service.saveMiningDiagnostic = nil
 	service.miningBatchOCR = nil
+	service.miningCalibrationDisplays = allMiningCalibrationDisplays
 	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{bounds} }
 	service.miningCapture = func(region image.Rectangle) (image.Image, error) {
 		canvas := image.NewRGBA(bounds)
@@ -692,6 +695,7 @@ func TestMiningCalibrationRejectsAmbiguityAcrossDisplays(t *testing.T) {
 	service.miningOCR = func(_ context.Context, _ image.Image, i, _, _ int) (string, error) {
 		return []string{"Calypso", "LON 72021", "LAT 71120"}[i], nil
 	}
+	service.miningCalibrationDisplays = allMiningCalibrationDisplays
 	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{first, second} }
 	service.miningCapture = func(region image.Rectangle) (image.Image, error) {
 		img := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
@@ -1265,6 +1269,7 @@ func TestMiningCalibrationRejectsIncompleteDisplayCapture(t *testing.T) {
 	service := newSkillService()
 	service.saveMiningDiagnostic = nil
 	service.miningBatchOCR = nil
+	service.miningCalibrationDisplays = allMiningCalibrationDisplays
 	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{image.Rect(0, 0, 1400, 900)} }
 	service.miningCapture = func(_ image.Rectangle) (image.Image, error) {
 		// This smaller image contains an intact radar but omits part of the display.
@@ -1294,6 +1299,7 @@ func TestMiningCalibrationRejectsEmptyDisplayCapture(t *testing.T) {
 	service := newSkillService()
 	service.saveMiningDiagnostic = nil
 	service.miningBatchOCR = nil
+	service.miningCalibrationDisplays = allMiningCalibrationDisplays
 	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{image.Rect(0, 0, 1400, 900)} }
 	service.miningCapture = func(image.Rectangle) (image.Image, error) { return nil, nil }
 	owner := skillTestPeer()
@@ -1540,6 +1546,7 @@ func TestMiningCalibrationReportsElapsedTimeOnFailure(t *testing.T) {
 	// ARRANGE
 	// ============================================================================
 	service := newSkillService()
+	service.miningCalibrationDisplays = allMiningCalibrationDisplays
 	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{image.Rect(0, 0, 120, 120)} }
 	service.miningCapture = func(r image.Rectangle) (image.Image, error) { return image.NewRGBA(r), nil }
 	reports := make(chan miningDiagnostic, 1)
@@ -1692,6 +1699,7 @@ func TestMiningCalibrationSelectsCandidateWithValidText(t *testing.T) {
 	svc := newSkillService()
 	svc.saveMiningDiagnostic = nil
 	svc.miningBatchOCR = nil
+	svc.miningCalibrationDisplays = allMiningCalibrationDisplays
 	svc.miningDisplays = func() []image.Rectangle { return []image.Rectangle{bounds} }
 	svc.miningCapture = func(_ image.Rectangle) (image.Image, error) {
 		img := image.NewRGBA(bounds)
@@ -2050,5 +2058,190 @@ func TestMiningRapidOCRSavedRadar(t *testing.T) {
 	// ============================================================================
 	if err != nil || strings.Trim(values["location"], " .") != "ARIS" || values["longitude"] != "LON 36044" || values["latitude"] != "LAT 19715" {
 		t.Fatalf("values=%v err=%v", values, err)
+	}
+}
+
+func TestMiningLocationCacheSkipsOnlyUnchangedNameOCR(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	location := image.NewRGBA(image.Rect(0, 0, 400, 40))
+	draw.Draw(location, image.Rect(180, 10, 220, 25), image.White, image.Point{}, draw.Src)
+	crops := []image.Image{location, image.NewRGBA(image.Rect(0, 0, 100, 40)), image.NewRGBA(image.Rect(0, 0, 110, 40))}
+	nameCalls, coordinateCalls := 0, 0
+	ocr := func(_ context.Context, img image.Image) ([]skillOCRLine, string, error) {
+		switch img.Bounds().Dx() {
+		case 848:
+			nameCalls++
+			return []skillOCRLine{{text: "ARIS", bounds: skillRect{364, 34, 484, 74}}}, "", nil
+		case 248:
+			coordinateCalls++
+			return []skillOCRLine{{text: "36044", bounds: skillRect{30, 34, 140, 74}}}, "", nil
+		default:
+			coordinateCalls++
+			return []skillOCRLine{{text: "19715", bounds: skillRect{30, 34, 140, 74}}}, "", nil
+		}
+	}
+	ctx := context.WithValue(context.Background(), miningResultGateKey{}, &miningResultGate{})
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	first, firstErr := recognizeMiningReading(ctx, crops, 200, 50, ocr)
+	second, secondErr := recognizeMiningReading(ctx, crops, 200, 50, ocr)
+	draw.Draw(location, image.Rect(180, 10, 220, 25), image.Black, image.Point{}, draw.Src)
+	draw.Draw(location, image.Rect(100, 10, 150, 25), image.White, image.Point{}, draw.Src)
+	third, thirdErr := recognizeMiningReading(ctx, crops, 200, 50, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if firstErr != nil || secondErr != nil || thirdErr != nil || nameCalls != 2 || coordinateCalls != 6 || !reflect.DeepEqual(first, second) || !reflect.DeepEqual(second, third) {
+		t.Fatalf("first=%v (%v) second=%v (%v) third=%v (%v), name calls=%d coordinate calls=%d", first, firstErr, second, secondErr, third, thirdErr, nameCalls, coordinateCalls)
+	}
+}
+
+func TestMiningLocationRefreshDoesNotBlockCoordinateReads(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	location := image.NewRGBA(image.Rect(0, 0, 400, 40))
+	draw.Draw(location, image.Rect(180, 10, 220, 25), image.White, image.Point{}, draw.Src)
+	crops := []image.Image{location, image.NewRGBA(image.Rect(0, 0, 100, 40)), image.NewRGBA(image.Rect(0, 0, 110, 40))}
+	var nameCalls, coordinateCalls atomic.Int32
+	started, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	ocr := func(ctx context.Context, img image.Image) ([]skillOCRLine, string, error) {
+		switch img.Bounds().Dx() {
+		case 848:
+			if nameCalls.Add(1) > 1 {
+				close(started)
+				defer close(finished)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, "", ctx.Err()
+				}
+			}
+			return []skillOCRLine{{text: "ARIS", bounds: skillRect{364, 34, 484, 74}}}, "", nil
+		case 248:
+			coordinateCalls.Add(1)
+			return []skillOCRLine{{text: "36044", bounds: skillRect{30, 34, 140, 74}}}, "", nil
+		default:
+			coordinateCalls.Add(1)
+			return []skillOCRLine{{text: "19715", bounds: skillRect{30, 34, 140, 74}}}, "", nil
+		}
+	}
+	gate := &miningResultGate{}
+	ctx := context.WithValue(context.Background(), miningResultGateKey{}, gate)
+	first, err := recognizeMiningReading(ctx, crops, 200, 50, ocr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.mu.Lock()
+	gate.locationNext = time.Now().Add(-time.Second)
+	gate.mu.Unlock()
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	second, err := recognizeMiningReading(ctx, crops, 200, 50, ocr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("location refresh did not start")
+	}
+	third, err := recognizeMiningReading(ctx, crops, 200, 50, ocr)
+	close(release)
+	<-finished
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !reflect.DeepEqual(first, second) || !reflect.DeepEqual(second, third) || nameCalls.Load() != 2 || coordinateCalls.Load() != 6 {
+		t.Fatalf("first=%v second=%v third=%v err=%v name=%d coordinates=%d", first, second, third, err, nameCalls.Load(), coordinateCalls.Load())
+	}
+}
+
+func TestMiningCalibrationDisplaysIntersectParallelsWindows(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	displays := []image.Rectangle{image.Rect(-1000, 0, 0, 800), image.Rect(0, 0, 1200, 800), image.Rect(1200, 0, 2400, 800)}
+	tests := []struct {
+		name      string
+		windows   []image.Rectangle
+		want      []int
+		wantError bool
+	}{
+		{"single display", []image.Rectangle{image.Rect(50, 20, 900, 700)}, []int{1}, false},
+		{"spanning displays", []image.Rectangle{image.Rect(-100, 20, 900, 700)}, []int{0, 1}, false},
+		{"multiple windows deduplicated", []image.Rectangle{image.Rect(1, 1, 500, 500), image.Rect(200, 20, 1400, 700)}, []int{1, 2}, false},
+		{"edge only", []image.Rectangle{image.Rect(1200, 0, 1400, 400)}, []int{2}, false},
+		{"no window", nil, nil, true},
+		{"outside displays", []image.Rectangle{image.Rect(3000, 0, 3500, 500)}, nil, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// ============================================================================
+			// ACT
+			// ============================================================================
+			got, err := miningDisplaysIntersectingWindows(displays, test.windows)
+			// ============================================================================
+			// ASSERT
+			// ============================================================================
+			if (err != nil) != test.wantError || !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("got %v, %v; want %v, error=%v", got, err, test.want, test.wantError)
+			}
+		})
+	}
+}
+
+func TestMiningCalibrationCapturesOnlySelectedDisplay(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	displays := []image.Rectangle{image.Rect(0, 0, 800, 600), image.Rect(800, 0, 1600, 600)}
+	service := newSkillService()
+	service.saveMiningDiagnostic = nil
+	service.miningCalibrationDisplays = allMiningCalibrationDisplays
+	service.miningDisplays = func() []image.Rectangle { return displays }
+	service.miningCalibrationDisplays = func([]image.Rectangle) ([]int, error) { return []int{1}, nil }
+	var captured []image.Rectangle
+	service.miningCapture = func(bounds image.Rectangle) (image.Image, error) {
+		captured = append(captured, bounds)
+		return nil, errors.New("capture stopped")
+	}
+	owner := skillTestPeer()
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.handleMining(owner, skillRPC{Action: "mining-calibrate"})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !reflect.DeepEqual(captured, []image.Rectangle{displays[1]}) {
+		t.Fatalf("captured %v, want only %v", captured, displays[1])
+	}
+}
+
+func TestMiningCalibrationDoesNotCaptureWhenDisplaySelectionFails(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	service := newSkillService()
+	service.saveMiningDiagnostic = nil
+	service.miningDisplays = func() []image.Rectangle { return []image.Rectangle{image.Rect(0, 0, 800, 600)} }
+	service.miningCalibrationDisplays = func([]image.Rectangle) ([]int, error) { return nil, errors.New("no Parallels window") }
+	captured := false
+	service.miningCapture = func(image.Rectangle) (image.Image, error) { captured = true; return nil, nil }
+	owner := skillTestPeer()
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.handleMining(owner, skillRPC{Action: "mining-calibrate"})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if captured {
+		t.Fatal("captured a display without an eligible Parallels window")
 	}
 }

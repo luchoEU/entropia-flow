@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -226,6 +227,226 @@ type miningFinderObservation struct {
 	Claim                 miningFinderClaim
 }
 
+type miningResultGateKey struct{}
+type miningResultGate struct {
+	mu                 sync.Mutex
+	identity           string
+	active             bool
+	finderName         string
+	finderIdentity     string
+	finderMask         []bool
+	finderNext         time.Time
+	finderRefreshing   bool
+	locationName       string
+	locationMask       []bool
+	locationNext       time.Time
+	locationRefreshing bool
+	resultRunning      bool
+	resultEpoch        uint64
+	pendingResult      *miningFinderAsyncResult
+	done               <-chan struct{}
+}
+
+type miningFinderAsyncResult struct {
+	claim      miningFinderClaim
+	state, raw string
+}
+
+func (g *miningResultGate) backgroundContext(lane string) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), rapidWorkerLaneKey{}, lane), 10*time.Second)
+	if g.done != nil {
+		go func() {
+			select {
+			case <-g.done:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	return ctx, cancel
+}
+
+func (g *miningResultGate) takeResult(identity string) *miningFinderAsyncResult {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.active || g.identity != identity {
+		return nil
+	}
+	result := g.pendingResult
+	return result
+}
+
+func (g *miningResultGate) scheduleResult(identity string, crop image.Image, ocr miningSingleOCR) {
+	g.mu.Lock()
+	if !g.active || g.identity != identity || g.resultRunning || g.pendingResult != nil {
+		g.mu.Unlock()
+		return
+	}
+	g.resultRunning = true
+	epoch := g.resultEpoch
+	g.mu.Unlock()
+	go func() {
+		ctx, cancel := g.backgroundContext("mining-result")
+		defer cancel()
+		report := &miningDiagnostic{}
+		claim, state := recognizeMiningFinderResult(context.WithValue(ctx, miningDiagnosticKey{}, report), crop, ocr)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if epoch != g.resultEpoch {
+			return
+		}
+		g.resultRunning = false
+		if ctx.Err() == nil && (state == "found" || state == "empty") {
+			g.pendingResult = &miningFinderAsyncResult{claim: claim, state: state, raw: report.OCR["finderClaimRapidOCR"]}
+		}
+	}()
+}
+
+func miningLocationMask(img image.Image) []bool {
+	b := img.Bounds()
+	mask := make([]bool, 0, 320*28)
+	for y := 0; y < 28; y++ {
+		for x := 0; x < 320; x++ {
+			r, g, blue, _ := img.At(b.Min.X+x*b.Dx()/320, b.Min.Y+y*b.Dy()/28).RGBA()
+			mask = append(mask, r > 45000 && g > 45000 && blue > 45000)
+		}
+	}
+	return mask
+}
+
+func (g *miningResultGate) cachedLocation(mask []bool) (string, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !miningSameTextMask(g.locationMask, mask) {
+		g.locationName, g.locationMask = "", nil
+		return "", false
+	}
+	refresh := !g.locationRefreshing && !time.Now().Before(g.locationNext)
+	if refresh {
+		g.locationRefreshing = true
+	}
+	return g.locationName, refresh
+}
+
+func (g *miningResultGate) setLocation(name string, mask []bool, refresh bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if refresh && !miningSameTextMask(g.locationMask, mask) {
+		g.locationRefreshing = false
+		return
+	}
+	if name != "" {
+		g.locationName, g.locationMask, g.locationNext = name, mask, time.Now().Add(2*time.Second)
+	}
+	g.locationRefreshing = false
+}
+
+// miningFinderNameMask keeps blue name and label glyphs so changes to scenery
+// visible through the panel do not invalidate an unchanged finder header.
+func miningFinderNameMask(img image.Image) []bool {
+	b := img.Bounds()
+	mask := make([]bool, 0, 320*64)
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 320; x++ {
+			px := b.Min.X + x*b.Dx()/320
+			py := b.Min.Y + y*b.Dy()*36/100/64
+			r, g, blue, _ := img.At(px, py).RGBA()
+			mask = append(mask, g > 40*257 && blue > 40*257 && g > r*11/10 && blue > r*11/10)
+		}
+	}
+	return mask
+}
+
+func miningSameTextMask(a, b []bool) bool {
+	if len(a) != len(b) || len(a) == 0 {
+		return false
+	}
+	var both, either int
+	for i := range a {
+		if a[i] || b[i] {
+			either++
+		}
+		if a[i] && b[i] {
+			both++
+		}
+	}
+	return either >= 20 && either*3 < len(a) && both*100 >= either*80
+}
+
+func (g *miningResultGate) cachedFinder(identity string, mask []bool) (string, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.finderIdentity != identity || !miningSameTextMask(g.finderMask, mask) {
+		g.finderName, g.finderIdentity, g.finderMask = "", "", nil
+		return "", false
+	}
+	refresh := !g.finderRefreshing && !time.Now().Before(g.finderNext)
+	if refresh {
+		g.finderRefreshing = true
+	}
+	return g.finderName, refresh
+}
+
+func (g *miningResultGate) setFinder(identity, name string, mask []bool, refresh bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if refresh && (g.finderIdentity != identity || !miningSameTextMask(g.finderMask, mask)) {
+		g.finderRefreshing = false
+		return
+	}
+	if name != "" {
+		g.finderIdentity, g.finderName, g.finderMask = identity, name, mask
+		g.finderNext = time.Now().Add(2 * time.Second)
+		if !refresh {
+			g.finderNext = time.Now().Add(time.Second)
+		}
+	}
+	g.finderRefreshing = false
+}
+
+func (g *miningResultGate) observe(identity, state string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.active && g.identity != identity {
+		g.identity, g.active = "", false
+		g.resultEpoch++
+		g.resultRunning = false
+		g.pendingResult = nil
+	}
+	if state == "sending" {
+		if !g.active {
+			g.identity, g.active = identity, true
+			g.resultEpoch++
+		}
+		return false
+	}
+	return g.active && g.identity == identity
+}
+func (g *miningResultGate) finish(identity, state string) {
+	if state != "found" && state != "empty" {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.identity == identity {
+		g.active = false
+		g.identity = ""
+		g.resultEpoch++
+		g.resultRunning = false
+		g.pendingResult = nil
+	}
+}
+
+func (g *miningResultGate) invalidateFinder() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.identity, g.active = "", false
+	g.finderIdentity, g.finderName, g.finderMask = "", "", nil
+	g.finderRefreshing = false
+	g.resultEpoch++
+	g.resultRunning, g.pendingResult = false, nil
+}
+
 func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Point, ocr miningSingleOCR) miningFinderObservation {
 	report := miningReport(ctx)
 	if report != nil {
@@ -235,6 +456,10 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 		return miningFinderObservation{}
 	}
 	candidates := findMiningFinderCandidates(frame)
+	gate, _ := ctx.Value(miningResultGateKey{}).(*miningResultGate)
+	if gate != nil && len(candidates) != 1 {
+		gate.invalidateFinder()
+	}
 	if report != nil {
 		for _, rect := range candidates {
 			report.Finder.Candidates = append(report.Finder.Candidates, miningFinderCandidateDiagnostic{Bounds: rect.Add(origin.Sub(frame.Bounds().Min))})
@@ -258,8 +483,32 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 		if captured {
 			report.capture(fmt.Sprintf("finder-candidate-%d", i+1), absolute, crop)
 		}
-		name, err := recognizeMiningFinderHeader(ctx, crop, ocr)
+		identity := fmt.Sprintf("%d,%d,%d,%d", absolute.Min.X, absolute.Min.Y, absolute.Max.X, absolute.Max.Y)
+		var name string
+		var mask []bool
+		refresh := false
+		if gate != nil && len(candidates) == 1 {
+			mask = miningFinderNameMask(crop)
+			name, refresh = gate.cachedFinder(identity, mask)
+		}
+		var err error
+		if name == "" {
+			name, err = recognizeMiningFinderHeader(ctx, crop, ocr)
+			if err == nil && gate != nil && len(candidates) == 1 {
+				gate.setFinder(identity, name, mask, false)
+			}
+		} else if refresh {
+			go func() {
+				refreshCtx, cancel := gate.backgroundContext("mining-names")
+				defer cancel()
+				updated, _ := recognizeMiningFinderHeader(refreshCtx, crop, ocr)
+				gate.setFinder(identity, updated, mask, true)
+			}()
+		}
 		if err != nil {
+			if gate != nil {
+				gate.invalidateFinder()
+			}
 			if report != nil {
 				report.Finder.Candidates[i].Error = err.Error()
 			}
@@ -269,15 +518,23 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 			report.capture(fmt.Sprintf("finder-candidate-%d", i+1), absolute, crop)
 		}
 		state := miningFinderStatus(crop)
+		allowResult := gate == nil || (len(candidates) == 1 && gate.observe(identity, state))
 		var claim miningFinderClaim
-		if state != "sending" {
+		if state != "sending" && allowResult {
 			var resultState string
-			claim, resultState = recognizeMiningFinderResult(ctx, crop, ocr)
+			if gate == nil {
+				claim, resultState = recognizeMiningFinderResult(ctx, crop, ocr)
+			} else if result := gate.takeResult(identity); result != nil {
+				claim, resultState = result.claim, result.state
+				recordMiningFinderOCR(ctx, "finderClaimRapidOCR", result.raw)
+			} else {
+				gate.scheduleResult(identity, crop, ocr)
+			}
 			if resultState != "" {
 				state = resultState
 			}
 		}
-		observations = append(observations, miningFinderObservation{Name: name, State: state, Claim: claim, Identity: fmt.Sprintf("%d,%d,%d,%d", absolute.Min.X, absolute.Min.Y, absolute.Max.X, absolute.Max.Y)})
+		observations = append(observations, miningFinderObservation{Name: name, State: state, Claim: claim, Identity: identity})
 	}
 	if len(observations) != 1 {
 		if report != nil && len(observations) > 1 {
@@ -321,6 +578,9 @@ func readMiningWithFinder(ctx context.Context, calibration miningCalibration, bo
 	reading, err := readMiningFromCapture(ctx, calibration, bounds, fromFrame, ocr)
 	if err != nil {
 		return nil, err
+	}
+	if gate, ok := ctx.Value(miningResultGateKey{}).(*miningResultGate); ok {
+		gate.finish(finder.Identity, finder.State)
 	}
 	reading["captureStart"], reading["captureEnd"] = started.Format(time.RFC3339Nano), finished.Format(time.RFC3339Nano)
 	if finder.Name != "" {

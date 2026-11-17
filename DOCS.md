@@ -39,7 +39,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/mining_finder.go](win-client-app/relay/mining_finder.go) | Finder status visual recognition |
 | [win-client-app/relay/mining_finder_test.go](win-client-app/relay/mining_finder_test.go) | Finder status visual recognition coverage |
 | [win-client-app/relay/mining_diagnostic.go](win-client-app/relay/mining_diagnostic.go) | Local Mining capture and OCR diagnostics |
-| [win-client-app/relay/crafting_window_darwin.go](win-client-app/relay/crafting_window_darwin.go) | macOS Parallels window discovery for crafting detection |
+| [win-client-app/relay/crafting_window_darwin.go](win-client-app/relay/crafting_window_darwin.go) | macOS Parallels window discovery for crafting and mining calibration |
+| [win-client-app/relay/mining_displays_other.go](win-client-app/relay/mining_displays_other.go) | Mining calibration display selection on non-macOS platforms |
 | [win-client-app/relay/rapidocr/mac_worker.py](win-client-app/relay/rapidocr/mac_worker.py) | Local macOS RapidOCR worker protocol |
 | [win-client-app/relay/mining_single_ocr.go](win-client-app/relay/mining_single_ocr.go) | Single-pass Mining OCR composition |
 | [win-client-app/relay/mining_radar_test.go](win-client-app/relay/mining_radar_test.go) | Radar detection regression coverage |

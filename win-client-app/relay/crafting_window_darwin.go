@@ -8,6 +8,31 @@ package main
 
 typedef struct { uint32_t id; double x, y, width, height; int count; } flowWindow;
 
+static int listParallelsWindows(flowWindow *output, int capacity) {
+    CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    if (!windows) return -1;
+    int count = 0;
+    for (CFIndex i = 0; i < CFArrayGetCount(windows); i++) {
+        CFDictionaryRef item = CFArrayGetValueAtIndex(windows, i);
+        CFStringRef owner = CFDictionaryGetValue(item, kCGWindowOwnerName);
+        CFStringRef title = CFDictionaryGetValue(item, kCGWindowName);
+        CFNumberRef layer = CFDictionaryGetValue(item, kCGWindowLayer);
+        CFDictionaryRef rawBounds = CFDictionaryGetValue(item, kCGWindowBounds);
+        int level = -1; CGRect bounds;
+        if (!owner || !title || CFGetTypeID(owner) != CFStringGetTypeID() || CFGetTypeID(title) != CFStringGetTypeID() ||
+            CFStringCompare(owner, CFSTR("Parallels Desktop"), 0) != kCFCompareEqualTo || CFStringGetLength(title) == 0 ||
+            !layer || !rawBounds || !CFNumberGetValue(layer, kCFNumberIntType, &level) || level != 0 ||
+            !CGRectMakeWithDictionaryRepresentation(rawBounds, &bounds) || bounds.size.width < 400 || bounds.size.height < 300) continue;
+        if (count < capacity) {
+            output[count].x = bounds.origin.x; output[count].y = bounds.origin.y;
+            output[count].width = bounds.size.width; output[count].height = bounds.size.height;
+        }
+        count++;
+    }
+    CFRelease(windows);
+    return count;
+}
+
 static flowWindow findParallelsWindow(void) {
     flowWindow found = {0};
     CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
@@ -36,6 +61,7 @@ import "C"
 
 import (
 	"fmt"
+	"image"
 	"math"
 )
 
@@ -53,4 +79,20 @@ func verifyCraftingGameWindow(expected *skillWindow) error {
 		return fmt.Errorf("Parallels game window moved, resized, or is unavailable")
 	}
 	return nil
+}
+
+func platformMiningCalibrationDisplays(displays []image.Rectangle) ([]int, error) {
+	var found [128]C.flowWindow
+	count := int(C.listParallelsWindows(&found[0], C.int(len(found))))
+	if count < 0 {
+		return nil, fmt.Errorf("unable to enumerate Parallels windows for mining calibration")
+	}
+	if count > len(found) {
+		return nil, fmt.Errorf("too many Parallels windows for mining calibration")
+	}
+	windows := make([]image.Rectangle, 0, count)
+	for _, w := range found[:count] {
+		windows = append(windows, image.Rect(int(math.Floor(float64(w.x))), int(math.Floor(float64(w.y))), int(math.Ceil(float64(w.x+w.width))), int(math.Ceil(float64(w.y+w.height)))))
+	}
+	return miningDisplaysIntersectingWindows(displays, windows)
 }

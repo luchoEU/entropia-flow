@@ -408,6 +408,30 @@ func (s *skillService) storeMiningCalibration(owner *directPeer, calibration min
 	return true
 }
 
+func allMiningCalibrationDisplays(displays []image.Rectangle) ([]int, error) {
+	indices := make([]int, len(displays))
+	for i := range displays {
+		indices[i] = i
+	}
+	return indices, nil
+}
+
+func miningDisplaysIntersectingWindows(displays, windows []image.Rectangle) ([]int, error) {
+	var indices []int
+	for i, display := range displays {
+		for _, window := range windows {
+			if display.Overlaps(window) {
+				indices = append(indices, i)
+				break
+			}
+		}
+	}
+	if len(indices) == 0 {
+		return nil, fmt.Errorf("no visible Parallels virtual-machine window on an active display")
+	}
+	return indices, nil
+}
+
 func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -435,7 +459,26 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 	var err error
 	if request.Action == "mining-calibrate" {
 		var matches []miningCalibration
-		for display, bounds := range s.miningDisplays() {
+		displays := s.miningDisplays()
+		report.Stage = "selecting displays"
+		selector := s.miningCalibrationDisplays
+		if selector == nil {
+			selector = allMiningCalibrationDisplays
+		}
+		var selected []int
+		selected, err = selector(displays)
+		if err == nil && len(selected) == 0 {
+			err = fmt.Errorf("no eligible displays for mining calibration")
+		}
+		for _, display := range selected {
+			if err != nil {
+				break
+			}
+			if display < 0 || display >= len(displays) {
+				err = fmt.Errorf("invalid mining calibration display")
+				break
+			}
+			bounds := displays[display]
 			report.Stage = "capturing display"
 			if ctx.Err() != nil {
 				return
@@ -503,7 +546,15 @@ func (s *skillService) handleMining(owner *directPeer, request skillRPC) {
 	} else {
 		s.mu.Lock()
 		calibration, ok := s.mining[owner]
+		if s.miningGates == nil {
+			s.miningGates = make(map[*directPeer]*miningResultGate)
+		}
+		if s.miningGates[owner] == nil {
+			s.miningGates[owner] = &miningResultGate{done: owner.done}
+		}
+		gate := s.miningGates[owner]
 		s.mu.Unlock()
+		ctx = context.WithValue(ctx, miningResultGateKey{}, gate)
 		if ok {
 			report.Regions = &calibration.Regions
 		}

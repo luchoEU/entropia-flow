@@ -207,8 +207,14 @@ var rapidWorkers = struct {
 	items map[string]*rapidWorker
 }{items: make(map[string]*rapidWorker)}
 
+type rapidWorkerLaneKey struct{}
+
 func sharedRapidWorker(executable, models string) *rapidWorker {
-	key := executable + "\x00" + models
+	return sharedRapidWorkerLane(executable, models, "")
+}
+
+func sharedRapidWorkerLane(executable, models, lane string) *rapidWorker {
+	key := executable + "\x00" + models + "\x00" + lane
 	rapidWorkers.Lock()
 	defer rapidWorkers.Unlock()
 	if rapidWorkers.items[key] == nil {
@@ -455,7 +461,8 @@ func runRapidSkillOCR(ctx context.Context, img image.Image) ([]skillOCRLine, str
 	}
 	started = time.Now()
 	if info, workerErr := os.Stat(worker); workerErr == nil && info.Mode().IsRegular() {
-		output, workerErr := sharedRapidWorker(worker, models).read(ctx, path)
+		lane, _ := ctx.Value(rapidWorkerLaneKey{}).(string)
+		output, workerErr := sharedRapidWorkerLane(worker, models, lane).read(ctx, path)
 		if workerErr == nil {
 			timing.Engine = "rapidocr-worker"
 			timing.ProcessMs = float64(time.Since(started).Microseconds()) / 1000

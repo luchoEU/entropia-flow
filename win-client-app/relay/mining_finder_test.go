@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,8 +27,8 @@ func TestMiningFinderLiveSampling(t *testing.T) {
 	if os.Getenv("ENTROPIA_MINING_FINDER_LIVE_TEST") != "1" {
 		t.Skip("live finder sampling is opt-in")
 	}
-	if runtime.GOOS != "windows" {
-		t.Skip("finder monitoring is supported on Windows")
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		t.Skip("finder monitoring is supported on Windows and macOS")
 	}
 	seconds := 30
 	if value := os.Getenv("ENTROPIA_MINING_SAMPLE_SECONDS"); value != "" {
@@ -70,15 +71,16 @@ func TestMiningFinderLiveSampling(t *testing.T) {
 	}
 	deadline := time.Now().Add(time.Duration(seconds) * time.Second)
 	var lastCapture time.Time
-	var previousName, previousID, previousState string
+	var active bool
 	var samples, validFinder, validState, probes int
+	gate := &miningResultGate{done: owner.done}
 	// ============================================================================
 	// ACT
 	// ============================================================================
 	for time.Now().Before(deadline) {
 		started := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		reading, err := service.readMiningCalibration(ctx, calibration)
+		reading, err := service.readMiningCalibration(context.WithValue(ctx, miningResultGateKey{}, gate), calibration)
 		cancel()
 		if err != nil {
 			t.Fatalf("live reading %d failed: %v", samples+1, err)
@@ -103,13 +105,12 @@ func TestMiningFinderLiveSampling(t *testing.T) {
 		if name != "" && identity != "" && state != "" {
 			validState++
 		}
-		if name != "" && state == "sending" && previousState == "idle" && previousName == name && previousID == identity {
+		if name != "" && state == "sending" && !active {
 			probes++
+			active = true
 		}
-		if name == "" || identity == "" || state == "" {
-			previousName, previousID, previousState = "", "", ""
-		} else {
-			previousName, previousID, previousState = name, identity, state
+		if state == "empty" || state == "found" {
+			active = false
 		}
 		samples++
 		t.Logf("sample %d: capture=%s, interval since previous capture=%s, total read=%s, finder=%t, state=%q, observed probes=%d", samples, captureEnd.Sub(captureStart), gap, time.Since(started), name != "", state, probes)
@@ -704,5 +705,312 @@ func TestMiningFinderRecognizesSearchAndEmptyResults(t *testing.T) {
 		if state != test.state || claim.Active {
 			t.Fatalf("text=%q state=%q claim=%+v", test.text, state, claim)
 		}
+	}
+}
+
+func TestMiningResultOCRRunsOnlyDuringObservedAttempt(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeFrame := func(sending bool) image.Image {
+		screen := image.NewRGBA(image.Rect(0, 0, 900, 650))
+		draw.Draw(screen, screen.Bounds(), image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+		window := image.NewRGBA(reference.Bounds())
+		draw.Draw(window, window.Bounds(), reference, reference.Bounds().Min, draw.Src)
+		if !sending {
+			draw.Draw(window, image.Rect(244, 134, 390, 160), image.NewUniform(color.RGBA{15, 16, 9, 255}), image.Point{}, draw.Src)
+		}
+		draw.Draw(screen, window.Bounds().Add(image.Pt(200, 120)), window, window.Bounds().Min, draw.Src)
+		return screen
+	}
+	var resultCalls atomic.Int32
+	ocr := func(_ context.Context, img image.Image) ([]skillOCRLine, string, error) {
+		if img.Bounds().Dx() < 400 {
+			resultCalls.Add(1)
+			return []skillOCRLine{{text: "No resources found. Try again", bounds: skillRect{Left: 10, Top: 140, Right: 180, Bottom: 155}}}, "", nil
+		}
+		return []skillOCRLine{{text: "Finder", bounds: skillRect{Left: 40, Top: 15, Right: 190, Bottom: 35}}, {text: "RANGE", bounds: skillRect{Left: 250, Top: 20, Right: 310, Bottom: 40}}, {text: "DEPTH", bounds: skillRect{Left: 250, Top: 55, Right: 310, Bottom: 75}}, {text: "TYPE", bounds: skillRect{Left: 250, Top: 90, Right: 300, Bottom: 110}}}, "", nil
+	}
+	gate := &miningResultGate{}
+	ctx := context.WithValue(context.Background(), miningResultGateKey{}, gate)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	before := observeMiningFinder(ctx, makeFrame(false), image.Point{}, ocr)
+	sending := observeMiningFinder(ctx, makeFrame(true), image.Point{}, ocr)
+	readResult := func() miningFinderObservation {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			observation := observeMiningFinder(ctx, makeFrame(false), image.Point{}, ocr)
+			if observation.State == "empty" {
+				return observation
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return miningFinderObservation{}
+	}
+	result := readResult()
+	gate.finish(result.Identity, result.State)
+	after := observeMiningFinder(ctx, makeFrame(false), image.Point{}, ocr)
+	secondSending := observeMiningFinder(ctx, makeFrame(true), image.Point{}, ocr)
+	secondResult := readResult()
+	gate.finish(secondResult.Identity, secondResult.State)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if before.State == "empty" || sending.State != "sending" || result.State != "empty" || after.State == "empty" || secondSending.State != "sending" || secondResult.State != "empty" || resultCalls.Load() != 2 {
+		t.Fatalf("before=%+v sending=%+v result=%+v after=%+v second=%+v/%+v result calls=%d", before, sending, result, after, secondSending, secondResult, resultCalls.Load())
+	}
+}
+
+func TestMiningFinderReusesVerifiedNameWhileInspectingEveryFrame(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := image.NewRGBA(image.Rect(0, 0, 900, 650))
+	draw.Draw(screen, screen.Bounds(), image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+	draw.Draw(screen, reference.Bounds().Add(image.Pt(200, 120)), reference, reference.Bounds().Min, draw.Src)
+	calls := 0
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+		calls++
+		return []skillOCRLine{{text: "Finder", bounds: skillRect{Left: 40, Top: 15, Right: 190, Bottom: 35}}, {text: "RANGE", bounds: skillRect{Left: 250, Top: 20, Right: 310, Bottom: 40}}, {text: "DEPTH", bounds: skillRect{Left: 250, Top: 55, Right: 310, Bottom: 75}}, {text: "TYPE", bounds: skillRect{Left: 250, Top: 90, Right: 300, Bottom: 110}}}, "", nil
+	}
+	ctx := context.WithValue(context.Background(), miningResultGateKey{}, &miningResultGate{})
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	first := observeMiningFinder(ctx, screen, image.Point{}, ocr)
+	second := observeMiningFinder(ctx, screen, image.Point{}, ocr)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if first.Name != "Finder" || second.Name != "Finder" || first.State != "sending" || second.State != "sending" || calls != 1 {
+		t.Fatalf("first=%+v second=%+v OCR calls=%d", first, second, calls)
+	}
+}
+
+func TestMiningResultOCRDoesNotBlockFrameInspection(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	gate := &miningResultGate{}
+	gate.observe("finder", "sending")
+	started := make(chan struct{})
+	release := make(chan struct{})
+	ocr := func(ctx context.Context, _ image.Image) ([]skillOCRLine, string, error) {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		}
+		return []skillOCRLine{{text: "No resources found", bounds: skillRect{Left: 10, Top: 140, Right: 180, Bottom: 155}}}, "", nil
+	}
+	crop := image.NewRGBA(image.Rect(0, 0, 500, 350))
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	gate.scheduleResult("finder", crop, ocr)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("result OCR did not start")
+	}
+	ready := make(chan bool, 1)
+	go func() { ready <- gate.observe("finder", "") }()
+	var allowed bool
+	select {
+	case allowed = <-ready:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("frame inspection blocked on OCR")
+	}
+	close(release)
+	deadline := time.Now().Add(time.Second)
+	var result *miningFinderAsyncResult
+	for time.Now().Before(deadline) {
+		if result = gate.takeResult("finder"); result != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !allowed || result == nil || result.state != "empty" {
+		t.Fatalf("allowed=%v result=%+v", allowed, result)
+	}
+}
+
+func TestMiningFinderRefreshDoesNotBlockProbeInspection(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reference, err := png.Decode(bytes.NewReader(miningSendingReference))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := image.NewRGBA(image.Rect(0, 0, 900, 650))
+	draw.Draw(screen, screen.Bounds(), image.NewUniform(color.RGBA{130, 95, 65, 255}), image.Point{}, draw.Src)
+	draw.Draw(screen, reference.Bounds().Add(image.Pt(200, 120)), reference, reference.Bounds().Min, draw.Src)
+	var calls atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	ocr := func(ctx context.Context, _ image.Image) ([]skillOCRLine, string, error) {
+		if calls.Add(1) > 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, "", ctx.Err()
+			}
+		}
+		return []skillOCRLine{{text: "Finder", bounds: skillRect{Left: 40, Top: 15, Right: 190, Bottom: 35}}, {text: "RANGE", bounds: skillRect{Left: 250, Top: 20, Right: 310, Bottom: 40}}, {text: "DEPTH", bounds: skillRect{Left: 250, Top: 55, Right: 310, Bottom: 75}}, {text: "TYPE", bounds: skillRect{Left: 250, Top: 90, Right: 300, Bottom: 110}}}, "", nil
+	}
+	gate := &miningResultGate{}
+	ctx := context.WithValue(context.Background(), miningResultGateKey{}, gate)
+	first := observeMiningFinder(ctx, screen, image.Point{}, ocr)
+	gate.mu.Lock()
+	gate.finderNext = time.Now().Add(-time.Second)
+	gate.mu.Unlock()
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	second := observeMiningFinder(ctx, screen, image.Point{}, ocr)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("refresh did not start")
+	}
+	third := observeMiningFinder(ctx, screen, image.Point{}, ocr)
+	close(release)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if first.State != "sending" || second.State != "sending" || third.State != "sending" || calls.Load() != 2 {
+		t.Fatalf("states=%s/%s/%s OCR=%d", first.State, second.State, third.State, calls.Load())
+	}
+}
+
+func TestMiningRecordedFrameSampling(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_MINING_SAMPLE_FRAME")
+	if path == "" {
+		t.Skip("recorded-frame sampling is opt-in")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	frame, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	candidates, err := findMiningRadarCandidates(ctx, frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var matches []miningRegions
+	for _, candidate := range candidates {
+		regions, regionErr := miningRegionsForRadar(frame.Bounds(), candidate)
+		if regionErr != nil {
+			continue
+		}
+		regions, regionErr = calibrateMiningCandidate(ctx, frame, regions, runRapidSkillOCR, nil)
+		if regionErr == nil {
+			matches = append(matches, regions)
+		}
+	}
+	if len(matches) != 1 {
+		t.Fatalf("calibrated %d radar candidates of %d", len(matches), len(candidates))
+	}
+	regions := matches[0]
+	bounds := frame.Bounds()
+	capture := func(region image.Rectangle) (image.Image, error) {
+		if !region.In(bounds) {
+			return nil, fmt.Errorf("capture outside frame")
+		}
+		out := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
+		draw.Draw(out, out.Bounds(), frame, region.Min, draw.Src)
+		return out, nil
+	}
+	service := &skillService{miningDisplays: func() []image.Rectangle { return []image.Rectangle{bounds} }, miningCapture: capture, miningBatchOCR: runRapidSkillOCR}
+	gate := &miningResultGate{}
+	ctx = context.WithValue(ctx, miningResultGateKey{}, gate)
+	var times []time.Duration
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	for i := 0; i < 5; i++ {
+		start := time.Now()
+		reading, err := service.readMiningCalibration(ctx, miningCalibration{Regions: regions})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reading["probeState"] != "sending" {
+			t.Fatalf("finder state: %v", reading)
+		}
+		times = append(times, time.Since(start))
+		if wait := 500*time.Millisecond - time.Since(start); wait > 0 {
+			time.Sleep(wait)
+		}
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if len(times) != 5 {
+		t.Fatal("missing frame samples")
+	}
+	t.Logf("recorded frame processing durations (including initial acquisition): %v", times)
+}
+
+func TestMiningFinderLossDiscardsPendingResult(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	gate := &miningResultGate{}
+	gate.observe("finder", "sending")
+	started, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	ocr := func(ctx context.Context, _ image.Image) ([]skillOCRLine, string, error) {
+		close(started)
+		defer close(finished)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		}
+		return []skillOCRLine{{text: "No resources found", bounds: skillRect{Left: 10, Top: 140, Right: 180, Bottom: 155}}}, "", nil
+	}
+	gate.scheduleResult("finder", image.NewRGBA(image.Rect(0, 0, 500, 350)), ocr)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("result OCR did not start")
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	gate.invalidateFinder()
+	close(release)
+	<-finished
+	gate.observe("finder", "sending")
+	result := gate.takeResult("finder")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if result != nil {
+		t.Fatalf("a result from before finder loss was reused: %+v", result)
 	}
 }

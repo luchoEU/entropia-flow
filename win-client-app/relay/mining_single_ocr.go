@@ -164,6 +164,23 @@ func recognizeMiningReading(ctx context.Context, crops []image.Image, center, to
 		if crop == nil || crop.Bounds().Empty() {
 			return nil, fmt.Errorf("empty mining crop")
 		}
+		var locationMask []bool
+		gate, _ := ctx.Value(miningResultGateKey{}).(*miningResultGate)
+		if i == 0 && gate != nil {
+			locationMask = miningLocationMask(crop)
+			if cached, refresh := gate.cachedLocation(locationMask); cached != "" {
+				values = append(values, cached)
+				if refresh {
+					go func() {
+						refreshCtx, cancel := gate.backgroundContext("mining-names")
+						defer cancel()
+						name, _ := recognizeMiningLocationCrop(refreshCtx, crop, center, tolerance, ocr)
+						gate.setLocation(name, locationMask, true)
+					}()
+				}
+				continue
+			}
+		}
 		bounds := image.Rect(0, 0, crop.Bounds().Dx()*scale+2*pad, crop.Bounds().Dy()*scale+2*pad)
 		sheet := image.NewRGBA(bounds)
 		draw.Draw(sheet, bounds, image.NewUniform(color.White), image.Point{}, draw.Src)
@@ -190,6 +207,9 @@ func recognizeMiningReading(ctx context.Context, crops []image.Image, center, to
 			location, e := selectMiningLocation(lines, crop.Bounds().Dx(), center, tolerance)
 			if e != nil {
 				return nil, e
+			}
+			if gate != nil {
+				gate.setLocation(location, locationMask, false)
 			}
 			values = append(values, location)
 			continue
@@ -221,6 +241,23 @@ func recognizeMiningReading(ctx context.Context, crops []image.Image, center, to
 		values = append(values, []string{"", "LON ", "LAT "}[i]+number)
 	}
 	return values, nil
+}
+
+func recognizeMiningLocationCrop(ctx context.Context, crop image.Image, center, tolerance int, ocr miningSingleOCR) (string, error) {
+	const scale, pad = 2, 24
+	bounds := image.Rect(0, 0, crop.Bounds().Dx()*scale+2*pad, crop.Bounds().Dy()*scale+2*pad)
+	sheet := image.NewRGBA(bounds)
+	draw.Draw(sheet, bounds, image.NewUniform(color.White), image.Point{}, draw.Src)
+	xdraw.CatmullRom.Scale(sheet, image.Rect(pad, pad, bounds.Max.X-pad, bounds.Max.Y-pad), crop, crop.Bounds(), draw.Src, nil)
+	lines, _, err := ocr(ctx, sheet)
+	if err != nil {
+		return "", err
+	}
+	for i := range lines {
+		b := lines[i].bounds
+		lines[i].bounds = skillRect{(b.Left - pad) / scale, (b.Top - pad) / scale, (b.Right - pad) / scale, (b.Bottom - pad) / scale}
+	}
+	return selectMiningLocation(lines, crop.Bounds().Dx(), center, tolerance)
 }
 
 func prepareMiningDigits(img image.Image) image.Image {
