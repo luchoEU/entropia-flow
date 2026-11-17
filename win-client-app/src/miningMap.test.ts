@@ -552,3 +552,39 @@ it('restores each map view, centers on location, and retains the map while detec
         next.dispose();
     } finally { view.dispose(); (globalThis as any).document=previousDocument; (globalThis as any).Neutralino=previousNeutralino; dom.window.close(); }
 });
+
+it('follows valid locations until the location toggle is turned off', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<main data-mining>${MAP_LAYOUT.htmlTemplate}</main>`);
+    const previous = (globalThis as any).document; (globalThis as any).document = dom.window.document;
+    const root=dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport=root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport,'clientWidth',{value:1000}); Object.defineProperty(viewport,'clientHeight',{value:800});
+    const channel=()=>({open:async()=>{},close:()=>{},request:async(action:string)=>action==='map-catalog'?['territories/calypsosystem/maps/06_aris/']:action==='map-list'?['x1/01_01.jpg']:'YWJj'});
+    const view=new MiningMapView(channel as any,async()=> '');
+    const reading=(lon:string)=>({location:'ARIS',longitude:`LON ${lon}`,latitude:'LAT 131072'} as any);
+    const button=root.querySelector<HTMLButtonElement>('[data-map-center]')!;
+    const marker=root.querySelector<HTMLElement>('[data-map-marker]')!;
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.mount(root); view.setReading(reading('100000')); await new Promise(resolve=>setTimeout(resolve,20));
+        button.click(); view.setReading(reading('120000'));
+        const followed=marker.style.left, pressed=button.getAttribute('aria-pressed');
+        view.setReading(undefined); const enabledDuringDetection=!button.disabled;
+        view.setReading(reading('140000')); await new Promise(resolve=>setTimeout(resolve,20));
+        const recovered=marker.style.left;
+        button.click(); view.setReading(reading('150000'));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(pressed).toBe('true'); expect(followed).toBe('500px');
+        expect(enabledDuringDetection).toBe(true); expect(recovered).toBe('500px');
+        expect(button.getAttribute('aria-pressed')).toBe('false'); expect(marker.style.left).not.toBe('500px');
+    } finally { view.dispose(); (globalThis as any).document=previous; dom.window.close(); }
+});
