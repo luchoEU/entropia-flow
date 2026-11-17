@@ -1,12 +1,12 @@
 # Customization Chat Layout Specification
-**Status:** Final contract for the Customization chat layout. | **Version:** 3.8.0 | **Last modified:** 2026-11-14
+**Status:** Final contract for the Customization chat layout. | **Version:** 3.8.1 | **Last modified:** 2026-11-17
 
 ## Contract
 
 - **Customization chat** is a built-in layout in the normal overlay system. It uses the same layout navigation, window controls, resizing, backgrounds, and selected design system as other layouts.
 - Show the new name for existing and new installations. Preserve the built-in layout's identity, saved overlay state, and user-created copies.
 - Opening chat from an overlay targets that overlay's layout. Opening it from the chooser offers a layout selection. Each conversation overlay keeps its own target and overlay state.
-- Opening chat reports success when its overlay is ready with the requested target. Do not report a timeout when that overlay has opened and is ready. Report genuine launch or initialization failures and allow retry.
+- Opening chat from the layout chooser initializes and displays the chat. Opening it for a target reports success when the overlay is ready with that target. Do not report a timeout when the overlay is ready. Report launch and initialization failures with a readable explanation and allow retry. Verify chooser and targeted openings, including structured native errors.
 - The layout selector lists only editable layouts. If its existing target is read-only, retain the target and its read-only presentation while the selector prompts the user to choose an editable layout. If none exist, leave the selector at its prompt.
 - Place the layout selector immediately to the right of its **Layout** label.
 - Make only a dedicated drag handle beside the layout selector draggable. Show a subtle six-dot grip, a “Drag to move” tooltip, and grab and grabbing cursors on hover and while dragging. Conversation text can be selected and copied normally; text selection, input, buttons, and the selector do not move the window. Preserve resizing and other window controls. Verify dragging, selecting and copying messages, and interacting with controls on macOS and Windows.

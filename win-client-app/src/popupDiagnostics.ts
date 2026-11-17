@@ -73,7 +73,8 @@ export async function showLoggedPopup<T>(write: () => Promise<void>, show: () =>
     return show();
 }
 
-export function showPopupError(title: string, message: string, component: string, choice?: Neutralino.os.MessageBoxChoice, icon?: Neutralino.os.Icon): Promise<string> {
+export function showPopupError(title: string, error: unknown, component: string, choice?: Neutralino.os.MessageBoxChoice, icon?: Neutralino.os.Icon): Promise<string> {
+    const message = typeof error === 'string' ? error : errorDescription(error);
     const record = popupDiagnostic(title, message, component);
     return showLoggedPopup(() => writePopupDiagnostic(record, files()), () => Neutralino.os.showMessageBox(title, message, choice, icon));
 }

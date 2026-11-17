@@ -1354,7 +1354,7 @@ async function selectLayout(layoutId: string, initialize = false, timingStarted 
         _openingLayout = true;
         let restored: boolean;
         try { restored = await prepareLayoutOpening(layoutId); }
-        catch (error) { openingTiming.finish('failed'); await showPopupError('Could not open layout', String(error), 'overlay'); return; }
+        catch (error) { openingTiming.finish('failed'); await showPopupError('Could not open layout', error, 'overlay'); return; }
         finally { _openingLayout = false; }
         _nextLayoutSizing = !restored && NL_OS === 'Darwin' && layoutId !== _lastSelectedLayoutId
             ? { layoutId, viewport: { width: window.innerWidth, height: window.innerHeight }, scale: _lastLayoutZoom, macSelection: true }

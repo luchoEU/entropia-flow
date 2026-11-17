@@ -20,6 +20,24 @@ describe('popup diagnostics', () => {
         // ============================================================================
         expect(description).toBe('Storage key does not exist (NE_ST_NOSTKEX)');
     });
+    it('shows a structured native layout opening error with its message and code', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const original = (globalThis as any).Neutralino;
+        const shown: string[] = [];
+        (globalThis as any).Neutralino = { os: { showMessageBox: async (_title: string, message: string) => { shown.push(message); return 'OK'; } } };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await showPopupError('Could not open layout', { message: 'Window is unavailable', code: 'NE_WD_ERROR' }, 'overlay');
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(shown).toEqual(['Window is unavailable (NE_WD_ERROR)']);
+        } finally { (globalThis as any).Neutralino = original; }
+    });
     it('writes a readable diagnostic while the popup remains open', async () => {
         // ============================================================================
         // ARRANGE

@@ -1,6 +1,6 @@
 import { recordConversationDelivery } from './conversationDeliveryTiming';
 import { rememberCurrentOverlay, prepareAndInitializeOverlay } from './overlayLifecycle';
-import { showPopupError } from './popupDiagnostics';
+import { errorDescription, showPopupError } from './popupDiagnostics';
 import { LAYOUT_DIFF_ID } from './layoutDiffLayout';
 import { markItemActionTiming, markPublicationTiming, type ItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
 import { overlayFocusKey } from './overviewClone';
@@ -697,7 +697,7 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                             if (action !== 'initialize-overlay' || typeof overlayId !== 'string' || !overlayId || typeof layoutId !== 'string' || !layoutId || (sourceOverlayId !== undefined && typeof sourceOverlayId !== 'string') || (snapshotId !== undefined && (typeof snapshotId !== 'string' || !/^[a-f0-9-]{36}$/.test(snapshotId)))) throw new Error('Invalid overlay request.');
                             await requestOverlayBackend(action, { overlayId, layoutId, sourceOverlayId, snapshotId });
                             await Neutralino.storage.setData(key, JSON.stringify({ ok: true }));
-                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); } })().catch(error => console.error('Could not report overlay initialization', error));
+                        } catch (error) { await Neutralino.storage.setData(key, JSON.stringify({ error: errorDescription(error) })); } })().catch(error => console.error('Could not report overlay initialization', error));
                         break;
                     }
                     case 'conversation-target-request': {
@@ -764,7 +764,7 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                             await Neutralino.storage.setData(key, JSON.stringify({ ok: true, result }));
                             directRelay.wakeOverlayStorageFor(pid);
                             if (action === 'remember') { try { void Neutralino.debug?.log?.('Overlay close: acknowledgement written').catch(() => {}); } catch { /* Optional diagnostics. */ } }
-                        } catch (error) { await stopProgress(); await Neutralino.storage.setData(key, JSON.stringify({ error: error instanceof Error ? error.message : 'Overlay operation failed.' })); directRelay.wakeOverlayStorageFor(pid); } })().catch(error => console.error('Could not report overlay geometry', error));
+                        } catch (error) { await stopProgress(); await Neutralino.storage.setData(key, JSON.stringify({ error: errorDescription(error) })); directRelay.wakeOverlayStorageFor(pid); } })().catch(error => console.error('Could not report overlay geometry', error));
                         break;
                     }
                     case 'mac-menu-command':

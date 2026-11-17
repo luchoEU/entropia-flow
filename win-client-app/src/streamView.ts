@@ -1,4 +1,4 @@
-import { showPopupError } from './popupDiagnostics';
+import { errorDescription, showPopupError } from './popupDiagnostics';
 import { STORE_INIT, STORE_OCR, STORE_SCREENS, STORE_SETTINGS, STORE_STREAM } from "./const";
 import { receiveUpdates, sendMessageToMain, setOverlayDirectChannel, flushWindowMessages, windowMessageQueueState, windowDiagnosticId, WINDOW_STREAM_POLL_MS } from "./messages";
 import { notifyOverlayResultWake } from './overlayInstanceBridge';
@@ -154,9 +154,9 @@ const initReceiver = new WindowInitializationPoll(
         try { initData = JSON.parse(d); } catch { return; }
         directChannel.activatePrepared();
         void setInitData(initData).catch(async error => {
-            if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: error instanceof Error ? error.message : String(error) })).catch(() => {});
+            if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: errorDescription(error) })).catch(() => {});
             if (initData.revealPrepared) await Neutralino.window.show().catch(() => {});
-            await showPopupError('Could not open layout', String(error), 'overlay');
+            await showPopupError('Could not open layout', error, 'overlay');
         }).catch(error => console.error('Could not report layout opening failure', error));
     },
 );
