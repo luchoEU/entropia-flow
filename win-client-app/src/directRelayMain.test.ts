@@ -1120,6 +1120,7 @@ it('saves a sanitized refined diagnostic and reports write failures', async () =
     const { saveRefinedFailure } = await import('./directRelayMain');
     const previous = (globalThis as any).Neutralino;
     let written = '';
+    let safeWritten = '';
     (globalThis as any).Neutralino = { os: { getPath: async () => 'C:\\Documents' }, filesystem: {
         createDirectory: async () => {}, writeFile: async (_path: string, data: string) => { written = data; },
     } };
@@ -1128,6 +1129,10 @@ it('saves a sanitized refined diagnostic and reports write failures', async () =
         // ACT
         // ============================================================================
         const result = await saveRefinedFailure('value', new TypeError('secret value 123'), { phase: 'direct-send', reason: 'delivery-failed', outcome: 'unknown', requestId: '00000000-0000-4000-8000-000000000000', elapsedMs: 123 });
+        const privateWritten = written;
+        await saveRefinedFailure('markup', new Error('The direct command outcome is unknown.'));
+        safeWritten = written;
+        written = privateWritten;
         (globalThis as any).Neutralino.filesystem.writeFile = async () => { throw new Error('disk'); };
         const failure = await saveRefinedFailure('markup', new Error('secret'));
         // ============================================================================
@@ -1137,6 +1142,8 @@ it('saves a sanitized refined diagnostic and reports write failures', async () =
         expect(JSON.parse(written)).toMatchObject({ stage: 'value', category: 'type' });
         expect(JSON.parse(written)).toMatchObject({ phase: 'direct-send', reason: 'delivery-failed', outcome: 'unknown', requestId: '00000000-0000-4000-8000-000000000000', elapsedMs: 123 });
         expect(written).not.toContain('secret');
+        expect(JSON.parse(written).exceptionMessage).toBe('[redacted]');
+        expect(JSON.parse(safeWritten).exceptionMessage).toBe('The direct command outcome is unknown.');
         expect(failure).toBe('Diagnostic could not be saved.');
     } finally { (globalThis as any).Neutralino = previous; }
 });

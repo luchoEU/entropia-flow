@@ -17,7 +17,7 @@ export function directCommandError(error: unknown): string {
     return `${kind} prevented the client from applying the change. Try again or restart the client.`;
 }
 
-/** Write fixed classifications without input values or exception messages. */
+/** Write classifications and known safe exception messages without user data. */
 export type RefinedFailureDetails = { phase: 'queued' | 'delivery' | 'direct-send' | 'storage-write' | 'acknowledgement' | 'backend-validation' | 'backend' | 'unknown'; reason: 'delivery-failed' | 'invalid-markup' | 'markup-unavailable' | 'invalid-material' | 'backend-unavailable' | 'acknowledgement-timeout' | 'backend-failed' | 'unexpected'; outcome: 'rejected' | 'unknown'; requestId?: string; elapsedMs?: number };
 export async function saveRefinedFailure(stage: 'value' | 'markup', error: unknown, details?: RefinedFailureDetails): Promise<string> {
     try {
@@ -32,8 +32,11 @@ export async function saveRefinedFailure(stage: 'value' | 'markup', error: unkno
         }
         const path = `${dir}${sep}refined-calculator.json`;
         const category = error instanceof TypeError ? 'type' : error instanceof RangeError ? 'range' : 'unexpected';
+        const safeMessages = new Set(['The direct command outcome is unknown.', 'A previous direct command has an unknown outcome. Reconnect before making another change.', 'The direct command failed.', 'The backend did not confirm the markup change.', 'Enter a valid markup', 'Backend markup is unavailable or has changed; refresh and retry', 'Invalid material or markup unit', 'Backend is unavailable', 'Backend is not connected', 'Standalone stream is unavailable', 'Overlay state is unavailable', 'Layout is unavailable', 'The relay is disconnected', 'The main-client session has been superseded', 'Invalid layout state']);
+        const message = error instanceof Error ? error.message : '';
+        const exceptionMessage = safeMessages.has(message) ? message : '[redacted]';
         const safeDetails = details ? { phase: details.phase, reason: details.reason, outcome: details.outcome, ...(details.requestId && /^[a-f0-9-]{36}$/i.test(details.requestId) ? { requestId: details.requestId } : {}), ...(Number.isFinite(details.elapsedMs) && details.elapsedMs! >= 0 ? { elapsedMs: Math.round(details.elapsedMs!) } : {}) } : { phase: 'unknown', reason: 'unexpected', outcome: 'unknown' };
-        await fs.writeFile(path, JSON.stringify({ timestamp: new Date().toISOString(), stage, category, ...safeDetails }, null, 2));
+        await fs.writeFile(path, JSON.stringify({ timestamp: new Date().toISOString(), stage, category, exceptionMessage, ...safeDetails }, null, 2));
         return `Diagnostic saved: ${path}`;
     } catch { return 'Diagnostic could not be saved.'; }
 }
