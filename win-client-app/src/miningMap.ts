@@ -5,7 +5,7 @@ import type { MiningReading } from './miningReader';
 export const MAP_LAYOUT_ID = 'entropiaflow.client.miner-map';
 export const MAP_LAYOUT = {
     name: 'Map', resizeMode: 'reflow' as const,
-    htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><span class="miner-map-radius" data-map-radius-control hidden><span data-map-radius-view>Radius <span data-map-radius-value>50</span> m <button class="miner-map-radius-edit" data-map-radius-edit aria-label="Edit probe radius">✎</button></span><span data-map-radius-editor hidden><label>Radius <input data-map-radius type="number" min="1" step="any" value="50" aria-label="Probe radius in meters"> m</label> <button data-map-radius-save aria-label="Confirm probe radius">✓</button></span></span></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-circles" data-map-circles></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
+    htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><button data-map-center aria-label="Center on current location" title="Center on current location" disabled>⌖</button><span class="miner-map-radius" data-map-radius-control hidden><span data-map-radius-view>Radius <span data-map-radius-value>50</span> m <button class="miner-map-radius-edit" data-map-radius-edit aria-label="Edit probe radius">✎</button></span><span data-map-radius-editor hidden><label>Radius <input data-map-radius type="number" min="1" step="any" value="50" aria-label="Probe radius in meters"> m</label> <button data-map-radius-save aria-label="Confirm probe radius">✓</button></span></span></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-circles" data-map-circles></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
     cssTemplate: `.miner-map{position:relative;width:100%;height:100%;overflow:hidden;background:#142b3d;color:white;font:14px sans-serif}.miner-map-toolbar{position:absolute;top:30px;left:8px;z-index:3;display:flex;gap:4px}.miner-map button{cursor:pointer}.miner-map-status{position:absolute;z-index:2;top:70px;left:8px;right:8px;pointer-events:none}.miner-map-viewport{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}.miner-map-plane{position:absolute;transform-origin:0 0}.miner-map-plane img{position:absolute;display:block}.miner-map-marker{position:absolute;z-index:2;transform:translate(-50%,-50%);color:white;font:bold 24px/1 sans-serif;text-shadow:0 0 3px black,0 0 3px black;pointer-events:none}`,
 };
 MAP_LAYOUT.cssTemplate += `.miner-map-circles{position:absolute;inset:0;pointer-events:none}.miner-map-circle{position:absolute;box-sizing:border-box;border:2px solid #8de65c;border-radius:50%;transform:translate(-50%,-50%)}.miner-map-circle.history{border-color:#ffcf61}.miner-map-toolbar input{width:4em}`;
@@ -21,8 +21,16 @@ export function resolveMiningMap(location: string, catalog: string[]): string | 
  const matches = catalog.filter(path => { const leaf = path.replace(/\/$/, '').split('/').pop() ?? ''; return alias ? leaf.toLowerCase() === alias : leaf.toLowerCase().replace(/^\d+_/, '').replace(/[_-]+/g, ' ') === key; });
  return matches.length === 1 ? matches[0] : undefined;
 }
+export function miningMapError(error: unknown, directory: string, location: string): string {
+    const message = error instanceof Error ? error.message : 'Could not read game files';
+    if (message.includes('Game data folder not found or unreadable')) return `Game data folder unavailable${directory ? `: ${directory}` : ''}. Check the game data folder in client settings.`;
+    if (message.includes('Game archives not found')) return `Game archives unavailable${directory ? ` in ${directory}` : ''}. Check the game data folder in client settings.`;
+    return `Map unavailable${location ? ` for ${location}` : ''}: ${message}`;
+}
+type SavedMapView = { scale:number; x:number; y:number };
+const mapViewKey = (id:string) => 'mining-map-view-' + Array.from(id).map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
 export class MiningMapView {
-    private radius=50; private probeActive=false; private history: {mapId:string; lon:number; lat:number; radius:number}[]=[];
+    private views = new Map<string, SavedMapView>(); private writes = new Map<string, Promise<void>>(); private radius=50; private probeActive=false; private history: {mapId:string; lon:number; lat:number; radius:number}[]=[];
     private root?: HTMLElement; private channel?: Channel; private controller?: AbortController; private tiles: Tile[]=[]; private images = new Map<string, string>(); private pending = new Set<string>(); private scale=1; private left=0; private top=0; private observer?: ResizeObserver; private generation=0; private loadedPath=''; private mapId=''; private location=''; private reading?: MiningReading; private automatic=false; private settingsTimer?: ReturnType<typeof setInterval>; private settingsGeneration=0;
     constructor(private readonly createChannel: () => Channel = () => new SkillScannerChannel(), private readonly readDirectory: () => Promise<string> = async () => (await readClientSettings()).gameDataDirectory ?? '') {}
     mount(root: HTMLElement) {
@@ -39,6 +47,7 @@ export class MiningMapView {
         radiusInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveRadius()}};
         root.querySelector<HTMLButtonElement>('[data-map-radius-save]')!.onclick=saveRadius;
         root.querySelector<HTMLButtonElement>('[data-map-fit]')!.onclick=()=>this.fit();
+        root.querySelector<HTMLButtonElement>('[data-map-center]')!.onclick=()=>this.center();
         const zoomAtPointer = (factor: number, e: MouseEvent) => {
             const rect = viewport.getBoundingClientRect();
             const x = (e.clientX - rect.left) * (rect.width ? viewport.clientWidth / rect.width : 1);
@@ -50,7 +59,7 @@ export class MiningMapView {
         viewport.onwheel=e=>{e.preventDefault();if(e.deltaY)zoomAtPointer(e.deltaY<0?1.5:1/1.5,e)};
         let drag: {x:number;y:number;left:number;top:number}|undefined;
         viewport.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,left:this.left,top:this.top};viewport.setPointerCapture(e.pointerId)};
-        viewport.onpointermove=e=>{if(drag){this.left=drag.left+e.clientX-drag.x;this.top=drag.top+e.clientY-drag.y;this.paint()}};
+        viewport.onpointermove=e=>{if(drag){this.left=drag.left+e.clientX-drag.x;this.top=drag.top+e.clientY-drag.y;this.paint();this.saveView()}};
         viewport.onpointerup=()=>{drag=undefined}; viewport.onpointercancel=()=>{drag=undefined};
         if (typeof ResizeObserver !== 'undefined') {this.observer=new ResizeObserver(()=>this.paint());this.observer.observe(viewport)}
         void this.refreshDirectory();
@@ -64,18 +73,18 @@ export class MiningMapView {
         }
         this.probeActive=active; this.paintMarker();
     }
-    setLocation(location?: string) { const next=location?.trim() ?? ''; if(this.location===next)return; this.location=next; if(this.root && this.automatic)void this.load(); }
+    setLocation(location?: string) { const next=location?.trim() ?? ''; if(this.location===next)return; this.location=next; if(this.root && this.automatic) { if (!next && this.tiles.length) { this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Detecting location…'; } else void this.load(); } }
     private async refreshDirectory() { const version=++this.settingsGeneration; const directory=await this.readDirectory().catch(() => ''); if(version!==this.settingsGeneration || !this.root)return; if(directory!==this.loadedPath || !this.controller) { this.loadedPath=directory; void this.load(); } }
     dispose(){this.settingsGeneration++; if(this.settingsTimer)clearInterval(this.settingsTimer);this.settingsTimer=undefined;this.generation++;this.controller?.abort();this.channel?.close();this.observer?.disconnect();this.controller=undefined;this.channel=undefined;this.observer=undefined;this.root=undefined;this.reading=undefined;this.history=[];this.probeActive=false;this.tiles=[];this.images.clear();this.pending.clear()}
     private async load(){
         const root=this.root; if(!root)return; const gen=++this.generation; this.controller?.abort(); this.channel?.close(); this.images.clear();this.pending.clear();this.tiles=[];
         const status=root.querySelector<HTMLElement>('[data-map-status]')!; root.querySelector<HTMLElement>('[data-map-plane]')!.replaceChildren(); this.mapId=''; this.paintMarker(); if (this.automatic && !this.location) { status.textContent='Waiting for radar location…'; return; } status.textContent='Loading map…';
         const controller=new AbortController();this.controller=controller; const channel=this.createChannel();this.channel=channel;
-        try { await channel.open(controller.signal); if (this.automatic) { const catalog=await channel.request('map-catalog',{mapDirectory:this.loadedPath}); if(gen!==this.generation)return; if(!Array.isArray(catalog))throw new Error('Invalid map catalog'); const map=resolveMiningMap(this.location,catalog); if(!map)throw new Error(`No unambiguous map for ${this.location}`); this.mapId=map; } const names=await channel.request('map-list',{mapDirectory:this.loadedPath,mapId:this.mapId}); if(!Array.isArray(names))throw new Error('Invalid map index'); const tiles=parseMapTiles(names); if(!tiles.length)throw new Error('No map tiles found'); if(gen!==this.generation)return; this.tiles=tiles;status.textContent='';this.fit(); }
-        catch(e){if(gen!==this.generation)return;status.textContent=`Map unavailable: ${e instanceof Error?e.message:'Could not read game files'}. Check the game data folder in client settings.`;}
+        try { await channel.open(controller.signal); if (this.automatic) { const catalog=await channel.request('map-catalog',{mapDirectory:this.loadedPath}); if(gen!==this.generation)return; if(!Array.isArray(catalog))throw new Error('Invalid map catalog'); const map=resolveMiningMap(this.location,catalog); if(!map)throw new Error(`No unambiguous map for ${this.location}`); this.mapId=map; } const names=await channel.request('map-list',{mapDirectory:this.loadedPath,mapId:this.mapId}); if(!Array.isArray(names))throw new Error('Invalid map index'); const tiles=parseMapTiles(names); if(!tiles.length)throw new Error('No map tiles found'); if(gen!==this.generation)return; this.tiles=tiles;status.textContent='';await this.restoreView(gen); if(gen!==this.generation)return; }
+        catch(e){if(gen!==this.generation)return;status.textContent=miningMapError(e,this.loadedPath,this.location);}
     }
-    private fit(){const v=this.root?.querySelector<HTMLElement>('[data-map-viewport]');if(!v)return;const level=Math.max(...this.tiles.map(t=>t.level));const tiles=this.tiles.filter(t=>t.level===level);if(!tiles.length)return;const minX=(Math.min(...tiles.map(t=>t.x))-1)/level,maxX=Math.max(...tiles.map(t=>t.x))/level,minY=1-Math.max(...tiles.map(t=>t.y))/level,maxY=1-(Math.min(...tiles.map(t=>t.y))-1)/level;this.scale=Math.max(1,Math.min(v.clientWidth/(maxX-minX),v.clientHeight/(maxY-minY))*.95);this.left=(v.clientWidth-this.scale*(maxX+minX))/2;this.top=(v.clientHeight-this.scale*(maxY+minY))/2;this.paint()}
-    private zoom(factor:number,x?:number,y?:number){const v=this.root?.querySelector<HTMLElement>('[data-map-viewport]');if(!v)return; x??=v.clientWidth/2;y??=v.clientHeight/2;const next=Math.max(Math.min(v.clientWidth,v.clientHeight)/2,Math.min(131072,this.scale*factor));this.left=x-(x-this.left)*next/this.scale;this.top=y-(y-this.top)*next/this.scale;this.scale=next;this.paint()}
+    private fit(){const v=this.root?.querySelector<HTMLElement>('[data-map-viewport]');if(!v)return;const level=Math.max(...this.tiles.map(t=>t.level));const tiles=this.tiles.filter(t=>t.level===level);if(!tiles.length)return;const minX=(Math.min(...tiles.map(t=>t.x))-1)/level,maxX=Math.max(...tiles.map(t=>t.x))/level,minY=1-Math.max(...tiles.map(t=>t.y))/level,maxY=1-(Math.min(...tiles.map(t=>t.y))-1)/level;this.scale=Math.max(1,Math.min(v.clientWidth/(maxX-minX),v.clientHeight/(maxY-minY))*.95);this.left=(v.clientWidth-this.scale*(maxX+minX))/2;this.top=(v.clientHeight-this.scale*(maxY+minY))/2;this.paint();this.saveView()}
+    private zoom(factor:number,x?:number,y?:number){const v=this.root?.querySelector<HTMLElement>('[data-map-viewport]');if(!v)return; x??=v.clientWidth/2;y??=v.clientHeight/2;const next=Math.max(Math.min(v.clientWidth,v.clientHeight)/2,Math.min(524288,this.scale*factor));this.left=x-(x-this.left)*next/this.scale;this.top=y-(y-this.top)*next/this.scale;this.scale=next;this.paint();this.saveView()}
     private paint(){
         const root=this.root, v=root?.querySelector<HTMLElement>('[data-map-viewport]'), plane=root?.querySelector<HTMLElement>('[data-map-plane]');if(!root||!v||!plane||!this.tiles.length)return;
         plane.style.transform=`translate(${this.left}px,${this.top}px)`;plane.style.width=`${this.scale}px`;plane.style.height=`${this.scale}px`;
@@ -84,7 +93,7 @@ export class MiningMapView {
         this.paintMarker(); plane.replaceChildren();for(const t of selected){const img=document.createElement('img');img.draggable=false;img.style.left=`${100*(t.x-1)/level}%`;img.style.top=`${100*(1-t.y/level)}%`;img.style.width=`${100/level}%`;img.style.height=`${100/level}%`;const src=this.images.get(t.name);if(src)img.src=src;else this.fetch(t.name);plane.append(img)}
     }
     private paintMarker() {
-        const marker=this.root?.querySelector<HTMLElement>('[data-map-marker]'); if(!marker)return;
+        const marker=this.root?.querySelector<HTMLElement>('[data-map-marker]'); if(!marker)return; const center=this.root?.querySelector<HTMLButtonElement>('[data-map-center]'); if(center)center.disabled=true;
         this.paintCircles();
         const lon=/^LON\s+(\d+)$/i.exec(this.reading?.longitude ?? ''), lat=/^LAT\s+(\d+)$/i.exec(this.reading?.latitude ?? '');
         if(!this.mapId || !lon || !lat || !this.tiles.length) { marker.hidden=true; return; }
@@ -92,7 +101,27 @@ export class MiningMapView {
         const level=Math.max(...this.tiles.map(t=>t.level)), tiles=this.tiles.filter(t=>t.level===level);
         const inside=tiles.some(t=>x >= (t.x-1)/level && x <= t.x/level && y >= (t.y-1)/level && y <= t.y/level);
         if(!Number.isFinite(x) || !Number.isFinite(y) || !inside) { marker.hidden=true; return; }
-        marker.style.left=`${this.left+this.scale*x}px`; marker.style.top=`${this.top+this.scale*(1-y)}px`; marker.hidden=false;
+        marker.style.left=`${this.left+this.scale*x}px`; marker.style.top=`${this.top+this.scale*(1-y)}px`; marker.hidden=false; if(center)center.disabled=false;
+    }
+    private center() {
+        const v=this.root?.querySelector<HTMLElement>('[data-map-viewport]');
+        const marker=this.root?.querySelector<HTMLElement>('[data-map-marker]');
+        if(!v || !marker || marker.hidden)return;
+        this.left+=v.clientWidth/2-parseFloat(marker.style.left); this.top+=v.clientHeight/2-parseFloat(marker.style.top); this.paint(); this.saveView();
+    }
+    private saveView() {
+        const v=this.root?.querySelector<HTMLElement>('[data-map-viewport]'); if(!v || !this.mapId || !this.tiles.length || !this.scale)return;
+        const id=this.mapId, view={scale:this.scale,x:(v.clientWidth/2-this.left)/this.scale,y:(v.clientHeight/2-this.top)/this.scale}; this.views.set(id,view);
+        const previous=this.writes.get(id) ?? Promise.resolve();
+        const next=previous.catch(()=>{}).then(async()=>{ if(typeof Neutralino !== 'undefined') await Neutralino.storage.setData(mapViewKey(id),JSON.stringify(view)); }).catch(()=>{});
+        this.writes.set(id,next);
+    }
+    private async restoreView(gen:number) {
+        const id=this.mapId, v=this.root?.querySelector<HTMLElement>('[data-map-viewport]'); if(!v)return;
+        let view=this.views.get(id);
+        if(!view && id && typeof Neutralino !== 'undefined') try { const value=JSON.parse(await Neutralino.storage.getData(mapViewKey(id))); if(Number.isFinite(value.scale) && value.scale>0 && Number.isFinite(value.x) && Number.isFinite(value.y)) view=value; } catch { /* No saved view. */ }
+        if(gen!==this.generation)return;
+        if(view) { this.scale=view.scale; this.left=v.clientWidth/2-view.x*view.scale; this.top=v.clientHeight/2-view.y*view.scale; this.paint(); } else this.fit();
     }
     private paintCircles() {
         const layer=this.root?.querySelector<HTMLElement>('[data-map-circles]'); if(!layer)return;

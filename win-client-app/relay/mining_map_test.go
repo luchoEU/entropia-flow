@@ -147,3 +147,24 @@ func TestMapCatalogSeparatesMaps(t *testing.T) {
 		t.Fatalf("catalog=%v tile=%v err=%v", catalog, tile, err)
 	}
 }
+
+func TestMapArchiveErrorsDistinguishMissingFolderAndArchives(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	dir := t.TempDir()
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, missing := mapArchives(filepath.Join(dir, "missing"))
+	_, empty := mapArchives(dir)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if missing == nil || missing.Error() != "Game data folder not found or unreadable" {
+		t.Fatalf("missing folder: %v", missing)
+	}
+	if empty == nil || empty.Error() != "Game archives not found in the game data folder" {
+		t.Fatalf("empty folder: %v", empty)
+	}
+}

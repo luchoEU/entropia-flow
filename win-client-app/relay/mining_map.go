@@ -69,12 +69,17 @@ func mapArchives(dir string) ([]string, error) {
 			}
 		}
 	}
+	readable := false
 	for _, d := range dirs {
 		if d == "" {
 			continue
 		}
 		var paths []string
-		entries, _ := os.ReadDir(d)
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			continue
+		}
+		readable = true
 		for _, e := range entries {
 			if !e.IsDir() && strings.HasPrefix(e.Name(), "territories_") && strings.HasSuffix(e.Name(), ".pak") {
 				paths = append(paths, filepath.Join(d, e.Name()))
@@ -85,7 +90,10 @@ func mapArchives(dir string) ([]string, error) {
 			return paths, nil
 		}
 	}
-	return nil, fmt.Errorf("Game archives not found. Choose the game's data folder and retry.")
+	if readable {
+		return nil, fmt.Errorf("Game archives not found in the game data folder")
+	}
+	return nil, fmt.Errorf("Game data folder not found or unreadable")
 }
 
 var mapIndex = struct {
