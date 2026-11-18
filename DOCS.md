@@ -549,6 +549,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/atoms/crafter.test.ts](chrome-extension/src/view/application/atoms/crafter.test.ts) | Catalog cache/retry, shared favorites, and recipe refresh regression coverage |
 | [chrome-extension/src/view/services/api/messages.crafter.test.ts](chrome-extension/src/view/services/api/messages.crafter.test.ts) | Catalog request delivery retry coverage during startup |
 | [chrome-extension/src/web/nexus.background.test.ts](chrome-extension/src/web/nexus.background.test.ts) | Catalog API extraction and legacy HTML scraper regression coverage |
+| [chrome-extension/src/web/nexus.test.ts](chrome-extension/src/web/nexus.test.ts) | Nexus material type lookup regression coverage |
 | [chrome-extension/src/background/view/viewTab.crafter.test.ts](chrome-extension/src/background/view/viewTab.crafter.test.ts) | On-demand background catalog success and extraction failure coverage |
 | [chrome-extension/src/view/components/DashboardRouter.tsx](chrome-extension/src/view/components/DashboardRouter.tsx) | Role-to-dashboard routing for simplified modes |
 | [chrome-extension/src/view/components/dashboard/FishingDashboard.tsx](chrome-extension/src/view/components/dashboard/FishingDashboard.tsx) | Fishing role dashboard with loot/decay/excluded sections |

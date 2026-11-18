@@ -19,6 +19,7 @@ Paths below are relative to `chrome-extension/`.
 | Catalog source | `src/web/nexus.background.ts`, `src/background/view/viewTab.ts` | Nexus `/blueprints` API supplies names; HTML extraction is unsuitable for the client-rendered page. Startup loading is conditional; Crafter also requests loads explicitly and receives loading/error responses. |
 | Favorites | `src/view/application/atoms/craft.ts`, `staredAtom`, `setBlueprintStaredAtom`; `CraftFavoriteList.tsx` | Share favorites across Legacy and Crafter. Favorites must remain visible without loaded recipe data. |
 | Recipe data | `src/web/state.ts`, `BlueprintWebData`; `loadCraftBlueprintAtom` in `atoms/craft.ts` | Load details on selection; names do not require recipe preloading. |
+| Material type | `src/web/nexus.ts` | Resolve a material's specific type from the Nexus `/materials/<material name>` API response and expose its `Properties.Type` with the item data used by Crafter. |
 | Recipe editing, material navigation, budget actions | `src/view/components/craft/craftStubs.ts` | Legacy editing callbacks log TODO messages. Crafter provides validated edit, material-navigation, and budget actions. |
 | Unloaded detail | `src/view/components/craft/CraftBlueprint.tsx` | Crafter loads selections with visible states; Legacy detail selection also starts a load. |
 | Planet selector | `src/view/components/craft/CraftPlanet.tsx` | Legacy has no valid planets. Crafter derives them from inventory storage locations and resolves nested containers. |

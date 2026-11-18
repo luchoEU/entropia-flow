@@ -49,9 +49,9 @@ export class EntropiaNexus implements IWebSource {
                 }
             }
         }
-        if (item.ok && item.url && item.data?.type === 'Material') {
-            const r = await fetchJson<EntropiaNexusItem>(item.url)
-            if (r.ok && r.result) {
+        if (item.ok && item.data?.type === 'Material') {
+            const r = await fetchJson<EntropiaNexusItem>(nexusApiUrl(`materials/${encodeURIComponent(itemName)}`))
+            if (r.ok && r.result?.Properties?.Type) {
                 item.data.type = r.result.Properties.Type
             }
             item.url = nexusWwwUrl(`items/materials/${itemName}`)
