@@ -57,7 +57,7 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.chat-trade': loadBuiltinLayout(chatTradeLayout as StreamExportLayout),
             'entropiaflow.trader-auction': loadBuiltinLayout(traderAuctionLayout as StreamExportLayout),
             'entropiaflow.loot': loadBuiltinLayout(lootLayout as StreamExportLayout),
-            'entropiaflow.globals': loadBuiltinLayout(globalsLayout),
+            'entropiaflow.globals': loadBuiltinLayout(globalsLayout as StreamExportLayout),
             'entropiaflow.skills': loadBuiltinLayout(skillsLayout),
             'entropiaflow.received-damage': loadBuiltinLayout(receivedDamageLayout as StreamExportLayout),
             'entropiaflow.inventory': loadBuiltinLayout(inventoryLayout),

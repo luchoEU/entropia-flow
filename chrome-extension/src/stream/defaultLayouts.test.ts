@@ -8,6 +8,29 @@ import { usesCommonVariables } from './data'
 import { STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 
 describe('default stream layouts', () => {
+    it('uses shared Globals data without mutating events and tolerates missing modules', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.globals']
+        const events = [{ player: 'Ada', name: 'Mob', value: 10, time: 1 }, { player: 'Other', name: 'Mob', value: 20, time: 2 }]
+        const before = JSON.stringify(events)
+        const calculate = (context: any) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(v => [v.name, v.value])) as any
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const mine = calculate({ gameLogEvents: { globalEvents: events }, accountStatus: { accountAvatar: 'Ada' }, viewMode: 'mine', raw: [] })
+        const empty = calculate({ raw: [] })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.resizeMode).toBe('reflow')
+        expect(mine.list).toHaveLength(1)
+        expect(mine.globalCount).toBe(1)
+        expect(mine.globalTotal).toBe(10)
+        expect(empty.list).toEqual([])
+        expect(JSON.stringify(events)).toBe(before)
+    })
     it('gives every bundled layout a clean name and Entropia Flow author', () => {
         // ============================================================================
         // ARRANGE
