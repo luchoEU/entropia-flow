@@ -245,10 +245,13 @@ type miningAttemptEvent struct {
 	Detail string    `json:"detail,omitempty"`
 }
 type miningAttemptDiagnostic struct {
-	Started     time.Time            `json:"started"`
-	Events      []miningAttemptEvent `json:"events"`
-	OCR         string               `json:"ocr,omitempty"`
-	FinderImage image.Image          `json:"-"`
+	Started            time.Time            `json:"started"`
+	Events             []miningAttemptEvent `json:"events"`
+	OCR                string               `json:"ocr,omitempty"`
+	FinderImage        image.Image          `json:"-"`
+	FailureImage       image.Image          `json:"-"`
+	FailureFrameBounds *image.Rectangle     `json:"failureFrameBounds,omitempty"`
+	FailureCandidates  []image.Rectangle    `json:"failureCandidates,omitempty"`
 }
 
 func saveMiningAttemptDiagnostic(documents string, a miningAttemptDiagnostic) error {
@@ -261,6 +264,14 @@ func saveMiningAttemptDiagnostic(documents string, a miningAttemptDiagnostic) er
 	path := filepath.Join(dir, "finder-result.png")
 	if a.FinderImage != nil {
 		if err := writeMiningDiagnosticPNG(path, a.FinderImage); err != nil {
+			return err
+		}
+	} else if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	path = filepath.Join(dir, "finder-failure.png")
+	if a.FailureImage != nil {
+		if err := writeMiningDiagnosticPNG(path, a.FailureImage); err != nil {
 			return err
 		}
 	} else if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

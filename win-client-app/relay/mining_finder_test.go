@@ -1065,6 +1065,66 @@ func TestMiningAttemptDiagnosticRetainsLatestResult(t *testing.T) {
 	}
 }
 
+func TestMiningAttemptPreservesFinderLossFrame(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	documents := t.TempDir()
+	gate := &miningResultGate{}
+	gate.observe("finder", "sending")
+	frame := image.NewRGBA(image.Rect(0, 0, 50, 40))
+	frame.Set(12, 9, color.RGBA{R: 255, A: 255})
+	ctx := context.WithValue(context.Background(), miningResultGateKey{}, gate)
+	ocr := func(context.Context, image.Image) ([]skillOCRLine, string, error) { return nil, "", nil }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	observeMiningFinder(ctx, frame, image.Pt(-50, -40), ocr)
+	err := saveMiningAttemptDiagnostic(documents, *gate.attempt)
+	dir := filepath.Join(skillDiagnosticRoot(documents), "mining-attempt")
+	data, readErr := os.ReadFile(filepath.Join(dir, "diagnostic.json"))
+	f, imageErr := os.Open(filepath.Join(dir, "finder-failure.png"))
+	var captured image.Image
+	if imageErr == nil {
+		captured, imageErr = png.Decode(f)
+		f.Close()
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || readErr != nil || imageErr != nil || captured == nil || captured.Bounds() != frame.Bounds() || color.RGBAModel.Convert(captured.At(12, 9)) != color.RGBAModel.Convert(frame.At(12, 9)) || !bytes.Contains(data, []byte("finder candidate missing")) || !bytes.Contains(data, []byte("failureFrameBounds")) {
+		t.Fatalf("save=%v read=%v image=%v data=%s", err, readErr, imageErr, data)
+	}
+}
+
+func TestMiningFinderLossEvidenceSurvivesLaterObservations(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	frame := image.NewRGBA(image.Rect(0, 0, 30, 20))
+	bounds := image.Rect(-30, -20, 0, 0)
+	candidate := image.Rect(-25, -18, -3, -2)
+	gate := &miningResultGate{}
+	gate.observe("old", "sending")
+	gate.observationFrame, gate.observationBounds = frame, bounds
+	gate.observationCandidates = []image.Rectangle{candidate}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	gate.observe("different", "idle")
+	gate.observationFrame = image.NewRGBA(image.Rect(0, 0, 2, 2))
+	gate.observationCandidates = nil
+	dir := t.TempDir()
+	err := saveMiningAttemptDiagnostic(dir, *gate.attempt)
+	data, readErr := os.ReadFile(filepath.Join(skillDiagnosticRoot(dir), "mining-attempt", "diagnostic.json"))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || readErr != nil || gate.attempt.FailureImage != frame || gate.attempt.FailureFrameBounds == nil || *gate.attempt.FailureFrameBounds != bounds || len(gate.attempt.FailureCandidates) != 1 || gate.attempt.FailureCandidates[0] != candidate || !bytes.Contains(data, []byte("previous=old current=different")) {
+		t.Fatalf("save=%v read=%v attempt=%+v data=%s", err, readErr, gate.attempt, data)
+	}
+}
+
 func TestMiningFinderIdentityToleratesSmallBoundsVariation(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

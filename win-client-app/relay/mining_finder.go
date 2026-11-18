@@ -230,25 +230,28 @@ type miningFinderObservation struct {
 
 type miningResultGateKey struct{}
 type miningResultGate struct {
-	mu                 sync.Mutex
-	identity           string
-	active             bool
-	finderName         string
-	finderIdentity     string
-	finderMask         []bool
-	finderNext         time.Time
-	finderRefreshing   bool
-	locationName       string
-	locationMask       []bool
-	locationNext       time.Time
-	locationRefreshing bool
-	resultRunning      bool
-	resultEpoch        uint64
-	pendingResult      *miningFinderAsyncResult
-	done               <-chan struct{}
-	attempt            *miningAttemptDiagnostic
-	attemptSave        func(miningAttemptDiagnostic)
-	attemptQueue       chan miningAttemptDiagnostic
+	mu                    sync.Mutex
+	identity              string
+	active                bool
+	finderName            string
+	finderIdentity        string
+	finderMask            []bool
+	finderNext            time.Time
+	finderRefreshing      bool
+	locationName          string
+	locationMask          []bool
+	locationNext          time.Time
+	locationRefreshing    bool
+	resultRunning         bool
+	resultEpoch           uint64
+	pendingResult         *miningFinderAsyncResult
+	done                  <-chan struct{}
+	attempt               *miningAttemptDiagnostic
+	attemptSave           func(miningAttemptDiagnostic)
+	attemptQueue          chan miningAttemptDiagnostic
+	observationFrame      image.Image
+	observationBounds     image.Rectangle
+	observationCandidates []image.Rectangle
 }
 
 type miningFinderAsyncResult struct {
@@ -259,6 +262,16 @@ type miningFinderAsyncResult struct {
 func (g *miningResultGate) eventLocked(stage, detail string) {
 	if g.attempt == nil {
 		return
+	}
+	if stage == "finder-unavailable" {
+		g.attempt.FailureImage = g.observationFrame
+		if g.observationFrame != nil {
+			bounds := g.observationBounds
+			g.attempt.FailureFrameBounds = &bounds
+		} else {
+			detail += "; failure frame unavailable"
+		}
+		g.attempt.FailureCandidates = append([]image.Rectangle(nil), g.observationCandidates...)
 	}
 	g.attempt.Events = append(g.attempt.Events, miningAttemptEvent{Time: time.Now().UTC(), Stage: stage, Detail: detail})
 	if len(g.attempt.Events) > 64 {
@@ -552,11 +565,15 @@ func (g *miningResultGate) finish(identity, state string) {
 	}
 }
 
-func (g *miningResultGate) invalidateFinder() {
+func (g *miningResultGate) invalidateFinder(reasons ...string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.active {
-		g.eventLocked("finder-unavailable", "finder missing, ambiguous, or unreadable")
+		reason := "finder missing, ambiguous, or unreadable"
+		if len(reasons) > 0 {
+			reason = reasons[0]
+		}
+		g.eventLocked("finder-unavailable", reason)
 	}
 	g.identity, g.active = "", false
 	g.finderIdentity, g.finderName, g.finderMask = "", "", nil
@@ -570,13 +587,37 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 	if report != nil {
 		report.Finder = &miningFinderDiagnostic{Outcome: "unavailable"}
 	}
+	gate, _ := ctx.Value(miningResultGateKey{}).(*miningResultGate)
 	if frame == nil || ocr == nil {
+		if gate != nil {
+			gate.mu.Lock()
+			gate.observationFrame = frame
+			if frame != nil {
+				gate.observationBounds = image.Rectangle{Min: origin, Max: origin.Add(frame.Bounds().Size())}
+			}
+			gate.observationCandidates = nil
+			gate.mu.Unlock()
+			gate.invalidateFinder("finder frame or OCR unavailable")
+		}
 		return miningFinderObservation{}
 	}
 	candidates := findMiningFinderCandidates(frame)
-	gate, _ := ctx.Value(miningResultGateKey{}).(*miningResultGate)
+	if gate != nil {
+		gate.mu.Lock()
+		gate.observationFrame = frame
+		gate.observationBounds = image.Rectangle{Min: origin, Max: origin.Add(frame.Bounds().Size())}
+		gate.observationCandidates = nil
+		for _, rect := range candidates {
+			gate.observationCandidates = append(gate.observationCandidates, rect.Add(origin.Sub(frame.Bounds().Min)))
+		}
+		gate.mu.Unlock()
+	}
 	if gate != nil && len(candidates) != 1 {
-		gate.invalidateFinder()
+		reason := "finder candidate missing"
+		if len(candidates) > 1 {
+			reason = fmt.Sprintf("finder candidates ambiguous: %d", len(candidates))
+		}
+		gate.invalidateFinder(reason)
 	}
 	if report != nil {
 		for _, rect := range candidates {
@@ -627,7 +668,7 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 		}
 		if err != nil {
 			if gate != nil {
-				gate.invalidateFinder()
+				gate.invalidateFinder("finder header unreadable: " + err.Error())
 			}
 			if report != nil {
 				report.Finder.Candidates[i].Error = err.Error()
