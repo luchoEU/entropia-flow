@@ -898,3 +898,43 @@ it('loads the promoted Hunt layout resize mode and purpose', () => {
     expect(layout.resizeMode).toBe('scale')
     expect(layout.purpose).toBe('normal')
 })
+
+it('shows net inventory quantities in the Blueprint Run column', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const input = {
+        crafterSelected: 'Widget Blueprint (L)',
+        inventoryHistory: [{ itemlist: [{ id: 'a', n: 'Ore', q: 8, c: 'CARRIED' }] }],
+        crafterSource: { catalog: ['Widget Blueprint (L)'], blueprints: { 'Widget Blueprint (L)': { web: { blueprint: { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', quantity: 2, value: 0.1, type: 'Refined Metal' }] } } } } } } },
+        inventoryChanges: { available: true, incomplete: false, sessionDiff: [
+            { n: 'Ore', q: '-5', c: 'CARRIED' }, { n: 'Ore', q: '2', c: 'STORAGE' },
+            { n: 'Ore', q: '10', c: 'CARRIED ⭢ STORAGE' }, { n: 'Widget', q: '4', c: 'CARRIED' },
+            { n: 'Widget Blueprint (L)', q: '-1', c: 'CARRIED' }, { n: 'Shrapnel', q: '3', c: 'CARRIED ⟹ STORAGE' },
+        ] },
+    }
+    const calculate = (changes: any) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...input, inventoryChanges: changes }).map(v => [v.name, v.value])) as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const values = calculate(input.inventoryChanges)
+    const reset = calculate({ available: true, incomplete: false, sessionDiff: [] })
+    const unavailable = calculate({ available: true, incomplete: true, sessionDiff: [] })
+    const missing = calculate(undefined)
+    const html = renderHtmlTemplate(layout.htmlTemplate!, values)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(layout.dependencies).toContain('inventoryChanges')
+    expect(values.crafterMaterials[0].run).toBe('-3')
+    expect(values.crafterBlueprintRun).toBe('-1')
+    expect(values.crafterOutputRows.find((row: any) => row.name === 'Widget').run).toBe('+4')
+    expect(values.crafterOutputRows.find((row: any) => row.name === 'Shrapnel').run).toBe('+3')
+    expect(values.crafterOutputRows.find((row: any) => row.name === 'Metal Residue').run).toBe('0')
+    expect(reset.crafterMaterials[0].run).toBe('0')
+    expect(unavailable.crafterMaterials[0].run).toBe('—')
+    expect(missing.crafterMaterials[0].run).toBe('—')
+    expect(html).toContain('>+4</td>')
+    expect(html).not.toContain('title="Baseline unavailable"')
+})

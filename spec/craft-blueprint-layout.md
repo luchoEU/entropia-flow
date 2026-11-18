@@ -1,5 +1,5 @@
 # Blueprint Layout Specification
-**Status:** Final contract for the Blueprint layout. | **Version:** 2.0.1 | **Last modified:** 2026-11-17
+**Status:** Final contract for the Blueprint layout. | **Version:** 2.0.2 | **Last modified:** 2026-11-18
 
 ## Contract
 
@@ -9,6 +9,7 @@
 - Provide blueprint search, owned and all-blueprint scopes, favorites filtering, sorting, ownership quantities, and selection. Show catalog and inventory loading, unavailable, and stale states without presenting unknown quantities as zero.
 - Share the latest selected blueprint with Crafting while keeping the Blueprint overlay's navigation and filters local.
 - Show the selected blueprint's metadata, effective recipe, ingredient availability, locations, markup and costs, material-limited attempts, and executable attempts when known. Support location selection and explicit remaining uses for limited blueprints.
+- Show a Run column for ingredients, limited blueprints, the product, residues, and shrapnel. Display each item's signed net quantity change across inventory locations since the shared Crafting session reset, including changes from any activity. Show zero when complete data has no change and an unavailable indicator when the baseline or inventory history is unavailable or incomplete. Update the column when the baseline or inventory changes.
 - Support shared favorite and markup changes, recipe editing, material and product details, and navigation through craftable ingredients. Persist shared edits as in the Crafter role and keep layout navigation and filter state independent between overlays.
 - Expose a structured recipe editor with a hidden serialized draft, validated save, cancel, and reset controls. Limited blueprint stack quantity does not substitute for an unknown remaining-uses value.
 - Do not include the residue calculator, crafting sessions, or Google Sheets budgets and their actions in this layout.
@@ -24,6 +25,7 @@
 ## Validation
 
 - Verify blueprint scopes, search, sorting, favorites, selection, unavailable states, recipe calculations, locations, and limited uses against the Crafter role behavior.
+- Verify Run quantities against the shared reset and inventory refreshes, including gains, losses, unchanged items, movement between locations, and missing or incomplete history.
 - Verify shared edits persist and appear in the Crafter role, navigation and filters remain independent between overlays, and refreshes preserve active input.
 - Verify blueprint refresh retrieves individual ingredient and product data, displays specific types, and preserves cached data and successful results when individual requests fail.
 - Test parallel downloads, the three-request limit, deduplication, safe concurrent saves, retries, filter changes, multiple overlays, and navigation in both client modes.
