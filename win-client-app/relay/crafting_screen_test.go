@@ -158,3 +158,21 @@ func TestParseCraftingScreenCenteredWrappedBlueprint(t *testing.T) {
 		t.Fatalf("reading %#v, error %v", got, err)
 	}
 }
+
+func TestParseCraftingScreenRepairsJoinedWordsAndReadsResults(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"},
+		{text: "Simple 3ConductorsBlueprint"}, {text: "15 Failed 0.00"}, {text: "14 NearSuccess 1.24"}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || got.Blueprint != "Simple 3 Conductors Blueprint" || len(got.Results) != 2 || got.Results[0].Outcome != "near success" || got.Results[1].Outcome != "failed" {
+		t.Fatalf("reading %#v, error %v", got, err)
+	}
+}

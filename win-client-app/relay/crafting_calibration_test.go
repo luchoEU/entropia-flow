@@ -58,10 +58,10 @@ func TestCraftingCalibrationUsesBoundedCachedReads(t *testing.T) {
 		if img.Bounds().Dx() == screen.Dx() {
 			return lines, nil
 		}
-		if origin.X < 500 {
-			return []skillOCRLine{{text: "Generic Leather", bounds: skillRect{Left: 300, Top: 400, Right: 440, Bottom: 420}}, {text: "Texture Blueprint", bounds: skillRect{Left: 300, Top: 422, Right: 470, Bottom: 442}}}, nil
+		if origin.Y > 300 {
+			return []skillOCRLine{{text: "Generic Leather", bounds: skillRect{Left: 300, Top: 400, Right: 440, Bottom: 420}}, {text: "Texture Blueprint", bounds: skillRect{Left: 300, Top: 422, Right: 470, Bottom: 442}}, {text: "1", bounds: skillRect{Left: 550, Top: 500, Right: 560, Bottom: 510}}, {text: "Success", bounds: skillRect{Left: 600, Top: 500, Right: 670, Bottom: 510}}, {text: "0.10", bounds: skillRect{Left: 780, Top: 500, Right: 820, Bottom: 510}}}, nil
 		}
-		return []skillOCRLine{{text: "RESULTS"}, {text: "1 Success 0.10"}}, nil
+		return []skillOCRLine{{text: "RESULTS"}, {text: "1", bounds: skillRect{Left: 550, Top: 500, Right: 560, Bottom: 510}}, {text: "Success", bounds: skillRect{Left: 600, Top: 500, Right: 670, Bottom: 510}}, {text: "0.10", bounds: skillRect{Left: 780, Top: 500, Right: 820, Bottom: 510}}}, nil
 	}}
 	owner := &directPeer{}
 	// ============================================================================
@@ -179,6 +179,30 @@ func TestCraftingCalibrationAllowsNameToWrapAfterSelectionChange(t *testing.T) {
 	// ASSERT
 	// ============================================================================
 	if err != nil || !image.Rect(300, 370, 470, 450).In(cal.blueprint) {
+		t.Fatalf("calibration %#v, error %v", cal, err)
+	}
+}
+
+func TestCraftingCalibrationIncludesResultNumbers(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reading := craftingScreenReading{Blueprint: "Widget Blueprint"}
+	lines := []craftingDiagnosticLine{
+		{Text: "CONSTRUCTION", Bounds: skillRect{Left: 100, Top: 30, Right: 220, Bottom: 50}},
+		{Text: "RESULTS", Bounds: skillRect{Left: 600, Top: 220, Right: 658, Bottom: 240}},
+		{Text: "VALUE", Bounds: skillRect{Left: 780, Top: 220, Right: 830, Bottom: 240}},
+		{Text: "Widget Blueprint", Bounds: skillRect{Left: 300, Top: 400, Right: 470, Bottom: 420}},
+	}
+	display := craftingDiagnosticDisplay{Bounds: image.Rect(0, 0, 1000, 800), OCRSize: image.Pt(1000, 800), Attempts: []craftingDiagnosticAttempt{{Reading: &reading, Lines: lines}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cal, err := craftingRegions(display, reading)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !image.Rect(545, 260, 560, 280).In(cal.results) {
 		t.Fatalf("calibration %#v, error %v", cal, err)
 	}
 }

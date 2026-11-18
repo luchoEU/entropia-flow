@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/image/draw"
 )
@@ -28,7 +29,7 @@ type craftingScreenReading struct {
 
 var craftingBlueprintLine = regexp.MustCompile(`(?i)^([\p{L}\p{N}][\p{L}\p{N}' .\-]*\s+Blueprint(?:\s*\(L\))?)$`)
 var craftingBlueprintPart = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}' .\-]*$`)
-var craftingResultLine = regexp.MustCompile(`(?i)^\s*(\d+)\s+(Near\s+Success|Success|Failed)\s+(\d+(?:\.\d+)?)\b`)
+var craftingResultLine = regexp.MustCompile(`(?i)^\s*(\d+)\s+(Near\s*Success|Success|Failed)\s+(\d+(?:\.\d+)?)\b`)
 
 // Require the construction screen and a unique blueprint before trusting OCR.
 func parseCraftingScreen(lines []skillOCRLine) (craftingScreenReading, error) {
@@ -47,6 +48,9 @@ func parseCraftingScreen(lines []skillOCRLine) (craftingScreenReading, error) {
 				continue
 			}
 			outcome := strings.ToLower(strings.Join(strings.Fields(match[2]), " "))
+			if outcome == "nearsuccess" {
+				outcome = "near success"
+			}
 			value, err := strconv.ParseFloat(match[3], 64)
 			if err != nil {
 				continue
@@ -73,6 +77,20 @@ func parseCraftingScreen(lines []skillOCRLine) (craftingScreenReading, error) {
 	}
 	sort.Slice(reading.Results, func(i, j int) bool { return reading.Results[i].Number < reading.Results[j].Number })
 	return reading, nil
+}
+
+// Recover word boundaries lost by OCR without guessing catalog spelling.
+func craftingRestoreSpaces(text string) string {
+	var result strings.Builder
+	var previous rune
+	for _, current := range text {
+		if (unicode.IsDigit(previous) && unicode.IsLetter(current)) || (unicode.IsLower(previous) && unicode.IsUpper(current)) {
+			result.WriteByte(' ')
+		}
+		result.WriteRune(current)
+		previous = current
+	}
+	return result.String()
 }
 
 // Blueprint names may wrap into adjacent, aligned OCR rows. Keep their union
@@ -120,7 +138,7 @@ func craftingBlueprintCandidates(lines []skillOCRLine) []skillOCRLine {
 			}
 		}
 		if len(previous) == 0 {
-			current.text = strings.Join(strings.Fields(current.text), " ")
+			current.text = craftingRestoreSpaces(strings.Join(strings.Fields(current.text), " "))
 			if craftingBlueprintLine.MatchString(current.text) {
 				candidates = append(candidates, current)
 			}
