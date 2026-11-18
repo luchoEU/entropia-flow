@@ -1,10 +1,11 @@
 # Crafting Layout Specification
-**Status:** Final contract for the Crafting layout. | **Version:** 1.8.5 | **Last modified:** 2026-11-18
+**Status:** Final contract for the Crafting layout. | **Version:** 1.9.1 | **Last modified:** 2026-11-18
 
 ## Contract
 
 - Provide a Crafting layout under the Crafter role in the client.
 - Match the Hunting layout's visual style, delta, reset action, and inventory refresh message. Use the same top-left image as Hunting, including its background-dependent appearance.
+- Show a diagonal hammer striking glass for the session reset control in both available and unavailable states. Keep its accessible reset label.
 - Show the selected blueprint name and total cost per click on a line after the refresh message. Show return, clicks, and success rate in the statistics row.
 - Place an icon below the Open Blueprint control to toggle between TT and markup valuation. Show the selected mode and apply it consistently to the displayed per-click cost, delta, and return.
 - Show an information icon beside return, with a keyboard-accessible tooltip showing the total loot and cycled click cost in PED for the selected valuation, consistent with the displayed return. Mark unavailable values as unavailable.
@@ -38,6 +39,7 @@
 ## Validation
 
 - Verify the layout presentation, reset and refresh behavior, selection sharing, navigation, click cost, return, success percentage and outcome counts, and missing blueprint or cost states. Verify the shared image renders through the client renderer on opening and refresh, including light and dark backgrounds.
+- Verify the hammer-and-glass reset icon is visible and accessible in both available and unavailable states and triggers the session reset.
 - Verify the return information tooltip shows the correct loot and cycled cost for TT and markup valuations and handles unavailable values.
 - Verify construction detection uses an accessible icon in the header without adding a separate line, clears on success, and retains actionable error tooltips.
 - Verify TT and markup toggling, current click cost, historical values, unknown older records, blueprint and recipe changes, and behavior across inventory refreshes.

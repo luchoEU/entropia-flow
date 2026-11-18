@@ -3,6 +3,27 @@ import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
 
 describe('Crafting layout', () => {
+    it('renders an accessible crafting reset icon in both layout states', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const available = renderHtmlTemplate(layout.htmlTemplate!, { craftingValid: true })
+        const unavailable = renderHtmlTemplate(layout.htmlTemplate!, { craftingValid: false })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const html of [available, unavailable]) {
+            expect(html).toMatch(/<button(?=[^>]*class="reset")(?=[^>]*data-click="flowSetLast")(?=[^>]*aria-label="Reset session")[^>]*>\s*<svg(?=[^>]*class="reset-icon")/)
+            expect(html).toContain('fill="currentColor"')
+            expect(html).not.toContain('↻')
+        }
+    })
     it('switches historical costs and loot between TT and markup valuations', () => {
         // ============================================================================
         // ARRANGE
