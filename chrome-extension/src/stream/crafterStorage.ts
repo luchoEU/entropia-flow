@@ -152,6 +152,19 @@ export async function fetchCrafterRecipe(name: string): Promise<any> {
     return result
 }
 
+/** Refresh effective recipe items independently so one failure does not stop the rest. */
+export async function refreshCrafterRecipeItems(blueprint: any, load: (name: string) => Promise<void>): Promise<void> {
+    const recipe = blueprint?.web?.blueprint?.data?.value
+    const materials = Array.isArray(blueprint?.user?.materials) ? blueprint.user.materials : recipe?.materials ?? []
+    const names = [...new Set<string>([...materials.map((item: any) => item?.name), recipe?.item?.name]
+        .filter((name): name is string => typeof name === 'string' && !!name.trim()).map((name: string) => name.trim()))]
+    const failed: string[] = []
+    for (const name of names) {
+        try { await load(name) } catch { failed.push(name) }
+    }
+    if (failed.length) throw new Error(`Could not refresh item data: ${failed.join(', ')}. Retry.`)
+}
+
 /** Call under the same storage lock used by recipe and favorite edits. */
 export async function storeCrafterRecipe(area: IStorageArea, name: string, result: any): Promise<void> {
     const blueprints = await area.get('craft-blueprints') ?? {}

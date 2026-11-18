@@ -21,7 +21,7 @@ import { createInitialStreamState, upgradeNavigationChooser } from '../../stream
 import { initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from '../../stream/defaultFormulaModules'
 import { updateChatTradeNotifications } from '../../stream/chatTradeNotifications'
 import { TraderItemAction, updateTraderPreference, updateTraderItem } from '../../stream/traderItemActions'
-import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe, parseCrafterQueueAction, selectMissingCrafterRecipes, withCrafterBlueprintLock } from '../../stream/crafterStorage'
+import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, refreshCrafterRecipeItems, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe, parseCrafterQueueAction, selectMissingCrafterRecipes, withCrafterBlueprintLock } from '../../stream/crafterStorage'
 import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTraderOptions, defaultTraderHidden, changeTraderFavorite } from '../../stream/traderFavorites'
 
 /**
@@ -102,7 +102,12 @@ class AtomStorageBridge implements IApiStorage {
       if (blueprints === undefined) throw new Error('Open the extension to make your Crafter data available, then retry.')
       const existing = blueprints[name]?.web?.blueprint
       if (action.type === 'crafter-recipe-ensure' && (existing?.data || existing?.errors || existing?.loading)) return
-      return this.recipes.load(name)
+      await this.recipes.load(name)
+      if (action.type === 'crafter-recipe-load') {
+        const refreshed = await LOCAL_STORAGE.get('craft-blueprints')
+        await refreshCrafterRecipeItems(refreshed?.[name], item => this.loadCrafterMaterial(item, 'item'))
+      }
+      return
     }
     const write = this.markupWrites.then(() => {
       const operation = async () => {

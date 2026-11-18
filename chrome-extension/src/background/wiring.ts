@@ -228,6 +228,7 @@ async function wiring(
                         if (!apiStorage.saveCrafterAction) throw new Error('Crafter actions are unavailable')
                         try { await apiStorage.saveCrafterAction(action) } finally {
                             await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') || action.type === 'crafter-queue-set' ? 'craft-blueprints' : 'craft-stared')
+                            if (action.type === 'crafter-recipe-load') await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS)
                         }
                     } else if (typeof action?.type === 'string' && action.type.startsWith('trader-')) {
                         if (!apiStorage.saveTraderAction) throw new Error('Trader actions are unavailable')
@@ -499,7 +500,7 @@ async function wiring(
                         try { await apiStorage.loadCrafterMaterial(name, action.unit) } finally { await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS) }
                     } else {
                         if (!apiStorage.saveCrafterAction) throw new Error('Crafter actions are unavailable')
-                        try { await apiStorage.saveCrafterAction({ ...action, name }) } finally { await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') || action.type === 'crafter-queue-set' ? 'craft-blueprints' : 'craft-stared') }
+                        try { await apiStorage.saveCrafterAction({ ...action, name }) } finally { await streamDataBuilder.updateState(action.type === 'crafter-catalog-refresh' ? 'craft-webData' : action.type.startsWith('crafter-recipe-') || action.type === 'crafter-queue-set' ? 'craft-blueprints' : 'craft-stared'); if (action.type === 'crafter-recipe-load') await streamDataBuilder.updateState(STORAGE_VIEW_ITEMS) }
                     }
                     await streamDataBuilder.tick()
                     if (action.type !== 'crafter-queue-set') await viewTabManager.sendDispatch(`hunter-item-action:${JSON.stringify(action)}`)

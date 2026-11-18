@@ -272,6 +272,7 @@ it('downloads three recipes concurrently and preserves all results and edits', a
     // ARRANGE
     // ============================================================================
     const loader = await import('../../web/loader')
+    const itemLoad = jest.spyOn(storage, 'loadCrafterMaterial').mockResolvedValue(undefined)
     const releases = new Map<string, () => void>()
     const started: string[] = []
     let active = 0, maxActive = 0
@@ -303,7 +304,7 @@ it('downloads three recipes concurrently and preserves all results and edits', a
         expect(maxActive).toBe(3)
         expect(Object.keys(stored['craft-blueprints']).sort()).toEqual(['A', 'B', 'C', 'D'])
         expect(stored['craft-blueprints'].A.user.materials[0].quantity).toBe('2')
-    } finally { request.mockRestore() }
+    } finally { request.mockRestore(); itemLoad.mockRestore() }
 })
 
 it('exposes queue state and removes filtered-out work before it starts', async () => {
@@ -348,6 +349,7 @@ it('does not automatically repeat failed downloads and allows an explicit retry'
     // ARRANGE
     // ============================================================================
     const loader = await import('../../web/loader')
+    const itemLoad = jest.spyOn(storage, 'loadCrafterMaterial').mockResolvedValue(undefined)
     let calls = 0
     const request = jest.spyOn(loader, 'loadFromWebMultiple').mockImplementation(async function* () {
         if (++calls === 1) yield { errors: [{ message: 'offline', href: '' }] }
@@ -374,7 +376,8 @@ it('does not automatically repeat failed downloads and allows an explicit retry'
         expect(calls).toBe(2)
         expect(stored['craft-blueprints'].A.web.blueprint.data.value.materials).toHaveLength(1)
         expect(stored['craft-blueprints'].A.web.blueprint.errors).toBeUndefined()
-    } finally { request.mockRestore() }
+        expect(itemLoad.mock.calls.map(([name]) => name)).toEqual(['Ore', 'A'])
+    } finally { request.mockRestore(); itemLoad.mockRestore() }
 })
 
 it('retains a cached recipe and its edits when a Crafter refresh fails', async () => {

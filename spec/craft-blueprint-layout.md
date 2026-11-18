@@ -13,6 +13,7 @@
 - Expose a structured recipe editor with a hidden serialized draft, validated save, cancel, and reset controls. Limited blueprint stack quantity does not substitute for an unknown remaining-uses value.
 - Do not include the residue calculator, crafting sessions, or Google Sheets budgets and their actions in this layout.
 - Keep the layout usable when catalog, inventory, or recipe data is unavailable; offer retry where supported. Preserve the current selection and input during data refresh.
+- The explicit blueprint recipe refresh action reloads its recipe and the individual item data for its effective ingredients and crafted product. Layouts invoking this action receive the resulting shared item data and can show specific material types when available. Retain cached item data if an item refresh fails and make partial failures visible without discarding successful results. Keep shared item edits and the current selection and input intact. Automatic missing-recipe loads do not require item refreshes.
 - Blueprint layouts can automatically queue missing recipes in the filtered blueprint list. Use custom or cached recipes when available; show each queued, loading, or failed recipe and offer retry. Remove no-longer-listed items from the queue, retain completed results, and preserve filters, selection, and scroll.
 - Download at most three recipes at once across the client and deduplicate requests for the same blueprint. Save results against the latest data without overwriting concurrent loads or edits; retain cached data on failure. Support standalone and extension-connected clients, multiple overlays, and manual loads.
 - Expose the queue and per-blueprint states to editable Blueprint layouts and document them in the authoring reference. A layout enables automatic loading for its blueprint list through the supported queue markers.
@@ -24,6 +25,7 @@
 
 - Verify blueprint scopes, search, sorting, favorites, selection, unavailable states, recipe calculations, locations, and limited uses against the Crafter role behavior.
 - Verify shared edits persist and appear in the Crafter role, navigation and filters remain independent between overlays, and refreshes preserve active input.
+- Verify blueprint refresh retrieves individual ingredient and product data, displays specific types, and preserves cached data and successful results when individual requests fail.
 - Test parallel downloads, the three-request limit, deduplication, safe concurrent saves, retries, filter changes, multiple overlays, and navigation in both client modes.
 - Verify residue, session, and budget controls are absent.
 - Verify inventory cache safety using nested frozen inputs, object-valued projected fields, and an edited formula that mutates inventory.

@@ -1,4 +1,4 @@
-import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe, parseCrafterQueueAction, selectMissingCrafterRecipes } from '../../chrome-extension/src/stream/crafterStorage';
+import { loadCrafterState, saveCrafterAction, updateCrafterItem, loadCrafterMaterial, refreshCrafterRecipeItems, CrafterAction, CrafterRecipeQueue, fetchCrafterRecipe, storeCrafterRecipe, parseCrafterQueueAction, selectMissingCrafterRecipes } from '../../chrome-extension/src/stream/crafterStorage';
 import { LAYOUT_DIFF_ID, layoutDiffLayout } from './layoutDiffLayout';
 import { DiagnosticQueue, type Step } from '../../chrome-extension/src/stream/queueDiagnostics';
 import { markItemActionTiming } from '../../chrome-extension/src/stream/itemActionTiming';
@@ -125,7 +125,12 @@ class StandaloneStreamStorage {
                 const existing = (await this.area.get('craft-blueprints'))?.[name]?.web?.blueprint;
                 if (existing?.data || existing?.errors || existing?.loading) return;
             }
-            return this.recipes.load(name);
+            await this.recipes.load(name);
+            if (action.type === 'crafter-recipe-load') {
+                const blueprints = await this.area.get('craft-blueprints');
+                await refreshCrafterRecipeItems(blueprints?.[name], item => this.loadCrafterMaterial(item, 'item'));
+            }
+            return;
         }
         await this.mutate(() => saveCrafterAction(this.area, action), 'crafter-action');
     }

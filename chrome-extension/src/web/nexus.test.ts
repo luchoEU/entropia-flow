@@ -1,5 +1,6 @@
 import { fetchJson } from './fetch'
 import { EntropiaNexus } from './nexus'
+import { refreshCrafterRecipeItems } from '../stream/crafterStorage'
 
 jest.mock('./fetch', () => ({ fetchJson: jest.fn() }))
 jest.mock('./loader', () => ({ mapResponse: async (response: Promise<any>, mapper: (value: any) => Promise<any>) => {
@@ -46,4 +47,23 @@ it('preserves the generic type when material lookup fails', async () => {
     // ASSERT
     // ============================================================================
     expect(result.data?.type).toBe('Material')
+})
+
+it('refreshes effective recipe items and reports partial failures after other items finish', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const blueprint = { user: { materials: [{ name: 'Ore' }, { name: 'Ore' }, { name: 'Powder' }] }, web: { blueprint: { data: { value: { item: { name: 'Product' }, materials: [{ name: 'Old' }] } } } } }
+    const load = jest.fn(async (name: string) => { if (name === 'Ore') throw new Error('offline') })
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const refresh = refreshCrafterRecipeItems(blueprint, load)
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(refresh).rejects.toThrow('Could not refresh item data: Ore')
+    expect(load.mock.calls.map(([name]) => name)).toEqual(['Ore', 'Powder', 'Product'])
 })
