@@ -3,7 +3,7 @@ import { developmentCheckout, developmentClient, developmentNode } from './build
 import targets from './builtinSourceTargets.json';
 
 type Layout = { name: string; readonly?: boolean; clonedFrom?: string };
-type Api = { layouts: Record<string, Layout>; exportLayout(id: string): Promise<string>; };
+type Api = { layouts: Record<string, Layout>; exportLayout(id: string): Promise<string>; trashLayout(id: string): Promise<void>; };
 
 function commandArgument(value: string, windows: boolean): string {
     if (windows) {
@@ -39,7 +39,7 @@ export function mountPromoteLayoutSource(root: HTMLElement, api: Api): void {
     if (!toolbar || !id || !layout || layout.readonly) return;
     const button = root.ownerDocument.createElement('button');
     button.type = 'button'; button.className = 'flow-button'; button.dataset.promoteSource = ''; button.dataset.layout = id; button.textContent = 'Replace built-in source';
-    button.onclick = () => { busy.add(button); button.disabled = true; void chooseAndPromote(root.ownerDocument, id, layout.name, api).catch(error => showPopupError('Could not replace built-in source', error instanceof Error ? error.message : 'Source replacement failed.', 'layout-definition')).finally(() => { busy.delete(button); button.disabled = false; void refresh(button, id, api); }); };
+    button.onclick = () => { busy.add(button); button.disabled = true; void chooseAndPromote(root.ownerDocument, id, layout.name, api).catch(error => showPopupError(error instanceof TrashAfterPromotionError ? 'Built-in source updated; trash unconfirmed' : 'Could not replace built-in source', error instanceof Error ? error.message : 'Source replacement failed.', 'layout-definition')).finally(() => { busy.delete(button); button.disabled = false; void refresh(button, id, api); }); };
     toolbar.append(button);
     void refresh(button, id, api);
     const timer = setInterval(() => { if (!button.isConnected) { clearInterval(timer); return; } void refresh(button, id, api); }, 2000);
@@ -47,6 +47,7 @@ export function mountPromoteLayoutSource(root: HTMLElement, api: Api): void {
 
 const pending = new WeakSet<HTMLButtonElement>();
 const busy = new WeakSet<HTMLButtonElement>();
+class TrashAfterPromotionError extends Error {}
 async function compareTarget(target: string, clone: unknown): Promise<boolean> {
     const temp = (await Neutralino.os.getPath('temp')).replace(/[\\/]+$/, '');
     const requestPath = `${temp}/entropia-promote-${crypto.randomUUID()}.json`;
@@ -103,7 +104,7 @@ async function chooseAndPromote(doc: Document, id: string, name: string, api: Ap
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(before));
     const expectedHash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
     if (await compareTarget(chosen, clone)) { await Neutralino.os.showMessageBox('Built-in source unchanged', 'The built-in source already has the same content.'); return; }
-    const answer = await Neutralino.os.showMessageBox('Replace built-in source', `Replace ${api.layouts[chosen].name} with ${name}?\n\nSource: ${source}\n\nThis changes the project source. Rebuild to use the new definition.`, 'YES_NO' as Neutralino.os.MessageBoxChoice);
+    const answer = await Neutralino.os.showMessageBox('Replace built-in source', `Replace ${api.layouts[chosen].name} with ${name}?\n\nSource: ${source}\n\n${name} will be moved to trash. This changes the project source. Rebuild to use the new definition.`, 'YES_NO' as Neutralino.os.MessageBoxChoice);
     if (answer !== 'YES') return;
     const temp = (await Neutralino.os.getPath('temp')).replace(/[\\/]+$/, '');
     const requestPath = `${temp}/entropia-promote-${crypto.randomUUID()}.json`;
@@ -113,6 +114,8 @@ async function chooseAndPromote(doc: Document, id: string, name: string, api: Ap
         const command = [developmentNode, `${developmentCheckout}/win-client-app/script/promote-layout.js`, requestPath].map(value => commandArgument(value, windows)).join(' ');
         const result = await Neutralino.os.execCommand(command);
         if (result.exitCode !== 0) throw new Error(result.stdErr?.trim() || 'Source replacement failed.');
+        try { await api.trashLayout(id); }
+        catch (error) { throw new TrashAfterPromotionError(`The built-in source was updated at ${source}, but moving ${name} to trash could not be confirmed. Check Trash before retrying. Rebuild the client to use the updated definition. ${error instanceof Error ? error.message : ''}`); }
         await Neutralino.os.showMessageBox('Built-in source updated', `${source}\n\nRebuild the client to use the updated definition.`);
     } finally { await Neutralino.filesystem.remove(requestPath).catch(() => {}); }
 }

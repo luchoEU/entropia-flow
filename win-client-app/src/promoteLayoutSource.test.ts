@@ -11,7 +11,8 @@ it('only mounts the source action for editable layouts in a development bundle',
     const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
     const dom = new JSDOM('<section><div class="definition-toolbar"><button data-stream-action="layout-clone" data-action-name="copy">Clone</button></div><section class="definition-section"><dl></dl></section></section>');
     const root = dom.window.document.querySelector('section') as HTMLElement;
-    const api = { layouts: { copy: { name: 'Copy', clonedFrom: 'entropiaflow.layout-conversation' }, builtin: { name: 'Built-in', readonly: true }, 'entropiaflow.layout-conversation': { name: 'Customization chat', readonly: true } }, exportLayout: async () => JSON.stringify({ schema: 2, htmlTemplate: 'copy' }) };
+    const trashed: string[] = [];
+    const api = { layouts: { copy: { name: 'Copy', clonedFrom: 'entropiaflow.layout-conversation' }, builtin: { name: 'Built-in', readonly: true }, 'entropiaflow.layout-conversation': { name: 'Customization chat', readonly: true } }, exportLayout: async () => JSON.stringify({ schema: 2, htmlTemplate: 'copy' }), trashLayout: async (id: string) => { trashed.push(id); } };
     const output = mkdtempSync(join(tmpdir(), 'entropia-promotion-test-'));
     const oldNeutralino = (globalThis as any).Neutralino, oldOs = (globalThis as any).NL_OS;
     try {
@@ -52,6 +53,8 @@ it('only mounts the source action for editable layouts in a development bundle',
         expect(root.querySelector('[data-promote-source]')).toBeNull();
         expect(confirmation).toContain('Customization chat');
         expect(confirmation).toContain('/checkout/win-client-app/src/conversationLayout.ts');
+        expect(confirmation).toContain('Copy will be moved to trash');
+        expect(trashed).toEqual(['copy', 'copy']);
         expect(JSON.parse(saved)).toMatchObject({ target: 'entropiaflow.layout-conversation', clone: { schema: 2, htmlTemplate: 'copy' } });
         expect(command).toContain('promote-layout.js');
     } finally { (globalThis as any).Neutralino = oldNeutralino; (globalThis as any).NL_OS = oldOs; dom.window.close(); rmSync(output, { recursive: true, force: true }); }
@@ -64,7 +67,7 @@ it('disables and re-enables promotion as the source comparison changes', async (
     const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
     const dom = new JSDOM('<section><div class="definition-toolbar"><button data-stream-action="layout-clone" data-action-name="copy"></button></div></section>');
     const root = dom.window.document.querySelector('section') as HTMLElement;
-    const api = { layouts: { copy: { name: 'Copy', clonedFrom: 'entropiaflow.hunt' }, 'entropiaflow.hunt': { name: 'Hunt', readonly: true } }, exportLayout: async () => JSON.stringify({ schema: 2 }) };
+    const api = { layouts: { copy: { name: 'Copy', clonedFrom: 'entropiaflow.hunt' }, 'entropiaflow.hunt': { name: 'Hunt', readonly: true } }, exportLayout: async () => JSON.stringify({ schema: 2 }), trashLayout: async () => {} };
     const output = mkdtempSync(join(tmpdir(), 'entropia-promotion-state-'));
     const oldNeutralino = (globalThis as any).Neutralino, oldOs = (globalThis as any).NL_OS;
     let unchanged = true;
