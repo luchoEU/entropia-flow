@@ -1,5 +1,5 @@
 # Crafting Layout Specification
-**Status:** Final contract for the Crafting layout. | **Version:** 1.8.1 | **Last modified:** 2026-11-18
+**Status:** Final contract for the Crafting layout. | **Version:** 1.8.2 | **Last modified:** 2026-11-18
 
 ## Contract
 
@@ -28,7 +28,7 @@
 - Save local diagnostics for every screen-scan attempt in the [client diagnostics directory](client-common.md#storage-and-diagnostics-locations). Replace the previous scan report and preserve the latest failed attempt separately.
 - Record the scan time, elapsed time, stage, outcome, errors, display bounds, OCR engines and recognized text, blueprint and result candidates, and rejection reasons when available.
 - Save detection captures and bounded reading captures, with annotated images showing detected regions, recognized text bounds, and result candidates when available. Keep captures and reports local.
-- Show the saved diagnostic location or an actionable save error. A diagnostic failure must not prevent crafting tracking or discard a valid scan result.
+- Keep diagnostic locations out of the Crafting interface. Successful recognition shows no diagnostic message or error icon. Show an error icon when recognition, actions, or diagnostic saving fails, with the actionable error message available in its tooltip; omit diagnostic paths from the message. A diagnostic failure must not prevent crafting tracking or discard a valid scan result.
 
 ## Validation
 
@@ -37,6 +37,7 @@
 - Verify that detecting a blueprint and switching blueprints in the construction window updates the shared selection and subsequent click costs, while preserving earlier click values and retaining the current selection for unreadable or ambiguous readings.
 - Verify game-log classification of loot with and without the crafted item, and screen classification of success, near success, and failure. Verify automatic detection, one-second non-overlapping reads, bounded captures and OCR reuse, result deduplication, blueprint changes, movement, resizing, obscured screens, automatic recovery, and cleanup when the layout closes. Leave ambiguous screen matches unavailable and verify continued operation without recognition.
 - Test successful and failed scan diagnostics, image and annotation output, multiple displays, replacement and preservation, OCR and capture errors, cancellation, and diagnostic-save failure. Verify macOS detection scans only the visible Parallels window area, including when it spans or moves between displays, and handles missing or ambiguous windows, screen-recording permission, display scaling, resizing, occlusion, and automatic recovery.
+- Verify successful scans display neither a diagnostic path nor an error icon, and failures show an error icon with an actionable tooltip and no diagnostic path. Verify repeated scans do not duplicate messages.
 
 ## Related specs
 

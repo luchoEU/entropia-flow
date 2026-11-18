@@ -1,7 +1,49 @@
 import { describe, expect, it } from 'bun:test';
-import { runCraftingReader, type CraftingReading } from './craftingReader';
+import { CraftingView, runCraftingReader, type CraftingReading } from './craftingReader';
+const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
 
 describe('automatic crafting reader', () => {
+    it('shows an error tooltip only when recognition reports a problem', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<div data-crafting-detection></div>');
+        const view = new CraftingView(async () => {}) as any;
+        view.root = dom.window.document.body;
+        view.detecting = false;
+        view.detail = 'Window obscured.';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.paint();
+        const icon = dom.window.document.querySelector('.crafting-error-icon');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(icon?.getAttribute('title')).toBe('Window obscured.');
+        expect(icon?.getAttribute('aria-label')).toContain('Window obscured.');
+        view.detail = '';
+        view.paint();
+        expect(dom.window.document.querySelector('.crafting-error-icon')).toBeNull();
+    });
+    it('hides saved diagnostic paths and reports recognition errors', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const controller = new AbortController(), states: Array<[boolean, string | undefined]> = [];
+        let calls = 0;
+        const adapter = { detect: async () => ({ blueprint: 'Widget Blueprint', results: [], diagnostic: '/private/diagnostics' }), read: async () => { throw new Error('Window obscured. Diagnostic saved at /private/diagnostics'); } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await runCraftingReader(adapter, controller.signal, async () => {}, (detecting, detail) => states.push([detecting, detail]), async () => { if (++calls === 2) controller.abort(); });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(states).toContainEqual([false, '']);
+        expect(states).toContainEqual([true, 'Window obscured.']);
+        expect(JSON.stringify(states)).not.toContain('/private/diagnostics');
+    });
     it('detects first, reads sequentially each second, and redetects after failure', async () => {
         // ============================================================================
         // ARRANGE

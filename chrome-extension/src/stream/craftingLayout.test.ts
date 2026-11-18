@@ -37,7 +37,7 @@ describe('Crafting layout', () => {
         expect(values.craftingValid).toBe(false)
         expect(values.craftingError).toContain('Recorded values are unavailable')
     })
-    it('shows the scan diagnostic location and actionable errors', () => {
+    it('shows action errors in a tooltip without displaying diagnostic locations', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -45,12 +45,16 @@ describe('Crafting layout', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        const html = renderHtmlTemplate(layout.htmlTemplate!, { craftingScreenReading: { diagnostic: '/diagnostics/crafting-scan' }, streamActionError: 'Scan failed' })
+        const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { streamActionError: 'Scan failed. Diagnostic saved at /diagnostics/crafting-scan' }).map(entry => [entry.name, entry.value]))
+        const html = renderHtmlTemplate(layout.htmlTemplate!, { craftingScreenReading: { diagnostic: '/diagnostics/crafting-scan' }, ...values })
+        const success = renderHtmlTemplate(layout.htmlTemplate!, { craftingScreenReading: { diagnostic: '/diagnostics/crafting-scan' } })
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(html).toContain('/diagnostics/crafting-scan')
-        expect(html).toContain('Scan failed')
+        expect(html).not.toContain('/diagnostics/crafting-scan')
+        expect(html).toContain('title="Scan failed."')
+        expect(html).toContain('aria-label="Crafting error"')
+        expect(success).not.toContain('aria-label="Crafting error"')
     })
     it('shows estimated delta, return and classified successes with a Blueprint control', () => {
         // ============================================================================

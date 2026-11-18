@@ -12,6 +12,10 @@ function validReading(value: unknown): value is CraftingReading {
     return typeof reading.blueprint === 'string' && !!reading.blueprint.trim() && Array.isArray(reading.results) && reading.results.every(row => Number.isSafeInteger(row.number) && row.number > 0 && ['success', 'near success', 'failed'].includes(row.outcome) && Number.isFinite(row.value) && row.value >= 0);
 }
 
+function visibleCraftingError(message: string): string {
+    return message.replace(/\s*Diagnostic saved(?: at|:)\s*[^\r\n]*/i, '').replace(/Diagnostic could not be saved[^\r\n]*/i, 'Diagnostic could not be saved; check permissions.').trim();
+}
+
 /** Detect again after an unclear reading; never overlap capture or OCR operations. */
 export async function runCraftingReader(adapter: CraftingReaderAdapter, signal: AbortSignal, publish: (reading: CraftingReading) => Promise<void>, status: (detecting: boolean, detail?: string) => void, delay: (signal: AbortSignal, ms: number) => Promise<void>, now = () => performance.now()): Promise<void> {
     let detected = false, previous = '';
@@ -22,7 +26,7 @@ export async function runCraftingReader(adapter: CraftingReaderAdapter, signal: 
             const reading = detected ? await adapter.read(signal) : await adapter.detect(signal);
             signal.throwIfAborted();
             if (!validReading(reading)) throw new Error('Construction reading is unclear');
-            detected = true; status(false, reading.diagnosticError || (reading.diagnostic ? `Diagnostic: ${reading.diagnostic}` : ''));
+            detected = true; status(false, visibleCraftingError(reading.diagnosticError || ''));
             const key = JSON.stringify([reading.blueprint, reading.results]);
             if (key !== previous) {
                 try { await publish(reading); signal.throwIfAborted(); previous = key; }
@@ -30,7 +34,7 @@ export async function runCraftingReader(adapter: CraftingReaderAdapter, signal: 
             }
         } catch (error) {
             detected = false; previous = '';
-            if (!signal.aborted) status(true, error instanceof Error ? error.message : String(error));
+            if (!signal.aborted) status(true, visibleCraftingError(error instanceof Error ? error.message : String(error)));
         }
         if (!signal.aborted) await delay(signal, Math.max(0, 1000 - (now() - started))).catch(() => {});
     }
@@ -53,7 +57,17 @@ export class CraftingView {
         void this.start(controller.signal);
     }
     dispose(): void { this.controller?.abort(); this.controller = undefined; this.root = undefined; this.detecting = true; this.detail = ''; }
-    private paint(): void { const node = this.root?.querySelector<HTMLElement>('[data-crafting-detection]'); if (node) node.textContent = [this.detecting ? 'Detecting construction window…' : '', this.detail].filter(Boolean).join(' '); }
+    private paint(): void {
+        const node = this.root?.querySelector<HTMLElement>('[data-crafting-detection]');
+        if (!node) return;
+        node.textContent = this.detecting ? 'Detecting construction window…' : '';
+        if (this.detail) {
+            const icon = node.ownerDocument.createElement('span');
+            icon.className = 'crafting-error-icon'; icon.textContent = '⚠'; icon.title = this.detail;
+            icon.setAttribute('role', 'img'); icon.setAttribute('aria-label', `Crafting error: ${this.detail}`); icon.tabIndex = 0;
+            node.appendChild(icon);
+        }
+    }
     private async start(signal: AbortSignal): Promise<void> {
         let channel: CraftingChannel | undefined;
         const close = () => { channel?.close(); channel = undefined; };
