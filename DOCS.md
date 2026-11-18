@@ -86,7 +86,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/craftingSession.test.ts](chrome-extension/src/stream/craftingSession.test.ts) | Crafting click cost and outcome coverage |
 | [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Layout Definition built-in layout behavior |
 | [spec/layout-conversation-layout.md](spec/layout-conversation-layout.md) | Customization chat built-in layout behavior |
-| [spec/layout-diff-layout.md](spec/layout-diff-layout.md) | Layout diff comparison behavior |
+| [spec/layout-diff-layout.md](spec/layout-diff-layout.md) | Layout Comparer behavior |
 | [spec/backgrounds-layout.md](spec/backgrounds-layout.md) | Backgrounds built-in layout behavior |
 | [chrome-extension/src/stream/backgroundsLayout.ts](chrome-extension/src/stream/backgroundsLayout.ts) | Built-in Backgrounds layout definition |
 | [chrome-extension/src/stream/background.test.ts](chrome-extension/src/stream/background.test.ts) | Overlay and nested background preview rendering coverage |

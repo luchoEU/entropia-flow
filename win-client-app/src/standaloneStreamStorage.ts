@@ -245,6 +245,13 @@ class StandaloneStreamStorage {
             changed = initializeCrafterStatusModule(existing) || changed;
             const comparisonLayout = existing.layouts?.[LAYOUT_DIFF_ID];
             const comparisonDefault = defaults.layouts[LAYOUT_DIFF_ID];
+            if (comparisonLayout) {
+                if (comparisonLayout.name === 'Layout diff') { comparisonLayout.name = comparisonDefault.name; changed = true; }
+                if (!comparisonLayout.roles?.includes('design') || comparisonLayout.roles.length !== 1) { comparisonLayout.roles = ['design']; changed = true; }
+                if (comparisonLayout.htmlTemplate?.includes('<h2>Layout diff: {{layoutVersions.targetName}}</h2>')) {
+                    comparisonLayout.htmlTemplate = comparisonLayout.htmlTemplate.replace('<h2>Layout diff: {{layoutVersions.targetName}}</h2>', '<h2>Layout Comparer: {{layoutVersions.targetName}}</h2>'); changed = true;
+                }
+            }
             const previousComparisonTemplate = comparisonDefault.htmlTemplate?.replace('{{#layoutVersions.firstVersions}}', '{{#layoutVersions.versions}}').replace('{{/layoutVersions.firstVersions}}', '{{/layoutVersions.versions}}').replace('{{#layoutVersions.empty}}<p>No earlier or alternative version is available to compare.</p>{{/layoutVersions.empty}}', '');
             if (comparisonLayout?.htmlTemplate === previousComparisonTemplate) { comparisonLayout.htmlTemplate = comparisonDefault.htmlTemplate; changed = true; }
             if (comparisonLayout?.htmlTemplate === comparisonDefault.htmlTemplate?.replace(/layoutVersions\./g, 'layoutVersionData.') && comparisonLayout.cssTemplate === comparisonDefault.cssTemplate && !comparisonLayout.formulaJavaScript) {

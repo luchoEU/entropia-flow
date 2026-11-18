@@ -1,10 +1,10 @@
-# Layout Diff Specification
-**Status:** Final contract for the Layout diff layout. | **Version:** 2.2.0 | **Last modified:** 2026-11-17
+# Layout Comparer Specification
+**Status:** Final contract for the Layout Comparer layout. | **Version:** 2.3.0 | **Last modified:** 2026-11-18
 
 ## Contract
 
-- **Layout diff** is a normal read-only bundled layout. It uses standard controls, resizing, backgrounds, design systems, and per-overlay state. Users can view it and customize a clone. Do not require a special-purpose window or detect its HTML to attach a controller.
-- Customization chat provides a **Compare versions** action for its selected editable target. It opens a separate Layout diff overlay targeting that layout, leaving the chat and target overlay open. Each comparison overlay retains its own target and selections independently.
+- **Layout Comparer** is a normal read-only bundled layout available in the chooser’s **Design** and **All** roles. It uses standard controls, resizing, backgrounds, design systems, and per-overlay state. Users can view it and customize a clone. Do not require a special-purpose window or detect its HTML to attach a controller.
+- Customization chat provides a **Compare versions** action for its selected editable target. It opens a separate Layout Comparer overlay targeting that layout, leaving the chat and target overlay open. Each comparison overlay retains its own target and selections independently.
 - On a ready standalone client, show the populated comparison within one second of the action under normal local operating conditions. Prepare overlay capacity ahead of time where supported and show the selected target and comparison together; do not display a misleading missing-target message while initializing. Continue to refresh from authoritative history after opening, and preserve independent state and error reporting if preparation or initialization fails.
 - The initial comparison may use the chat's latest successfully loaded history while the independent overlay initializes; resolve its default selections against current history when live data arrives. Never reuse a snapshot for a different target or while the chat is changing that target's history.
 - Opening a comparison does not wait for the chat's stream subscription to reconnect. The request is independently correlated and does not reorder or bypass state-changing commands.

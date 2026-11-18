@@ -836,6 +836,31 @@ describe('standalone stream storage', () => {
         // ============================================================================
         expect(reloaded.modules!.map(module => module.id)).toEqual(['inventoryChanges', 'traderInventory']);
     });
+    it('renames and places the existing comparison layout in Design', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage(); const storage = new StandaloneStreamStorage(area);
+        const stream = await storage.loadStream();
+        const comparison = stream.layouts['entropiaflow.layout-diff'];
+        comparison.name = 'Layout diff'; comparison.roles = [];
+        comparison.htmlTemplate = comparison.htmlTemplate!.replace('Layout Comparer:', 'Layout diff:');
+        stream.layouts.copy = { ...comparison, name: 'My comparison', readonly: false };
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+        const menu = (role: string) => buildMenuData({ activeRole: role, searchQuery: '' }, { layouts: loaded.layouts }, true).layouts;
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.layout-diff'].name).toBe('Layout Comparer');
+        expect(loaded.layouts['entropiaflow.layout-diff'].htmlTemplate).toContain('Layout Comparer:');
+        expect(menu('design').map(item => item.id)).toContain('entropiaflow.layout-diff');
+        expect(menu('tools').map(item => item.id)).not.toContain('entropiaflow.layout-diff');
+        expect(loaded.layouts.copy.name).toBe('My comparison');
+    });
     it('upgrades the untouched comparison template while preserving an edited one', async () => {
         // ============================================================================
         // ARRANGE

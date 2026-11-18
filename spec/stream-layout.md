@@ -213,7 +213,7 @@ The rendered overlay is a separate window and can be visible alongside the Defin
 
 There is no save or draft step: completed changes apply and persist immediately. Persistent undo and redo across editor sessions group each coherent completed user-visible result, including its related overlay updates, as one action. A request that produces multiple completed results can create separate undo actions. Background selection is excluded from this history. Users can ask the agent by chat or voice to undo or redo; the agent performs the corresponding history action.
 
-Version comparisons are described by the [Layout diff specification](layout-diff-layout.md).
+Version comparisons are described by the [Layout Comparer specification](layout-diff-layout.md).
 
 New user direction immediately interrupts in-progress work. Keep completed results and the last working overlay, discard unfinished changes, show the new message and a brief note that the previous work stopped, and set the status to updating while processing the new direction, then ready when it completes.
 
@@ -290,6 +290,6 @@ On macOS, voice in layout and design-system windows must obtain microphone audio
 - [Stream formula modules](stream-formula-module.md)
 - [Overlay design systems](stream-design-system.md)
 - [Customization chat layout](layout-conversation-layout.md)
-- [Layout diff](layout-diff-layout.md)
+- [Layout Comparer](layout-diff-layout.md)
 - [Stream](stream.md)
 - [Standalone client](standalone-client.md)
