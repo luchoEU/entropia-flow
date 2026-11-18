@@ -78,7 +78,27 @@ func parseCraftingScreen(lines []skillOCRLine) (craftingScreenReading, error) {
 // Blueprint names may wrap into adjacent, aligned OCR rows. Keep their union
 // so calibration and subsequent bounded reads use the same complete candidate.
 func craftingBlueprintCandidates(lines []skillOCRLine) []skillOCRLine {
-	boxes := append(append([]skillOCRLine{}, lines...), craftingOCRRows(lines)...)
+	boxes := append([]skillOCRLine{}, lines...)
+	for _, row := range craftingOCRRows(lines) {
+		var parts []skillOCRLine
+		for _, line := range lines {
+			b, r := line.bounds, row.bounds
+			if b.valid() && b.Left >= r.Left && b.Right <= r.Right && b.Top >= r.Top && b.Bottom <= r.Bottom {
+				parts = append(parts, line)
+			}
+		}
+		sort.Slice(parts, func(i, j int) bool { return parts[i].bounds.Left < parts[j].bounds.Left })
+		coherent := len(parts) > 1
+		for i := 1; i < len(parts); i++ {
+			previous, current := parts[i-1].bounds, parts[i].bounds
+			if current.Left-previous.Right > max(20, 2*max(previous.Bottom-previous.Top, current.Bottom-current.Top)) {
+				coherent = false
+			}
+		}
+		if coherent {
+			boxes = append(boxes, row)
+		}
+	}
 	var candidates []skillOCRLine
 	var extend func(skillOCRLine, map[int]bool, int)
 	extend = func(current skillOCRLine, used map[int]bool, depth int) {
@@ -88,7 +108,7 @@ func craftingBlueprintCandidates(lines []skillOCRLine) []skillOCRLine {
 				b, c := line.bounds, current.bounds
 				text := strings.TrimSpace(line.text)
 				if used[i] || !b.valid() || b.Bottom > c.Top || c.Top-b.Bottom > max(6, b.Bottom-b.Top) ||
-					min(b.Right, c.Right) <= max(b.Left, c.Left) || absPanel(b.Left-c.Left) > max(12, (b.Bottom-b.Top)) ||
+					min(b.Right, c.Right) <= max(b.Left, c.Left) || (absPanel(b.Left-c.Left) > max(12, b.Bottom-b.Top) && absPanel((b.Left+b.Right)-(c.Left+c.Right)) > 2*max(12, b.Bottom-b.Top)) ||
 					!craftingBlueprintPart.MatchString(text) {
 					continue
 				}

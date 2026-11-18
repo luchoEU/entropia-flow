@@ -106,7 +106,7 @@ func craftingRegions(display craftingDiagnosticDisplay, reading craftingScreenRe
 	}
 	bounds := display.Bounds
 	anchor = craftingPadded(anchor, 8, 6, bounds)
-	blueprint = craftingPadded(blueprint, max(120, blueprint.Dx()), max(6, blueprint.Dy()/2), bounds)
+	blueprint = craftingPadded(blueprint, max(120, blueprint.Dx()), max(40, blueprint.Dy()*2), bounds)
 	left := max(bounds.Min.X, results.Min.X-max(30, results.Dx()/2))
 	right := min(bounds.Max.X, value.Max.X+max(40, value.Dx()))
 	bottom := min(bounds.Max.Y, results.Min.Y+bounds.Dy()*2/3)

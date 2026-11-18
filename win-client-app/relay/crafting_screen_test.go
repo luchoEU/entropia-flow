@@ -120,3 +120,41 @@ func TestParseCraftingScreenRejectsAmbiguousWrappedBlueprint(t *testing.T) {
 		t.Fatal("ambiguous wrapped blueprint accepted")
 	}
 }
+
+func TestParseCraftingScreenRejectsDistantBlueprintSuffix(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"},
+		{text: "SUCCESSRATE", bounds: skillRect{Left: 200, Top: 400, Right: 330, Bottom: 420}},
+		{text: "Blueprint (L)", bounds: skillRect{Left: 800, Top: 400, Right: 950, Bottom: 420}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatal("unrelated label combined with blueprint suffix")
+	}
+}
+
+func TestParseCraftingScreenCenteredWrappedBlueprint(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"},
+		{text: "T1 Weapon Economy Enhancer", bounds: skillRect{Left: 700, Top: 380, Right: 1050, Bottom: 402}},
+		{text: "Blueprint (L)", bounds: skillRect{Left: 805, Top: 404, Right: 945, Bottom: 426}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || got.Blueprint != "T1 Weapon Economy Enhancer Blueprint (L)" {
+		t.Fatalf("reading %#v, error %v", got, err)
+	}
+}

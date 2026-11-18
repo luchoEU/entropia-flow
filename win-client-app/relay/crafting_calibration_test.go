@@ -158,3 +158,27 @@ func TestCraftingCalibrationIncludesWrappedBlueprint(t *testing.T) {
 		t.Fatalf("calibration %#v, error %v", cal, err)
 	}
 }
+
+func TestCraftingCalibrationAllowsNameToWrapAfterSelectionChange(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reading := craftingScreenReading{Blueprint: "Widget Blueprint"}
+	lines := []craftingDiagnosticLine{
+		{Text: "CONSTRUCTION", Bounds: skillRect{Left: 100, Top: 30, Right: 220, Bottom: 50}},
+		{Text: "RESULTS", Bounds: skillRect{Left: 600, Top: 220, Right: 680, Bottom: 240}},
+		{Text: "VALUE", Bounds: skillRect{Left: 780, Top: 220, Right: 830, Bottom: 240}},
+		{Text: "Widget Blueprint", Bounds: skillRect{Left: 300, Top: 400, Right: 470, Bottom: 420}},
+	}
+	display := craftingDiagnosticDisplay{Bounds: image.Rect(0, 0, 1000, 800), OCRSize: image.Pt(1000, 800), Attempts: []craftingDiagnosticAttempt{{Reading: &reading, Lines: lines}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cal, err := craftingRegions(display, reading)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !image.Rect(300, 370, 470, 450).In(cal.blueprint) {
+		t.Fatalf("calibration %#v, error %v", cal, err)
+	}
+}
