@@ -39,7 +39,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/relay/mining_finder.go](win-client-app/relay/mining_finder.go) | Finder status visual recognition |
 | [win-client-app/relay/mining_finder_test.go](win-client-app/relay/mining_finder_test.go) | Finder status visual recognition coverage |
 | [win-client-app/relay/mining_diagnostic.go](win-client-app/relay/mining_diagnostic.go) | Local Mining capture and OCR diagnostics |
-| [win-client-app/relay/crafting_window_darwin.go](win-client-app/relay/crafting_window_darwin.go) | macOS Parallels window discovery for crafting and mining calibration |
+| [win-client-app/relay/crafting_window_darwin.go](win-client-app/relay/crafting_window_darwin.go) | macOS Parallels window discovery and guarded skill scanner input |
+| [win-client-app/relay/crafting_window_darwin_test.go](win-client-app/relay/crafting_window_darwin_test.go) | macOS skill scanner permission and window identity checks |
 | [win-client-app/relay/mining_displays_other.go](win-client-app/relay/mining_displays_other.go) | Mining calibration display selection on non-macOS platforms |
 | [win-client-app/relay/rapidocr/mac_worker.py](win-client-app/relay/rapidocr/mac_worker.py) | Local macOS RapidOCR worker protocol |
 | [win-client-app/relay/mining_single_ocr.go](win-client-app/relay/mining_single_ocr.go) | Single-pass Mining OCR composition |
@@ -148,7 +149,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/openaiChat.ts](win-client-app/src/openaiChat.ts) | OpenAI chat and definition lookup transport |
 | [spec/standalone-client.md](spec/standalone-client.md) | Windows client standalone and extension-connected modes, account login, and memory validation |
 | [spec/client-common.md](spec/client-common.md) | Shared desktop client behavior and remembered sign-in contract |
-| [spec/client-skill-scanner.md](spec/client-skill-scanner.md) | Windows skill scanner automation, results, and CSV export |
+| [spec/client-skill-scanner.md](spec/client-skill-scanner.md) | Desktop skill scanner automation, results, and CSV export |
 | [win-client-app/src/skillScan.ts](win-client-app/src/skillScan.ts) | Layout-owned scanner workflows, sequencing, and CSV serialization |
 | [win-client-app/src/skillScan.test.ts](win-client-app/src/skillScan.test.ts) | Skill scan sequencing and CSV coverage |
 | [win-client-app/src/skillScannerUi.ts](win-client-app/src/skillScannerUi.ts) | Skill scanner controls, result table, and CSV download |
@@ -159,7 +160,7 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/skillScannerCalibration.test.ts](win-client-app/src/skillScannerCalibration.test.ts) | Skill scanner calibration coverage |
 | [win-client-app/src/skillScannerChannel.ts](win-client-app/src/skillScannerChannel.ts) | Authenticated skill scanner relay transport |
 | [win-client-app/src/skillScannerChannel.test.ts](win-client-app/src/skillScannerChannel.test.ts) | Skill scanner relay transport tests |
-| [win-client-app/src/skillScannerBackend.ts](win-client-app/src/skillScannerBackend.ts) | Windows skill scanner client adapter |
+| [win-client-app/src/skillScannerBackend.ts](win-client-app/src/skillScannerBackend.ts) | Skill scanner client relay adapter |
 | [win-client-app/src/skillScannerBackend.test.ts](win-client-app/src/skillScannerBackend.test.ts) | Skill scanner client adapter tests |
 | [win-client-app/relay/skill_input.go](win-client-app/relay/skill_input.go) | Guarded skill scanner input primitives |
 | [win-client-app/relay/skill_input_windows.go](win-client-app/relay/skill_input_windows.go) | Windows skill scanner mouse input adapter |
@@ -255,10 +256,13 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/login/CredentialStoreTests.swift](win-client-app/login/CredentialStoreTests.swift) | Keychain storage failure and deletion coverage using synthetic credentials |
 | [win-client-app/relay/ocr_windows.go](win-client-app/relay/ocr_windows.go) | Windows OCR executable and data paths |
 | [win-client-app/relay/ocr_nonwindows.go](win-client-app/relay/ocr_nonwindows.go) | Non-Windows OCR executable and data paths |
+| [win-client-app/relay/ocr_nonwindows_test.go](win-client-app/relay/ocr_nonwindows_test.go) | Packaged OCR executable and model selection coverage |
 | [win-client-app/login/AccountLogin.swift](win-client-app/login/AccountLogin.swift) | macOS isolated account sign-in host |
 | [win-client-app/src/clientPlatform.ts](win-client-app/src/clientPlatform.ts) | Shared relay lifecycle interface and Windows and macOS adapters |
 | [win-client-app/src/clientPlatform.test.ts](win-client-app/src/clientPlatform.test.ts) | Platform relay lifecycle and Windows compatibility tests |
 | [win-client-app/script/mac-dev.js](win-client-app/script/mac-dev.js) | Local macOS development build and launch command |
+| [win-client-app/script/mac-tesseract.js](win-client-app/script/mac-tesseract.js) | Relocatable macOS Tesseract runtime packaging |
+| [win-client-app/script/mac-tesseract.test.js](win-client-app/script/mac-tesseract.test.js) | macOS OCR runtime packaging and relocation coverage |
 | [win-client-app/script/mac-executable.js](win-client-app/script/mac-executable.js) | Atomic macOS executable publication |
 | [win-client-app/script/mac-executable.test.js](win-client-app/script/mac-executable.test.js) | Running executable preservation and failure coverage |
 | [win-client-app/script/mac-runtime.js](win-client-app/script/mac-runtime.js) | Mac runtime location and non-destructive data migration |

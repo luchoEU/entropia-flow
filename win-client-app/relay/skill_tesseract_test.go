@@ -220,3 +220,58 @@ func TestFullDetectionWithSavedFallbackCapture(t *testing.T) {
 		t.Fatalf("cal=%+v fallback=%q err=%v", cal, report.Fallback, err)
 	}
 }
+
+func TestSkillFallbackRetriesInvalidPageWithEnhancedImage(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 51, 28))
+	attempts := 0
+	read := func(_ context.Context, input image.Image, _ bool) (string, error) {
+		attempts++
+		if input.Bounds().Dx() == img.Bounds().Dx() {
+			return "1/4", nil
+		}
+		return "1/14", nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result, err := acceptSkillFallback(context.Background(), img, true, "/14", read)
+	_, conflict := acceptSkillFallback(context.Background(), img, true, "/13", read)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || result != "1/14" || attempts != 4 || conflict == nil {
+		t.Fatalf("result=%q err=%v attempts=%d conflicting=%v", result, err, attempts, conflict)
+	}
+}
+
+func TestSkillPageFallbackOnLiveMacCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_PAGE_CROP")
+	if path == "" {
+		t.Skip("live page capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	result, err := acceptSkillFallback(context.Background(), img, true, "", tesseractSkillText)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || result != "1/14" {
+		t.Fatalf("result=%q err=%v", result, err)
+	}
+}

@@ -60,7 +60,7 @@ class StandaloneStreamStorage {
 
     get clientLayoutNavigation() {
         const layouts = [{ id: 'entropiaflow.client.mining', name: 'Mining', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }, { id: 'entropiaflow.client.mining-resources', name: 'Mining Resources', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }, { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }];
-        if (this.platform === 'Windows') layouts.push({ id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true });
+        if (this.platform === 'Windows' || this.platform === 'Darwin') layouts.push({ id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true });
         return layouts;
     }
 
@@ -228,7 +228,7 @@ class StandaloneStreamStorage {
             defaults.layouts[DEFINITION_LAYOUT_ID] = definitionSystemLayout();
             defaults.layouts[CONVERSATION_LAYOUT_ID] = conversationSystemLayout();
             defaults.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
-            if (this.platform === 'Windows') defaults.layouts[SKILL_SCANNER_LAYOUT_ID] = skillScannerLayout();
+            if (this.platform === 'Windows' || this.platform === 'Darwin') defaults.layouts[SKILL_SCANNER_LAYOUT_ID] = skillScannerLayout();
             let changed = removeLegacyLayoutSpecifications(existing);
             changed = initializeTraderModule(existing) || changed;
             changed = initializeAccountStatusModule(existing) || changed;
@@ -318,7 +318,7 @@ class StandaloneStreamStorage {
                     changed = true;
                 }
             }
-            if (this.platform === 'Windows' && !existing.layouts[SKILL_SCANNER_LAYOUT_ID]) { existing.layouts[SKILL_SCANNER_LAYOUT_ID] = defaults.layouts[SKILL_SCANNER_LAYOUT_ID]; changed = true; }
+            if ((this.platform === 'Windows' || this.platform === 'Darwin') && !existing.layouts[SKILL_SCANNER_LAYOUT_ID]) { existing.layouts[SKILL_SCANNER_LAYOUT_ID] = defaults.layouts[SKILL_SCANNER_LAYOUT_ID]; changed = true; }
             if (!existing.layouts[MODULES_LAYOUT_ID] && !existing.trashLayouts?.[MODULES_LAYOUT_ID]) { existing.layouts[MODULES_LAYOUT_ID] = defaults.layouts[MODULES_LAYOUT_ID]; changed = true; }
             // Legacy copies predate explicit data-source metadata. Preserve the
             // dependency when a later edit writes their loaded stream state.
@@ -336,7 +336,7 @@ class StandaloneStreamStorage {
         initial.layouts[DEFINITION_LAYOUT_ID] = definitionSystemLayout();
         initial.layouts[CONVERSATION_LAYOUT_ID] = conversationSystemLayout();
         initial.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
-        if (this.platform === 'Windows') initial.layouts[SKILL_SCANNER_LAYOUT_ID] = skillScannerLayout();
+        if (this.platform === 'Windows' || this.platform === 'Darwin') initial.layouts[SKILL_SCANNER_LAYOUT_ID] = skillScannerLayout();
         await this.area.set(STORAGE_VIEW_STREAM, initial);
         return initial;
     }

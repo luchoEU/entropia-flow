@@ -1,12 +1,77 @@
 package main
 
 /*
-#cgo LDFLAGS: -framework CoreGraphics -framework CoreFoundation
+#cgo LDFLAGS: -framework CoreGraphics -framework CoreFoundation -framework ApplicationServices
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <ApplicationServices/ApplicationServices.h>
 #include <stdint.h>
 
-typedef struct { uint32_t id; double x, y, width, height; int count; } flowWindow;
+typedef struct { uint32_t id; double x, y, width, height; int count; char title[1024]; } flowWindow;
+
+// Window lists are ordered front to back. Treat every visible window covering
+// the point as an obstruction, including windows that ignore mouse clicks.
+static uint32_t skillWindowAt(double x, double y) {
+    CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    if (!windows) return 0;
+    uint32_t result = 0;
+    for (CFIndex i = 0; i < CFArrayGetCount(windows); i++) {
+        CFDictionaryRef item = CFArrayGetValueAtIndex(windows, i);
+        CFNumberRef layer = CFDictionaryGetValue(item, kCGWindowLayer);
+        CFNumberRef number = CFDictionaryGetValue(item, kCGWindowNumber);
+        CFDictionaryRef raw = CFDictionaryGetValue(item, kCGWindowBounds);
+        CFNumberRef alphaValue = CFDictionaryGetValue(item, kCGWindowAlpha);
+        int level = -1; double alpha = 1; uint32_t id = 0; CGRect bounds;
+        if (!layer || !number || !raw || !CFNumberGetValue(layer, kCFNumberIntType, &level) || level < 0 ||
+            !CFNumberGetValue(number, kCFNumberSInt32Type, &id) || !CGRectMakeWithDictionaryRepresentation(raw, &bounds)) continue;
+        if (alphaValue) CFNumberGetValue(alphaValue, kCFNumberDoubleType, &alpha);
+        if (alpha > 0 && CGRectContainsPoint(bounds, CGPointMake(x, y))) { result = id; break; }
+    }
+    CFRelease(windows);
+    return result;
+}
+static uint32_t skillForegroundWindow(void) {
+    CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    if (!windows) return 0;
+    uint32_t result = 0;
+    for (CFIndex i = 0; i < CFArrayGetCount(windows); i++) {
+        CFDictionaryRef item = CFArrayGetValueAtIndex(windows, i);
+        CFNumberRef layer = CFDictionaryGetValue(item, kCGWindowLayer);
+        CFNumberRef number = CFDictionaryGetValue(item, kCGWindowNumber);
+        int level = -1; uint32_t id = 0;
+        if (layer && number && CFNumberGetValue(layer, kCFNumberIntType, &level) && level == 0 &&
+            CFNumberGetValue(number, kCFNumberSInt32Type, &id)) { result = id; break; }
+    }
+    CFRelease(windows); return result;
+}
+static int skillScreenPermission(void) { return CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess(); }
+static int skillAccessibilityPermission(void) {
+    const void *keys[] = { kAXTrustedCheckOptionPrompt };
+    const void *values[] = { kCFBooleanTrue };
+    CFDictionaryRef options = CFDictionaryCreate(NULL, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    bool trusted = AXIsProcessTrustedWithOptions(options);
+    CFRelease(options);
+    return trusted;
+}
+static int skillPosition(double *x, double *y) {
+    CGEventRef event = CGEventCreate(NULL); if (!event) return 0;
+    CGPoint p = CGEventGetLocation(event); CFRelease(event); *x = p.x; *y = p.y; return 1;
+}
+static int skillMove(double x, double y) {
+    CGPoint point = CGPointMake(x, y);
+    if (CGWarpMouseCursorPosition(point) != kCGErrorSuccess) return 0;
+    CGEventRef event = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, point, kCGMouseButtonLeft);
+    if (!event) return 0;
+    CGEventPost(kCGHIDEventTap, event); CFRelease(event); return 1;
+}
+static int skillMouseEvent(int type, double x, double y) {
+    CGEventRef event = CGEventCreateMouseEvent(NULL, type == 0 ? kCGEventLeftMouseDown : kCGEventLeftMouseUp, CGPointMake(x, y), kCGMouseButtonLeft);
+    if (!event) return 0; CGEventPost(kCGHIDEventTap, event); CFRelease(event); return 1;
+}
+static int skillScroll(int delta) {
+    CGEventRef event = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, delta);
+    if (!event) return 0; CGEventPost(kCGHIDEventTap, event); CFRelease(event); return 1;
+}
 
 static int listParallelsWindows(flowWindow *output, int capacity) {
     CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
@@ -52,6 +117,7 @@ static flowWindow findParallelsWindow(void) {
             bounds.size.width < 400 || bounds.size.height < 300) continue;
         found.id = id; found.x = bounds.origin.x; found.y = bounds.origin.y;
         found.width = bounds.size.width; found.height = bounds.size.height; found.count++;
+        if (!CFStringGetCString(title, found.title, sizeof(found.title), kCFStringEncodingUTF8)) found.title[0] = 0;
     }
     CFRelease(windows);
     return found;
@@ -63,7 +129,129 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"time"
 )
+
+// The Mac client scans a single visible Parallels window. The workflow still
+// verifies the game controls from captures before allowing any input.
+type macSkillCapture struct {
+	permission func() bool
+	locate     func() (skillWindow, error)
+}
+
+func (c macSkillCapture) locateWindow() (skillWindow, error) {
+	if c.locate != nil {
+		return c.locate()
+	}
+	return locateMacSkillWindow()
+}
+
+func captureOverlayWindow(int) ([]byte, error) {
+	return nil, fmt.Errorf("native overlay capture is unavailable")
+}
+func newSkillCaptureEnvironment() skillCaptureEnvironment { return macSkillCapture{} }
+func locateMacSkillWindow() (skillWindow, error) {
+	w := C.findParallelsWindow()
+	if w.count != 1 || w.title[0] == 0 {
+		return skillWindow{}, fmt.Errorf("show exactly one Parallels game window and allow screen recording")
+	}
+	return skillWindow{ID: uintptr(w.id), Title: "Entropia Universe (Parallels): " + C.GoString(&w.title[0]), Bounds: skillRect{
+		Left: int(math.Floor(float64(w.x))), Top: int(math.Floor(float64(w.y))),
+		Right: int(math.Ceil(float64(w.x + w.width))), Bottom: int(math.Ceil(float64(w.y + w.height))),
+	}}, nil
+}
+func (c macSkillCapture) prepare() (skillWindow, func() error, error) {
+	permission := c.permission
+	if permission == nil {
+		permission = func() bool { return C.skillScreenPermission() != 0 }
+	}
+	if !permission() {
+		return skillWindow{}, nil, fmt.Errorf("allow Screen & System Audio Recording for the client or relay in macOS settings, then retry")
+	}
+	window, err := c.locateWindow()
+	if err != nil {
+		return skillWindow{}, nil, err
+	}
+	return window, func() error { return nil }, nil
+}
+func (c macSkillCapture) inspect(expected skillWindow) (skillWindow, error) {
+	current, err := c.locateWindow()
+	if err != nil {
+		return skillWindow{}, err
+	}
+	if current != expected {
+		return skillWindow{}, fmt.Errorf("Parallels game window changed or is unavailable")
+	}
+	return current, nil
+}
+
+type macSkillMouse struct{}
+
+func newPlatformSkillMouse() (skillMouse, error) {
+	if C.skillAccessibilityPermission() == 0 {
+		return nil, fmt.Errorf("allow Accessibility access for the client or relay in macOS settings, then retry")
+	}
+	return macSkillMouse{}, nil
+}
+func (macSkillMouse) foreground() (skillWindow, error) {
+	id := uintptr(C.skillForegroundWindow())
+	if id == 0 {
+		return skillWindow{}, fmt.Errorf("cannot identify foreground window")
+	}
+	if window, err := locateMacSkillWindow(); err == nil && window.ID == id {
+		return window, nil
+	}
+	return skillWindow{ID: id}, nil
+}
+func (macSkillMouse) inspect(window skillWindow) (skillWindow, error) {
+	return (macSkillCapture{}).inspect(window)
+}
+func (macSkillMouse) unobstructed(window skillWindow, point skillPoint) bool {
+	return window.Bounds.contains(point) && uintptr(C.skillWindowAt(C.double(point.X), C.double(point.Y))) == window.ID
+}
+func (macSkillMouse) targetWindow(point skillPoint) uintptr {
+	return uintptr(C.skillWindowAt(C.double(point.X), C.double(point.Y)))
+}
+func (macSkillMouse) move(point skillPoint) error {
+	if C.skillMove(C.double(point.X), C.double(point.Y)) == 0 {
+		return fmt.Errorf("could not move pointer")
+	}
+	return nil
+}
+func (macSkillMouse) position() (skillPoint, error) {
+	var x, y C.double
+	if C.skillPosition(&x, &y) == 0 {
+		return skillPoint{}, fmt.Errorf("could not read pointer position")
+	}
+	return skillPoint{X: int(math.Round(float64(x))), Y: int(math.Round(float64(y)))}, nil
+}
+func (mouse macSkillMouse) click() error {
+	point, err := mouse.position()
+	if err != nil {
+		return err
+	}
+	post := func(kind C.int) error {
+		if C.skillMouseEvent(kind, C.double(point.X), C.double(point.Y)) == 0 {
+			return fmt.Errorf("could not send mouse input")
+		}
+		return nil
+	}
+	return skillPressRelease(func() error { return post(0) }, func() { time.Sleep(100 * time.Millisecond) }, func() error { return post(1) })
+}
+func (macSkillMouse) scroll(delta int) error {
+	lines := delta / 120
+	if lines == 0 && delta != 0 {
+		if delta > 0 {
+			lines = 1
+		} else {
+			lines = -1
+		}
+	}
+	if C.skillScroll(C.int(lines)) == 0 {
+		return fmt.Errorf("could not send scroll input")
+	}
+	return nil
+}
 
 func locateCraftingGameWindow() (*skillWindow, error) {
 	w := C.findParallelsWindow()

@@ -3,6 +3,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { publishExecutable } = require('./mac-executable');
 const { runtimePath, migrateRuntime, migrateAppStorage, macRuntimeConfig } = require('./mac-runtime');
+const { findMacTesseract, prepareMacTesseract } = require('./mac-tesseract');
 const os = require('node:os');
 
 if (process.platform !== 'darwin') throw new Error('The Mac development client must be built on macOS');
@@ -36,6 +37,8 @@ try {
     fs.mkdirSync(path.join(output, '.storage'), { recursive: true });
     const go = process.env.ENTROPIA_GO || 'go';
     run(go, ['build', '-buildvcs=false', '-o', path.join(output, 'relay', 'EntropiaFlowClient-relay'), '.'], path.join(client, 'relay'));
+    const tesseract = findMacTesseract();
+    prepareMacTesseract(path.join(output, 'relay', 'tesseract'), tesseract.executable, tesseract.dataDir);
     const rapidRoot = path.join(output, 'relay', 'rapidocr');
     const rapidPython = path.join(rapidRoot, 'venv310', 'bin', 'python');
     fs.mkdirSync(rapidRoot, { recursive: true });

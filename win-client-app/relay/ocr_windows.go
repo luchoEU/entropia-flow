@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 )
 
+func platformSkillTesseractCheck() error { return nil }
+
 func platformTesseractPath() string {
 	executable, err := os.Executable()
 	if err != nil {

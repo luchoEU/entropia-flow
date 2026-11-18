@@ -34,6 +34,13 @@ type skillCalibrationPreview struct {
 // findSkillOCRRegions locates the visible skill window and extraction panel
 // using their borders and the aligned extraction buttons, before reading text.
 func findSkillOCRRegions(img image.Image, origin skillPoint) (skillRect, skillRect, error) {
+	if origin.X < 0 || origin.Y < 0 {
+		grid, panel, err := findSkillOCRRegions(img, skillPoint{})
+		if err != nil {
+			return grid, panel, err
+		}
+		return translateSkillRect(grid, origin.X, origin.Y), translateSkillRect(panel, origin.X, origin.Y), nil
+	}
 	grid, button, err := findSkillClosedGridRegion(img, origin)
 	if err != nil {
 		return skillRect{}, skillRect{}, err
@@ -209,6 +216,21 @@ func findSkillClosedGridRegion(img image.Image, origin skillPoint) (skillRect, s
 }
 
 func findSkillGridForButton(img image.Image, origin skillPoint, button skillRect) (skillRect, skillRect, error) {
+	if origin.X < 0 || origin.Y < 0 {
+		grid, anchor, err := findSkillGridForButton(img, skillPoint{}, translateSkillRect(button, -origin.X, -origin.Y))
+		if err != nil {
+			return grid, anchor, err
+		}
+		return translateSkillRect(grid, origin.X, origin.Y), translateSkillRect(anchor, origin.X, origin.Y), nil
+	}
+	grid, anchor, err := findSkillGridForButtonThreshold(img, origin, button, 15)
+	if err != nil {
+		return findSkillGridForButtonThreshold(img, origin, button, 6)
+	}
+	return grid, anchor, nil
+}
+
+func findSkillGridForButtonThreshold(img image.Image, origin skillPoint, button skillRect, threshold int) (skillRect, skillRect, error) {
 	b := img.Bounds()
 	w := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
 	buttonWidth, buttonHeight := button.Right-button.Left, button.Bottom-button.Top
@@ -217,8 +239,12 @@ func findSkillGridForButton(img image.Image, origin skillPoint, button skillRect
 		r, g, b, _ := img.At(img.Bounds().Min.X+x-origin.X, img.Bounds().Min.Y+y-origin.Y).RGBA()
 		return int((r + g + b) / (3 * 257))
 	}
-	vedge := func(x, y int) bool { return x-2 >= w.Left && x+2 < w.Right && absPanel(gray(x+2, y)-gray(x-2, y)) > 15 }
-	hedge := func(x, y int) bool { return y-2 >= w.Top && y+2 < w.Bottom && absPanel(gray(x, y+2)-gray(x, y-2)) > 15 }
+	vedge := func(x, y int) bool {
+		return x-2 >= w.Left && x+2 < w.Right && absPanel(gray(x+2, y)-gray(x-2, y)) > threshold
+	}
+	hedge := func(x, y int) bool {
+		return y-2 >= w.Top && y+2 < w.Bottom && absPanel(gray(x, y+2)-gray(x, y-2)) > threshold
+	}
 	// Find an edge run crossing the selected button, allowing short breaks.
 	run := func(x int) (int, int) {
 		start := -1
@@ -353,7 +379,7 @@ func findSkillGridForButton(img image.Image, origin skillPoint, button skillRect
 	}
 
 	grid := skillRect{bestLeft, top, gridRight, bottom + 1}
-	if !grid.containsRect(button) {
+	if !grid.containsRect(button) || (threshold < 15 && grid.Bottom-button.Bottom < max(2, buttonHeight/2)) {
 		return skillRect{}, skillRect{}, fmt.Errorf("invalid skill window region")
 	}
 	return grid, button, nil
@@ -421,6 +447,17 @@ func findSkillPanelRegionWithFaintFallback(img image.Image, origin skillPoint, g
 }
 
 func findSkillPanelRegionThreshold(img image.Image, origin skillPoint, grid, button skillRect, point *skillPoint, threshold int) (skillRect, error) {
+	if origin.X < 0 || origin.Y < 0 {
+		var localPoint *skillPoint
+		if point != nil {
+			localPoint = &skillPoint{point.X - origin.X, point.Y - origin.Y}
+		}
+		panel, err := findSkillPanelRegionThreshold(img, skillPoint{}, translateSkillRect(grid, -origin.X, -origin.Y), translateSkillRect(button, -origin.X, -origin.Y), localPoint, threshold)
+		if err != nil {
+			return panel, err
+		}
+		return translateSkillRect(panel, origin.X, origin.Y), nil
+	}
 	if img == nil {
 		return skillRect{}, fmt.Errorf("missing extraction panel screenshot")
 	}

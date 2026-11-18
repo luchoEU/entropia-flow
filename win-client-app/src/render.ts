@@ -1052,7 +1052,7 @@ async function renderNow(s: RenderRequest) {
         if (map) _miningMapView.mount(map);
     }
     if (layout?.scannerWorkflow && !s.minimized) {
-        if (typeof NL_OS !== 'undefined' && NL_OS === 'Windows') {
+        if (typeof NL_OS !== 'undefined' && (NL_OS === 'Windows' || NL_OS === 'Darwin')) {
             _windowsSkillScannerBackend.configureWorkflow(layout?.scannerWorkflow, executeLayoutJavaScript);
             _skillScannerUi.setBackend(_windowsSkillScannerBackend);
         }

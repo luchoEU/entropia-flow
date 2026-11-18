@@ -4,6 +4,8 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/png"
+	"os"
 	"strings"
 	"testing"
 )
@@ -230,6 +232,26 @@ func TestClippedPanelProtectionRequiresBottomBorder(t *testing.T) {
 	}
 }
 
+func TestPanelProtectionDetectsFaintBottomBorder(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, _, anchors := panelFixture(1, skillPoint{})
+	draw.Draw(img, image.Rect(518, 647, 875, 650), &image.Uniform{C: color.RGBA{R: 10, G: 10, B: 10, A: 255}}, image.Point{}, draw.Src)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	protected, err := skillPanelProtection(img, skillPoint{}, anchors.PanelTitle, anchors.Confirm)
+	draw.Draw(img, image.Rect(518, 640, 875, 655), image.Black, image.Point{}, draw.Src)
+	_, missingErr := skillPanelProtection(img, skillPoint{}, anchors.PanelTitle, anchors.Confirm)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !protected.contains(skillPanelCenter(anchors.Confirm)) || missingErr == nil {
+		t.Fatalf("protection=%+v err=%v missing-border=%v", protected, err, missingErr)
+	}
+}
+
 func TestDetectSkillPanelMergesSplitDigitStrokes(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -449,5 +471,103 @@ func TestDetectSkillPanelIgnoresDistantArrowOCR(t *testing.T) {
 	// ============================================================================
 	if err != nil || result.Increment.X != 618 {
 		t.Fatalf("distant arrows confused detection: %+v %v", result, err)
+	}
+}
+
+func TestPanelProtectionPreservesNegativeScreenCoordinates(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, _, anchors := panelFixture(1, skillPoint{})
+	baseline, baselineErr := skillPanelProtection(img, skillPoint{}, anchors.PanelTitle, anchors.Confirm)
+	origin := skillPoint{-1920, -1080}
+	title := translateSkillRect(anchors.PanelTitle, origin.X, origin.Y)
+	confirm := translateSkillRect(anchors.Confirm, origin.X, origin.Y)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	actual, err := skillPanelProtection(img, origin, title, confirm)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	expected := translateSkillRect(baseline, origin.X, origin.Y)
+	if baselineErr != nil || err != nil || actual != expected || !actual.contains(skillPanelCenter(confirm)) {
+		t.Fatalf("baseline=%+v %v expected=%+v actual=%+v %v", baseline, baselineErr, expected, actual, err)
+	}
+}
+
+func TestPanelRectanglePreservesNegativeScreenCoordinates(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img, _, _ := panelFixture(1, skillPoint{})
+	draw.Draw(img, image.Rect(515, 310, 878, 313), &image.Uniform{C: color.RGBA{R: 90, G: 90, B: 90, A: 255}}, image.Point{}, draw.Src)
+	grid, button := skillRect{0, 0, 900, 700}, skillRect{490, 390, 510, 410}
+	baseline, baselineErr := findSkillPanelRegionThreshold(img, skillPoint{}, grid, button, nil, 15)
+	origin := skillPoint{-1920, -1080}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	actual, err := findSkillPanelRegionThreshold(img, origin, translateSkillRect(grid, origin.X, origin.Y), translateSkillRect(button, origin.X, origin.Y), nil, 15)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	expected := translateSkillRect(baseline, origin.X, origin.Y)
+	if baselineErr != nil || err != nil || actual != expected {
+		t.Fatalf("baseline=%+v %v expected=%+v actual=%+v %v", baseline, baselineErr, expected, actual, err)
+	}
+}
+
+func TestPanelCenterIsIndependentOfScreenOrigin(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	original := skillRect{10, 20, 15, 25}
+	origin := skillPoint{-1920, -1080}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	center := skillPanelCenter(original)
+	translated := skillPanelCenter(translateSkillRect(original, origin.X, origin.Y))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if translated != (skillPoint{center.X + origin.X, center.Y + origin.Y}) {
+		t.Fatalf("center=%+v translated=%+v", center, translated)
+	}
+}
+
+func TestLiveMacPanelProtection(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_MAC_PANEL_CAPTURE")
+	if path == "" {
+		t.Skip("diagnostic capture not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := skillPoint{-1920, -1080}
+	title := translateSkillRect(skillRect{1357, 422, 1790, 437}, origin.X, origin.Y)
+	confirm := translateSkillRect(skillRect{1699, 658, 1773, 670}, origin.X, origin.Y)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	protected, err := skillPanelProtection(img, origin, title, confirm)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !protected.contains(skillPoint{-184, -416}) || protected.contains(skillPoint{-361, -520}) {
+		t.Fatalf("incorrect protection: %+v", protected)
 	}
 }

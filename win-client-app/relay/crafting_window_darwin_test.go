@@ -1,0 +1,55 @@
+package main
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestMacSkillCaptureRejectsMissingPermissionBeforeLocatingWindow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	located := false
+	capture := macSkillCapture{permission: func() bool { return false }, locate: func() (skillWindow, error) { located = true; return skillWindow{}, nil }}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, restore, err := capture.prepare()
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || !strings.Contains(err.Error(), "Screen & System Audio Recording") || located || restore != nil {
+		t.Fatalf("permission denial did not stop preparation: located=%v restore=%v err=%v", located, restore != nil, err)
+	}
+}
+
+func TestMacSkillCaptureRejectsChangedOrUnavailableGameWindow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	expected := skillWindow{ID: 12, Title: "Entropia Universe (Parallels): VM", Bounds: skillRect{0, 0, 600, 500}}
+	current := expected
+	capture := macSkillCapture{permission: func() bool { return true }, locate: func() (skillWindow, error) { return current, nil }}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	initial, restore, preparationError := capture.prepare()
+	same, sameError := capture.inspect(expected)
+	current.Title += " changed"
+	_, titleError := capture.inspect(expected)
+	current = expected
+	current.Bounds.Right++
+	_, boundsError := capture.inspect(expected)
+	current = expected
+	current.ID++
+	_, idError := capture.inspect(expected)
+	capture.locate = func() (skillWindow, error) { return skillWindow{}, errors.New("window unavailable") }
+	_, unavailableError := capture.inspect(expected)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if preparationError != nil || restore == nil || initial != expected || sameError != nil || same != expected || titleError == nil || boundsError == nil || idError == nil || unavailableError == nil {
+		t.Fatalf("window verification failed: initial=%+v prepare=%v same=%v title=%v bounds=%v id=%v unavailable=%v", initial, preparationError, sameError, titleError, boundsError, idError, unavailableError)
+	}
+}

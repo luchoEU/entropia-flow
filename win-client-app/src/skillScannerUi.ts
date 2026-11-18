@@ -26,10 +26,11 @@ function sentence(value: unknown): string {
 
 type Download = (name: string, csv: string) => Promise<string | void> | string | void;
 const downloadCsv: Download = async (_name, csv) => {
-    const directory = (await Neutralino.os.getPath('downloads')).replace(/\//g, '\\').replace(/[\\/]+$/, '');
+    const separator = typeof NL_OS !== 'undefined' && NL_OS === 'Darwin' ? '/' : '\\';
+    const directory = (await Neutralino.os.getPath('downloads')).replace(/[\\/]/g, separator).replace(/[\\/]+$/, '');
     if (!directory) throw new Error('The Downloads folder is unavailable');
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const path = `${directory}\\skill-extraction-${stamp}-${crypto.randomUUID().slice(0, 8)}.csv`;
+    const path = `${directory}${separator}skill-extraction-${stamp}-${crypto.randomUUID().slice(0, 8)}.csv`;
     await Neutralino.filesystem.writeFile(path, csv);
     return path;
 };

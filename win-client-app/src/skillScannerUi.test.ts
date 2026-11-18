@@ -285,6 +285,34 @@ it('saves completed results to the Windows Downloads folder', async () => {
     } finally { (globalThis as any).Neutralino = previous; }
 });
 
+it('saves completed results to the Mac Downloads folder', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const document = new JSDOM('<div id="root"></div>').window.document;
+    const previous = (globalThis as any).Neutralino, previousOS = (globalThis as any).NL_OS;
+    const writes: string[] = [];
+    (globalThis as any).NL_OS = 'Darwin';
+    (globalThis as any).Neutralino = { os: { getPath: async () => '/Users/Tester/Downloads' }, filesystem: { writeFile: async (path: string) => { writes.push(path); } } };
+    try {
+        const ui = new SkillScannerUi();
+        ui.setBackend({ calibrate: async () => 'Ready', autoCalibrate: async () => ({ image: '', width: 1, height: 1, regions: [] }), scan: async (_signal, onRow) => { onRow({ name: 'Skill', points: '12', maximum: '3', page: 1 }); } });
+        ui.mount(document.getElementById('root'));
+        const click = (text: string) => [...document.querySelectorAll('button')].find((button: any) => button.textContent === text).click();
+        click('Detect automatically'); await Promise.resolve(); await Promise.resolve();
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        click('Start scan'); await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(writes).toHaveLength(1);
+        expect(writes[0]).toStartWith('/Users/Tester/Downloads/skill-extraction-');
+    } finally { (globalThis as any).Neutralino = previous; (globalThis as any).NL_OS = previousOS; }
+});
+
 it('does not display a capture or manual calibration after detection', async () => {
     // ============================================================================
     // ARRANGE

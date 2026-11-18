@@ -123,6 +123,13 @@ func skillPanelArrowWhite(r, g, b uint32) bool { return r >= 23000 && g >= 23000
 // skillPanelProtection verifies the panel's side and lower edges before
 // constructing a protected area around Confirm. Coordinates are physical.
 func skillPanelProtection(img image.Image, origin skillPoint, title, confirm skillRect) (skillRect, error) {
+	if origin.X < 0 || origin.Y < 0 {
+		protected, err := skillPanelProtection(img, skillPoint{}, translateSkillRect(title, -origin.X, -origin.Y), translateSkillRect(confirm, -origin.X, -origin.Y))
+		if err != nil {
+			return protected, err
+		}
+		return translateSkillRect(protected, origin.X, origin.Y), nil
+	}
 	b := img.Bounds()
 	window := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
 	if !window.containsRect(title) || !window.containsRect(confirm) || confirm.Top <= title.Bottom {
@@ -179,15 +186,20 @@ func skillPanelProtection(img image.Image, origin skillPoint, title, confirm ski
 		return skillRect{}, fmt.Errorf("could not uniquely identify extraction panel sides")
 	}
 	bottom := -1
-	for y := confirm.Bottom + 2; y < min(window.Bottom-2, confirm.Bottom+8*height); y++ {
-		matches := 0
-		for x := left; x < right; x++ {
-			if absPanel(gray(x, y+2)-gray(x, y-2)) > 15 {
-				matches++
+	for _, threshold := range []int{15, 6} {
+		for y := confirm.Bottom + 2; y < min(window.Bottom-2, confirm.Bottom+8*height); y++ {
+			matches := 0
+			for x := left; x < right; x++ {
+				if absPanel(gray(x, y+2)-gray(x, y-2)) > threshold {
+					matches++
+				}
+			}
+			if matches*10 >= (right-left)*9 {
+				bottom = y
+				break
 			}
 		}
-		if matches*10 >= (right-left)*9 {
-			bottom = y
+		if bottom >= 0 {
 			break
 		}
 	}
@@ -202,7 +214,7 @@ func skillPanelDigit(r, g, b uint32) bool {
 }
 
 func skillPanelCenter(r skillRect) skillPoint {
-	return skillPoint{X: (r.Left + r.Right) / 2, Y: (r.Top + r.Bottom) / 2}
+	return skillPoint{X: r.Left + (r.Right-r.Left)/2, Y: r.Top + (r.Bottom-r.Top)/2}
 }
 
 // Find each visible digit and its aligned up arrow in the current panel image.

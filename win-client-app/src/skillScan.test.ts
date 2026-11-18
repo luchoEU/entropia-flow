@@ -226,7 +226,7 @@ it('stops safely when a panel never finishes loading', async () => {
     expect(clicks).toBe(0);
 });
 
-it('falls back once when Confirm is missing from the capture', async () => {
+it('checks fresh frames for a panel that appears after the initial capture', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
@@ -237,6 +237,7 @@ it('falls back once when Confirm is missing from the capture', async () => {
         ocr: async (input: unknown) => { if ((input as { engine?: string }).engine === 'tesseract') fallback++; else rapid++; return { lines: [] }; },
         sample: async () => { samples++; return { rgb: 'unchanged' }; },
         wait: async () => null,
+        step: async (input: any) => { if (input.freshFrame) throw new Error('fresh frame requested'); },
     };
     // ============================================================================
     // ACT
@@ -245,27 +246,58 @@ it('falls back once when Confirm is missing from the capture', async () => {
     // ============================================================================
     // ASSERT
     // ============================================================================
-    await expect(result).rejects.toThrow('Confirm label is unclear');
-    expect(rapid).toBe(1);
-    expect(fallback).toBe(1);
+    await expect(result).rejects.toThrow('fresh frame requested');
+    expect(rapid).toBe(2);
+    expect(fallback).toBe(2);
     expect(samples).toBe(0);
 });
 
-it('does not poll a capture when Confirm is unreadable', async () => {
+it('fails safely when the panel is still absent after waiting', async () => {
     // ARRANGE
     let rapid = 0, fallback = 0;
     const primitives = {
         hideOverlays: async () => ({ window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } } }),
         rectangle: async () => ({ rectangle: { left: 700, top: 350, right: 1100, bottom: 650 } }),
         ocr: async (input: unknown) => { if ((input as { engine?: string }).engine === 'tesseract') fallback++; else rapid++; return { lines: [] }; },
-        sample: async () => ({}), wait: async () => null,
+        sample: async () => ({}), wait: async () => null, step: async () => ({}),
     };
     // ACT
     const result = runSkillLayoutWorkflow(SKILL_PANEL_DETECTION_WORKFLOW, primitives, new AbortController().signal, executeLayoutJavaScript, { grid: { left: 0, top: 0, right: 1050, bottom: 700 }, button: { left: 1000, top: 600, right: 1020, bottom: 620 } });
     // ASSERT
     await expect(result).rejects.toThrow('Confirm label is unclear');
-    expect(rapid).toBe(1);
-    expect(fallback).toBe(1);
+    expect(rapid).toBeGreaterThan(2);
+    expect(fallback).toBeGreaterThan(2);
+});
+
+it('detects a panel that appears in a fresh frame without another click', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { step: 'labelsFallback', panelSearchAmbiguous: true, panelRegion: { left: 700, top: 300, right: 1150, bottom: 750 }, window: { left: 0, top: 0, right: 1200, bottom: 800 }, button: { left: 1000, top: 600, right: 1020, bottom: 620 } };
+    const source = `if(workflowState.step==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + SKILL_PANEL_DETECTION_WORKFLOW;
+    let reads = 0, freshFrames = 0;
+    const ops = { ocr: async () => ({ lines: ++reads === 1 ? [] : [{ text: 'EXTRACT SKILL', bounds: { left: 800, top: 350, right: 900, bottom: 365 } }, { text: 'X', bounds: { left: 1100, top: 350, right: 1110, bottom: 365 } }, { text: 'CONFIRM', bounds: { left: 1030, top: 680, right: 1090, bottom: 695 } }] }), wait: async () => null, step: async (args: any) => { if (args.freshFrame) freshFrames++; }, edges: async () => { throw new Error('panel located'); } };
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { step: 'test' })).rejects.toThrow('panel located');
+    expect(freshFrames).toBe(1);
+    expect(reads).toBe(2);
+});
+
+it('uses enhanced numeric OCR when the page fraction is unclear', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'verifyPage', page: 1, seen: [], seenPages: [], pageRegion: { left: 10, top: 10, right: 60, bottom: 40 }, scroll: { atTop: true }, rows: { rows: [{ nameRegion: { left: 10, top: 50, right: 50, bottom: 70 } }] } };
+    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const calls: any[] = [];
+    const ops = { ocr: async (args: any) => { calls.push(args); if (calls.length === 1) return { text: '114' }; if (calls.length === 2) return { text: '1/14' }; return { lines: [] }; }, wait: async () => { throw new Error('page verified'); } };
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' })).rejects.toThrow('page verified');
+    expect(calls[1]).toMatchObject({ numeric: true, engine: 'tesseract', region: state.pageRegion });
 });
 
 it('ignores small chat-text rectangles when choosing the skill grid', async () => {
@@ -2229,8 +2261,50 @@ it('reads bounded panel labels when the border search is ambiguous', async () =>
     expect(region.left).toBeLessThanOrEqual(1002);
     expect(region.top).toBeLessThanOrEqual(462);
     expect(region.right).toBeGreaterThanOrEqual(1473);
+    expect(region.right).toBeGreaterThanOrEqual(1745);
     expect(region.bottom).toBeGreaterThanOrEqual(806);
     expect(region.right - region.left).toBeLessThan(1920);
+});
+
+it('uses bounded panel labels when a background rectangle is far from the button', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { step: 'panelRectangle', window: { left: 0, top: 0, right: 1920, bottom: 1080 }, button: { left: 1276, top: 704, right: 1300, bottom: 726 } };
+    const source = `if(workflowState.step==='test')return {action:'rectangle',args:{},state:${JSON.stringify(state)}};\n` + SKILL_PANEL_DETECTION_WORKFLOW;
+    let region: any;
+    const ops = { rectangle: async () => ({ rectangle: { left: 1636, top: 134, right: 1920, bottom: 326 } }), ocr: async (args: any) => { region = args.region; throw new Error('read labels'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { step: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('read labels');
+    expect(region.left).toBeLessThan(state.button.left);
+    expect(region.bottom).toBeGreaterThan(state.button.bottom);
+    expect(region.right).toBeGreaterThanOrEqual(1745);
+});
+
+it('searches beyond a nearby false rectangle when neither panel label is present', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { step: 'labelsFallback', panelRegion: { left: 789, top: 201, right: 1324, bottom: 661 }, window: { left: 0, top: 0, right: 1920, bottom: 1080 }, button: { left: 1276, top: 704, right: 1300, bottom: 726 } };
+    const source = `if(workflowState.step==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + SKILL_PANEL_DETECTION_WORKFLOW;
+    const regions: any[] = [];
+    const ops = { ocr: async (args: any) => { regions.push(args.region); if (regions.length === 1) return { lines: [] }; throw new Error('wider search'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run = runSkillLayoutWorkflow(source, ops, new AbortController().signal, executeLayoutJavaScript, { step: 'test' });
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('wider search');
+    expect(regions[1].right).toBeGreaterThanOrEqual(1745);
+    expect(regions[1].bottom).toBeGreaterThan(state.button.bottom);
 });
 
 it('does not recheck the covered button after ambiguous panel borders', async () => {
@@ -2528,4 +2602,19 @@ it('skips Tesseract when the double-size reading agrees and rejects three differ
     calls.length = 0;
     await expect(run('11', '71')).rejects.toThrow('Extraction value OCR disagreed: 17 / 11 / 71');
     expect(calls).toEqual(['rapid', 'tesseract']);
+});
+
+it('accepts an extraction value with an OCR separator only when its digits agree', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = { phase: 'valueTie', valueFirst: '14', valueSecond: '', panel: { pairs: [{}, {}] }, clicks: 10 };
+    const source = `if(workflowState.phase==='test')return {action:'ocr',args:{},state:${JSON.stringify(state)}};\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const run = (text: string) => runSkillLayoutWorkflow(source, { ocr: async () => ({ text }), wait: async () => { throw new Error('verified'); } }, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
+    // ============================================================================
+    // ACT AND ASSERT
+    // ============================================================================
+    await expect(run('1,4')).rejects.toThrow('verified');
+    await expect(run('1,7')).rejects.toThrow('Extraction value OCR disagreed');
+    await expect(run('1,,4')).rejects.toThrow('Extraction value OCR disagreed');
 });

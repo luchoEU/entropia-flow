@@ -2182,3 +2182,79 @@ func TestRecoveryCrossFilterOnSavedCapture(t *testing.T) {
 	}
 	t.Logf("total=%d matched=%d actual=%d", total, matched, actual)
 }
+
+func TestGridRectanglePreservesNegativeScreenCoordinates(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 220, 200))
+	draw.Draw(img, image.Rect(0, 20, 180, 170), &image.Uniform{C: color.RGBA{R: 50, G: 50, B: 50, A: 255}}, image.Point{}, draw.Src)
+	button := skillRect{160, 140, 170, 150}
+	baseline, _, baselineErr := findSkillGridForButton(img, skillPoint{}, button)
+	origins := []skillPoint{{-1920, 200}, {100, -1080}, {-1920, -1080}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	for _, origin := range origins {
+		actual, _, err := findSkillGridForButton(img, origin, translateSkillRect(button, origin.X, origin.Y))
+		// ============================================================================
+		// ASSERT
+		// ============================================================================
+		expected := translateSkillRect(baseline, origin.X, origin.Y)
+		if baselineErr != nil || err != nil || actual != expected {
+			t.Fatalf("origin=%+v baseline=%+v %v expected=%+v actual=%+v %v", origin, baseline, baselineErr, expected, actual, err)
+		}
+	}
+}
+
+func TestLiveGridCaptureWithNegativeOrigin(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	file := os.Getenv("ENTROPIA_SKILL_NEGATIVE_GRID_CAPTURE")
+	if file == "" {
+		t.Skip("live capture not supplied")
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := skillPoint{-1920, -1080}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	baseline, button, baselineErr := findSkillClosedGridRegion(img, skillPoint{})
+	actual, actualButton, actualErr := findSkillClosedGridRegion(img, origin)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if baselineErr != nil || actualErr != nil || actual != translateSkillRect(baseline, origin.X, origin.Y) || actualButton != translateSkillRect(button, origin.X, origin.Y) {
+		t.Fatalf("baseline=%+v button=%+v err=%v actual=%+v button=%+v err=%v", baseline, button, baselineErr, actual, actualButton, actualErr)
+	}
+}
+
+func TestGridRectangleAcceptsVerifiedFaintBorders(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 220, 200))
+	draw.Draw(img, image.Rect(0, 20, 180, 170), &image.Uniform{C: color.RGBA{R: 12, G: 12, B: 12, A: 255}}, image.Point{}, draw.Src)
+	button := skillRect{160, 140, 170, 150}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, _, err := findSkillGridForButton(img, skillPoint{}, button)
+	draw.Draw(img, image.Rect(0, 155, 220, 200), image.Black, image.Point{}, draw.Src)
+	_, _, obscured := findSkillGridForButton(img, skillPoint{}, button)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !grid.containsRect(button) || !grid.contains(skillPoint{20, 30}) || grid.Right < 170 || obscured == nil {
+		t.Fatalf("faint grid=%+v err=%v obscured=%v", grid, err, obscured)
+	}
+}

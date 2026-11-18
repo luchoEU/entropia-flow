@@ -531,12 +531,12 @@ describe('standalone stream storage', () => {
         expect((result.renderData.commonData.traderInventory as any).owned[0].hidden).toEqual({ name: false, container: false, value: false, any: false });
         expect((await storage.loadStream()).modules!.find(module => module.id === 'traderInventory')!.source).toBe(LEGACY_TRADER_FORMULA_SOURCE);
     });
-    it('exposes client scanners to the standard and cloned chooser on Windows', async () => {
+    it.each(['Windows', 'Darwin'])('exposes client scanners to the standard and cloned chooser on %s', async platform => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const area = makeStorage();
-        const storage = new StandaloneStreamStorage(area, false, 'Windows');
+        const storage = new StandaloneStreamStorage(area, false, platform);
         const stream = await storage.loadStream();
         const chooser = stream.layouts['entropiaflow.chooser'];
         chooser.state = { ...chooser.state, activeOverlayRole: 'tools' };
@@ -565,6 +565,24 @@ describe('standalone stream storage', () => {
                 expect(saved.scannerWorkflow).not.toContain("action: 'findGrid'");
             } else expect(saved).toBeUndefined();
         }
+    });
+    it('adds Skill Scanner to existing Mac installations', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area, false, 'Darwin');
+        const stream = await storage.loadStream();
+        delete stream.layouts['entropiaflow.client.skill-scanner'];
+        await area.set(STORAGE_VIEW_STREAM, stream);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(restored.layouts['entropiaflow.client.skill-scanner'].scannerWorkflow).toContain('function gridMachine');
     });
     it.each(['Windows', 'Darwin'])('makes Mining available to existing and cloned choosers on %s', async platform => {
         // ============================================================================
@@ -647,7 +665,7 @@ describe('standalone stream storage', () => {
         expect((state.renderData.layoutData[`overlay:${overlayId}`] as any).__backgroundType).toBe(6);
     });
 
-    it('exposes the general scanner and Miner layouts on macOS', () => {
+    it('exposes both scanners and Miner layouts on macOS', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -659,7 +677,7 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(ids).toEqual(['entropiaflow.client.mining', 'entropiaflow.client.mining-resources', 'entropiaflow.client.ocr']);
+        expect(ids).toEqual(['entropiaflow.client.mining', 'entropiaflow.client.mining-resources', 'entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner']);
     });
     it('updates the saved read-only Variables layout to its bundled reflow mode', async () => {
         // ============================================================================

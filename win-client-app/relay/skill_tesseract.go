@@ -18,6 +18,9 @@ import (
 var partialSkillPagePattern = regexp.MustCompile(`^\s*/\s*(\d+)\s*$`)
 
 func runSkillTesseract(ctx context.Context, img image.Image, mode string, numeric, coordinates bool) (string, error) {
+	if err := platformSkillTesseractCheck(); err != nil {
+		return "", err
+	}
 	timing := skillOCRProcessTiming{Engine: "tesseract"}
 	if report := skillDiagnosticFromContext(ctx); report != nil && report.OCRTiming != nil {
 		defer func() { report.OCRTiming.Processes = append(report.OCRTiming.Processes, timing) }()
@@ -137,6 +140,16 @@ func acceptSkillFallback(ctx context.Context, img image.Image, numeric bool, pri
 		return "", fmt.Errorf("Tesseract fallback could not read the value")
 	}
 	if numeric {
+		if !validSkillNumericReading(value) && (strings.Contains(value, "/") || partialSkillPagePattern.MatchString(prior)) {
+			value, err = read(ctx, enhanceSkillPage(img), true)
+			if err != nil {
+				return "", err
+			}
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			value = strings.TrimSpace(value)
+		}
 		partial := partialSkillPagePattern.FindStringSubmatch(prior)
 		page := skillPagePattern.FindStringSubmatch(value)
 		if partial != nil && page != nil && partial[1] != page[2] {

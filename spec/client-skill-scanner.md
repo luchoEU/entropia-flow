@@ -1,9 +1,10 @@
-# Windows Skill Scanner Specification
-**Status:** Final behavior contract for automated skill extraction data scanning in the Windows client. | **Version:** 11.15.3 | **Last modified:** 2026-11-15
+# Skill Scanner Specification
+**Status:** Final behavior contract for automated skill extraction data scanning in the Windows and Mac clients. | **Version:** 11.16.2 | **Last modified:** 2026-11-18
 
 ## Layouts
 
-- Offer Skill Scanner as a separate Windows client layout for calibration, scanning, progress, and CSV export. The layout catalog includes Scanner and Skill Scanner in Tools so standard and custom choosers can list and open them.
+- Offer Skill Scanner as a separate layout on Windows and macOS for calibration, scanning, progress, and CSV export. Each platform's layout catalog includes Scanner and Skill Scanner in Tools so standard and custom choosers can list and open them, including existing installations and choosers.
+- Provide the scanning workflow and its guarded capture, OCR, window identification, input, overlay visibility, diagnostics, and persistence capabilities on macOS as well as Windows. Preserve the scan and safety behavior specified below on both platforms. Request macOS screen recording and accessibility permissions when needed, explain denied or unavailable permissions, and allow retry without sending input when prerequisites are missing.
 - Use the overlay's selected background and design-system text colors, and retain the selection when the overlay is restored.
 - Show Skill Scanner controls directly, without the “Skill extraction scan” expandable heading or introductory instructions. Retain the instructions needed for the active calibration step and the scan status.
 - Keep the existing Scanner layout for general OCR and its resizable capture rectangle. It does not embed the Skill Scanner controls. Both layouts can be opened independently.
@@ -46,6 +47,8 @@
 - The Skill Scanner offers a user-started skill scan. The user opens the game's Skills & Professions window on page 1, with all categories and the desired sort order selected.
 - If the category selector clearly shows another category, ask the user to select **All Categories**. If fewer than seven pages are visible, explain that seven pages are required. Do not guess when the selector is unclear.
 - Automatically detect the grid, row positions, scrollbar, pagination controls, extraction button, panel title and close button, upper-left increment arrow, displayed extraction value, and protected Confirm area at the current game window and scale. Safely close an already-open extraction panel before detecting the grid. Close the panel after reading each skill and when a scan stops if its close control can be verified.
+- Detect and protect the same controls on displays with negative screen coordinates. Translate captured image geometry consistently and verify input in screen coordinates; never treat a negative coordinate as a missing boundary. Test grid and panel detection and Confirm protection with negative horizontal and vertical display origins.
+- When strong grid-border detection fails, allow a faint-border search only when independent vertical and full-width horizontal boundaries verify one unique grid. Keep OCR, target, and Confirm checks in force and reject ambiguous geometry.
 - Locate the grid and extraction panel from separate captures when they overlap. If the grid rectangle or buttons are unclear, search for a verifiable open panel and close it before retrying. Locate visual boundaries before OCR. Use a screen edge for a clipped panel only when its visible borders and required controls can be verified. Reject uncertain results.
 - Protect the Confirm area with a margin that covers small differences between independent boundary and OCR measurements. Never click inside the protected area.
 - If a scrolled row covers the Skill Name header, locate its column from the category selector and aligned Rank and Points headers.
@@ -54,10 +57,15 @@
 - Reject grid candidates shorter than nine button heights; reject remaining ambiguous grids.
 - When a scaled button sample includes a one-pixel border, compare its interpolated interior to the reference. Reject unclear or changed buttons.
 - When panel borders are ambiguous, read a bounded area around the button and verify the panel labels and protected Confirm boundary. Never retry the button while its location is covered. For an already-open panel, check likely close controls and click only when one unique panel is verified.
+- Include panels that open to the right of the extraction button in the bounded label search, including their Confirm label.
+- Treat a rectangle far from the extraction button as an ambiguous panel candidate and search for labels in the bounded area instead.
+- If a candidate rectangle contains neither the panel heading nor Confirm after both OCR checks, search the bounded area for panel labels before deciding whether to retry.
+- After opening the extraction panel, check fresh frames for a delayed panel before retrying or stopping, even when the first capture shows no panel labels. Do not click again during this wait.
 - Consider up to 256 panel candidates before rejecting a crowded scene; still reject ambiguous matches.
 - If a newly opened panel shows its heading but no Confirm label, wait and check fresh captures for its contents. Stop after a bounded wait if the controls remain unclear.
 - If an extraction panel is already open, use the last detection only after verifying the current window, panel text and close control. Close it and verify the closed state before detecting the grid.
 - Verify the grid crop spans the full window, including the skill names and points, before OCR. Check for a full-width border when a partial edge begins inside the window, including when the window touches the screen edge.
+- When the first page-indicator reading is unclear, retry with enhanced numeric OCR and require a valid page fraction before proceeding.
 - Combine neighboring digit boxes on the same extraction-value row when their spacing matches the digit controls; reject separate or ambiguous values.
 - If OCR misses the extraction value, locate it from aligned up arrows, digit glyphs, and down arrows. Reject multiple possible rows.
 - Verify that the extraction panel is closed using a stable grid boundary when the panel overlaps the grid, rather than changing game scenery.
@@ -66,6 +74,8 @@
 - If detection's extraction panel does not open, recheck the selected skill and enabled button, then retry once. Allow up to four pixels of visual border variation. Stop if a check fails.
 - Record the receiving and foreground windows for each detection extraction click.
 - Protect the Confirm area within the extraction panel, including a safety margin. Keep the increment arrow outside that area and reject ambiguous or overlapping targets.
+- Independently verify faint panel bottom borders when protecting Confirm; reject a missing or unclear bottom border.
+- When verifying extraction digits, accept OCR separators between digits only if removing them yields the same complete digit sequence as an independent reading; reject disagreement.
 - Save the last successful detection and restore it when the scanner or client restarts. Before each scan, quickly verify the current game window, scale, page, and detected control positions without sending game input. If verification fails or is uncertain, require automatic detection again before scanning.
 - Restrict scrollbar detection to the skill window and verify its track. Reject ambiguous candidates; ignore game background outside the window.
 - During detection and scanning, keep other Entropia Flow overlays hidden through the authenticated relay. Hide the Skill Scanner only when it overlaps a screenshot region or click target; restore its prior visibility after that action. Wait for hiding to be confirmed before capturing or clicking, and do not require game focus.
@@ -83,7 +93,7 @@
 - Use a local catalog of known skill and attribute names to correct OCR and check the extraction panel, including space-mining skills and long names within the layout execution limit. Accept only an unambiguous match; stop and save a diagnostic for unknown or ambiguous names.
 - Check the name image for a blank row, ignoring horizontal line artifacts while preserving faint text. Skip a confirmed unnamed row without requiring points OCR; keep its position available on other pages.
 - Capture the full height of point values without clipping digits or including adjacent rows. Reconcile overlapping OCR text boxes before reading points; do not join duplicate text. Prefer a clear RapidOCR reading and retry uncertainty with Tesseract. Stop and save the image and candidates if the result remains unclear.
-- Read the page indicator from its captured image without discarding dim colored text. If the first OCR read fails, retry with contrast-preserving preprocessing; accept only an unambiguous page and total, and stop if the result remains unclear.
+- Read the page indicator from its captured image without discarding dim colored text. If the first OCR read fails or the fallback produces an invalid page fraction, retry with contrast-preserving preprocessing; accept only an unambiguous page and total, and stop if the result remains unclear or conflicts with a partial reading.
 - During scanning, process every calibrated row position on every page. Stop with an actionable error when a name or a named skill's points cannot be read reliably rather than treating an unreadable named skill as empty.
 - If a digit read fails, retry the full displayed value and check already read digits before using it.
 - Detect the close control and light or green extraction digits from aligned visual features when OCR misses them. Exclude explanatory text outside the digit row. Treat overlapping OCR readings of one value as one candidate; reject distinct or ambiguous candidates.
@@ -147,7 +157,7 @@
 ## Results
 
 - Do not display the skill results table. Retain completed results with skill name, skill points, and maximum extraction value; distinguish unreadable values from valid zero values.
-- Automatically save completed scans and partial scans with recorded rows as CSV, with correct escaping. Do not save an empty partial scan. Show the saved path with consistent Windows separators. Do not show a manual Export CSV button. Show an actionable error if saving fails and retain the results for recovery.
+- Automatically save completed scans and partial scans with recorded rows as CSV, with correct escaping. Do not save an empty partial scan. Show the saved path using the platform's path separators. Do not show a manual Export CSV button. Show an actionable error if saving fails and retain the results for recovery.
 
 ## Validation
 
@@ -171,8 +181,9 @@
 - Test that Skill Scanner controls are directly visible without an expandable heading or introductory instructions, while active calibration prompts remain available.
 - Test that calibration feedback and Scanner redraws preserve the panel's scroll position without blocking later user scrolling.
 - Test independent selection and operation of both layouts and ensure the general Scanner retains its OCR behavior.
-- Test that the Windows layout catalog includes both scanners in Tools and that a standard or custom chooser can open them.
+- Test that both platform catalogs include both scanners in Tools and that standard and custom choosers can open them, including on existing installations. Test macOS permission denial, recovery, capture, OCR, guarded input, overlay restoration, persistence, and CSV saving.
 - Verify on Windows with the game that generated input is accepted, calibration works at the user's resolution and scaling, values are read accurately, all rows on the first seven pages are included, and confirmation is never activated. Report unsupported input or unreliable recognition rather than claiming a complete scan.
+- Verify the same end-to-end behavior on macOS with the game, including permissions and safe cancellation; report unsupported input or unreliable recognition rather than claiming a complete scan.
 
 ## Related specs
 

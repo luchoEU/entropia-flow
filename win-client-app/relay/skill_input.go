@@ -21,6 +21,10 @@ type skillRect struct {
 	Bottom int `json:"bottom"`
 }
 
+func translateSkillRect(rect skillRect, x, y int) skillRect {
+	return skillRect{rect.Left + x, rect.Top + y, rect.Right + x, rect.Bottom + y}
+}
+
 func (r skillRect) valid() bool { return r.Right > r.Left && r.Bottom > r.Top }
 func (r skillRect) contains(p skillPoint) bool {
 	return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom
