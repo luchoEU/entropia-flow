@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from 'bun:test';
-import { captureOverlayScreenshot, requestMacSnapshot, requestRenderedOverlay, respondToMacSnapshot, clearExpiredSnapshots, renderedOverlayHtml, inspectRenderedOverlay } from './overlayScreenshot';
+import { captureMacWebView, captureOverlayScreenshot, requestMacSnapshot, requestRenderedOverlay, respondToMacSnapshot, clearExpiredSnapshots, renderedOverlayHtml, inspectRenderedOverlay } from './overlayScreenshot';
 
 describe('overlay screenshots', () => {
     it('captures the exact registered instance and returns an image for the model', async () => {
@@ -58,6 +58,57 @@ describe('overlay screenshots', () => {
         expect(missing.error).toContain('No matching');
         expect(denied.error).toContain('unavailable');
         expect(invalid.error).toContain('invalid image');
+    });
+
+    it('identifies a native storage failure while writing a capture request', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const target = { pid: 42, overlayId: 'first' };
+        const storage = { read: async () => undefined, write: async () => { throw { code: 'NE_ST_STKEYWE', message: 'Unable to write data to key: private-path' }; } };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await captureOverlayScreenshot('hunt', undefined, () => [target], 'Darwin', '/app', async () => ({ exitCode: 0, stdOut: '' }),
+            (instance, layout) => requestMacSnapshot(instance, layout, storage, () => {}));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({ error: 'Overlay capture storage request write failed (NE_ST_STKEYWE).' });
+    });
+
+    it('identifies native storage failure during a capture without exposing its message', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const target = { pid: 42, overlayId: 'first' };
+        const storage = { read: async () => { throw { code: 'secret-code', message: 'private-path' }; }, write: async () => {} };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await captureOverlayScreenshot('hunt', undefined, () => [target], 'Darwin', '/app', async () => ({ exitCode: 0, stdOut: '' }),
+            (instance, layout) => requestMacSnapshot(instance, layout, storage, () => {}));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.error).toContain('storage');
+        expect(result.error).not.toContain('private-path');
+        expect(result.error).not.toContain('secret-code');
+    });
+
+    it('identifies a failed WebKit message without exposing the native exception', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const view = Object.assign(new EventTarget(), { webkit: { messageHandlers: { flowCaptureOverlay: { postMessage: () => { throw new Error('private-path'); } } } } });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const capture = captureMacWebView('test-token', view as unknown as Window);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(capture).rejects.toThrow('Overlay capture request to WebKit failed.');
     });
 
     it('targets the Windows relay without allowing shell substitutions in its path', async () => {
@@ -158,6 +209,26 @@ describe('Mac overlay snapshot exchange', () => {
         // ============================================================================
         expect(image).toBe('cG5n');
         expect(capture).toHaveBeenCalledTimes(1);
+        expect([...values.keys()]).toEqual([]);
+    });
+
+    it('returns a WebKit snapshot failure through the complete capture exchange', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values = new Map<string, string>();
+        const storage = { read: async (key: string) => values.get(key), write: async (key: string, value: string | null) => { if (value === null) values.delete(key); else values.set(key, value); } };
+        const target = { pid: 42, overlayId: 'one' };
+        const wake = () => { void respondToMacSnapshot(42, () => ({ layoutId: 'hunt', overlayId: 'one' }), storage, async () => { throw new Error('Overlay WebKit snapshot failed (WebKit code 1).'); }); };
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await captureOverlayScreenshot('hunt', undefined, () => [target], 'Darwin', '/app', async () => ({ exitCode: 0, stdOut: '' }),
+            (instance, layout) => requestMacSnapshot(instance, layout, storage, wake, Date.now, () => new Promise(resolve => setTimeout(resolve, 1))));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual({ error: 'Overlay WebKit snapshot failed (WebKit code 1).' });
         expect([...values.keys()]).toEqual([]);
     });
 

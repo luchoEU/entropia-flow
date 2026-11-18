@@ -308,7 +308,67 @@ describe('Mac editor launcher', () => {
 
 
 describe.skipIf(process.platform !== 'darwin')('Mac native window supervisor', () => {
-    it('returns a targeted web-view snapshot through the capture bridge', () => {
+    it('reports a real WebKit snapshot failure when the page is unavailable', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-snapshot-unavailable-'));
+        const source = path.join(root, 'test.m'), executable = path.join(root, 'test');
+        fs.writeFileSync(source, `#import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
+#import <objc/message.h>
+static NSString *reply;
+@interface TestFrame : NSObject @end
+@implementation TestFrame
+-(BOOL)isMainFrame { return YES; }
+@end
+@interface TestWindow : NSWindow @end
+@implementation TestWindow
+-(BOOL)isVisible { return YES; }
+-(BOOL)isMiniaturized { return NO; }
+@end
+static TestWindow *testWindow;
+@interface TestView : WKWebView @end
+@implementation TestView
+-(NSWindow *)window { return testWindow; }
+-(NSURL *)URL { return [NSURL URLWithString:@"http://localhost/streamView.html"]; }
+-(void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))handler { reply = [script copy]; [NSApp stop:nil]; }
+@end
+@interface TestMessage : NSObject
+@property (nonatomic, strong) TestView *webView;
+@end
+@implementation TestMessage
+-(id)frameInfo { return [TestFrame new]; }
+-(NSString *)name { return @"flowCaptureOverlay"; }
+-(id)body { return @"11111111-1111-4111-8111-111111111111"; }
+@end
+int main(void) { @autoreleasepool {
+ [NSApplication sharedApplication];
+ TestMessage *message = [TestMessage new];
+ message.webView = [[TestView alloc] initWithFrame:NSMakeRect(0, 0, 500, 300)];
+ testWindow = [[TestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 300) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+ id handler = [NSClassFromString(@"FlowResizeModeHandler") new];
+ ((void (*)(id, SEL, id, id))objc_msgSend)(handler, @selector(userContentController:didReceiveScriptMessage:), nil, message);
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [NSApp stop:nil]; });
+ [NSApp run];
+ return [reply containsString:@"Overlay WebKit snapshot failed (WebKit code 1)"] ? 0 : 1;
+} }
+`);
+        try {
+            const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', path.join(__dirname, 'mac-window.m'), source, '-o', executable], { encoding: 'utf8' });
+            expect(compile.status).toBe(0);
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = spawnSync(executable, [], { encoding: 'utf8', timeout: 10000 });
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(result.status).toBe(0);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }, 20000);
+
+    it('returns a targeted web-view snapshot and a sanitized WebKit failure through the capture bridge', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -318,6 +378,7 @@ describe.skipIf(process.platform !== 'darwin')('Mac native window supervisor', (
 #import <WebKit/WebKit.h>
 #import <objc/message.h>
 static NSString *reply;
+static BOOL failSnapshot;
 @interface TestFrame : NSObject @end
 @implementation TestFrame
 -(BOOL)isMainFrame { return YES; }
@@ -332,6 +393,7 @@ static NSString *reply;
 -(id)window { return [TestWindow new]; }
 -(NSURL *)URL { return [NSURL URLWithString:@"http://localhost/streamView.html"]; }
 -(void)takeSnapshotWithConfiguration:(id)config completionHandler:(void (^)(NSImage *, NSError *))done {
+ if (failSnapshot) { done(nil, [NSError errorWithDomain:WKErrorDomain code:WKErrorUnknown userInfo:@{NSLocalizedDescriptionKey:@"private path"}]); return; }
  NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:2 pixelsHigh:2 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
  NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(2,2)]; [image addRepresentation:bitmap]; done(image, nil);
 }
@@ -347,7 +409,10 @@ static NSString *reply;
 int main(void) { @autoreleasepool {
  id handler = [NSClassFromString(@"FlowResizeModeHandler") new];
  ((void (*)(id, SEL, id, id))objc_msgSend)(handler, @selector(userContentController:didReceiveScriptMessage:), nil, [TestMessage new]);
- return [reply containsString:@"flow-overlay-snapshot"] && [reply containsString:@"iVBOR"] ? 0 : 1;
+ if (![reply containsString:@"flow-overlay-snapshot"] || ![reply containsString:@"iVBOR"]) return 1;
+ failSnapshot = YES;
+ ((void (*)(id, SEL, id, id))objc_msgSend)(handler, @selector(userContentController:didReceiveScriptMessage:), nil, [TestMessage new]);
+ return [reply containsString:@"WebKit code 1"] && ![reply containsString:@"private path"] ? 0 : 2;
 } }
 `);
         try {

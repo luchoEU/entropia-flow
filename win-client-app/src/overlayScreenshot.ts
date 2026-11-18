@@ -7,6 +7,14 @@ export type ScreenshotStorage = { read(key: string): Promise<string | undefined>
 type CaptureRequest = { token: string; layoutId: string; overlayId: string; deadline: number; kind?: 'screenshot' | 'html' | 'variables'; names?: string[] };
 const requestKey = (pid: number) => `overlay-capture-${pid}`;
 const resultKey = (token: string) => `ocap-${token}`;
+const storageErrorCodes = new Set(['NE_ST_INVSTKY', 'NE_ST_NOSTKEX', 'NE_ST_STKEYWE', 'NE_ST_STKEYRE', 'NE_ST_NOSTDIR', 'NE_ST_NOTOK']);
+
+/** Neutralino rejects with plain objects whose messages may contain private paths. */
+function inspectionStorageError(kind: CaptureRequest['kind'], stage: 'request write' | 'response read', error: unknown): Error {
+    const code = (error as { code?: unknown } | null)?.code;
+    const detail = typeof code === 'string' && storageErrorCodes.has(code) ? ` (${code})` : '';
+    return new Error(`Overlay ${kind === 'screenshot' ? 'capture' : 'inspection'} storage ${stage} failed${detail}.`);
+}
 
 /** Ask the local WebKit view to snapshot itself without screen-recording access. */
 export function captureMacWebView(token: string, view: Window): Promise<string> {
@@ -24,7 +32,7 @@ export function captureMacWebView(token: string, view: Window): Promise<string> 
         };
         const timer = setTimeout(() => finish('Overlay capture timed out.'), 8000);
         view.addEventListener('flow-overlay-snapshot', receive);
-        try { handler.postMessage(token); } catch { finish('Overlay capture failed.'); }
+        try { handler.postMessage(token); } catch { finish('Overlay capture request to WebKit failed.'); }
     });
 }
 
@@ -43,11 +51,14 @@ export async function requestOverlayData(target: Instance, layoutId: string, kin
     wake: () => void, now: () => number = Date.now, sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)), names?: string[]): Promise<string> {
     const token = crypto.randomUUID();
     const request: CaptureRequest = { token, layoutId, overlayId: target.overlayId, deadline: now() + 10000, kind, names };
-    await storage.write(requestKey(target.pid), JSON.stringify(request));
+    try { await storage.write(requestKey(target.pid), JSON.stringify(request)); }
+    catch (error) { throw inspectionStorageError(kind, 'request write', error); }
     wake();
     try {
         while (now() < request.deadline) {
-            const raw = await storage.read(resultKey(token));
+            let raw: string | undefined;
+            try { raw = await storage.read(resultKey(token)); }
+            catch (error) { throw inspectionStorageError(kind, 'response read', error); }
             if (raw) {
                 const result = JSON.parse(raw) as { data?: unknown; error?: unknown };
                 if (typeof result.error === 'string' && result.error) throw new Error(result.error);

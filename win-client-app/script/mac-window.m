@@ -86,7 +86,12 @@ static const void *FlowNaturalSizeKey = &FlowNaturalSizeKey;
         if (!window.visible || window.miniaturized) { reply(nil, @"Overlay window is not visible."); return; }
         WKSnapshotConfiguration *config = [WKSnapshotConfiguration new];
         [webView takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image, NSError *error) {
-            if (!image || error) { reply(nil, @"Overlay capture failed."); return; }
+            if (!image || error) {
+                NSString *reason = @"Overlay WebKit snapshot failed.";
+                if ([error.domain isEqualToString:WKErrorDomain] && error.code >= 0 && error.code <= 9999)
+                    reason = [NSString stringWithFormat:@"Overlay WebKit snapshot failed (WebKit code %ld).", (long)error.code];
+                reply(nil, reason); return;
+            }
             NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithData:image.TIFFRepresentation];
             NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
             if (!png.length || png.length > 8 * 1024 * 1024) { reply(nil, @"Overlay image is unavailable or too large."); return; }
