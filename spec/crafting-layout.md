@@ -1,5 +1,5 @@
 # Crafting Layout Specification
-**Status:** Final contract for the Crafting layout. | **Version:** 1.9.1 | **Last modified:** 2026-11-18
+**Status:** Final contract for the Crafting layout. | **Version:** 1.9.2 | **Last modified:** 2026-11-18
 
 ## Contract
 
@@ -11,7 +11,7 @@
 - Show an information icon beside return, with a keyboard-accessible tooltip showing the total loot and cycled click cost in PED for the selected valuation, consistent with the displayed return. Mark unavailable values as unavailable.
 - Count each loot group as one click. Use the blueprint selected in the Blueprint layout to calculate its cost and include click costs in the Crafting delta and return.
 - Retain each click's TT and markup costs and loot values as recorded when it occurs. Blueprint, recipe, or markup changes apply to later clicks; toggling valuation uses the recorded values for earlier clicks. Show unavailable results when the selected valuation is unknown, including for older records that lack it.
-- Automatically locate the construction window and the blueprint and result regions when the Crafting layout opens. Show an accessible detecting icon beside the existing header controls while locating them, without a dedicated status line or scan button.
+- Automatically locate the construction window and the blueprint and result regions when the Crafting layout opens. Show a small, accessible detecting icon overlaid on the Blueprint control while locating them, without a dedicated status line or scan button. Showing or hiding the indicator must not alter the layout or required window dimensions; keep the Blueprint control usable and retain accessible error tooltips.
 - Read the detected regions every second without overlapping reads. Capture only the bounded regions needed to verify the window and recognize changes; reuse unchanged observations and perform OCR only when needed.
 - On macOS, support the game displayed inside a visible Parallels window using local screen capture and the same blueprint and result recognition, validation, deduplication, and recovery behavior as Windows. Locate the Parallels game window before detection and scan only the display area intersecting that window, then read only the calibrated regions. If the window cannot be located unambiguously, report an actionable status and retry without scanning unrelated displays. Respect macOS screen-recording permission; when capture or OCR is unavailable, report an actionable status and keep the rest of Crafting usable.
 - Detect blueprint changes and numbered Success, Near Success, and Failed results on the construction screen. Deduplicate numbered results and match them to clicks only when the match is reliable; keep ambiguous or mismatched screen outcomes unavailable.
@@ -41,7 +41,7 @@
 - Verify the layout presentation, reset and refresh behavior, selection sharing, navigation, click cost, return, success percentage and outcome counts, and missing blueprint or cost states. Verify the shared image renders through the client renderer on opening and refresh, including light and dark backgrounds.
 - Verify the hammer-and-glass reset icon is visible and accessible in both available and unavailable states and triggers the session reset.
 - Verify the return information tooltip shows the correct loot and cycled cost for TT and markup valuations and handles unavailable values.
-- Verify construction detection uses an accessible icon in the header without adding a separate line, clears on success, and retains actionable error tooltips.
+- Verify construction detection uses a small, accessible icon overlaid on the Blueprint control, clears on success without changing layout or required window dimensions, and retains a usable control and actionable error tooltips.
 - Verify TT and markup toggling, current click cost, historical values, unknown older records, blueprint and recipe changes, and behavior across inventory refreshes.
 - Verify that detecting a blueprint and switching blueprints in the construction window updates the shared selection and subsequent click costs, while preserving earlier click values and retaining the current selection for unreadable or ambiguous readings.
 - Verify detection and subsequent bounded reads of single-line and wrapped blueprint names, including ambiguous or unrelated neighboring text.

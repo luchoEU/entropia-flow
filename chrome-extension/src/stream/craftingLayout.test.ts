@@ -66,6 +66,24 @@ describe('Crafting layout', () => {
         expect(html).toContain('return-hint')
         expect(layout.htmlTemplate).not.toContain('<div class="message" data-crafting-detection>')
     })
+    it('keeps the construction status indicator out of the control layout', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const css = layout.cssTemplate!
+        const html = renderHtmlTemplate(layout.htmlTemplate!, {})
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(html).toMatch(/class="blueprint-control"[^>]*>[\s\S]*data-crafting-detection/)
+        expect(css).toMatch(/\.blueprint-control\s*\{[^}]*position:\s*relative/)
+        expect(css).toMatch(/\.blueprint-control\s*\[data-crafting-detection\]\s*\{[^}]*position:\s*absolute/)
+        expect(css).toMatch(/\.crafting-detection-icon\s*\{[^}]*font-size:\s*10px/)
+    })
     it('does not invent valuations for older click records', () => {
         // ============================================================================
         // ARRANGE
