@@ -240,39 +240,27 @@ describe('direct relay main client', () => {
             expect(writes).toBe(0);
         } finally { endpoint.stop(); jest.useRealTimers(); }
     });
-    it('sends initialization on the authenticated control socket and falls back when it closes', async () => {
+    it('does not open an extra control connection when the main relay authenticates', async () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const mainSent: any[] = [], controlSent: any[] = [], key = 'a'.repeat(64);
-        const main: any = { readyState: 1, bufferedAmount: 10000000, send: (value: string) => mainSent.push(JSON.parse(value)), close: () => {} };
-        const control: any = { readyState: 1, bufferedAmount: 0, send: (value: string) => controlSent.push(JSON.parse(value)), close: () => {} };
         let opens = 0;
-        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => ++opens === 1 ? main : control, () => ({ sequence: 0, snapshot: {} }), async () => {});
-        const from = 'overlay-11111111-1111-4111-8111-111111111111';
-        endpoint.start(); await Promise.resolve(); await Promise.resolve(); main.onopen();
-        main.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main', controlKey: key }) });
-        control.onopen();
-        control.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main-control' }) });
-        main.onmessage({ data: JSON.stringify({ type: 'overlay-save-pid', from, data: { pid: '11' } }) });
-        (endpoint as any).subscribers.add(from);
+        const socket: any = { readyState: 1, send: () => {}, close: () => {} };
+        const endpoint = new DirectRelayMain(async () => ({ port: 1, token: 'secret' }), () => { opens++; return socket; }, () => ({ sequence: 0, snapshot: {} }), async () => {});
+        endpoint.start();
+        await Promise.resolve(); await Promise.resolve();
+        socket.onopen();
+
         // ============================================================================
         // ACT
         // ============================================================================
-        const first = endpoint.offerPreparedInitialization(11, '22222222-2222-4222-8222-222222222222', 'one')!;
-        main.onmessage({ data: JSON.stringify({ type: 'overlay-initialization-ack', from, data: { token: '22222222-2222-4222-8222-222222222222' } }) });
-        await first.acknowledged; first.settle();
-        control.onclose();
-        const second = endpoint.offerPreparedInitialization(11, '33333333-3333-4333-8333-333333333333', 'two')!;
-        main.onmessage({ data: JSON.stringify({ type: 'overlay-initialization-ack', from, data: { token: '33333333-3333-4333-8333-333333333333' } }) });
-        await second.acknowledged;
+        socket.onmessage({ data: JSON.stringify({ type: 'authenticated', clientId: 'main', controlKey: 'a'.repeat(64) }) });
+        await Promise.resolve();
+
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(controlSent[0]).toEqual({ type: 'auth', token: 'secret', clientId: 'main-control', controlKey: key });
-        expect(controlSent.filter(message => message.type === 'overlay-initialization-offer')).toHaveLength(1);
-        expect(controlSent.filter(message => message.type === 'overlay-initialization-settled')).toHaveLength(1);
-        expect(mainSent.filter(message => message.type === 'overlay-initialization-offer')).toHaveLength(1);
+        expect(opens).toBe(1);
         endpoint.stop();
     });
     it('acknowledges a prepared initialization only from its targeted window', async () => {

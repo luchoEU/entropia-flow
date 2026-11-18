@@ -14,7 +14,7 @@ import { applyDelta } from '../../chrome-extension/src/stream/delta';
 import { clientId, clientVersion, STORE_OCR, STORE_SETTINGS, STORE_STREAM, STORE_VER, STORE_WS_PORT } from './const';
 import { Updater } from './updater';
 import { ScreenData, SettingsData, StreamData } from './data';
-import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, stopPreparedDefinitionWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, captureOpenOverlay, inspectOpenOverlay, inspectOpenOverlayVariables, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
+import { switchOverlayRole, identifyWindow, isInitializedOverlayLaunch, layoutChanged, layoutClosed, overlayFocused, findOverlayForLayout, overlayForOrigin, openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, openLayoutManagerWindow, openDesignSystemsWindow, sendUsedLayouts, snapshotOverlayWindows, captureOpenOverlay, inspectOpenOverlay, inspectOpenOverlayVariables, prepareOverlayOpening, rememberOverlayGeometry } from './windows';
 import { getLocalIpAddress, interpolate } from "./utils";
 import { readClientSettings, type OperatingMode } from './clientSettings';
 import { acceptRelayMessage, allowRelayDestination } from './modeRouting';
@@ -1299,8 +1299,6 @@ const Socket = {
         const exitStage = (stage: string) => { void Neutralino.debug.log(`Main shutdown stage: ${stage}`).catch(() => {}); };
         exitStage('started');
         standaloneRuntimeGate.fail();
-        await stopPreparedDefinitionWindow();
-        exitStage('prepared-windows-stopped');
         await snapshotOverlayWindows();
         exitStage('overlay-snapshot-complete');
         stopLayoutTiming();
@@ -1342,10 +1340,6 @@ const Socket = {
 export const currentDefinitionPreview = (definitionId: string, targetId: string, originId: string | undefined, initialState: Record<string, string>) => standaloneStream?.definitionPreview(definitionId, targetId, originId, initialState);
 export const hasReadyOverlay = (pid: number) => directRelay.hasReadyOverlay(pid);
 export const wakeOverlayStorage = () => directRelay.wakeOverlayStorage();
-export const wakePreparedOverlayStorage = (pid: number) => directRelay.wakeOverlayStorageFor(pid);
-export const sendPreparedOverlayInitialization = (pid: number, data: unknown) => directRelay.sendPreparedInitialization(pid, JSON.stringify(data));
-export const offerPreparedOverlayInitialization = (pid: number, token: string, data: unknown) => directRelay.offerPreparedInitialization(pid, token, JSON.stringify(data));
-export const requestPreparedDefinitionChoice = (pid: number) => directRelay.requestPreparedDefinitionChoice(pid, crypto.randomUUID());
 export const requestDirectOverlaySaves = (pids: string[], token: string) => directRelay.requestDirectOverlaySaves(pids, token);
 
 export {

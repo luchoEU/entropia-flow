@@ -306,7 +306,7 @@ export class DirectRelayMain {
     private async receive(raw: unknown): Promise<void> {
         let message: DirectEnvelope;
         try { message = JSON.parse(String(raw)); } catch { return; }
-        if (message.type === 'authenticated' && (message as any).clientId === 'main') { this.authenticated = true; this.snapshotCacheSupported = (message as any).snapshotCache === '1'; this.catalogCheckSupported = (message as any).catalogCheck === '1'; this.relaySnapshotCache = undefined; const key = (message as any).controlKey; if (typeof key === 'string' && /^[a-f0-9]{64}$/i.test(key)) { this.controlKey = key; this.connectControl(); } return; }
+        if (message.type === 'authenticated' && (message as any).clientId === 'main') { this.authenticated = true; this.snapshotCacheSupported = (message as any).snapshotCache === '1'; this.catalogCheckSupported = (message as any).catalogCheck === '1'; this.relaySnapshotCache = undefined; return; }
         if (this.authenticated && message.from === 'relay' && message.type === 'catalog-check-result') {
             const { id, present } = message.data ?? {};
             if (typeof id === 'string' && typeof present === 'boolean') {

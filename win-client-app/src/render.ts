@@ -30,7 +30,7 @@ import { LayoutOpeningTiming, openingContentStatus, recordLayoutTiming } from '.
 import { ConversationOpenHandshake, DefinitionFirstContentTiming, definitionOpenReady, definitionRenderData, definitionSwitchPreview, invalidatesOpeningPreview, openingRenderAcknowledged, editorOpenResultKey, requestEditorOpen } from './editorOpen';
 import { decideOverlayCloneSwitch, overlayCloneSwitchKey, overlayFocusKey } from './overviewClone';
 import { closeEditorWindow, createOverlayTitleUpdater } from './clientPlatform';
-import { readOverlayGeometry, queueOverlayClose, OverlayWrites, overlayClosedKey, overlayIdentity, prepareOverlayClose, restoreOverlayGeometry, prepareOverlayOpening, MINIMIZED_OVERLAY_SIZE, PREPARED_DEFINITION_GEOMETRY, PreparedOverlayGeometry, OpeningRenderBarrier, preparedGeometryMatches, type OverlayGeometry } from './overlayLifecycle';
+import { readOverlayGeometry, queueOverlayClose, OverlayWrites, overlayClosedKey, overlayIdentity, prepareOverlayClose, restoreOverlayGeometry, MINIMIZED_OVERLAY_SIZE, OpeningRenderBarrier, type OverlayGeometry } from './overlayLifecycle';
 import { focusOverviewFromToolbar, openCurrentOverview, overviewControlState, overviewOpenMessage, setupLayoutChooserControl } from './overviewControl';
 import { createLayoutManagementActions, handlesLayoutManagementAction, type LayoutManagementAction } from './layoutManagementActions';
 import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowDataPublisher';
@@ -124,11 +124,7 @@ const conversationController = new ConversationController({
 
 let pendingOverlayOpen: { request: string; layoutId: string; state: Record<string, string>; conversationTarget?: string; initialized?: boolean; previewShown?: boolean } | undefined;
 const definitionFirstContentTiming = new DefinitionFirstContentTiming();
-const hiddenPreparedOverlay = NL_OS === 'Darwin' && new URLSearchParams(location.search).get('prepared') === '1';
-const preparedGeometry = new PreparedOverlayGeometry();
 const openingRenderBarrier = new OpeningRenderBarrier();
-let preparedViewportAtRest: { width: number; height: number } | undefined;
-let revealPreparedWindow = false;
 let initialReflowSize: { layoutId: string; size: ViewportSize } | undefined;
 let definitionPreview: { layoutId: string; overlayId: string; state: Record<string, string>; data: Record<string, unknown>; requestedAt?: number } | undefined;
 let actionLayout = '';
@@ -819,7 +815,6 @@ const renderQueue = new LatestRenderQueue<RenderRequest>(async request => {
     finally { if (_standaloneMenu) recordLayoutTiming('overlay.render', performance.now() - started); }
 });
 function render(s: RenderRequest): Promise<void> {
-    if (hiddenPreparedOverlay && !preparedGeometry.activated) return Promise.resolve();
     const geometry = openingRenderBarrier.wait();
     if (geometry) return geometry.then(ready => ready ? render(s) : undefined);
     if (openingTiming.matches(s.layoutId) && openingContentStatus(overlayDataForLayout(_lastData.layoutData, _overlayId, s.layoutId), s.layoutId) === 'ready') openingTiming.mark('render-queued');
@@ -1003,18 +998,6 @@ async function renderNow(s: RenderRequest) {
         }
     }
 
-    if (matchingOpen && !deferSizing && revealPreparedWindow && (selectedData.preview || liveOpenReady || liveInstanceData?.__layoutError)) {
-        revealPreparedWindow = false;
-        definitionFirstContentTiming.mark(s.layoutId, 'show-start', Date.now());
-        await Neutralino.window.show();
-        definitionFirstContentTiming.mark(s.layoutId, 'show-complete', Date.now());
-        await Neutralino.window.focus();
-        definitionFirstContentTiming.mark(s.layoutId, 'focus-complete', Date.now());
-        if (s.layoutId === 'entropiaflow.layout-diff' && initial?.requestedAt) {
-            const requestedAt = initial.requestedAt;
-            requestAnimationFrame(() => { void Neutralino.debug.log(`Comparison first content: ${JSON.stringify({ elapsedMs: Date.now() - requestedAt, source: selectedData.preview ? 'published-preview' : 'live' })}`).catch(() => {}); });
-        }
-    }
     if (matchingOpen && !deferSizing && (selectedData.preview || liveOpenReady) && instanceData) {
         const generation = definitionFirstContentTiming.current();
         definitionFirstContentTiming.mark(s.layoutId, 'frame-scheduled', Date.now());
@@ -1291,12 +1274,10 @@ function completeEmptyOverlayInitialization(): void {
 
 async function setInitData(initData: WindowData) {
     const finishGeometry = openingRenderBarrier.begin();
-    const geometryPreparation = hiddenPreparedOverlay ? preparedGeometry.claim() : Promise.resolve(false);
     openingTiming.begin(initData.layoutId, 'window-geometry');
     definitionFirstContentTiming.begin(initData.layoutId === 'entropiaflow.layout-diff' ? undefined : initData.requestedAt, initData.layoutId, initData.initialState);
     definitionFirstContentTiming.mark(initData.layoutId, 'init-received', Date.now());
     try {
-    revealPreparedWindow = initData.revealPrepared === true;
     initialReflowSize = { layoutId: initData.layoutId, size: { width: initData.width, height: initData.height } };
     _overlayId = overlayIdentity(initData.overlayId, () => _overlayId);
     _overlayRole = initData.role || 'all';
@@ -1311,18 +1292,7 @@ async function setInitData(initData: WindowData) {
     definitionPreview = initData.definitionPreview && initData.initialState && initData.overlayId && definitionOpenReady(initData.initialState, initData.definitionPreview)
         ? { layoutId: initData.layoutId, overlayId: initData.overlayId, state: initData.initialState, data: initData.definitionPreview, requestedAt: initData.requestedAt } : undefined;
     definitionFirstContentTiming.mark(initData.layoutId, 'geometry-start', Date.now());
-    const geometryPrepared = await geometryPreparation;
-    const viewport = geometryPrepared && initData.revealPrepared === true ? { width: window.innerWidth, height: window.innerHeight } : undefined;
-    const sizeReady = !!viewport && preparedGeometryMatches(initData, preparedViewportAtRest, viewport);
-    if (geometryPrepared) definitionFirstContentTiming.mark(initData.layoutId, 'geometry-prepared', Date.now());
-    if (viewport?.width === initData.width) definitionFirstContentTiming.mark(initData.layoutId, 'geometry-width-match', Date.now());
-    if (viewport?.height === initData.height) definitionFirstContentTiming.mark(initData.layoutId, 'geometry-height-match', Date.now());
-    if (sizeReady) definitionFirstContentTiming.mark(initData.layoutId, 'geometry-size-ready', Date.now());
-    const preparedLayout = sizeReady && definitionPreview ? _lastData.layouts[initData.layoutId] : undefined;
-    await prepareOverlayOpening(
-        () => restoreOverlayGeometry(initData, Neutralino.window, sizeReady ? { width: initData.width, height: initData.height } : undefined),
-        async () => { if (preparedLayout) try { await updateOverlayTitle(preparedLayout.name); } catch (error) { console.warn('Could not update overlay window title', error); } },
-    );
+    await restoreOverlayGeometry(initData, Neutralino.window);
     definitionFirstContentTiming.mark(initData.layoutId, 'geometry-complete', Date.now());
     openingTiming.mark('geometry-restored');
     finishGeometry(true);
@@ -1450,10 +1420,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     await storeWindowData();
 
     if (_availability.waiting) await renderWaiting();
-    if (hiddenPreparedOverlay) preparedGeometry.prepare(async () => {
-        await restoreOverlayGeometry(PREPARED_DEFINITION_GEOMETRY, Neutralino.window);
-        preparedViewportAtRest = { width: window.innerWidth, height: window.innerHeight };
-    });
+
 });
 
 export {

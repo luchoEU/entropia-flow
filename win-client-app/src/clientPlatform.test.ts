@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { MacRelayPlatform, WindowsRelayPlatform, createOverlayTitleUpdater, openMacEditorWindow, openOverlayWindow, closeEditorWindow, type ProcessAPI } from './clientPlatform';
-import { openLayoutEditorWindow, openSettingsWindow } from './windows';
+import { openGameWindow, openLayoutDiffWindow, openLayoutEditorWindow, openSettingsWindow } from './windows';
 
 describe('client platform adapters', () => {
     it('rejects an expired Definition request before reading settings or opening a window', async () => {
@@ -21,6 +21,44 @@ describe('client platform adapters', () => {
             await expect(result).rejects.toThrow('Definition request expired');
             expect(reads).toBe(0);
         } finally { (globalThis as any).Neutralino = previous; }
+    });
+    it('opens requested Mac overlays without allocating hidden Definition windows', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const previous = { os: (globalThis as any).NL_OS, path: (globalThis as any).NL_PATH, api: (globalThis as any).Neutralino };
+        const commands: string[] = [];
+        (globalThis as any).NL_OS = 'Darwin';
+        (globalThis as any).NL_PATH = '/tmp/flow';
+        (globalThis as any).Neutralino = {
+            storage: { getData: async () => JSON.stringify({ operatingMode: 'standalone', definitionLayoutId: 'definition' }) },
+            os: { spawnProcess: async (command: string) => { commands.push(command); } },
+            debug: { log: async () => {} },
+            window: { create: async () => { throw new Error('Mac overlays use the native launcher'); } },
+        };
+        const saved = { layoutId: 'normal', minimized: false, time: Date.now(), x: 100, y: 100, width: 400, height: 250 };
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await openGameWindow(undefined, undefined, saved);
+            await openLayoutDiffWindow({ ...saved, layoutId: 'entropiaflow.layout-diff' });
+            await openLayoutEditorWindow('target', '11111111-1111-4111-8111-111111111111', undefined, undefined, { definition: { purpose: 'layout-definition' } }, Date.now());
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(commands).toHaveLength(3);
+            for (const command of commands) {
+                expect(command).toContain('streamView.html?launch=');
+                expect(command).toContain('"hidden":false');
+                expect(command).not.toContain('prepared=1');
+            }
+        } finally {
+            (globalThis as any).NL_OS = previous.os;
+            (globalThis as any).NL_PATH = previous.path;
+            (globalThis as any).Neutralino = previous.api;
+        }
     });
     it('opens Mac Settings with the native close handler and can open it again', async () => {
         // ============================================================================

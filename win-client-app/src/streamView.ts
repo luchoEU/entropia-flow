@@ -22,7 +22,6 @@ initMacMenu(false, undefined, undefined, () => closeOverlay(true));
 if (NL_OS === 'Darwin') Neutralino.events.on('windowClose', () => { void closeOverlay(true).catch(error => console.error('Could not close overlay', error)); });
 const _intervalIds: ReturnType<typeof setInterval>[] = [];
 const directChannel = new DirectOverlayChannel(readDirectRelayCredentials, url => new WebSocket(url), snapshot => streamChanged(snapshot, 'direct'), () => crypto.randomUUID(), () => flushWindowMessages());
-if (NL_OS === 'Darwin' && new URLSearchParams(location.search).get('prepared') === '1') directChannel.markPrepared();
 directChannel.configureQueueFence(windowMessageQueueState, windowDiagnosticId);
 const launchId = new URLSearchParams(location.search).get('launch') ?? undefined;
 directChannel.bindSavePid(String(NL_PID), launchId);
@@ -79,21 +78,6 @@ directChannel.onInitialization(value => {
     if (initComplete) return;
     initReceiver.acceptCommitted(value);
     void initPoll.request();
-});
-directChannel.onInitializationOffer((token, value, sentAt) => {
-    if (initComplete) return;
-    try {
-        const data = JSON.parse(value) as WindowData;
-        if (!data || data.revealPrepared !== true || typeof data.layoutId !== 'string' || !data.layoutId || typeof data.openRequest !== 'string') return;
-        if (initReceiver.acceptOffered(value, token)) {
-            directChannel.acknowledgeInitialization(token);
-            const elapsed = sentAt === undefined ? undefined : Date.now() - sentAt;
-            if (elapsed !== undefined && elapsed >= 0 && elapsed < 60000) try { void Neutralino.debug.log(`Definition offer received: ${JSON.stringify({ transitMs: elapsed, payloadCharacters: value.length })}`).catch(() => {}); } catch { /* Diagnostics are optional. */ }
-        }
-    } catch { /* The normal storage path handles an invalid offer. */ }
-});
-directChannel.onInitializationSettled(token => {
-    if (initReceiver.settleOffered(token)) { initComplete = true; initWakeBurst.stop(); clearInterval(initInterval); }
 });
 directChannel.onDefinitionChoiceRequest(token => {
     void readDefinitionSelectionFromStorage().then(choice => {
@@ -152,10 +136,8 @@ const initReceiver = new WindowInitializationPoll(
         if (!d.length) { completeEmptyOverlayInitialization(); return; }
         let initData: WindowData;
         try { initData = JSON.parse(d); } catch { return; }
-        directChannel.activatePrepared();
         void setInitData(initData).catch(async error => {
             if (initData.openRequest) await Neutralino.storage.setData(editorOpenResultKey(initData.openRequest), JSON.stringify({ error: errorDescription(error) })).catch(() => {});
-            if (initData.revealPrepared) await Neutralino.window.show().catch(() => {});
             await showPopupError('Could not open layout', error, 'overlay');
         }).catch(error => console.error('Could not report layout opening failure', error));
     },

@@ -107,7 +107,7 @@ function definitionWindowData(id: string, requestId?: string, originPid?: number
     return { ...layoutWindowData(viewId, { layoutSnapshotIds: id, definitionFixedTarget: '1', ...(originOverlayId ? { layoutSnapshotKey: `overlay:${originOverlayId}` } : {}) }, requestId, originPid), overlayId: crypto.randomUUID() };
 }
 
-/** Carry the same validated preview through prepared and ordinary launches. */
+/** Carry a validated preview into a new overlay. */
 function withDefinitionPreview<T extends { layoutId: string; initialState: Record<string, string> }>(data: T, targetId: string, originId: string | undefined, lookup: (definitionId: string, targetId: string, originId: string | undefined, initialState: Record<string, string>) => Record<string, unknown> | undefined): T & { definitionPreview?: Record<string, unknown> } {
     const preview = lookup(data.layoutId, targetId, originId, data.initialState);
     return preview ? { ...data, definitionPreview: preview } : data;
