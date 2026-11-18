@@ -26,6 +26,29 @@ describe('automatic crafting reader', () => {
         view.paint();
         expect(dom.window.document.querySelector('.crafting-error-icon')).toBeNull();
     });
+    it('shows detection as an accessible icon and clears it on success', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const dom = new JSDOM('<span data-crafting-detection></span>');
+        const view = new CraftingView(async () => {}) as any;
+        view.root = dom.window.document.body;
+        view.detecting = true;
+        view.detail = '';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.paint();
+        const icon = dom.window.document.querySelector('[data-crafting-detection] [role="status"]');
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(icon?.getAttribute('aria-label')).toBe('Detecting construction window');
+        expect(dom.window.document.body.textContent).not.toContain('Detecting construction window');
+        view.detecting = false;
+        view.paint();
+        expect(dom.window.document.querySelector('[data-crafting-detection]')?.textContent).toBe('');
+    });
     it('hides saved diagnostic paths and reports recognition errors', async () => {
         // ============================================================================
         // ARRANGE

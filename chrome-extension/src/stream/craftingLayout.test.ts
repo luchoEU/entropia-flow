@@ -21,6 +21,30 @@ describe('Crafting layout', () => {
         expect(markup).toMatchObject({ craftingCost: '2.00 PED/click', craftingDelta: '1.00', craftingReturn: '150.00%' })
         expect(renderHtmlTemplate(layout.htmlTemplate!, { ...markup, logoUrl: 'logo-light' })).toContain('logo-light')
     })
+    it('shows return loot and cycle totals for each valuation', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const context = { craftingSession: { selected: 'Widget Blueprint', clicks: [{ id: '20', costTT: 1, costMarkup: 2, loot: 1.5, lootMarkupParts: [3], outcome: 'success' }] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0, deltaWithMarkup: 0 } }
+        const calculate = (craftingValuation: string, input: any = context) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...input, craftingValuation }).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const tt = calculate('tt'), markup = calculate('markup')
+        const missing = calculate('tt', { ...context, craftingSession: { ...context.craftingSession, incomplete: true } })
+        const html = renderHtmlTemplate(layout.htmlTemplate!, tt)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(tt.craftingReturnTip).toBe('Loot: 1.50 PED / Cycle: 1.00 PED')
+        expect(markup.craftingReturnTip).toBe('Loot: 3.00 PED / Cycle: 2.00 PED')
+        expect(missing.craftingReturnTip).toBe('Loot: Unavailable / Cycle: Unavailable')
+        expect(html).toContain('title="Loot: 1.50 PED / Cycle: 1.00 PED"')
+        expect(html).toContain('tabindex="0"')
+        expect(html).toContain('return-hint')
+        expect(layout.htmlTemplate).not.toContain('<div class="message" data-crafting-detection>')
+    })
     it('does not invent valuations for older click records', () => {
         // ============================================================================
         // ARRANGE

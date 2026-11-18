@@ -60,7 +60,14 @@ export class CraftingView {
     private paint(): void {
         const node = this.root?.querySelector<HTMLElement>('[data-crafting-detection]');
         if (!node) return;
-        node.textContent = this.detecting ? 'Detecting construction window…' : '';
+        node.textContent = '';
+        if (this.detecting && !this.detail) {
+            const icon = node.ownerDocument.createElement('span');
+            icon.className = 'crafting-detection-icon'; icon.textContent = '⟳';
+            icon.title = 'Detecting construction window'; icon.setAttribute('role', 'status');
+            icon.setAttribute('aria-label', 'Detecting construction window'); icon.tabIndex = 0;
+            node.appendChild(icon);
+        }
         if (this.detail) {
             const icon = node.ownerDocument.createElement('span');
             icon.className = 'crafting-error-icon'; icon.textContent = '⚠'; icon.title = this.detail;
