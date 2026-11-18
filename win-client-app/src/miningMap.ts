@@ -5,7 +5,7 @@ import type { MiningObservationInterval, MiningReading } from './miningReader';
 export const MAP_LAYOUT_ID = 'entropiaflow.client.miner-map';
 export const MAP_LAYOUT = {
     name: 'Map', resizeMode: 'reflow' as const,
-    htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><button data-map-center aria-label="Follow current location" title="Follow current location" aria-pressed="false" disabled>⌖</button><span class="miner-map-radius" data-map-radius-control hidden><span data-map-radius-view>Radius <span data-map-radius-value>50</span> m <button class="miner-map-radius-edit" data-map-radius-edit aria-label="Edit probe radius">✎</button></span><span data-map-radius-editor hidden><label>Radius <input data-map-radius type="number" min="1" step="any" value="50" aria-label="Probe radius in meters"> m</label> <button data-map-radius-save aria-label="Confirm probe radius">✓</button></span></span></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-circles" data-map-circles></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
+    htmlTemplate: `<div class="miner-map" data-map><div class="miner-map-toolbar"><button data-map-zoom-in aria-label="Zoom in">+</button><button data-map-zoom-out aria-label="Zoom out">−</button><button data-map-fit>Fit</button><button data-map-center aria-label="Follow current location" title="Follow current location" aria-pressed="false" disabled>⌖</button><button data-map-clear-history aria-label="Clear drop history" title="Clear drop history" hidden>Clear drops</button><span class="miner-map-radius" data-map-radius-control hidden><span data-map-radius-view>Radius <span data-map-radius-value>50</span> m <button class="miner-map-radius-edit" data-map-radius-edit aria-label="Edit probe radius">✎</button></span><span data-map-radius-editor hidden><label>Radius <input data-map-radius type="number" min="1" step="any" value="50" aria-label="Probe radius in meters"> m</label> <button data-map-radius-save aria-label="Confirm probe radius">✓</button></span></span></div><div class="miner-map-status" data-map-status>Loading map…</div><div class="miner-map-viewport" data-map-viewport><div class="miner-map-plane" data-map-plane></div><div class="miner-map-circles" data-map-circles></div><div class="miner-map-marker" data-map-marker aria-label="Approximate player position" hidden>+</div></div></div>`,
     cssTemplate: `.miner-map{position:relative;width:100%;height:100%;overflow:hidden;background:#142b3d;color:white;font:14px sans-serif}.miner-map-toolbar{position:absolute;top:30px;left:8px;z-index:3;display:flex;gap:4px}.miner-map button{cursor:pointer}.miner-map button[data-map-center][aria-pressed="true"]{background:#8de65c;color:#142b3d}.miner-map-status{position:absolute;z-index:2;top:70px;left:8px;right:8px;pointer-events:none}.miner-map-viewport{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}.miner-map-plane{position:absolute;transform-origin:0 0}.miner-map-plane img{position:absolute;display:block}.miner-map-marker{position:absolute;z-index:2;transform:translate(-50%,-50%);color:white;font:bold 24px/1 sans-serif;text-shadow:0 0 3px black,0 0 3px black;pointer-events:none}`,
 };
 MAP_LAYOUT.cssTemplate += `.miner-map-circles{position:absolute;inset:0;pointer-events:none}.miner-map-circle{position:absolute;box-sizing:border-box;border:2px solid #57aaff;border-radius:50%;transform:translate(-50%,-50%)}.miner-map-circle.history{border-color:#ffcf61}.miner-map-toolbar input{width:4em}`;
@@ -32,28 +32,64 @@ type SavedMapView = { scale:number; x:number; y:number };
 type ProbeCircle = { lon:number; lat:number; radius:number; interval?:MiningObservationInterval; found?:boolean; empty?:boolean };
 type PendingProbe = ProbeCircle & { location:string };
 const miningLocationKey = (location:string) => location.trim().toLowerCase().replace(/[.,]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+const miningStateKey = 'mining-map-state';
+let miningStateWrites: Promise<void> = Promise.resolve();
 const mapViewKey = (id:string) => 'mining-map-view-' + Array.from(id).map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
 export class MiningMapView {
     private followLocation=false; private views = new Map<string, SavedMapView>(); private writes = new Map<string, Promise<void>>(); private radius=50; private radiusChanges: {at:number; value:number}[]=[{at:-Infinity,value:50}]; private probeActive=false; private probeMarked=false; private history: (ProbeCircle & {mapId:string})[]=[]; private pendingProbes: PendingProbe[]=[];
     private root?: HTMLElement; private channel?: Channel; private controller?: AbortController; private tiles: Tile[]=[]; private images = new Map<string, string>(); private pending = new Set<string>(); private scale=1; private left=0; private top=0; private observer?: ResizeObserver; private generation=0; private loadedPath=''; private mapId=''; private location=''; private reading?: MiningReading; private automatic=false; private mapState:'loading'|'ready'|'unavailable'='unavailable'; private settingsTimer?: ReturnType<typeof setInterval>; private settingsGeneration=0;
     private activeCircle?: ProbeCircle;
+    private catalog?: string[]; private stateReady?: Promise<void>; private followEdited=false; private radiusEdited=false; private historyCleared=false;
+    private async restoreState() {
+        if (typeof Neutralino === 'undefined') return;
+        try {
+            await miningStateWrites;
+            const state=JSON.parse(await Neutralino.storage.getData(miningStateKey));
+            if (!this.followEdited && typeof state.follow === 'boolean') this.followLocation=state.follow;
+            if (!this.radiusEdited && Number.isFinite(state.radius) && state.radius>=1) { this.radius=state.radius; this.radiusChanges=[{at:-Infinity,value:this.radius}]; }
+            if (!this.historyCleared && Array.isArray(state.history)) {
+                const valid=state.history.filter((c:any)=>c && typeof c.mapId==='string' && c.mapId && Number.isFinite(c.lon) && Number.isFinite(c.lat) && Number.isFinite(c.radius) && c.radius>=1 && (c.found===true || c.empty===true));
+                this.history=[...valid,...this.history];
+            }
+            const follow=this.root?.querySelector<HTMLButtonElement>('[data-map-center]'); if(follow)follow.setAttribute('aria-pressed',String(this.followLocation));
+            const value=this.root?.querySelector<HTMLElement>('[data-map-radius-value]'); if(value)value.textContent=String(this.radius);
+            const input=this.root?.querySelector<HTMLInputElement>('[data-map-radius]'); if(input && !this.radiusEdited)input.value=String(this.radius);
+            this.paintMarker();
+        } catch { /* Missing or invalid saved state uses defaults. */ }
+    }
+    private saveState() {
+        const ready=this.stateReady ?? Promise.resolve();
+        miningStateWrites=miningStateWrites.catch(()=>{}).then(async()=>{
+            await ready;
+            if(typeof Neutralino !== 'undefined') await Neutralino.storage.setData(miningStateKey,JSON.stringify({follow:this.followLocation,radius:this.radius,history:this.history.filter(c=>c.found || c.empty)}));
+        }).catch(()=>{});
+    }
+    private resolvePending() {
+        if (!this.catalog || !this.mapId || this.mapState!=='ready') return;
+        const matched=this.pendingProbes.filter(p=>resolveMiningMap(p.location,this.catalog!)===this.mapId);
+        for(const probe of matched) this.history.push(Object.assign(probe,{mapId:this.mapId}));
+        this.pendingProbes=this.pendingProbes.filter(p=>!matched.includes(p));
+        if(matched.some(p=>p.found || p.empty))this.saveState();
+    }
     constructor(private readonly createChannel: () => Channel = () => new SkillScannerChannel(), private readonly readDirectory: () => Promise<string> = async () => (await readClientSettings()).gameDataDirectory ?? '') {}
     mount(root: HTMLElement) {
         if (this.root === root) return;
         const reading=this.reading; const session=this.root ? {history:this.history, pending:this.pendingProbes, radiusChanges:this.radiusChanges, probeActive:this.probeActive, probeMarked:this.probeMarked, activeCircle:this.activeCircle} : undefined;
         this.dispose(); this.reading=reading; if(session){this.history=session.history;this.pendingProbes=session.pending;this.radiusChanges=session.radiusChanges;this.probeActive=session.probeActive;this.probeMarked=session.probeMarked;this.activeCircle=session.activeCircle} this.root=root; this.automatic=!!root.closest('[data-mining]'); this.mapState=this.automatic ? 'loading' : 'unavailable'; const viewport=root.querySelector<HTMLElement>('[data-map-viewport]')!;
         const radiusControl=root.querySelector<HTMLElement>('[data-map-radius-control]')!; radiusControl.hidden=!this.automatic;
+        const clear=root.querySelector<HTMLButtonElement>('[data-map-clear-history]')!; clear.hidden=!this.automatic; clear.onclick=()=>{this.historyCleared=true;this.history=[];this.pendingProbes=[];this.activeCircle=undefined;this.probeMarked=true;this.saveState();this.paintMarker()};
+        if(!this.stateReady) this.stateReady=this.restoreState();
         const radiusInput=root.querySelector<HTMLInputElement>('[data-map-radius]')!; radiusInput.value=String(this.radius);
         const radiusView=root.querySelector<HTMLElement>('[data-map-radius-view]')!, radiusEditor=root.querySelector<HTMLElement>('[data-map-radius-editor]')!;
         const radiusValue=root.querySelector<HTMLElement>('[data-map-radius-value]')!, edit=root.querySelector<HTMLButtonElement>('[data-map-radius-edit]')!;
         radiusValue.textContent=String(this.radius); radiusView.hidden=false; radiusEditor.hidden=true;
         edit.onclick=()=>{radiusInput.value=String(this.radius);radiusView.hidden=true;radiusEditor.hidden=false;radiusInput.focus();radiusInput.select()};
-        const saveRadius=()=>{const value=Number(radiusInput.value);if(!radiusInput.value || !Number.isFinite(value) || value<1){radiusInput.setCustomValidity('Enter a radius of at least 1 meter');radiusInput.reportValidity();return}radiusInput.setCustomValidity('');this.radius=value;this.radiusChanges.push({at:Date.now(),value});radiusValue.textContent=String(value);radiusEditor.hidden=true;radiusView.hidden=false;this.paintMarker();edit.focus()};
+        const saveRadius=()=>{const value=Number(radiusInput.value);if(!radiusInput.value || !Number.isFinite(value) || value<1){radiusInput.setCustomValidity('Enter a radius of at least 1 meter');radiusInput.reportValidity();return}radiusInput.setCustomValidity('');this.radius=value;this.radiusEdited=true;this.saveState();this.radiusChanges.push({at:Date.now(),value});radiusValue.textContent=String(value);radiusEditor.hidden=true;radiusView.hidden=false;this.paintMarker();edit.focus()};
         radiusInput.oninput=()=>radiusInput.setCustomValidity('');
         radiusInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveRadius()}};
         root.querySelector<HTMLButtonElement>('[data-map-radius-save]')!.onclick=saveRadius;
         root.querySelector<HTMLButtonElement>('[data-map-fit]')!.onclick=()=>this.fit();
-        const follow=root.querySelector<HTMLButtonElement>('[data-map-center]')!; follow.setAttribute('aria-pressed',String(this.followLocation)); follow.onclick=()=>{this.followLocation=!this.followLocation; follow.setAttribute('aria-pressed',String(this.followLocation)); this.paintMarker()};
+        const follow=root.querySelector<HTMLButtonElement>('[data-map-center]')!; follow.setAttribute('aria-pressed',String(this.followLocation)); follow.onclick=()=>{this.followLocation=!this.followLocation; this.followEdited=true; this.saveState(); follow.setAttribute('aria-pressed',String(this.followLocation)); this.paintMarker()};
         const zoomAtPointer = (factor: number, e: MouseEvent) => {
             const rect = viewport.getBoundingClientRect();
             const x = (e.clientX - rect.left) * (rect.width ? viewport.clientWidth / rect.width : 1);
@@ -86,16 +122,17 @@ export class MiningMapView {
                 else if(this.mapState==='loading') { const item={location:miningLocationKey(this.reading.location),...circle}; this.pendingProbes.push(item); this.activeCircle=item; this.probeMarked=true; }
             }
         }
+        if(this.activeCircle && (this.activeCircle.found || this.activeCircle.empty))this.saveState();
         this.probeActive=active; if(!active){this.probeMarked=false;this.activeCircle=undefined} this.paintMarker();
     }
-    setLocation(location?: string) { const next=location?.trim() ?? ''; if(this.location===next)return; this.location=next; if(this.root && this.automatic) { if (!next && this.tiles.length) { this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Detecting location…'; } else void this.load(); } }
-    private async refreshDirectory() { const version=++this.settingsGeneration; const directory=await this.readDirectory().catch(() => ''); if(version!==this.settingsGeneration || !this.root)return; if(directory!==this.loadedPath || !this.controller) { this.loadedPath=directory; void this.load(); } }
-    dispose(){this.settingsGeneration++; if(this.settingsTimer)clearInterval(this.settingsTimer);this.settingsTimer=undefined;this.generation++;this.controller?.abort();this.channel?.close();this.observer?.disconnect();this.controller=undefined;this.channel=undefined;this.observer=undefined;this.root=undefined;this.reading=undefined;this.history=[];this.pendingProbes=[];this.radiusChanges=[{at:-Infinity,value:this.radius}];this.probeActive=false;this.probeMarked=false;this.activeCircle=undefined;this.mapState='unavailable';this.tiles=[];this.images.clear();this.pending.clear()}
+    setLocation(location?: string) { const next=location?.trim() ?? ''; if(this.location===next)return; this.location=next; if(this.root && this.automatic) { if (!next && (this.tiles.length || this.mapState==='loading')) { this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Detecting location…'; } else if(next && this.mapState==='loading' && !this.catalog) { /* Resolve the newest location when the catalog arrives. */ } else if(next && this.catalog && this.mapId && resolveMiningMap(next,this.catalog)===this.mapId && (this.mapState==='loading' || this.mapState==='ready')) { this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent=this.mapState==='ready'?'':'Loading map…'; this.resolvePending(); this.paintMarker(); } else void this.load(); } }
+    private async refreshDirectory() { const version=++this.settingsGeneration; const directory=await this.readDirectory().catch(() => ''); if(version!==this.settingsGeneration || !this.root)return; if(directory!==this.loadedPath || !this.controller) { if(directory!==this.loadedPath)this.catalog=undefined; this.loadedPath=directory; void this.load(); } }
+    dispose(){this.settingsGeneration++; if(this.settingsTimer)clearInterval(this.settingsTimer);this.settingsTimer=undefined;this.generation++;this.controller?.abort();this.channel?.close();this.observer?.disconnect();this.controller=undefined;this.channel=undefined;this.observer=undefined;this.root=undefined;this.reading=undefined;this.history=this.history.filter(circle=>circle.found || circle.empty);this.pendingProbes=[];this.radiusChanges=[{at:-Infinity,value:this.radius}];this.probeActive=false;this.probeMarked=false;this.activeCircle=undefined;this.mapState='unavailable';this.tiles=[];this.images.clear();this.pending.clear()}
     private async load(){
         const root=this.root; if(!root)return; const gen=++this.generation; this.controller?.abort(); this.channel?.close(); this.images.clear();this.pending.clear();this.tiles=[];this.mapState='loading';
         const status=root.querySelector<HTMLElement>('[data-map-status]')!; root.querySelector<HTMLElement>('[data-map-plane]')!.replaceChildren(); this.mapId=''; this.paintMarker(); if (this.automatic && !this.location) { this.mapState='unavailable';status.textContent='Waiting for radar location…'; return; } status.textContent='Loading map…';
         const controller=new AbortController();this.controller=controller; const channel=this.createChannel();this.channel=channel;
-        try { await channel.open(controller.signal); if (this.automatic) { const catalog=await channel.request('map-catalog',{mapDirectory:this.loadedPath}); if(gen!==this.generation)return; if(!Array.isArray(catalog))throw new Error('Invalid map catalog'); const map=resolveMiningMap(this.location,catalog); if(!map)throw new Error(`No unambiguous map for ${this.location}`); this.mapId=map; } const names=await channel.request('map-list',{mapDirectory:this.loadedPath,mapId:this.mapId}); if(!Array.isArray(names))throw new Error('Invalid map index'); const tiles=parseMapTiles(names); if(!tiles.length)throw new Error('No map tiles found'); if(gen!==this.generation)return; this.tiles=tiles;this.mapState='ready';status.textContent='';const key=miningLocationKey(this.location);for(const probe of this.pendingProbes.filter(probe=>probe.location===key)){this.history.push(Object.assign(probe,{mapId:this.mapId}))}this.pendingProbes=this.pendingProbes.filter(probe=>probe.location!==key);await this.restoreView(gen); if(gen!==this.generation)return; }
+        try { await channel.open(controller.signal); if (this.automatic) { const catalog=await channel.request('map-catalog',{mapDirectory:this.loadedPath}); if(gen!==this.generation)return; if(!Array.isArray(catalog))throw new Error('Invalid map catalog'); this.catalog=catalog; const map=resolveMiningMap(this.location,catalog); if(!map)throw new Error(`No unambiguous map for ${this.location}`); this.mapId=map; } const names=await channel.request('map-list',{mapDirectory:this.loadedPath,mapId:this.mapId}); if(!Array.isArray(names))throw new Error('Invalid map index'); const tiles=parseMapTiles(names); if(!tiles.length)throw new Error('No map tiles found'); if(gen!==this.generation)return; this.tiles=tiles;this.mapState='ready';status.textContent='';this.resolvePending();await this.restoreView(gen); if(gen!==this.generation)return; }
         catch(e){if(gen!==this.generation)return;this.mapState='unavailable';const key=miningLocationKey(this.location);if(this.pendingProbes.some(probe=>probe.location===key))this.probeMarked=false;this.pendingProbes=this.pendingProbes.filter(probe=>probe.location!==key);status.textContent=miningMapError(e,this.loadedPath,this.location);}
     }
     private fit(){const v=this.root?.querySelector<HTMLElement>('[data-map-viewport]');if(!v)return;const level=Math.max(...this.tiles.map(t=>t.level));const tiles=this.tiles.filter(t=>t.level===level);if(!tiles.length)return;const minX=(Math.min(...tiles.map(t=>t.x))-1)/level,maxX=Math.max(...tiles.map(t=>t.x))/level,minY=1-Math.max(...tiles.map(t=>t.y))/level,maxY=1-(Math.min(...tiles.map(t=>t.y))-1)/level;this.scale=Math.max(1,Math.min(v.clientWidth/(maxX-minX),v.clientHeight/(maxY-minY))*.95);this.left=(v.clientWidth-this.scale*(maxX+minX))/2;this.top=(v.clientHeight-this.scale*(maxY+minY))/2;this.paint();this.saveView()}
