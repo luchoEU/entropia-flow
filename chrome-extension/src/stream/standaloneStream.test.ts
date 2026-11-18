@@ -14,6 +14,35 @@ import { renderHtmlTemplate } from './template'
 import { serialize, deserialize } from 'v8'
 
 describe('standalone stream publisher', () => {
+    it('updates Blueprint overlays when a construction blueprint is detected', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = {}
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], showMarkup: false, c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        Object.assign(api, { loadOverlay: async () => undefined, saveOverlay: async () => {}, loadCraftingSession: async () => values.crafting, saveCraftingSession: async (state: any) => { values.crafting = state }, loadCrafterState: async () => ({ catalog: ['A Blueprint', 'B Blueprint'], blueprints: {} }) })
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        await stream.initialize()
+        await stream.registerOverlay('blueprint', 'entropiaflow.crafter')
+        await stream.registerOverlay('crafting', 'entropiaflow.crafting')
+        await stream.changeOverlayState('blueprint', 'crafterSelected', 'A Blueprint')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.changeOverlayState('crafting', 'craftingScreenReading', { blueprint: 'b blueprint', results: [] })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(values.crafting.selected).toBe('B Blueprint')
+        expect((stream as any).builder.overviewOverlayState('blueprint', 'entropiaflow.crafter').crafterSelected).toBe('B Blueprint')
+        await expect(stream.changeOverlayState('crafting', 'craftingScreenReading', { blueprint: 'Unknown Blueprint', results: [] })).rejects.toThrow('does not match the catalog')
+        expect(values.crafting.selected).toBe('B Blueprint')
+        expect((stream as any).builder.overviewOverlayState('blueprint', 'entropiaflow.crafter').crafterSelected).toBe('B Blueprint')
+    })
     it('shares Blueprint selection and records loot with its original cost', async () => {
         // ============================================================================
         // ARRANGE

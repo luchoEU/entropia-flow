@@ -1,5 +1,5 @@
 # Crafting Layout Specification
-**Status:** Final contract for the Crafting layout. | **Version:** 1.8.0 | **Last modified:** 2026-11-17
+**Status:** Final contract for the Crafting layout. | **Version:** 1.8.1 | **Last modified:** 2026-11-18
 
 ## Contract
 
@@ -13,6 +13,7 @@
 - Read the detected regions every second without overlapping reads. Capture only the bounded regions needed to verify the window and recognize changes; reuse unchanged observations and perform OCR only when needed.
 - On macOS, support the game displayed inside a visible Parallels window using local screen capture and the same blueprint and result recognition, validation, deduplication, and recovery behavior as Windows. Locate the Parallels game window before detection and scan only the display area intersecting that window, then read only the calibrated regions. If the window cannot be located unambiguously, report an actionable status and retry without scanning unrelated displays. Respect macOS screen-recording permission; when capture or OCR is unavailable, report an actionable status and keep the rest of Crafting usable.
 - Detect blueprint changes and numbered Success, Near Success, and Failed results on the construction screen. Deduplicate numbered results and match them to clicks only when the match is reliable; keep ambiguous or mismatched screen outcomes unavailable.
+- When a blueprint is reliably detected on the construction screen, select it as the shared Blueprint and Crafting selection. Subsequent clicks use that blueprint's recipe and costs; previously recorded clicks retain their original values. Unreadable or ambiguous detections leave the existing selection unchanged.
 - When the window or regions move, resize, disappear, become obscured, or cannot be read reliably, reject stale readings and automatically detect again. Stop capture and recognition when the layout closes. Use local capture and OCR without sending game input.
 - Verify the calibrated construction-window anchor tolerantly so minor capture or rendering variations do not trigger redetection, while a moved, missing, or obscured anchor still rejects stale readings.
 - Classify a game-log loot group containing the crafted item as a success, and a loot group without the crafted item as a near success. Update the classification if the crafted item arrives later in the same group. The construction screen is a second source for success, near success, and failed outcomes. Show the success percentage as successful clicks divided by all clicks only when the counts are reliable; otherwise show it as unavailable.
@@ -33,6 +34,7 @@
 
 - Verify the layout presentation, reset and refresh behavior, selection sharing, navigation, click cost, return, success percentage and outcome counts, and missing blueprint or cost states. Verify the shared image renders through the client renderer on opening and refresh, including light and dark backgrounds.
 - Verify TT and markup toggling, current click cost, historical values, unknown older records, blueprint and recipe changes, and behavior across inventory refreshes.
+- Verify that detecting a blueprint and switching blueprints in the construction window updates the shared selection and subsequent click costs, while preserving earlier click values and retaining the current selection for unreadable or ambiguous readings.
 - Verify game-log classification of loot with and without the crafted item, and screen classification of success, near success, and failure. Verify automatic detection, one-second non-overlapping reads, bounded captures and OCR reuse, result deduplication, blueprint changes, movement, resizing, obscured screens, automatic recovery, and cleanup when the layout closes. Leave ambiguous screen matches unavailable and verify continued operation without recognition.
 - Test successful and failed scan diagnostics, image and annotation output, multiple displays, replacement and preservation, OCR and capture errors, cancellation, and diagnostic-save failure. Verify macOS detection scans only the visible Parallels window area, including when it spans or moves between displays, and handles missing or ambiguous windows, screen-recording permission, display scaling, resizing, occlusion, and automatic recovery.
 

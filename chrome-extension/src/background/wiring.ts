@@ -282,7 +282,10 @@ async function wiring(
                     const selected = typeof key === 'string' ? key === 'crafterSelected' ? value : undefined : key?.crafterSelected
                     if (layoutId === 'entropiaflow.crafter' && typeof selected === 'string' && selected) try { await craftingTracker?.select(selected, gameLogHistory.getGameLog().kills) } catch { /* Blueprint navigation remains available. */ }
                     const screen = typeof key === 'string' ? key === 'craftingScreenReading' ? value : undefined : key?.craftingScreenReading
-                    if (layoutId === 'entropiaflow.crafting' && screen && typeof screen === 'object') await craftingTracker?.acceptScreen(screen, gameLogHistory.getGameLog().kills)
+                    if (layoutId === 'entropiaflow.crafting' && screen && typeof screen === 'object' && craftingTracker) {
+                        const name = await craftingTracker.acceptScreen(screen, gameLogHistory.getGameLog().kills)
+                        await streamDataBuilder.selectDetectedBlueprint(name)
+                    }
                 } catch (error) {
                     failed = true
                     failure = (error instanceof Error ? error.message : String(error)) || 'Overlay state update failed'

@@ -88,10 +88,11 @@ export class CraftingTracker {
             } catch (error) { this.failure = `Crafting tracking unavailable: ${error instanceof Error ? error.message : String(error)}`; await this.onChanged?.(); throw error }
         })
     }
-    acceptScreen(reading: CraftingScreenReading, groups: Groups): Promise<void> {
-        if (!this.ready) return Promise.reject(new Error('Crafting tracking is not ready'))
+    async acceptScreen(reading: CraftingScreenReading, groups: Groups): Promise<string> {
+        if (!this.ready) throw new Error('Crafting tracking is not ready')
+        let selected = ''
         const snapshot = groups.map(group => ({ time: group.time, total: group.total, items: group.items.map(item => ({ name: item.name, value: item.value, quantity: item.quantity })) }))
-        return this.enqueue(async () => {
+        await this.enqueue(async () => {
             const source = await this.storage.loadCrafterState()
             const name = typeof reading?.blueprint === 'string' ? reading.blueprint.trim() : ''
             const names = new Set<string>([...(Array.isArray(source?.catalog) ? source.catalog : []), ...Object.keys(source?.blueprints ?? {})])
@@ -100,7 +101,9 @@ export class CraftingTracker {
             const current = await this.update(snapshot)
             const next = applyCraftingScreenReading({ ...current, selected: matches[0] }, { blueprint: matches[0], results: reading.results })
             await this.save(next)
+            selected = matches[0]
         })
+        return selected
     }
     reset(groups: Groups): Promise<void> {
         return this.enqueue(async () => {

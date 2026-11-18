@@ -425,6 +425,16 @@ class StreamDataBuilder {
         return { ...overlay.state, ...(this._overlayActionBusy.has(id) ? { layoutActionBusy: this._overlayActionBusy.get(id) } : {}) };
     }
 
+    public async selectDetectedBlueprint(name: string): Promise<void> {
+        await this.changeState('crafterSelected', name, 'entropiaflow.crafter')
+        for (const id of this._activeOverlays) {
+            const overlay = this._overlayInstances[id]
+            if (overlay?.definitionId === 'entropiaflow.crafter' && overlay.state.crafterSelected !== name) {
+                await this.changeOverlayState(id, { crafterSelected: name, crafterRecipeDraft: '', crafterEdit: '', crafterUses: '', crafterTrail: '', crafterMarkupName: '', crafterMarkupDraft: '', crafterMarkupUnit: '' }, undefined, undefined, true, false, true)
+            }
+        }
+    }
+
     public unregisterOverlay(id: string): void { this._activeOverlays.delete(id); this._overlayActionBusy.delete(id); this._isDirty = true; }
 
     /** Action progress belongs to the active window, not its saved state. */

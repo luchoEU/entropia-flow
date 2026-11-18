@@ -313,7 +313,10 @@ class StandaloneStream {
         const selected = typeof key === 'string' ? key === 'crafterSelected' ? value : undefined : key.crafterSelected
         if (typeof selected === 'string' && selected) try { await this.craftingTracker?.select(selected, this.gameLog.getGameLog().kills) } catch { /* Blueprint navigation remains available. */ }
         const screen = typeof key === 'string' ? key === 'craftingScreenReading' ? value : undefined : key.craftingScreenReading
-        if (screen && typeof screen === 'object') await this.craftingTracker?.acceptScreen(screen, this.gameLog.getGameLog().kills)
+        if (screen && typeof screen === 'object' && this.craftingTracker) {
+            const name = await this.craftingTracker.acceptScreen(screen, this.gameLog.getGameLog().kills)
+            await this.builder.selectDetectedBlueprint(name)
+        }
     }
 
     setOverlayActionBusy(id: string, busy: boolean): void { this.builder.setOverlayActionBusy(id, busy) }
