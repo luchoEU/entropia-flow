@@ -1,5 +1,37 @@
 import { describe, expect, it } from 'bun:test';
-import { OverlayResultWake, requestOverlayResult, type OverlayRequestTransport } from './overlayInstanceBridge';
+import { OverlayResultWake, readOverlayResult, requestOverlayResult, type OverlayRequestTransport } from './overlayInstanceBridge';
+
+it('recognizes an absent acknowledgement after a native file read error', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const failure = { code: 'NE_FS_FILRDER' };
+    const storage = { getData: async () => { throw failure; }, getKeys: async () => [] as string[] };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await readOverlayResult('ct-r-request', storage).catch(error => error);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toMatchObject({ code: 'NE_ST_NOSTKEX' });
+});
+
+it('preserves a native read failure when the acknowledgement exists', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const failure = { code: 'NE_FS_FILRDER' };
+    const storage = { getData: async () => { throw failure; }, getKeys: async () => ['ct-r-request'] };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await readOverlayResult('ct-r-request', storage).catch(error => error);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe(failure);
+});
 import { OverlayCommandQueue } from '../../chrome-extension/src/stream/overlayCommandQueue';
 
 it('identifies a command waiting behind another command for the same overlay', async () => {

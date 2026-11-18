@@ -34,6 +34,17 @@ export class OverlayResultWake {
 const resultWake = new OverlayResultWake();
 export function notifyOverlayResultWake(): void { resultWake.notify(); }
 
+/** Native storage can report a missing key as a file read failure. */
+export async function readOverlayResult(key: string, storage: { getData(key: string): Promise<string>; getKeys(): Promise<string[]> }): Promise<string> {
+    try { return await storage.getData(key); }
+    catch (error) {
+        if ((error as { code?: string })?.code !== 'NE_FS_FILRDER') throw error;
+        if (!(await storage.getKeys()).includes(key)) throw { code: 'NE_ST_NOSTKEX' };
+        // The acknowledgement may have appeared between the read and listing.
+        try { return await storage.getData(key); } catch { throw error; }
+    }
+}
+
 /** Wait for a backend acknowledgement before changing the visible overlay. */
 export async function requestOverlayResult<T>(type: string, prefix: string, payload: object, transport: OverlayRequestTransport): Promise<T> {
     const requestId = transport.uuid();
@@ -95,7 +106,7 @@ export async function requestOverlayResult<T>(type: string, prefix: string, payl
 function transport(): OverlayRequestTransport {
     return {
         send: (type, payload) => sendMessageToMain(type, payload),
-        read: key => Neutralino.storage.getData(key),
+        read: key => readOverlayResult(key, Neutralino.storage),
         remove: key => Neutralino.storage.setData(key, null!),
         sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
         wakeVersion: () => resultWake.version,
