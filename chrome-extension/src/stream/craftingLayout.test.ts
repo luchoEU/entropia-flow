@@ -3,6 +3,27 @@ import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
 
 describe('Crafting layout', () => {
+    it('places the full-width blueprint name above the reset row in both states', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const states = [true, false].map(craftingValid => renderHtmlTemplate(layout.htmlTemplate!, { craftingValid, craftingHasSelection: true, craftingName: 'Blueprint', craftingDelta: '1.00', craftingError: 'Unavailable' }))
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const html of states) {
+            expect(html).toMatch(/<div class="blueprint-name">Blueprint<\/div>\s*<div class="delta-row">/)
+            expect(html).toMatch(/<div class="delta-row">[\s\S]*?<button(?=[^>]*class="reset")/)
+        }
+        expect(layout.cssTemplate).toMatch(/\.blueprint-name\s*\{[^}]*padding:\s*0;/)
+        expect(layout.cssTemplate).toMatch(/\.delta\s*\{[^}]*padding:\s*8px;/)
+    })
     it('renders an accessible crafting reset icon in both layout states', () => {
         // ============================================================================
         // ARRANGE
