@@ -1091,3 +1091,79 @@ func TestMiningFinderIdentityToleratesSmallBoundsVariation(t *testing.T) {
 		t.Fatal("attempt did not survive bounds variation")
 	}
 }
+
+func TestMiningSearchingSurvivesChangedHeaderMask(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	old := "-557,-750,-83,-419"
+	current := "-558,-750,-81,-417"
+	mask := make([]bool, 200)
+	for i := 0; i < 30; i++ {
+		mask[i] = true
+	}
+	gate := &miningResultGate{finderIdentity: old, finderName: "Adventurer's Finder (L)", finderMask: mask}
+	gate.observe(old, "sending")
+	gate.observe(old, "searching")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	gate.cachedFinder(current, make([]bool, 200))
+	identity := gate.stableFinderIdentityByName(current, "Adventurer's Finder (L)")
+	otherName := gate.stableFinderIdentityByName(current, "Different Finder")
+	moved := gate.stableFinderIdentityByName("-500,-750,-81,-417", "Adventurer's Finder (L)")
+	allowed := gate.observe(identity, "")
+	gate.finish(identity, "empty")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if identity != old || otherName != current || moved != "-500,-750,-81,-417" || !allowed || gate.active {
+		t.Fatalf("identity=%q other=%q moved=%q allowed=%v active=%v", identity, otherName, moved, allowed, gate.active)
+	}
+	if gate.attempt.Events[len(gate.attempt.Events)-1].Detail != "empty" {
+		t.Fatalf("events=%+v", gate.attempt.Events)
+	}
+}
+
+func TestMiningResultRetriesAfterSearching(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	gate := &miningResultGate{}
+	gate.observe("finder", "sending")
+	crop := image.NewRGBA(image.Rect(0, 0, 500, 350))
+	ocr := func(text string) miningSingleOCR {
+		return func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+			return []skillOCRLine{{text: text, bounds: skillRect{Left: 10, Top: 150, Right: 200, Bottom: 170}}}, text, nil
+		}
+	}
+	wait := func() {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			gate.mu.Lock()
+			running := gate.resultRunning
+			gate.mu.Unlock()
+			if !running {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("result OCR did not finish")
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	gate.scheduleResult("finder", crop, ocr("Searching..."))
+	wait()
+	searchResult := gate.takeResult("finder")
+	gate.scheduleResult("finder", crop, ocr("No resources found. Try again"))
+	wait()
+	result := gate.takeResult("finder")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if searchResult != nil || result == nil || result.state != "empty" {
+		t.Fatalf("search=%+v result=%+v", searchResult, result)
+	}
+}

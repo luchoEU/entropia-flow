@@ -452,16 +452,35 @@ func (g *miningResultGate) stableFinderIdentity(identity string, mask []bool) st
 	if !g.active || g.finderIdentity != g.identity || !miningSameTextMask(g.finderMask, mask) {
 		return identity
 	}
-	var a, b, c, d, w, x, y, z int
-	if n, _ := fmt.Sscanf(g.identity, "%d,%d,%d,%d", &a, &b, &c, &d); n != 4 {
-		return identity
+	if miningFinderBoundsNear(g.identity, identity) {
+		return g.identity
 	}
-	if n, _ := fmt.Sscanf(identity, "%d,%d,%d,%d", &w, &x, &y, &z); n != 4 {
-		return identity
+	return identity
+}
+
+func miningFinderBoundsNear(previous, current string) bool {
+	var a, b, c, d, w, x, y, z int
+	if n, _ := fmt.Sscanf(previous, "%d,%d,%d,%d", &a, &b, &c, &d); n != 4 {
+		return false
+	}
+	if n, _ := fmt.Sscanf(current, "%d,%d,%d,%d", &w, &x, &y, &z); n != 4 {
+		return false
 	}
 	near := func(a, b int) bool { return a-b >= -8 && a-b <= 8 }
-	if near(a, w) && near(b, x) && near(c, y) && near(d, z) {
+	return near(a, w) && near(b, x) && near(c, y) && near(d, z)
+}
+
+func (g *miningResultGate) stableFinderIdentityByName(identity, name string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.active && g.finderIdentity == g.identity && name != "" && name == g.finderName && miningFinderBoundsNear(g.identity, identity) {
 		return g.identity
+	}
+	if g.active && g.finderIdentity == g.identity && name != "" && name != g.finderName && identity == g.identity {
+		g.eventLocked("finder-unavailable", "finder name changed at the same bounds")
+		g.active, g.identity = false, ""
+		g.resultEpoch++
+		g.resultRunning, g.pendingResult = false, nil
 	}
 	return identity
 }
@@ -470,7 +489,6 @@ func (g *miningResultGate) cachedFinder(identity string, mask []bool) (string, b
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.finderIdentity != identity || !miningSameTextMask(g.finderMask, mask) {
-		g.finderName, g.finderIdentity, g.finderMask = "", "", nil
 		return "", false
 	}
 	refresh := !g.finderRefreshing && !time.Now().Before(g.finderNext)
@@ -501,7 +519,7 @@ func (g *miningResultGate) observe(identity, state string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.active && g.identity != identity {
-		g.eventLocked("finder-unavailable", "finder identity changed")
+		g.eventLocked("finder-unavailable", fmt.Sprintf("finder identity changed: previous=%s current=%s", g.identity, identity))
 		g.identity, g.active = "", false
 		g.resultEpoch++
 		g.resultRunning = false
@@ -596,6 +614,7 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 		if name == "" {
 			name, err = recognizeMiningFinderHeader(ctx, crop, ocr)
 			if err == nil && gate != nil && len(candidates) == 1 {
+				identity = gate.stableFinderIdentityByName(identity, name)
 				gate.setFinder(identity, name, mask, false)
 			}
 		} else if refresh {
