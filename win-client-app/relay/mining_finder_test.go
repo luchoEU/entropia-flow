@@ -1152,6 +1152,60 @@ func TestMiningFinderIdentityToleratesSmallBoundsVariation(t *testing.T) {
 	}
 }
 
+func TestMiningAttemptIdentitySurvivesCacheRefreshAndNameFormatting(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	mask := make([]bool, 200)
+	for i := 0; i < 30; i++ {
+		mask[i] = true
+	}
+	old := "-558,-750,-81,-417"
+	current := "-557,-750,-83,-419"
+	gate := &miningResultGate{finderIdentity: old, finderName: "Adventurer's Finder (L)", finderMask: mask}
+	gate.observe(old, "sending")
+	gate.setFinder(current, "Adventurers Finder(L)", mask, false)
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	stable := gate.stableFinderIdentity(current, mask)
+	byName := gate.stableFinderIdentityByName(current, "Adventurers Finder(L)")
+	allowed := gate.observe(byName, "searching")
+	gate.finish(byName, "found")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if stable != old || byName != old || !allowed || gate.active || gate.attempt.Events[len(gate.attempt.Events)-1].Detail != "found" {
+		t.Fatalf("stable=%s byName=%s allowed=%v attempt=%+v", stable, byName, allowed, gate.attempt)
+	}
+}
+
+func TestMiningIdentityFailureExplainsComparison(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	mask := make([]bool, 200)
+	for i := 0; i < 30; i++ {
+		mask[i] = true
+	}
+	old, current := "1,2,301,202", "2,2,302,202"
+	gate := &miningResultGate{finderIdentity: old, finderName: "Finder A", finderMask: mask}
+	gate.observe(old, "sending")
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	gate.stableFinderIdentity(current, make([]bool, 200))
+	identity := gate.stableFinderIdentityByName(current, "Finder B")
+	gate.observe(identity, "")
+	data, err := json.Marshal(gate.attempt)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || gate.active || !bytes.Contains(data, []byte(`"activeName":"Finder A"`)) || !bytes.Contains(data, []byte(`"recognizedName":"Finder B"`)) || !bytes.Contains(data, []byte(`"maskMatches":false`)) || !bytes.Contains(data, []byte(`"nameMatches":false`)) {
+		t.Fatalf("err=%v data=%s", err, data)
+	}
+}
+
 func TestMiningSearchingSurvivesChangedHeaderMask(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -1225,5 +1279,52 @@ func TestMiningResultRetriesAfterSearching(t *testing.T) {
 	// ============================================================================
 	if searchResult != nil || result == nil || result.state != "empty" {
 		t.Fatalf("search=%+v result=%+v", searchResult, result)
+	}
+}
+
+func TestMiningResultFailureEvidenceSurvivesRetry(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	gate := &miningResultGate{}
+	gate.observe("finder", "sending")
+	crop := image.NewRGBA(image.Rect(0, 0, 500, 350))
+	failed := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+		return nil, "unreadable text", fmt.Errorf("worker failed")
+	}
+	success := func(context.Context, image.Image) ([]skillOCRLine, string, error) {
+		return []skillOCRLine{{text: "You have found a resource", bounds: skillRect{Left: 10, Top: 150, Right: 200, Bottom: 170}}}, "found", nil
+	}
+	wait := func() {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			gate.mu.Lock()
+			running := gate.resultRunning
+			gate.mu.Unlock()
+			if !running {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("OCR did not finish")
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	gate.scheduleResult("finder", crop, failed)
+	wait()
+	gate.scheduleResult("finder", crop, success)
+	wait()
+	dir := t.TempDir()
+	err := saveMiningAttemptDiagnostic(dir, *gate.attempt)
+	data, readErr := os.ReadFile(filepath.Join(skillDiagnosticRoot(dir), "mining-attempt", "diagnostic.json"))
+	_, imageErr := os.Stat(filepath.Join(skillDiagnosticRoot(dir), "mining-attempt", "result-ocr-failure.png"))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	result := gate.takeResult("finder")
+	if err != nil || readErr != nil || imageErr != nil || !bytes.Contains(data, []byte("worker failed")) || !bytes.Contains(data, []byte("unreadable text")) || result == nil || result.state != "found" {
+		t.Fatalf("save=%v read=%v image=%v data=%s", err, readErr, imageErr, data)
 	}
 }

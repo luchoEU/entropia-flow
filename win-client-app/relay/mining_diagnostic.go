@@ -245,13 +245,17 @@ type miningAttemptEvent struct {
 	Detail string    `json:"detail,omitempty"`
 }
 type miningAttemptDiagnostic struct {
-	Started            time.Time            `json:"started"`
-	Events             []miningAttemptEvent `json:"events"`
-	OCR                string               `json:"ocr,omitempty"`
-	FinderImage        image.Image          `json:"-"`
-	FailureImage       image.Image          `json:"-"`
-	FailureFrameBounds *image.Rectangle     `json:"failureFrameBounds,omitempty"`
-	FailureCandidates  []image.Rectangle    `json:"failureCandidates,omitempty"`
+	Started             time.Time              `json:"started"`
+	Events              []miningAttemptEvent   `json:"events"`
+	OCR                 string                 `json:"ocr,omitempty"`
+	FinderImage         image.Image            `json:"-"`
+	FailureImage        image.Image            `json:"-"`
+	FailureFrameBounds  *image.Rectangle       `json:"failureFrameBounds,omitempty"`
+	FailureCandidates   []image.Rectangle      `json:"failureCandidates,omitempty"`
+	IdentityEvidence    map[string]interface{} `json:"identityEvidence,omitempty"`
+	ResultFailureOCR    string                 `json:"resultFailureOCR,omitempty"`
+	ResultFailureReason string                 `json:"resultFailureReason,omitempty"`
+	ResultFailureImage  image.Image            `json:"-"`
 }
 
 func saveMiningAttemptDiagnostic(documents string, a miningAttemptDiagnostic) error {
@@ -272,6 +276,14 @@ func saveMiningAttemptDiagnostic(documents string, a miningAttemptDiagnostic) er
 	path = filepath.Join(dir, "finder-failure.png")
 	if a.FailureImage != nil {
 		if err := writeMiningDiagnosticPNG(path, a.FailureImage); err != nil {
+			return err
+		}
+	} else if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	path = filepath.Join(dir, "result-ocr-failure.png")
+	if a.ResultFailureImage != nil {
+		if err := writeMiningDiagnosticPNG(path, a.ResultFailureImage); err != nil {
 			return err
 		}
 	} else if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

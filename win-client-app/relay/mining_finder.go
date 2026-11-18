@@ -163,6 +163,9 @@ func recognizeMiningFinderResult(ctx context.Context, finder image.Image, ocr mi
 		xdraw.CatmullRom.Scale(large, large.Bounds(), crop, crop.Bounds(), draw.Src, nil)
 		input = large
 	}
+	if report := miningReport(ctx); report != nil && report.Action == "" {
+		report.capture("result-ocr-input", input.Bounds(), input)
+	}
 	lines, raw, err := ocr(ctx, input)
 	recordMiningFinderOCR(ctx, "finderClaimRapidOCR", raw)
 	if err != nil {
@@ -233,6 +236,9 @@ type miningResultGate struct {
 	mu                    sync.Mutex
 	identity              string
 	active                bool
+	attemptFinderName     string
+	attemptFinderMask     []bool
+	identityEvidence      map[string]interface{}
 	finderName            string
 	finderIdentity        string
 	finderMask            []bool
@@ -264,6 +270,8 @@ func (g *miningResultGate) eventLocked(stage, detail string) {
 		return
 	}
 	if stage == "finder-unavailable" {
+		detail += "; outcome=unknown"
+		g.attempt.IdentityEvidence = g.identityEvidence
 		g.attempt.FailureImage = g.observationFrame
 		if g.observationFrame != nil {
 			bounds := g.observationBounds
@@ -349,7 +357,11 @@ func (g *miningResultGate) scheduleResult(identity string, crop image.Image, ocr
 	if g.attempt != nil {
 		g.attempt.FinderImage = crop
 	}
-	g.eventLocked("result-ocr-scheduled", "")
+	detail := ""
+	if g.attempt != nil && g.attempt.ResultFailureReason != "" {
+		detail = "retry after result OCR failure or unrecognized output"
+	}
+	g.eventLocked("result-ocr-scheduled", detail)
 	epoch := g.resultEpoch
 	g.mu.Unlock()
 	go func() {
@@ -377,6 +389,14 @@ func (g *miningResultGate) scheduleResult(identity string, crop image.Image, ocr
 		}
 		if ctx.Err() != nil {
 			detail = ctx.Err().Error()
+		}
+		if g.attempt != nil && (state == "" || ctx.Err() != nil) {
+			g.attempt.ResultFailureOCR = g.attempt.OCR
+			g.attempt.ResultFailureReason = detail
+			g.attempt.ResultFailureImage = crop
+			if len(report.Captures) > 0 {
+				g.attempt.ResultFailureImage = report.Captures[0].image
+			}
 		}
 		g.eventLocked("result-ocr-completed", detail)
 		g.resultRunning = false
@@ -442,8 +462,13 @@ func miningFinderNameMask(img image.Image) []bool {
 }
 
 func miningSameTextMask(a, b []bool) bool {
+	both, either := miningTextMaskOverlap(a, b)
+	return len(a) == len(b) && len(a) > 0 && either >= 20 && either*3 < len(a) && both*100 >= either*80
+}
+
+func miningTextMaskOverlap(a, b []bool) (int, int) {
 	if len(a) != len(b) || len(a) == 0 {
-		return false
+		return 0, 0
 	}
 	var both, either int
 	for i := range a {
@@ -454,7 +479,7 @@ func miningSameTextMask(a, b []bool) bool {
 			both++
 		}
 	}
-	return either >= 20 && either*3 < len(a) && both*100 >= either*80
+	return both, either
 }
 
 // Preserve an attempt's identity when the same finder header is detected with
@@ -462,13 +487,27 @@ func miningSameTextMask(a, b []bool) bool {
 func (g *miningResultGate) stableFinderIdentity(identity string, mask []bool) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !g.active || g.finderIdentity != g.identity || !miningSameTextMask(g.finderMask, mask) {
+	match := miningSameTextMask(g.attemptFinderMask, mask)
+	if g.active {
+		both, either := miningTextMaskOverlap(g.attemptFinderMask, mask)
+		g.identityEvidence = map[string]interface{}{"activeBounds": g.identity, "currentBounds": identity, "activeName": g.attemptFinderName, "cachedName": g.finderName, "cacheBounds": g.finderIdentity, "cacheMatchesActive": g.finderIdentity == g.identity, "boundsNear": miningFinderBoundsNear(g.identity, identity), "maskMatches": match, "maskOverlapPixels": both, "maskUnionPixels": either, "activeMaskSize": len(g.attemptFinderMask), "currentMaskSize": len(mask)}
+	}
+	if !g.active || !match {
 		return identity
 	}
 	if miningFinderBoundsNear(g.identity, identity) {
 		return g.identity
 	}
 	return identity
+}
+
+func miningFinderNameKey(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, name)
 }
 
 func miningFinderBoundsNear(previous, current string) bool {
@@ -486,10 +525,15 @@ func miningFinderBoundsNear(previous, current string) bool {
 func (g *miningResultGate) stableFinderIdentityByName(identity, name string) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.active && g.finderIdentity == g.identity && name != "" && name == g.finderName && miningFinderBoundsNear(g.identity, identity) {
+	nameMatch := name != "" && g.attemptFinderName != "" && miningFinderNameKey(name) == miningFinderNameKey(g.attemptFinderName)
+	if g.active && g.identityEvidence != nil {
+		g.identityEvidence["recognizedName"] = name
+		g.identityEvidence["nameMatches"] = nameMatch
+	}
+	if g.active && nameMatch && miningFinderBoundsNear(g.identity, identity) {
 		return g.identity
 	}
-	if g.active && g.finderIdentity == g.identity && name != "" && name != g.finderName && identity == g.identity {
+	if g.active && name != "" && g.attemptFinderName != "" && !nameMatch && identity == g.identity {
 		g.eventLocked("finder-unavailable", "finder name changed at the same bounds")
 		g.active, g.identity = false, ""
 		g.resultEpoch++
@@ -541,6 +585,9 @@ func (g *miningResultGate) observe(identity, state string) bool {
 	if state == "sending" {
 		if !g.active {
 			g.identity, g.active = identity, true
+			g.attemptFinderName = g.finderName
+			g.attemptFinderMask = append([]bool(nil), g.finderMask...)
+			g.identityEvidence = nil
 			g.resultEpoch++
 			g.attempt = &miningAttemptDiagnostic{Started: time.Now().UTC()}
 			g.eventLocked("sending-detected", identity)
@@ -604,6 +651,9 @@ func observeMiningFinder(ctx context.Context, frame image.Image, origin image.Po
 	candidates := findMiningFinderCandidates(frame)
 	if gate != nil {
 		gate.mu.Lock()
+		if gate.active {
+			gate.identityEvidence = map[string]interface{}{"activeBounds": gate.identity, "activeName": gate.attemptFinderName, "cachedName": gate.finderName, "cacheBounds": gate.finderIdentity, "candidateCount": len(candidates), "currentEvidence": "unavailable until candidate recognition"}
+		}
 		gate.observationFrame = frame
 		gate.observationBounds = image.Rectangle{Min: origin, Max: origin.Add(frame.Bounds().Size())}
 		gate.observationCandidates = nil
