@@ -81,3 +81,42 @@ func TestParseCraftingScreenCombinesSeparateColumns(t *testing.T) {
 		t.Fatalf("reading %#v, error %v", got, err)
 	}
 }
+
+func TestParseCraftingScreenWrappedBlueprint(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"},
+		{text: "Generic Leather", bounds: skillRect{Left: 300, Top: 400, Right: 440, Bottom: 420}},
+		{text: "Texture Blueprint (L)", bounds: skillRect{Left: 300, Top: 422, Right: 490, Bottom: 442}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	got, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || got.Blueprint != "Generic Leather Texture Blueprint (L)" {
+		t.Fatalf("reading %#v, error %v", got, err)
+	}
+}
+
+func TestParseCraftingScreenRejectsAmbiguousWrappedBlueprint(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"},
+		{text: "First", bounds: skillRect{Left: 300, Top: 400, Right: 400, Bottom: 420}},
+		{text: "Other", bounds: skillRect{Left: 300, Top: 400, Right: 410, Bottom: 420}},
+		{text: "Texture Blueprint", bounds: skillRect{Left: 300, Top: 422, Right: 470, Bottom: 442}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatal("ambiguous wrapped blueprint accepted")
+	}
+}

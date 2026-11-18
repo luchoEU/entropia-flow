@@ -71,7 +71,7 @@ func craftingRegions(display craftingDiagnosticDisplay, reading craftingScreenRe
 	for _, line := range lines {
 		raw = append(raw, skillOCRLine{text: line.Text, bounds: line.Bounds})
 	}
-	for _, line := range craftingOCRRows(raw) {
+	for _, line := range append(craftingOCRRows(raw), craftingBlueprintCandidates(raw)...) {
 		lines = append(lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
 	}
 	var anchor, blueprint, results, value image.Rectangle

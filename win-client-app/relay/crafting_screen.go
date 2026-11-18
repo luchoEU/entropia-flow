@@ -27,6 +27,7 @@ type craftingScreenReading struct {
 }
 
 var craftingBlueprintLine = regexp.MustCompile(`(?i)^([\p{L}\p{N}][\p{L}\p{N}' .\-]*\s+Blueprint(?:\s*\(L\))?)$`)
+var craftingBlueprintPart = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}' .\-]*$`)
 var craftingResultLine = regexp.MustCompile(`(?i)^\s*(\d+)\s+(Near\s+Success|Success|Failed)\s+(\d+(?:\.\d+)?)\b`)
 
 // Require the construction screen and a unique blueprint before trusting OCR.
@@ -40,9 +41,6 @@ func parseCraftingScreen(lines []skillOCRLine) (craftingScreenReading, error) {
 		construction = construction || strings.Contains(lower, "construction")
 		session = session || strings.Contains(lower, "session")
 		results = results || strings.Contains(lower, "results")
-		if match := craftingBlueprintLine.FindStringSubmatch(text); match != nil {
-			names[strings.TrimSpace(match[1])] = true
-		}
 		if match := craftingResultLine.FindStringSubmatch(text); match != nil {
 			number, err := strconv.Atoi(match[1])
 			if err != nil || number < 1 {
@@ -60,6 +58,9 @@ func parseCraftingScreen(lines []skillOCRLine) (craftingScreenReading, error) {
 			rows[number] = row
 		}
 	}
+	for _, candidate := range craftingBlueprintCandidates(lines) {
+		names[candidate.text] = true
+	}
 	if !construction || !session || !results || len(names) != 1 {
 		return craftingScreenReading{}, fmt.Errorf("construction session is not clearly visible")
 	}
@@ -72,6 +73,56 @@ func parseCraftingScreen(lines []skillOCRLine) (craftingScreenReading, error) {
 	}
 	sort.Slice(reading.Results, func(i, j int) bool { return reading.Results[i].Number < reading.Results[j].Number })
 	return reading, nil
+}
+
+// Blueprint names may wrap into adjacent, aligned OCR rows. Keep their union
+// so calibration and subsequent bounded reads use the same complete candidate.
+func craftingBlueprintCandidates(lines []skillOCRLine) []skillOCRLine {
+	boxes := append(append([]skillOCRLine{}, lines...), craftingOCRRows(lines)...)
+	var candidates []skillOCRLine
+	var extend func(skillOCRLine, map[int]bool, int)
+	extend = func(current skillOCRLine, used map[int]bool, depth int) {
+		var previous []int
+		if current.bounds.valid() && depth < 3 {
+			for i, line := range boxes {
+				b, c := line.bounds, current.bounds
+				text := strings.TrimSpace(line.text)
+				if used[i] || !b.valid() || b.Bottom > c.Top || c.Top-b.Bottom > max(6, b.Bottom-b.Top) ||
+					min(b.Right, c.Right) <= max(b.Left, c.Left) || absPanel(b.Left-c.Left) > max(12, (b.Bottom-b.Top)) ||
+					!craftingBlueprintPart.MatchString(text) {
+					continue
+				}
+				lower := strings.ToLower(text)
+				if lower == "construction" || lower == "session" || lower == "results" || lower == "value" || strings.Contains(lower, "blueprint") {
+					continue
+				}
+				previous = append(previous, i)
+			}
+		}
+		if len(previous) == 0 {
+			current.text = strings.Join(strings.Fields(current.text), " ")
+			if craftingBlueprintLine.MatchString(current.text) {
+				candidates = append(candidates, current)
+			}
+			return
+		}
+		for _, i := range previous {
+			line := boxes[i]
+			next := skillOCRLine{text: strings.TrimSpace(line.text) + " " + current.text, bounds: skillRect{Left: min(line.bounds.Left, current.bounds.Left), Top: line.bounds.Top, Right: max(line.bounds.Right, current.bounds.Right), Bottom: current.bounds.Bottom}}
+			used[i] = true
+			extend(next, used, depth+1)
+			delete(used, i)
+		}
+	}
+	for i, line := range boxes {
+		text := strings.Join(strings.Fields(line.text), " ")
+		if !strings.HasSuffix(strings.ToLower(text), "blueprint") && !strings.HasSuffix(strings.ToLower(text), "blueprint (l)") {
+			continue
+		}
+		line.text = text
+		extend(line, map[int]bool{i: true}, 1)
+	}
+	return candidates
 }
 
 // OCR can return a table's number, outcome, and value as separate text boxes.

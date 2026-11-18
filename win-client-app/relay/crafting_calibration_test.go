@@ -47,7 +47,8 @@ func TestCraftingCalibrationUsesBoundedCachedReads(t *testing.T) {
 		{text: "SESSION", bounds: skillRect{Left: 250, Top: 80, Right: 330, Bottom: 100}},
 		{text: "RESULTS", bounds: skillRect{Left: 600, Top: 220, Right: 680, Bottom: 240}},
 		{text: "VALUE", bounds: skillRect{Left: 780, Top: 220, Right: 830, Bottom: 240}},
-		{text: "Widget Blueprint", bounds: skillRect{Left: 300, Top: 400, Right: 500, Bottom: 425}},
+		{text: "Generic Leather", bounds: skillRect{Left: 300, Top: 400, Right: 440, Bottom: 420}},
+		{text: "Texture Blueprint", bounds: skillRect{Left: 300, Top: 422, Right: 470, Bottom: 442}},
 	}
 	service := &skillService{craftingLocate: func() (*skillWindow, error) { return nil, nil }, craftingVerify: func(*skillWindow) error { return nil }, miningDisplays: func() []image.Rectangle { return []image.Rectangle{screen} }, miningCapture: func(r image.Rectangle) (image.Image, error) {
 		captures = append(captures, r)
@@ -58,7 +59,7 @@ func TestCraftingCalibrationUsesBoundedCachedReads(t *testing.T) {
 			return lines, nil
 		}
 		if origin.X < 500 {
-			return []skillOCRLine{{text: "Widget Blueprint"}}, nil
+			return []skillOCRLine{{text: "Generic Leather", bounds: skillRect{Left: 300, Top: 400, Right: 440, Bottom: 420}}, {text: "Texture Blueprint", bounds: skillRect{Left: 300, Top: 422, Right: 470, Bottom: 442}}}, nil
 		}
 		return []skillOCRLine{{text: "RESULTS"}, {text: "1 Success 0.10"}}, nil
 	}}
@@ -77,7 +78,7 @@ func TestCraftingCalibrationUsesBoundedCachedReads(t *testing.T) {
 	if detectErr != nil || firstErr != nil || secondErr != nil {
 		t.Fatalf("detect %v, first %v, second %v", detectErr, firstErr, secondErr)
 	}
-	if first.Blueprint != "Widget Blueprint" || len(first.Results) != 1 || second.Blueprint != first.Blueprint {
+	if first.Blueprint != "Generic Leather Texture Blueprint" || len(first.Results) != 1 || second.Blueprint != first.Blueprint {
 		t.Fatalf("first %#v, second %#v", first, second)
 	}
 	if ocrCalls != callsAfterFirst {
@@ -130,5 +131,30 @@ func TestCraftingDetectionCapturesOnlyWindowIntersections(t *testing.T) {
 	// ============================================================================
 	if len(captures) != 2 || captures[0] != image.Rect(80, 10, 100, 80) || captures[1] != image.Rect(100, 10, 130, 80) {
 		t.Fatalf("unexpected captures: %v", captures)
+	}
+}
+
+func TestCraftingCalibrationIncludesWrappedBlueprint(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	reading := craftingScreenReading{Blueprint: "Generic Leather Texture Blueprint"}
+	lines := []craftingDiagnosticLine{
+		{Text: "CONSTRUCTION", Bounds: skillRect{Left: 100, Top: 30, Right: 220, Bottom: 50}},
+		{Text: "RESULTS", Bounds: skillRect{Left: 600, Top: 220, Right: 680, Bottom: 240}},
+		{Text: "VALUE", Bounds: skillRect{Left: 780, Top: 220, Right: 830, Bottom: 240}},
+		{Text: "Generic Leather", Bounds: skillRect{Left: 300, Top: 400, Right: 440, Bottom: 420}},
+		{Text: "Texture Blueprint", Bounds: skillRect{Left: 300, Top: 422, Right: 470, Bottom: 442}},
+	}
+	display := craftingDiagnosticDisplay{Bounds: image.Rect(0, 0, 1000, 800), OCRSize: image.Pt(1000, 800), Attempts: []craftingDiagnosticAttempt{{Reading: &reading, Lines: lines}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	cal, err := craftingRegions(display, reading)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !image.Rect(300, 400, 470, 442).In(cal.blueprint) {
+		t.Fatalf("calibration %#v, error %v", cal, err)
 	}
 }
