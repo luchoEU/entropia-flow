@@ -1,5 +1,5 @@
 # Crafting Layout Specification
-**Status:** Final contract for the Crafting layout. | **Version:** 1.9.2 | **Last modified:** 2026-11-18
+**Status:** Final contract for the Crafting layout. | **Version:** 1.10.2 | **Last modified:** 2026-11-19
 
 ## Contract
 
@@ -18,7 +18,7 @@
 - Detect blueprint changes and numbered Success, Near Success, and Failed results on the construction screen. Deduplicate numbered results and match them to clicks only when the match is reliable; keep ambiguous or mismatched screen outcomes unavailable.
 - Calibrate the results region to include the complete result-number, outcome, and value columns. Recognize outcome labels when OCR joins the words in Near Success, and classify Failed only when its number and value can be matched reliably to the recorded session.
 - When a blueprint is reliably detected on the construction screen, select it as the shared Blueprint and Crafting selection. Subsequent clicks use that blueprint's recipe and costs; previously recorded clicks retain their original values. Unreadable or ambiguous detections leave the existing selection unchanged.
-- Recognize blueprint names wrapped across multiple lines as well as names on a single line. Calibrate a name region large enough to accommodate wrapping after a selection change, and reject ambiguous or distant text combinations rather than selecting a partial or unrelated name.
+- Recognize blueprint names wrapped across multiple lines as well as names on a single line, including names with a limited-item marker before the Blueprint suffix. Calibrate a name region large enough to accommodate wrapping and longer names after a selection change. When a name may be clipped at the region boundary, recover with a wider capture within the verified game window before selecting it; reject incomplete, ambiguous, or distant text combinations rather than selecting a partial or unrelated name.
 - Recover missing OCR spaces at number-to-letter and lowercase-to-uppercase boundaries, including before the Blueprint suffix, when the resulting name can be matched unambiguously to a known blueprint. Preserve the catalog spelling and leave the existing selection unchanged when matching is ambiguous or unavailable.
 - When the window or regions move, resize, disappear, become obscured, or cannot be read reliably, reject stale readings and automatically detect again. Stop capture and recognition when the layout closes. Use local capture and OCR without sending game input.
 - Verify the calibrated construction-window anchor tolerantly so minor capture or rendering variations do not trigger redetection, while a moved, missing, or obscured anchor still rejects stale readings.
@@ -46,7 +46,7 @@
 - Verify construction detection uses a small, accessible icon overlaid on the Blueprint control, clears on success without changing layout or required window dimensions, and retains a usable control and actionable error tooltips.
 - Verify TT and markup toggling, current click cost, historical values, unknown older records, blueprint and recipe changes, and behavior across inventory refreshes.
 - Verify that detecting a blueprint and switching blueprints in the construction window updates the shared selection and subsequent click costs, while preserving earlier click values and retaining the current selection for unreadable or ambiguous readings.
-- Verify detection and subsequent bounded reads of single-line and wrapped blueprint names, including ambiguous or unrelated neighboring text.
+- Verify detection and subsequent bounded reads of single-line and wrapped blueprint names, including limited-item markers before the Blueprint suffix, longer names clipped by the initial region, and ambiguous or unrelated neighboring text.
 - Verify missing OCR spaces are recovered for an unambiguous catalog match and that ambiguous or unknown names do not change the selection.
 - Verify bounded results captures include row numbers and that Failed and joined NearSuccess labels are read and matched without assigning ambiguous results to clicks.
 - Verify game-log classification of loot with and without the crafted item, and screen classification of success, near success, and failure. Verify automatic detection, one-second non-overlapping reads, bounded captures and OCR reuse, result deduplication, blueprint changes, movement, resizing, obscured screens, automatic recovery, and cleanup when the layout closes. Leave ambiguous screen matches unavailable and verify continued operation without recognition.

@@ -284,6 +284,42 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 	if err := read(cal.results, &cal.resultsHash, &cal.resultLines); err != nil {
 		return finish(craftingScreenReading{}, err)
 	}
+	// A wrapped name can extend beyond the region calibrated for the previous
+	// selection. Retry across the verified display/window before trusting it.
+	clipped := func(lines []skillOCRLine, region image.Rectangle) bool {
+		for _, suffix := range lines {
+			if !strings.Contains(strings.ToLower(suffix.text), "blueprint") || !suffix.bounds.valid() {
+				continue
+			}
+			for _, line := range lines {
+				b := line.bounds
+				if b.valid() && b.Bottom <= suffix.bounds.Bottom && b.Top >= suffix.bounds.Top-3*max(20, suffix.bounds.Bottom-suffix.bounds.Top) &&
+					(b.Left <= region.Min.X+3 || b.Right >= region.Max.X-3) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if clipped(cal.blueprintLines, cal.blueprint) {
+		wide := image.Rect(cal.display.Min.X, cal.blueprint.Min.Y, cal.display.Max.X, cal.blueprint.Max.Y)
+		if cal.window != nil {
+			b := cal.window.Bounds
+			wide = wide.Intersect(image.Rect(b.Left, b.Top, b.Right, b.Bottom))
+		}
+		if wide == cal.blueprint || wide.Empty() {
+			return finish(craftingScreenReading{}, fmt.Errorf("blueprint name is clipped"))
+		}
+		var hash [32]byte
+		var expanded []skillOCRLine
+		if err := read(wide, &hash, &expanded); err != nil {
+			return finish(craftingScreenReading{}, err)
+		}
+		if clipped(expanded, wide) {
+			return finish(craftingScreenReading{}, fmt.Errorf("blueprint name is clipped"))
+		}
+		cal.blueprint, cal.blueprintHash, cal.blueprintLines = wide, hash, expanded
+	}
 	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}}
 	lines = append(lines, craftingBlueprintCandidates(cal.blueprintLines)...)
 	lines = append(lines, cal.resultLines...)

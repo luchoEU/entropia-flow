@@ -27,8 +27,8 @@ type craftingScreenReading struct {
 	DiagnosticError string                 `json:"diagnosticError,omitempty"`
 }
 
-var craftingBlueprintLine = regexp.MustCompile(`(?i)^([\p{L}\p{N}][\p{L}\p{N}' .\-]*\s+Blueprint(?:\s*\(L\))?)$`)
-var craftingBlueprintPart = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}' .\-]*$`)
+var craftingBlueprintLine = regexp.MustCompile(`(?i)^([\p{L}\p{N}][\p{L}\p{N}' .\-()]*\s+Blueprint(?:\s*\(L\))?)$`)
+var craftingBlueprintPart = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}' .\-()]*$`)
 var craftingResultLine = regexp.MustCompile(`(?i)^\s*(\d+)\s+(Near\s*Success|Success|Failed)\s+(\d+(?:\.\d+)?)\b`)
 
 // Require the construction screen and a unique blueprint before trusting OCR.

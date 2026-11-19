@@ -206,3 +206,38 @@ func TestCraftingCalibrationIncludesResultNumbers(t *testing.T) {
 		t.Fatalf("calibration %#v, error %v", cal, err)
 	}
 }
+
+func TestCraftingReadExpandsClippedBlueprint(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	owner := &directPeer{}
+	anchor := image.Rect(10, 10, 30, 20)
+	initial := image.Rect(300, 300, 640, 500)
+	wide := image.Rect(0, 300, 1000, 500)
+	cal := &craftingCalibration{display: image.Rect(0, 0, 1000, 800), anchor: anchor, blueprint: initial, results: image.Rect(700, 200, 900, 500), anchorImage: image.NewRGBA(image.Rect(0, 0, 20, 10))}
+	cal.anchorHash = craftingImageHash(cal.anchorImage)
+	var captures []image.Rectangle
+	service := &skillService{crafting: map[*directPeer]*craftingCalibration{owner: cal}, craftingVerify: func(*skillWindow) error { return nil }, miningCapture: func(r image.Rectangle) (image.Image, error) {
+		captures = append(captures, r)
+		return image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy())), nil
+	}, genericOCR: func(_ context.Context, img image.Image, origin skillPoint) ([]skillOCRLine, error) {
+		if origin.X == 300 {
+			return []skillOCRLine{{text: "evel 1 Finder Amplifier Light (L", bounds: skillRect{Left: 301, Top: 350, Right: 639, Bottom: 373}}, {text: "Blueprint", bounds: skillRect{Left: 420, Top: 377, Right: 520, Bottom: 400}}}, nil
+		}
+		if origin.X == 0 {
+			return []skillOCRLine{{text: "Level 1 Finder Amplifier Light (L)", bounds: skillRect{Left: 280, Top: 350, Right: 660, Bottom: 373}}, {text: "Blueprint", bounds: skillRect{Left: 420, Top: 377, Right: 520, Bottom: 400}}}, nil
+		}
+		return []skillOCRLine{{text: "RESULTS"}}, nil
+	}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	reading, _, err := service.readCalibratedCrafting(context.Background(), owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || reading.Blueprint != "Level 1 Finder Amplifier Light (L) Blueprint" || cal.blueprint != wide {
+		t.Fatalf("reading %#v, region %v, error %v, captures %v", reading, cal.blueprint, err, captures)
+	}
+}
