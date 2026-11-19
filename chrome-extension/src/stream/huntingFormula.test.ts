@@ -11,7 +11,7 @@ describe('hunting history aggregation', () => {
         // ARRANGE
         // ============================================================================
         const empty = { history: [] }
-        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 5600, history: [{ time: 20, value: 2800 }, { time: 5, value: 2800 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 20, value: 5 }, { time: 5, value: 10 }] }, killsStats: empty } } }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 5600, history: [{ time: 20, value: 2800 }, { time: 5, value: 2800 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 20, value: 5 }, { time: 5, value: 10 }] }, killsStats: { history: [{ time: 20, value: 1 }, { time: 5, value: 1 }] } } } }
         const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, input).map(entry => [entry.name, entry.value]))
         // ============================================================================
         // ACT
@@ -22,7 +22,26 @@ describe('hunting history aggregation', () => {
         // ASSERT
         // ============================================================================
         expect(before.dpp).toBe('1.87')
+        expect(before.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
         expect(after.dpp).toBe('2.80')
+    })
+    it('calculates DPP from total damage through the last kill included in the snapshot', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 3000, history: [{ time: 8, value: 2000 }, { time: 4, value: 1000 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: { history: [{ time: 12, value: 1 }, { time: 5, value: 1 }] } } } }
+        const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, input).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const atSnapshot = calculate(context)
+        const noKill = calculate({ ...context, gameLogStats: { statistics: { ...context.gameLogStats.statistics, killsStats: empty } } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(atSnapshot.dpp).toBe('2.00')
+        expect(noKill.dpp).toBe('2.80')
     })
     it('saves and cancels the rendered fixed-DPP editor with its keyboard controls', () => {
         // ============================================================================
@@ -51,7 +70,7 @@ describe('hunting history aggregation', () => {
         // ARRANGE
         // ============================================================================
         const empty = { history: [] }
-        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -6 }, inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: 120, unit: '%' } } }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 5628, history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } } }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -6 }, inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: 120, unit: '%' } } }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 5628, history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } } }
         // ============================================================================
         // ACT
         // ============================================================================
@@ -59,7 +78,7 @@ describe('hunting history aggregation', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(result).toMatchObject({ loot_: '18.00', deltaNow: '-0.12', decay_: '18.12', dpp: '3.73' })
+        expect(result).toMatchObject({ loot_: '18.00', deltaNow: '-0.09', decay_: '18.09', dpp: '3.73' })
     })
     it('keeps MU totals unavailable when their damage-cost ratio is unknown', () => {
         // ============================================================================
@@ -76,7 +95,7 @@ describe('hunting history aggregation', () => {
         // ============================================================================
         expect(result.huntingAvailable).toBe(false)
         expect(result.huntingError).toContain('Refresh inventory')
-        expect(result.dpp).toBe('—')
+        expect(result.dpp).toBe('2.80')
     })
     it('rejects malformed post-snapshot loot groups even if other groups match the log', () => {
         // ============================================================================
@@ -106,7 +125,7 @@ describe('hunting history aggregation', () => {
             inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -2 },
             inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '120', unit: '%' } } },
             gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 5, items: [{ name: 'Oil', value: 10, quantity: 10 }] }, { time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] },
-            gameLogStats: { statistics: { damageInflicted: { history: [{ time: 5, value: 5600 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } },
+            gameLogStats: { statistics: { damageInflicted: { history: [{ time: 5, value: 5600 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } },
         }
         // ============================================================================
         // ACT
@@ -131,7 +150,7 @@ describe('hunting history aggregation', () => {
             inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 },
             inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '1', unit: '+' } } },
             gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] },
-            gameLogStats: { statistics: { damageInflicted: { history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } },
+            gameLogStats: { statistics: { damageInflicted: { history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } },
         }
         const calculate = (extra: object = {}) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, { ...context, ...extra }).map(entry => [entry.name, entry.value]))
         // ============================================================================
@@ -170,7 +189,7 @@ describe('hunting history aggregation', () => {
         // ARRANGE
         // ============================================================================
         const empty = { history: [] }
-        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 5628, history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } } }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 5628, history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } } }
         const calculate = (huntingFixedDPP: string) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, { ...context, huntingFixedDPP }).map(entry => [entry.name, entry.value]))
         // ============================================================================
         // ACT
@@ -181,7 +200,7 @@ describe('hunting history aggregation', () => {
         // ASSERT
         // ============================================================================
         expect(fixed).toMatchObject({ dpp: '4.00', deltaNow: '-0.07', decay_: '15.07', return_: '99.54%', huntingEstimated: true })
-        expect(calculated).toMatchObject({ dpp: '3.73', deltaNow: '-0.10', decay_: '15.10', return_: '99.34%' })
+        expect(calculated).toMatchObject({ dpp: '3.73', deltaNow: '-0.08', decay_: '15.08', return_: '99.50%' })
     })
     it('does not estimate costs from a truncated post-snapshot history', () => {
         // ============================================================================
@@ -198,14 +217,14 @@ describe('hunting history aggregation', () => {
         // ============================================================================
         expect(result.huntingAvailable).toBe(false)
         expect(result.huntingError).toContain('Refresh inventory')
-        expect(result.dpp).toBe('—')
+        expect(result.dpp).toBe('2.80')
     })
     it('values post-snapshot loot per thousand and recalculates after inventory refresh', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
         const empty = { history: [] }
-        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -2 }, inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '1200', unit: '/k' } } }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 5600, history: [{ time: 5, value: 5600 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } } }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -2 }, inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '1200', unit: '/k' } } }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 5600, history: [{ time: 5, value: 5600 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } } }
         const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, input).map(entry => [entry.name, entry.value]))
         // ============================================================================
         // ACT
@@ -243,7 +262,7 @@ describe('hunting history aggregation', () => {
         // ARRANGE
         // ============================================================================
         const empty = { history: [] }
-        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false, blacklist: ['Excluded'] }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 10, quantity: 1 }, { name: 'Excluded', value: 5, quantity: 1 }], killGroups: [{ time: 20, items: [{ name: 'Excluded', value: 5, quantity: 1 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 2800, history: [{ time: 5, value: 2800 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } } }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false, blacklist: ['Excluded'] }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 10, quantity: 1 }, { name: 'Excluded', value: 5, quantity: 1 }], killGroups: [{ time: 20, items: [{ name: 'Excluded', value: 5, quantity: 1 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 2800, history: [{ time: 5, value: 2800 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: { history: [{ time: 5, value: 1 }] } } } }
         // ============================================================================
         // ACT
         // ============================================================================

@@ -100,7 +100,7 @@ export async function tryEvaluateNativeModule(code: string, context: Record<stri
 }
 const intrinsicNames = new Set(['undefined', 'NaN', 'Infinity', 'Object', 'Array', 'String', 'Number', 'Boolean', 'Math', 'JSON', 'Date', 'RegExp', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'parseInt', 'parseFloat', 'isFinite', 'isNaN', 'encodeURI', 'decodeURI', 'encodeURIComponent', 'decodeURIComponent'])
 const builtinOptionalInputs = new Map<string, Set<string>>([
-    [huntingLayout.formulaJavaScript, new Set(['inventorySettings', 'huntingFixedDPP', 'huntingDPPEditing', 'huntingDPPDraft'])],
+    [huntingLayout.formulaJavaScript, new Set(['inventorySettings', 'huntingFixedDPP', 'huntingDPPEditing', 'huntingDPPDraft', 'huntingEffectiveDPP'])],
     [globalsLayout.formulaJavaScript, new Set(['gameLogEvents', 'accountStatus', 'pinnedName', 'viewMode'])],
     [skillsLayout.formulaJavaScript, new Set(['gameLogSummary', 'sortKey', 'sortOrder', 'precision', 'percentPrecision'])],
     [lootLayout.formulaJavaScript, new Set(['gameLogSummary', 'lootMode', 'lootView'])],

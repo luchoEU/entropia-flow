@@ -3473,7 +3473,7 @@ describe('bundled layout parameters', () => {
         // ============================================================================
         expect(huntLayout.dependencies).toContain('inventoryChanges')
         expect(result.renderData.layoutData.hunt['!error']).toBeUndefined()
-        expect(result.renderData.layoutData.hunt).toMatchObject({ deltaNow: '5.00', dpp: '—', deltaBackColor1: 'green' })
+        expect(result.renderData.layoutData.hunt).toMatchObject({ deltaNow: '5.00', dpp: '2.80', deltaBackColor1: 'green' })
     })
 
     test('demonstrates why an unavailable inventory module produces NaN when its missing total is converted', () => {
@@ -3544,7 +3544,7 @@ describe('bundled layout parameters', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(results.every(data => data['!error'] === undefined && data.huntingAvailable === false && data.deltaNow === '' && data.dpp === '—')).toBe(true)
+        expect(results.every(data => data['!error'] === undefined && data.huntingAvailable === false && data.deltaNow === '' && data.dpp === '2.80')).toBe(true)
         expect(results.every(data => data.huntingError.includes('Inventory timestamp unavailable') && data.dps === '0.0')).toBe(true)
         expect(messages.every(html => html.includes('Inventory timestamp unavailable') && !html.includes('NaN'))).toBe(true)
     })
@@ -3580,7 +3580,7 @@ describe('bundled layout parameters', () => {
         expect(data.huntingError).toContain('Inventory baseline unavailable')
         expect(data.deltaNow).toBe('')
         expect(data.return_).toBe('')
-        expect(data.dpp).toBe('—')
+        expect(data.dpp).toBe('2.80')
         expect([data.deltaNow, data.return_, data.dpp]).not.toContain('NaN')
         expect(renderHtmlTemplate(huntLayout.htmlTemplate, data)).toContain('Inventory baseline unavailable')
     })
@@ -5028,8 +5028,11 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
     // ACT
     // ============================================================================
     const first = (await builder.getVariablesAndData()).renderData.layoutData.hunt
-    damage = { total: 5600, history: [{ time: 6, value: 2800 }, ...damage.history] }
+    damage = { total: 5600, history: [{ time: 15, value: 2800 }, ...damage.history] }
     const sameSnapshot = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    damage = { total: 7000, history: [{ time: 15, value: 2800 }, { time: 5, value: 4200 }] }
+    const revisedHistory = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    damage = { total: 5600, history: [{ time: 15, value: 2800 }, { time: 5, value: 2800 }] }
     snapshotTime = 20; delta = -10
     const refreshed = (await builder.getVariablesAndData()).renderData.layoutData.hunt
     kills = [{ time: 25, value: 1 }, ...kills]
@@ -5040,7 +5043,10 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
     expect(first.return_).toBe('66.67%')
     expect(first.dpp).toBe('1.87')
     expect(sameSnapshot.dpp).toBe('1.87')
-    expect(refreshed.dpp).toBe('2.80')
+    expect(sameSnapshot.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
+    expect(revisedHistory.dpp).toBe('1.87')
+    expect(revisedHistory.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
+    expect(refreshed.dpp).toBe('1.40')
     expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
     expect(next.return_).toBe('50.00%')
 })

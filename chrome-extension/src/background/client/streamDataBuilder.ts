@@ -1221,10 +1221,16 @@ class StreamDataBuilder {
                 const kills = (layoutInputs.gameLogStats as any)?.statistics?.killsStats
                 const time = typeof values.lastKillTime === 'number' ? values.lastKillTime : 0
                 const count = typeof kills?.count === 'number' ? kills.count : typeof kills?.total === 'number' ? kills.total : time > 0 ? 1 : 0
-                const captured = this.huntingReturns.update(id, count, time, { return_: String(values.return_ || ''), loot_: String(values.loot_ || ''), decay_: String(values.decay_ || '') })
+                // Clear the previous session before selecting its new DPP.
+                if (count <= 0 || time <= 0) this.huntingReturns.update(id, count, time, { return_: '', loot_: '', decay_: '' })
                 const snapshot = (layoutInputs.currentInventory as any)?.snapshotTime
                 const dpp = this.huntingReturns.dpp(id, typeof snapshot === 'number' ? snapshot : NaN, String(values.snapshotDPP || '—'), Number(values.fixedDPP_) || 0)
-                layoutVariables = layoutVariables.map(variable => variable.name === 'dpp' ? { ...variable, value: dpp } : Object.prototype.hasOwnProperty.call(captured, variable.name) ? { ...variable, value: captured[variable.name as keyof typeof captured] } : variable)
+                if (values.dpp !== dpp) {
+                    layoutVariables = await this.getLayoutVariables({ ...backComputed, huntingEffectiveDPP: Number(dpp) }, layout, id === validatingId ? 1000000 : undefined, currentIndex, signal)
+                }
+                const finalValues = Object.fromEntries(layoutVariables.map(variable => [variable.name, variable.value])) as Record<string, any>
+                const captured = this.huntingReturns.update(id, count, time, { return_: String(finalValues.return_ || ''), loot_: String(finalValues.loot_ || ''), decay_: String(finalValues.decay_ || '') })
+                layoutVariables = layoutVariables.map(variable => Object.prototype.hasOwnProperty.call(captured, variable.name) ? { ...variable, value: captured[variable.name as keyof typeof captured] } : variable)
             }
             try { this.timing?.('layout.calculate', performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }

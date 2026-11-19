@@ -3,10 +3,10 @@ export class HuntingReturnLatch {
     private readonly entries = new Map<string, { count: number; time: number; values: { return_: string; loot_: string; decay_: string } }>()
     private readonly dppEntries = new Map<string, { snapshot: number; value: string }>()
     dpp(id: string, snapshot: number, calculated: string, fixed: number): string {
-        if (!Number.isFinite(snapshot)) { this.dppEntries.delete(id); return fixed > 0 ? fixed.toFixed(2) : '—' }
         let entry = this.dppEntries.get(id)
-        if (!entry || entry.snapshot !== snapshot) {
-            entry = { snapshot, value: calculated }
+        if (!entry || (Number.isFinite(snapshot) && entry.snapshot !== snapshot)) {
+            const numeric = Number(calculated)
+            entry = { snapshot, value: Number.isFinite(numeric) && numeric > 0 ? numeric.toFixed(2) : entry?.value ?? '2.80' }
             this.dppEntries.set(id, entry)
         }
         return Number.isFinite(fixed) && fixed > 0 ? fixed.toFixed(2) : entry.value
