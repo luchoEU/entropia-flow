@@ -20,6 +20,23 @@ describe('Crafting layout', () => {
         expect(result.craftingValid).toBe(false)
         expect(malformed.craftingValid).toBe(false)
     })
+    it('shows a screen-only failure while keeping financial totals unavailable', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const context = { craftingSession: { selected: 'Widget', clicks: [{ id: '1', product: 'Widget', costTT: 1, loot: 1.41, outcome: 'success' }, { id: 'screen:16', screenNumber: 16, screenObservedAt: 20, product: 'Widget', costTT: null, loot: 0, outcome: 'failed' }] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0 } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(entry => [entry.name, entry.value]))
+        const refreshed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...context, currentInventory: { snapshotTime: 21 } }).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toMatchObject({ craftingCount: 2, craftingFailedCount: 1, craftingValid: false, craftingReturnTip: 'Loot: 1.41 PED / Cycle: Unavailable' })
+        expect(refreshed).toMatchObject({ craftingCount: 2, craftingFailedCount: 1, craftingValid: true })
+    })
     it('preserves total loot when a click cost or inventory data is unavailable', () => {
         // ============================================================================
         // ARRANGE

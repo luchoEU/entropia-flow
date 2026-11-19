@@ -12,6 +12,9 @@ export interface CraftingClick {
     residueCostTT?: number | null
     residueCostMarkup?: number | null
     outcome: 'success' | 'near' | 'failed' | 'unknown'
+    /** Screen-only attempts have no reliable game-log timestamp or recorded cost. */
+    screenNumber?: number
+    screenObservedAt?: number
 }
 export interface CraftingGroup { id: string; items: Array<{ name: string; value?: number; quantity?: number }>; total?: number }
 export interface CraftingSelection { blueprint: string; product: string; cost: number | null; costTT?: number | null; costMarkup?: number | null; limitedWearIncluded?: boolean }
@@ -114,7 +117,7 @@ export interface CraftingScreenReading {
     results: Array<{ number: number; outcome: string; value: number }>
 }
 
-/** Classify only a complete numbered run whose rounded loot values match every group. */
+/** Reconcile numbered screen outcomes with matching loot groups and screen-only failures. */
 export function applyCraftingScreenReading(state: CraftingSessionState, reading: CraftingScreenReading): CraftingSessionState {
     const saved = state.screenBlueprint === reading.blueprint ? { ...state.screenResults } : {}
     for (const row of reading.results) {
@@ -124,6 +127,41 @@ export function applyCraftingScreenReading(state: CraftingSessionState, reading:
         if (old && (old.outcome !== outcome || old.value !== row.value)) return state
         saved[String(row.number)] = { outcome: outcome as 'success' | 'near' | 'failed', value: row.value }
     }
+    // A failure produces no loot group. Align it using a unique run of three
+    // preceding results and, for historical failures, the following result.
+    const log = state.clicks.filter(click => click.screenNumber === undefined)
+    let clicks = state.clicks.slice()
+    const matches = (row: { outcome: string; value: number }, click: CraftingClick) =>
+        click.blueprint === reading.blueprint && click.outcome === row.outcome && typeof click.loot === 'number' &&
+        Math.abs(Math.floor((click.loot + 1e-9) * 100) / 100 - row.value) < 0.001
+    const numbers = Object.keys(saved).map(Number).sort((a, b) => a - b)
+    for (const start of numbers) {
+        const first = saved[String(start)]
+        if (first.outcome !== 'failed' || first.value !== 0 || saved[String(start - 1)]?.outcome === 'failed') continue
+        let end = start
+        while (saved[String(end + 1)]?.outcome === 'failed' && saved[String(end + 1)].value === 0) end++
+        const anchors = [saved[String(start - 3)], saved[String(start - 2)], saved[String(start - 1)]]
+        if (anchors.some(row => !row || row.outcome === 'failed')) continue
+        const following = saved[String(end + 1)]
+        const candidates: number[] = []
+        for (let i = 2; i < log.length; i++) {
+            if (!anchors.every((row, j) => matches(row, log[i - 2 + j]))) continue
+            if (i !== log.length - 1 && (!following || following.outcome === 'failed' || !matches(following, log[i + 1]))) continue
+            if (i === log.length - 1 && following) continue
+            candidates.push(i)
+        }
+        if (candidates.length !== 1) continue
+        const previous = log[candidates[0]]
+        let insertAt = clicks.findIndex(click => click.id === previous.id) + 1
+        for (let number = start; number <= end; number++) {
+            const existing = clicks.findIndex(click => click.screenNumber === number && click.blueprint === reading.blueprint)
+            if (existing !== -1) { insertAt = existing + 1; continue }
+            const entry: CraftingClick = { id: `screen:${number}`, screenNumber: number, screenObservedAt: Date.now(), blueprint: reading.blueprint,
+                product: previous.product, cost: null, costTT: null, costMarkup: null, loot: 0, lootMarkupParts: [], outcome: 'failed' }
+            clicks.splice(insertAt++, 0, entry)
+        }
+    }
+    if (clicks.length !== state.clicks.length) return { ...state, screenBlueprint: reading.blueprint, screenResults: saved, clicks }
     const ordered = [...state.clicks].sort((a, b) => Number(a.id) - Number(b.id))
     const complete = ordered.length > 0 && ordered.every((click, index) => {
         const result = saved[String(index + 1)]

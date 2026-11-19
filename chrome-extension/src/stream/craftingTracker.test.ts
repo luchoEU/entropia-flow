@@ -109,6 +109,36 @@ describe('crafting tracker', () => {
         await expect(rejected).rejects.toThrow('does not match the catalog')
         expect(saved?.selected).toBe('Widget Blueprint')
     })
+    it('persists a matched screen-only failure across restart and clears it on reset', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const blueprint = 'Widget Blueprint'
+        let saved: CraftingSessionState | undefined
+        const storage = { loadCraftingSession: async () => saved, saveCraftingSession: async (value: CraftingSessionState) => { saved = JSON.parse(JSON.stringify(value)) }, loadCrafterState: async () => ({ catalog: [blueprint], blueprints: { [blueprint]: { web: { blueprint: { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', value: 1, quantity: 1 }] } } } } } } }), loadItems: async () => ({ map: {} }), loadLast: async () => ({ showMarkup: false }) }
+        const tracker = new CraftingTracker(storage)
+        const groups = [1.08, 1.20, 1.41].map((total, i) => ({ time: (i + 1) * 100, total, items: [{ name: 'Widget', value: total, quantity: 1 }] }))
+        const results = groups.map((group, i) => ({ number: 13 + i, outcome: 'success', value: group.total }))
+        results.push({ number: 16, outcome: 'failed', value: 0 })
+        await tracker.initialize([])
+        await tracker.select(blueprint, [])
+        await tracker.observe(groups)
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await tracker.acceptScreen({ blueprint, results }, groups)
+        const restored = new CraftingTracker(storage)
+        await restored.initialize(groups)
+        await restored.acceptScreen({ blueprint, results }, groups)
+        const resumed = (await restored.getVariables())[0].value as any
+        await restored.reset(groups)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(resumed.clicks.filter((click: any) => click.outcome === 'failed')).toHaveLength(1)
+        expect(resumed.clicks[3]).toMatchObject({ screenNumber: 16, loot: 0, cost: null })
+        expect(saved?.clicks).toEqual([])
+    })
     it('persists costs before switching blueprint and does not guess missed costs on restart', async () => {
         // ============================================================================
         // ARRANGE

@@ -55,6 +55,102 @@ describe('crafting session', () => {
         expect(mismatch.clicks[1].outcome).toBe('unknown')
         expect(summarizeCraftingClicks(complete.clicks)).toMatchObject({ success: 1, near: 1, failed: 0, successPercent: 50 })
     })
+    it('records a screen-only failure after a uniquely matched run and deduplicates scans', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const selection = { blueprint: 'A', product: 'Product', cost: 1, costTT: 1, costMarkup: 1 }
+        const clicks = recordCraftingGroups([], [{ id: '100', total: 1.4248, items: [{ name: 'Product' }] }, { id: '200', total: 1.0839, items: [{ name: 'Residue' }] }, { id: '300', total: 1.2041, items: [{ name: 'Product' }] }, { id: '400', total: 1.4103, items: [{ name: 'Product' }] }], selection)
+        const state = { ...initialCraftingSession(), selected: 'A', clicks }
+        const reading = { blueprint: 'A', results: [{ number: 12, outcome: 'success', value: 1.42 }, { number: 13, outcome: 'near success', value: 1.08 }, { number: 14, outcome: 'success', value: 1.20 }, { number: 15, outcome: 'success', value: 1.41 }, { number: 16, outcome: 'failed', value: 0 }] }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = applyCraftingScreenReading(state, reading)
+        const repeated = applyCraftingScreenReading(first, reading)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(first.clicks.map(click => click.outcome)).toEqual(['success', 'near', 'success', 'success', 'failed'])
+        expect(first.clicks[4]).toMatchObject({ loot: 0, cost: null, costTT: null, costMarkup: null, screenNumber: 16 })
+        expect(repeated.clicks).toEqual(first.clicks)
+    })
+    it('records consecutive failures once as the screen run grows', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const selection = { blueprint: 'A', product: 'Product', cost: 1 }
+        const clicks = recordCraftingGroups([], [1, 2, 3].map((value, i) => ({ id: String(i + 1), total: value, items: [{ name: 'Product' }] })), selection)
+        const state = { ...initialCraftingSession(), selected: 'A', clicks }
+        const results = [1, 2, 3].map((value, i) => ({ number: i + 1, outcome: 'success', value }))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const first = applyCraftingScreenReading(state, { blueprint: 'A', results: [...results, { number: 4, outcome: 'failed', value: 0 }] })
+        const second = applyCraftingScreenReading(first, { blueprint: 'A', results: [...results, { number: 4, outcome: 'failed', value: 0 }, { number: 5, outcome: 'failed', value: 0 }] })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(second.clicks.map(click => click.outcome)).toEqual(['success', 'success', 'success', 'failed', 'failed'])
+        expect(second.clicks.filter(click => click.outcome === 'failed').map(click => click.screenNumber)).toEqual([4, 5])
+    })
+    it('aligns a historical failure only when the following result also matches', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const selection = { blueprint: 'A', product: 'Product', cost: 1 }
+        const clicks = recordCraftingGroups([], [1, 2, 3, 4].map((value, i) => ({ id: String(i + 1), total: value, items: [{ name: 'Product' }] })), selection)
+        const state = { ...initialCraftingSession(), selected: 'A', clicks }
+        const results = [1, 2, 3].map((value, i) => ({ number: i + 10, outcome: 'success', value }))
+        results.push({ number: 13, outcome: 'failed', value: 0 }, { number: 14, outcome: 'success', value: 4 })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const matched = applyCraftingScreenReading(state, { blueprint: 'A', results })
+        const mismatched = applyCraftingScreenReading(state, { blueprint: 'A', results: results.map(row => row.number === 14 ? { ...row, value: 5 } : row) })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(matched.clicks.map(click => click.outcome)).toEqual(['success', 'success', 'success', 'failed', 'success'])
+        expect(mismatched.clicks).toEqual(clicks)
+    })
+    it('rejects a screen-only failure without a matching recent run', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const selection = { blueprint: 'A', product: 'Product', cost: 1 }
+        const clicks = recordCraftingGroups([], [{ id: '1', total: 1, items: [{ name: 'Product' }] }, { id: '2', total: 2, items: [{ name: 'Product' }] }, { id: '3', total: 3, items: [{ name: 'Product' }] }], selection)
+        const state = { ...initialCraftingSession(), selected: 'A', clicks }
+        const reading = { blueprint: 'A', results: [{ number: 12, outcome: 'success', value: 1 }, { number: 13, outcome: 'success', value: 2 }, { number: 14, outcome: 'success', value: 4 }, { number: 15, outcome: 'failed', value: 0 }] }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const mismatch = applyCraftingScreenReading(state, reading)
+        const otherBlueprint = applyCraftingScreenReading(state, { ...reading, blueprint: 'B', results: reading.results.map(row => row.number === 14 ? { ...row, value: 3 } : row) })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(mismatch.clicks).toEqual(clicks)
+        expect(otherBlueprint.clicks).toEqual(clicks)
+    })
+    it('leaves repeated matching sequences unassigned', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const selection = { blueprint: 'A', product: 'Product', cost: 1 }
+        const clicks = recordCraftingGroups([], [1, 2, 3, 4, 1, 2, 3, 4].map((value, i) => ({ id: String(i + 1), total: value, items: [{ name: 'Product' }] })), selection)
+        const state = { ...initialCraftingSession(), selected: 'A', clicks }
+        const results = [1, 2, 3].map((value, i) => ({ number: i + 1, outcome: 'success', value }))
+        results.push({ number: 4, outcome: 'failed', value: 0 }, { number: 5, outcome: 'success', value: 4 })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const next = applyCraftingScreenReading(state, { blueprint: 'A', results })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(next.clicks).toEqual(clicks)
+    })
     it('resolves the effective recipe and optional material markup', () => {
         // ============================================================================
         // ARRANGE

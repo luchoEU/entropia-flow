@@ -176,3 +176,24 @@ func TestParseCraftingScreenRepairsJoinedWordsAndReadsResults(t *testing.T) {
 		t.Fatalf("reading %#v, error %v", got, err)
 	}
 }
+
+func TestParseCraftingScreenReadsFailureFromDiagnosticCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	// OCR boxes from the captured construction results image (row 16).
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"}, {text: "T2 Weapon Economy Enhancer Blueprint (L)"},
+		{text: "16", bounds: skillRect{Left: -728, Top: -774, Right: -710, Bottom: -757}},
+		{text: "Failed", bounds: skillRect{Left: -664, Top: -773, Right: -621, Bottom: -758}},
+		{text: "0.00", bounds: skillRect{Left: -554, Top: -776, Right: -519, Bottom: -757}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	reading, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || len(reading.Results) != 1 || reading.Results[0] != (craftingScreenResult{Number: 16, Outcome: "failed", Value: 0}) {
+		t.Fatalf("reading %#v, error %v", reading, err)
+	}
+}
