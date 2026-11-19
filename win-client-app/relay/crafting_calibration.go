@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
+	"regexp"
+
+	xdraw "golang.org/x/image/draw"
 	"strings"
 	"sync"
 	"time"
@@ -188,6 +191,61 @@ func (s *skillService) calibrateCrafting(ctx context.Context, owner *directPeer)
 	return reading, report, nil
 }
 
+// Magnify the number column when the normal OCR omits result numbers.
+func craftingFocusedNumbers(ctx context.Context, img image.Image, region image.Rectangle, lines []skillOCRLine, ocr func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error)) ([]skillOCRLine, error) {
+	var header *skillOCRLine
+	outcomes, numbered := 0, 0
+	for i := range lines {
+		line := &lines[i]
+		if strings.EqualFold(strings.TrimSpace(line.text), "RESULTS") && line.bounds.valid() {
+			header = line
+		}
+		t := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(line.text), " ", ""))
+		if t == "success" || t == "nearsuccess" || t == "failed" {
+			outcomes++
+		}
+	}
+	for _, row := range craftingOCRRows(lines) {
+		if craftingResultLine.MatchString(row.text) {
+			numbered++
+		}
+	}
+	if header == nil || outcomes == 0 || numbered >= outcomes {
+		return nil, nil
+	}
+	width := header.bounds.Left - region.Min.X - 4
+	if width < 8 || width >= region.Dx() {
+		return nil, nil
+	}
+	crop := image.Rect(img.Bounds().Min.X, img.Bounds().Min.Y, img.Bounds().Min.X+width, img.Bounds().Max.Y)
+	const scale = 3
+	magnified := image.NewRGBA(image.Rect(0, 0, crop.Dx()*scale, crop.Dy()*scale))
+	xdraw.CatmullRom.Scale(magnified, magnified.Bounds(), img, crop, draw.Src, nil)
+	found, err := ocr(ctx, magnified, skillPoint{})
+	if err != nil {
+		return nil, err
+	}
+	var numbers []skillOCRLine
+	for _, line := range found {
+		if !regexp.MustCompile(`^[0-9]+$`).MatchString(strings.TrimSpace(line.text)) || !line.bounds.valid() {
+			continue
+		}
+		b := line.bounds
+		line.bounds = skillRect{Left: region.Min.X + b.Left/scale, Top: region.Min.Y + b.Top/scale, Right: region.Min.X + (b.Right+scale-1)/scale, Bottom: region.Min.Y + (b.Bottom+scale-1)/scale}
+		duplicate := false
+		for _, existing := range lines {
+			if regexp.MustCompile(`^[0-9]+$`).MatchString(strings.TrimSpace(existing.text)) && existing.bounds.valid() && absPanel((existing.bounds.Top+existing.bounds.Bottom)-(line.bounds.Top+line.bounds.Bottom)) <= max(6, line.bounds.Bottom-line.bounds.Top) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			numbers = append(numbers, line)
+		}
+	}
+	return numbers, nil
+}
+
 func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *directPeer) (craftingScreenReading, craftingDiagnostic, error) {
 	started := time.Now()
 	report := craftingDiagnostic{Time: started.UTC(), Stage: "verify", Outcome: "failure"}
@@ -263,6 +321,15 @@ func (s *skillService) readCalibratedCrafting(ctx context.Context, owner *direct
 		begin := time.Now()
 		lines, err := s.genericOCR(ctx, img, skillPoint{X: region.Min.X, Y: region.Min.Y})
 		attempt := craftingDiagnosticAttempt{Engine: "automatic (RapidOCR with Tesseract fallback)", ElapsedMs: float64(time.Since(begin).Microseconds()) / 1000}
+		if err == nil && region == cal.results {
+			numbers, numberErr := craftingFocusedNumbers(ctx, img, region, lines, s.genericOCR)
+			if numberErr != nil && ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if numberErr == nil {
+				lines = append(lines, numbers...)
+			}
+		}
 		for _, line := range lines {
 			attempt.Lines = append(attempt.Lines, craftingDiagnosticLine{Text: line.text, Bounds: line.bounds})
 		}

@@ -241,3 +241,53 @@ func TestCraftingReadExpandsClippedBlueprint(t *testing.T) {
 		t.Fatalf("reading %#v, region %v, error %v, captures %v", reading, cal.blueprint, err, captures)
 	}
 }
+
+func TestCraftingFocusedNumberOCRRecoversFailedRow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	region := image.Rect(-788, -818, -457, -90)
+	img := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
+	lines := []skillOCRLine{
+		{text: "RESULTS", bounds: skillRect{Left: -662, Top: -808, Right: -604, Bottom: -794}},
+		{text: "Failed", bounds: skillRect{Left: -649, Top: -528, Right: -607, Bottom: -512}},
+		{text: "0.00", bounds: skillRect{Left: -541, Top: -530, Right: -505, Bottom: -511}},
+	}
+	ocr := func(_ context.Context, _ image.Image, _ skillPoint) ([]skillOCRLine, error) {
+		return []skillOCRLine{{text: "2", bounds: skillRect{Left: 216, Top: 870, Right: 246, Bottom: 918}}}, nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	numbers, err := craftingFocusedNumbers(context.Background(), img, region, lines, ocr)
+	reading, parseErr := parseCraftingScreen(append([]skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "Basic Sensor Blueprint"}}, append(lines, numbers...)...))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || parseErr != nil || len(reading.Results) != 1 || reading.Results[0] != (craftingScreenResult{2, "failed", 0}) {
+		t.Fatalf("numbers %#v reading %#v errors %v %v", numbers, reading, err, parseErr)
+	}
+}
+
+func TestCraftingFocusedNumbersRejectMisalignedRow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	region := image.Rect(0, 0, 300, 400)
+	img := image.NewRGBA(region)
+	lines := []skillOCRLine{{text: "RESULTS", bounds: skillRect{Left: 100, Top: 5, Right: 170, Bottom: 20}}, {text: "Failed", bounds: skillRect{Left: 110, Top: 100, Right: 160, Bottom: 116}}, {text: "0.00", bounds: skillRect{Left: 210, Top: 100, Right: 250, Bottom: 116}}}
+	ocr := func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error) {
+		return []skillOCRLine{{text: "2", bounds: skillRect{Left: 90, Top: 210, Right: 120, Bottom: 258}}}, nil
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	numbers, err := craftingFocusedNumbers(context.Background(), img, region, lines, ocr)
+	reading, parseErr := parseCraftingScreen(append([]skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "Basic Sensor Blueprint"}}, append(lines, numbers...)...))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || parseErr != nil || len(reading.Results) != 0 {
+		t.Fatalf("reading %#v errors %v %v", reading, err, parseErr)
+	}
+}
