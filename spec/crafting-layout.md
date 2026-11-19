@@ -1,5 +1,5 @@
 # Crafting Layout Specification
-**Status:** Final contract for the Crafting layout. | **Version:** 1.10.2 | **Last modified:** 2026-11-19
+**Status:** Final contract for the Crafting layout. | **Version:** 1.11.0 | **Last modified:** 2026-11-19
 
 ## Contract
 
@@ -9,8 +9,15 @@
 - Let the blueprint name span the full width of the delta area. Set the name padding to 0 and the delta rectangle padding to 8 px on all sides. Align the reset icon with the value below the name.
 - Show the selected blueprint name in the delta area. Show return, clicks, cost per click, and success rate in the statistics row.
 - Place an icon below the Open Blueprint control to toggle between TT and markup valuation. Show the selected mode and apply it consistently to the displayed per-click cost, delta, and return.
-- Show an information icon beside return, with a keyboard-accessible tooltip showing the total loot and cycled click cost in PED for the selected valuation, consistent with the displayed return. Mark unavailable values as unavailable.
-- Count each loot group as one click. Use the blueprint selected in the Blueprint layout to calculate its cost and include click costs in the Crafting delta and return.
+- Show an information icon beside return, with a keyboard-accessible tooltip showing total loot and cycle in PED for the selected valuation, consistent with return. Show each known value independently and mark unavailable values as unavailable.
+- Count each loot group as one click. For the selected TT or markup valuation:
+  - `total loot = sum(recorded session loot)`
+  - `delta = inventory change through snapshot + loot after snapshot − click costs after snapshot`
+  - `total cycle = total loot − delta`
+  - `return (%) = 100 × total loot / total cycle`
+- Use the selected blueprint to calculate click costs. A refresh includes earlier clicks without repeating their adjustment. Use matching session boundaries and valuations. Unrelated inventory changes affect delta and cycle. Return is unavailable when cycle is nonpositive.
+- For a limited blueprint, `click cost = recipe cost + blueprint wear`; value one PEC of wear in the selected valuation. Record it with each click. Show affected totals as unavailable until refresh if an earlier post-snapshot click lacks recorded wear.
+- For successful clicks, `click cost = recipe and wear cost + actual consumed residue value`. Near successes and failures consume no residue. If outcome or residue value is unknown, estimate residue cost as zero and mark delta, cycle and return as estimates. A refresh replaces the estimate; never count residue twice.
 - Retain each click's TT and markup costs and loot values as recorded when it occurs. Blueprint, recipe, or markup changes apply to later clicks; toggling valuation uses the recorded values for earlier clicks. Show unavailable results when the selected valuation is unknown, including for older records that lack it.
 - Automatically locate the construction window and the blueprint and result regions when the Crafting layout opens. Show a small, accessible detecting icon overlaid on the Blueprint control while locating them, without a dedicated status line or scan button. Showing or hiding the indicator must not alter the layout or required window dimensions; keep the Blueprint control usable and retain accessible error tooltips.
 - Read the detected regions every second without overlapping reads. Capture only the bounded regions needed to verify the window and recognize changes; reuse unchanged observations and perform OCR only when needed.

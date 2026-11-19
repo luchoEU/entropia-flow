@@ -3,6 +3,133 @@ import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
 
 describe('Crafting layout', () => {
+    it('does not guess whether a click with an invalid timestamp is in the snapshot', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const context = { craftingSession: { selected: 'Widget', clicks: [{ id: 'not-a-time', costTT: 1, loot: 2, outcome: 'near' }] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0 } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(entry => [entry.name, entry.value]))
+        const malformed = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...context, craftingSession: { ...context.craftingSession, clicks: [null] } }).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.craftingValid).toBe(false)
+        expect(malformed.craftingValid).toBe(false)
+    })
+    it('preserves total loot when a click cost or inventory data is unavailable', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const context = { craftingSession: { selected: 'Widget', clicks: [{ id: '1', costTT: null, loot: 1.5, outcome: 'near' }, { id: '2', costTT: 1, loot: 2, outcome: 'near' }] }, currentInventory: { snapshotTime: 1 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0 } }
+        const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, input).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const missingCost = calculate(context)
+        const missingInventory = calculate({ ...context, inventoryChanges: { available: false } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(missingCost.craftingReturnTip).toBe('Loot: 3.50 PED / Cycle: Unavailable')
+        expect(missingInventory.craftingReturnTip).toBe('Loot: 3.50 PED / Cycle: Unavailable')
+    })
+    it('estimates zero residue until a refresh or recorded residue value is available', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const click = { id: '20', costTT: 1, costMarkup: 1.5, loot: 2, lootMarkupParts: [3], outcome: 'success' }
+        const context = { craftingSession: { selected: 'Widget', clicks: [click] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0, deltaWithMarkup: 0 } }
+        const calculate = (input: any, craftingValuation = 'tt') => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...input, craftingValuation }).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const missing = calculate(context)
+        const missingMarkup = calculate(context, 'markup')
+        const recorded = { ...context, craftingSession: { ...context.craftingSession, clicks: [{ ...click, residueCostTT: 0.25, residueCostMarkup: 0.4 }] } }
+        const tt = calculate(recorded)
+        const mu = calculate(recorded, 'markup')
+        const refreshed = calculate({ ...context, currentInventory: { snapshotTime: 30 }, inventoryChanges: { ...context.inventoryChanges, deltaNoMarkup: 0.75 } })
+        const near = calculate({ ...context, craftingSession: { ...context.craftingSession, clicks: [{ ...click, outcome: 'near' }] } })
+        const unknown = calculate({ ...context, craftingSession: { ...context.craftingSession, clicks: [{ ...click, outcome: 'unknown' }] } })
+        const invalid = calculate({ ...context, craftingSession: { ...context.craftingSession, clicks: [{ ...click, residueCostTT: -1 }] } })
+        const nonpositive = calculate({ ...context, inventoryChanges: { ...context.inventoryChanges, deltaNoMarkup: 2 } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(missing).toMatchObject({ craftingValid: true, craftingEstimated: true, craftingDelta: '1.00', craftingReturnTip: 'Loot: 2.00 PED / Cycle: 1.00 PED (estimated; assumes no residue)' })
+        expect(missingMarkup).toMatchObject({ craftingValid: true, craftingEstimated: true, craftingDelta: '1.50', craftingReturnTip: 'Loot: 3.00 PED / Cycle: 1.50 PED (estimated; assumes no residue)' })
+        expect(tt).toMatchObject({ craftingValid: true, craftingDelta: '0.75', craftingReturnTip: 'Loot: 2.00 PED / Cycle: 1.25 PED' })
+        expect(mu).toMatchObject({ craftingValid: true, craftingDelta: '1.10', craftingReturnTip: 'Loot: 3.00 PED / Cycle: 1.90 PED' })
+        expect(refreshed).toMatchObject({ craftingValid: true, craftingDelta: '0.75', craftingReturnTip: 'Loot: 2.00 PED / Cycle: 1.25 PED' })
+        expect(refreshed.craftingEstimated).toBe(false)
+        expect(near).toMatchObject({ craftingValid: true, craftingDelta: '1.00' })
+        expect(near.craftingEstimated).toBe(false)
+        expect(unknown).toMatchObject({ craftingValid: true, craftingEstimated: true })
+        expect(invalid).toMatchObject({ craftingValid: true, craftingEstimated: true })
+        const html = renderHtmlTemplate(layout.htmlTemplate!, missing)
+        expect(html).toContain('≈1.00 PED')
+        expect(html).toContain('≈200.00%')
+        expect(html).toContain('title="Estimated; assumes no residue was consumed"')
+        expect(renderHtmlTemplate(layout.htmlTemplate!, nonpositive)).not.toContain('≈—')
+    })
+    it('requires a refresh for older limited clicks that lack recorded wear', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const context = { craftingSession: { selected: 'Widget Blueprint (L)', currentCostTT: 0.21, clicks: [{ id: '20', blueprint: 'Widget Blueprint (L)', costTT: 0.2, loot: 0.3, outcome: 'near' }] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0 } }
+        const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, input).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = calculate(context)
+        const recorded = calculate({ ...context, craftingSession: { ...context.craftingSession, clicks: [{ ...context.craftingSession.clicks[0], costTT: 0.21, limitedWearIncluded: true }] } })
+        const refreshed = calculate({ ...context, currentInventory: { snapshotTime: 30 } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before.craftingValid).toBe(false)
+        expect(before.craftingError).toContain('Refresh inventory')
+        expect(recorded).toMatchObject({ craftingValid: true, craftingCost: '0.21 PED/click', craftingDelta: '0.09' })
+        expect(refreshed.craftingValid).toBe(true)
+    })
+    it('derives cycle from loot and inventory delta across a refresh', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const context = { craftingSession: { selected: 'Widget', clicks: [{ id: '1', costTT: 10, loot: 15, outcome: 'success' }] }, currentInventory: { snapshotTime: 2 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: -5 } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.craftingReturnTip).toBe('Loot: 15.00 PED / Cycle: 20.00 PED')
+        expect(result.craftingReturn).toBe('75.00%')
+    })
+    it('does not calculate return when derived cycle is nonpositive', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.crafting']
+        const context = { craftingSession: { selected: 'Widget', clicks: [{ id: '1', costTT: 10, loot: 15, outcome: 'success' }] }, currentInventory: { snapshotTime: 2 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 16 } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.craftingReturn).toBe('—')
+    })
     it('places the full-width blueprint name above the reset row in both states', () => {
         // ============================================================================
         // ARRANGE
@@ -50,7 +177,7 @@ describe('Crafting layout', () => {
         // ARRANGE
         // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.crafting']
-        const context = { craftingSession: { selected: 'Widget Blueprint', currentCostTT: 1, currentCostMarkup: 2, clicks: [{ id: '20', costTT: 1, costMarkup: 2, loot: 1.5, lootMarkupParts: [3], outcome: 'success', product: 'Widget' }] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0, deltaWithMarkup: 0 }, inventorySessionSettings: {}, accountStatus: {} }
+        const context = { craftingSession: { selected: 'Widget Blueprint', currentCostTT: 1, currentCostMarkup: 2, clicks: [{ id: '20', costTT: 1, costMarkup: 2, loot: 1.5, lootMarkupParts: [3], residueCostTT: 0, residueCostMarkup: 0, outcome: 'success', product: 'Widget' }] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0, deltaWithMarkup: 0 }, inventorySessionSettings: {}, accountStatus: {} }
         // ============================================================================
         // ACT
         // ============================================================================
@@ -68,7 +195,7 @@ describe('Crafting layout', () => {
         // ARRANGE
         // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.crafting']
-        const context = { craftingSession: { selected: 'Widget Blueprint', clicks: [{ id: '20', costTT: 1, costMarkup: 2, loot: 1.5, lootMarkupParts: [3], outcome: 'success' }] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0, deltaWithMarkup: 0 } }
+        const context = { craftingSession: { selected: 'Widget Blueprint', clicks: [{ id: '20', costTT: 1, costMarkup: 2, loot: 1.5, lootMarkupParts: [3], residueCostTT: 0, residueCostMarkup: 0, outcome: 'success' }] }, currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0, deltaWithMarkup: 0 } }
         const calculate = (craftingValuation: string, input: any = context) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { ...input, craftingValuation }).map(entry => [entry.name, entry.value]))
         // ============================================================================
         // ACT
@@ -145,7 +272,7 @@ describe('Crafting layout', () => {
         // ARRANGE
         // ============================================================================
         const layout = createInitialStreamState().layouts['entropiaflow.crafting']
-        const context = { craftingSession: { selected: 'Widget Blueprint', clicks: [{ id: '10', cost: 1, costTT: 1, costMarkup: 2, loot: 1.5, lootMarkupParts: [3], outcome: 'success' }, { id: '20', cost: 2, costTT: 2, costMarkup: 3, loot: 1, lootMarkupParts: [2], outcome: 'success' }] }, currentInventory: { snapshotTime: 15 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0.5, deltaWithMarkup: 0.5 }, inventorySessionSettings: { showMarkup: false }, accountStatus: { statusMessage: 'updates in 00:30' }, gameLogStats: {}, gameLogSummary: {} }
+        const context = { craftingSession: { selected: 'Widget Blueprint', clicks: [{ id: '10', cost: 1, costTT: 1, costMarkup: 2, loot: 1.5, lootMarkupParts: [3], outcome: 'success' }, { id: '20', cost: 2, costTT: 2, costMarkup: 3, loot: 1, lootMarkupParts: [2], residueCostTT: 0, residueCostMarkup: 0, outcome: 'success' }] }, currentInventory: { snapshotTime: 15 }, inventoryChanges: { available: true, incomplete: false, deltaNoMarkup: 0.5, deltaWithMarkup: 0.5 }, inventorySessionSettings: { showMarkup: false }, accountStatus: { statusMessage: 'updates in 00:30' }, gameLogStats: {}, gameLogSummary: {} }
         // ============================================================================
         // ACT
         // ============================================================================

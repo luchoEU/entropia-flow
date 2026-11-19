@@ -177,13 +177,14 @@ export function bindLayoutClick(root: HTMLElement, dispatch: (action: string) =>
             const input = Array.from(root.querySelectorAll<HTMLInputElement>('input[data-state-input]')).find(field => field.dataset.stateInput === draftKey)
             if (!input || !draftKey || !editingKey) return
             const value = input.value.trim(), number = Number(value)
-            if (!value || !Number.isFinite(number) || number <= 0) {
-                input.setCustomValidity('Enter a positive number of seconds.')
+            const allowEmpty = clickable.dataset.positiveNumberAllowEmpty === 'true'
+            if ((!value && !allowEmpty) || (value !== '' && (!Number.isFinite(number) || number <= 0))) {
+                input.setCustomValidity(clickable.dataset.positiveNumberMessage || 'Enter a positive number of seconds.')
                 input.reportValidity()
                 return
             }
             input.setCustomValidity('')
-            const updates = { [key]: String(number), [draftKey]: null, [editingKey]: null }
+            const updates = { [key]: value === '' ? '' : String(number), [draftKey]: null, [editingKey]: null }
             for (const [name, item] of Object.entries(updates)) remember(root, name, item)
             dispatch('set-state:' + JSON.stringify(updates))
         } else if (clickable.dataset.localHistoryToggle !== undefined) {

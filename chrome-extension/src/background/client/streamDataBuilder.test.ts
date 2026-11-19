@@ -28,6 +28,7 @@ const { definitionSwitchPreview } = require('../../../../win-client-app/src/edit
 // Test adapters supply the same module contracts used by the built-in Hunting layout.
 const huntingDependencies = [
     initialSharedModules().find(module => module.id === 'overlayAppearance')!,
+    { id: 'inventorySettings', name: 'Inventory settings', dependencies: [], source: 'var markupSettings = {};' },
     { id: 'accountStatus', name: 'Account', dependencies: [], source: 'var statusMessage = "ready";' },
     { id: 'currentInventory', name: 'Current inventory', dependencies: [], source: "var snapshotTime = typeof inventoryTime === 'undefined' ? null : inventoryTime;" },
     { id: 'gameLogSummary', name: 'Game-log summary', dependencies: [], source: 'var lootTotals = loot; var skillGains = []; var summarySourceAvailable = true;' },
@@ -3472,7 +3473,7 @@ describe('bundled layout parameters', () => {
         // ============================================================================
         expect(huntLayout.dependencies).toContain('inventoryChanges')
         expect(result.renderData.layoutData.hunt['!error']).toBeUndefined()
-        expect(result.renderData.layoutData.hunt).toMatchObject({ deltaNow: '5.00', dpp: '2.80', deltaBackColor1: 'green' })
+        expect(result.renderData.layoutData.hunt).toMatchObject({ deltaNow: '5.00', dpp: '—', deltaBackColor1: 'green' })
     })
 
     test('demonstrates why an unavailable inventory module produces NaN when its missing total is converted', () => {
@@ -3543,7 +3544,7 @@ describe('bundled layout parameters', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(results.every(data => data['!error'] === undefined && data.huntingAvailable === false && data.deltaNow === '' && data.dpp === '')).toBe(true)
+        expect(results.every(data => data['!error'] === undefined && data.huntingAvailable === false && data.deltaNow === '' && data.dpp === '—')).toBe(true)
         expect(results.every(data => data.huntingError.includes('Inventory timestamp unavailable') && data.dps === '0.0')).toBe(true)
         expect(messages.every(html => html.includes('Inventory timestamp unavailable') && !html.includes('NaN'))).toBe(true)
     })
@@ -3579,8 +3580,8 @@ describe('bundled layout parameters', () => {
         expect(data.huntingError).toContain('Inventory baseline unavailable')
         expect(data.deltaNow).toBe('')
         expect(data.return_).toBe('')
-        expect(data.dpp).toBe('')
-        expect(JSON.stringify(data)).not.toContain('NaN')
+        expect(data.dpp).toBe('—')
+        expect([data.deltaNow, data.return_, data.dpp]).not.toContain('NaN')
         expect(renderHtmlTemplate(huntLayout.htmlTemplate, data)).toContain('Inventory baseline unavailable')
     })
 

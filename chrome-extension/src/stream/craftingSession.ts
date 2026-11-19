@@ -8,10 +8,13 @@ export interface CraftingClick {
     costTT?: number | null
     costMarkup?: number | null
     lootMarkupParts?: Array<number | null>
+    limitedWearIncluded?: boolean
+    residueCostTT?: number | null
+    residueCostMarkup?: number | null
     outcome: 'success' | 'near' | 'failed' | 'unknown'
 }
 export interface CraftingGroup { id: string; items: Array<{ name: string; value?: number; quantity?: number }>; total?: number }
-export interface CraftingSelection { blueprint: string; product: string; cost: number | null; costTT?: number | null; costMarkup?: number | null }
+export interface CraftingSelection { blueprint: string; product: string; cost: number | null; costTT?: number | null; costMarkup?: number | null; limitedWearIncluded?: boolean }
 
 /** Value a loot item using the markup in effect at the time it was observed. */
 export function craftingLootMarkup(item: { name: string; value?: number; quantity?: number }, metadata: Record<string, any>): number | null {
@@ -54,6 +57,10 @@ export function craftingSelection(blueprint: string, source: any, metadata: Reco
         }
         cost += amount
     }
+    if (/Blueprint \(L\)$/.test(blueprint)) {
+        const wear = showMarkup ? craftingLootMarkup({ name: blueprint, value: 0.01, quantity: 1 }, metadata) : 0.01
+        return { blueprint, product, cost: wear === null ? null : cost + wear, limitedWearIncluded: true }
+    }
     return { blueprint, product, cost }
 }
 
@@ -75,6 +82,7 @@ export function recordCraftingGroups(previous: CraftingClick[], groups: Crafting
         const cost = selection?.cost
         result.push({ id: group.id, blueprint: selection?.blueprint ?? '', product: selection?.product ?? '', loot: typeof group.total === 'number' && Number.isFinite(group.total) ? group.total : null,
             cost: typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null,
+            ...(selection?.limitedWearIncluded ? { limitedWearIncluded: true } : {}),
             ...(selection && 'costTT' in selection ? { costTT: selection.costTT ?? null, costMarkup: selection.costMarkup ?? null, lootMarkupParts: group.items.map(item => craftingLootMarkup(item, metadata ?? {})) } : {}),
             outcome: selection?.product && group.items.length ? (group.items.some(item => item.name === selection.product) ? 'success' : 'near') : 'unknown' })
     }

@@ -349,6 +349,31 @@ it('validates and saves a positive interval and supports keyboard cancellation',
     expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ draft: null, editing: '' }))
 })
 
+it('allows an empty optional positive value while rejecting invalid values', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const root = document.createElement('div')
+    root.innerHTML = '<input data-state-input="draft" data-positive-number-field data-enter-control="save"><button data-control-id="save" data-positive-number-state="fixed" data-positive-number-input="draft" data-positive-number-editing="editing" data-positive-number-allow-empty="true"></button>'
+    const dispatch = jest.fn()
+    bindLayoutClick(root, dispatch)
+    const input = root.querySelector('input')!
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    input.value = '-1'
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    const invalid = !input.validity.valid
+    input.value = ''
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(invalid).toBe(true)
+    expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ fixed: '', draft: null, editing: null }))
+})
+
 it('updates navigation state and its trail together', () => {
     // ============================================================================
     // ARRANGE

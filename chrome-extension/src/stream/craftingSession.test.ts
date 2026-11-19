@@ -73,6 +73,32 @@ describe('crafting session', () => {
         expect(markup?.cost).toBeCloseTo(0.3)
         expect(craftingSelection('Unknown', source, metadata, false)?.cost).toBeNull()
     })
+    it('includes limited blueprint wear in recorded TT and markup click costs', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const blueprint = 'Widget Blueprint (L)'
+        const source = { blueprints: { [blueprint]: { user: { materials: [{ name: 'Ore', quantity: '2' }] }, web: { blueprint: { data: { value: { item: { name: 'Widget' }, materials: [{ name: 'Ore', value: 0.1 }] } } } } } } }
+        const metadata = { [blueprint]: { markup: { value: 150, unit: '%' } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const tt = craftingSelection(blueprint, source, metadata, false)
+        const mu = craftingSelection(blueprint, source, metadata, true)
+        const plus = craftingSelection(blueprint, source, { [blueprint]: { markup: { value: 0.02, unit: '+' } } }, true)
+        const perThousand = craftingSelection(blueprint, source, { [blueprint]: { markup: { value: 30, unit: '/k' } } }, true)
+        const invalid = craftingSelection(blueprint, source, { [blueprint]: { markup: { value: -1, unit: '%' } } }, true)
+        const clicks = recordCraftingGroups([], [{ id: '1', total: 0.3, items: [] }], { ...tt!, costTT: tt!.cost, costMarkup: mu!.cost }, metadata)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(tt?.cost).toBeCloseTo(0.21)
+        expect(mu?.cost).toBeCloseTo(0.215)
+        expect(plus?.cost).toBeCloseTo(0.23)
+        expect(perThousand?.cost).toBeCloseTo(0.23)
+        expect(invalid?.cost).toBeNull()
+        expect(clicks[0]).toMatchObject({ limitedWearIncluded: true, costTT: tt?.cost, costMarkup: mu?.cost })
+    })
     it('retains the original cost and deduplicates groups', () => {
         // ============================================================================
         // ARRANGE

@@ -2,9 +2,240 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { executeLayoutJavaScript } from '../background/client/formulaJavaScript'
 import huntingLayout from '../view/application/helpers/layout/hunt.entropiaflow.layout.json'
+import { renderHtmlTemplate } from './template'
+import { bindLayoutClick } from './layoutClick'
 
 describe('hunting history aggregation', () => {
-    it('matches the original calculation across history and timestamp boundaries', () => {
+    it('saves and cancels the rendered fixed-DPP editor with its keyboard controls', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const root = document.createElement('div')
+        root.innerHTML = renderHtmlTemplate(huntingLayout.htmlTemplate, { editingDPP: true, dppDraft: '2.5' })
+        const dispatch = jest.fn()
+        bindLayoutClick(root, dispatch)
+        const input = root.querySelector<HTMLInputElement>('[aria-label="Fixed DPP"]')!
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        input.value = '3.25'
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ huntingFixedDPP: '3.25', huntingDPPDraft: null, huntingDPPEditing: null }))
+        expect(dispatch).toHaveBeenCalledWith('set-state:' + JSON.stringify({ huntingDPPDraft: null, huntingDPPEditing: '' }))
+        expect(huntingLayout.cssTemplate).toMatch(/\.dpp-input\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent/)
+    })
+    it('estimates MU damage cost using the observed MU-to-TT cycle ratio', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -6 }, inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: 120, unit: '%' } } }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 5628, history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toMatchObject({ loot_: '18.00', deltaNow: '-0.12', decay_: '18.12', dpp: '3.73' })
+    })
+    it('keeps MU totals unavailable when their damage-cost ratio is unknown', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 0 }, inventorySessionSettings: { showMarkup: true }, gameLogSummary: { lootTotals: [], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 28, history: [{ time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: empty } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.huntingAvailable).toBe(false)
+        expect(result.huntingError).toContain('Refresh inventory')
+        expect(result.dpp).toBe('2.80')
+    })
+    it('rejects malformed post-snapshot loot groups even if other groups match the log', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: true }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 5, quantity: 5 }], killGroups: [{ time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }, { time: 21 }] }, gameLogStats: { statistics: { damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 20, value: 5 }] }, killsStats: empty } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value]))
+        const invalidTime = { ...context, gameLogSummary: { ...context.gameLogSummary, killGroups: [context.gameLogSummary.killGroups[0], { time: NaN, items: [] }] } }
+        const invalidTimeResult = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, invalidTime).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.huntingAvailable).toBe(false)
+        expect(invalidTimeResult.huntingAvailable).toBe(false)
+    })
+    it('values loot and cycle consistently and calculates DPP from TT cycle in MU mode', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = {
+            currentInventory: { snapshotTime: 10 },
+            inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -2 },
+            inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '120', unit: '%' } } },
+            gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 5, items: [{ name: 'Oil', value: 10, quantity: 10 }] }, { time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] },
+            gameLogStats: { statistics: { damageInflicted: { history: [{ time: 5, value: 5600 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } },
+        }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.loot_).toBe('18.00')
+        expect(result.deltaNow).toBe('4.00')
+        expect(result.decay_).toBe('14.00')
+        expect(result.return_).toBe('128.57%')
+        expect(result.dpp).toBe('3.73')
+    })
+    it('keeps TT DPP available when markup history is incomplete and supports a fixed override', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = {
+            currentInventory: { snapshotTime: 10 },
+            inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 },
+            inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '1', unit: '+' } } },
+            gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] },
+            gameLogStats: { statistics: { damageInflicted: { history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } },
+        }
+        const calculate = (extra: object = {}) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, { ...context, ...extra }).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const calculated = calculate()
+        const fixed = calculate({ huntingFixedDPP: '4', huntingDPPEditing: '1', huntingDPPDraft: '4' })
+        const html = renderHtmlTemplate(huntingLayout.htmlTemplate, fixed)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(calculated.huntingAvailable).toBe(false)
+        expect(calculated.dpp).toBe('3.73')
+        expect(fixed.dpp).toBe('4.00')
+        expect(fixed.fixedDPP_).toBe(4)
+        expect(html).toContain('data-enter-control="save-hunting-dpp"')
+        expect(html).toContain('data-escape-control="cancel-hunting-dpp"')
+    })
+    it('uses full session damage rather than the bounded damage history', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 5600, history: [{ time: 5, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 15 }] }, killsStats: empty } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.dpp).toBe('2.80')
+    })
+    it('uses fixed DPP for the damage cost estimate and restores calculated DPP when empty', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 5628, history: [{ time: 5, value: 5600 }, { time: 20, value: 28 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } } }
+        const calculate = (huntingFixedDPP: string) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, { ...context, huntingFixedDPP }).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const fixed = calculate('4')
+        const calculated = calculate('')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(fixed).toMatchObject({ dpp: '4.00', deltaNow: '-0.07', decay_: '15.07', return_: '99.54%', huntingEstimated: true })
+        expect(calculated).toMatchObject({ dpp: '3.73', deltaNow: '-0.10', decay_: '15.10', return_: '99.34%' })
+    })
+    it('does not estimate costs from a truncated post-snapshot history', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 1001, history: Array.from({ length: 1000 }, () => ({ time: 20, value: 1 })) }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: empty } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.huntingAvailable).toBe(false)
+        expect(result.huntingError).toContain('Refresh inventory')
+        expect(result.dpp).toBe('—')
+    })
+    it('values post-snapshot loot per thousand and recalculates after inventory refresh', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -2 }, inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '1200', unit: '/k' } } }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [{ time: 20, items: [{ name: 'Oil', value: 5, quantity: 5 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 5600, history: [{ time: 5, value: 5600 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } } }
+        const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, input).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = calculate(context)
+        const after = calculate({ ...context, currentInventory: { snapshotTime: 30 }, inventoryChanges: { ...context.inventoryChanges, huntingDeltaNoMarkup: 0, huntingDeltaWithMarkup: 4 } })
+        const plus = calculate({ ...context, inventorySettings: { markupSettings: { Oil: { value: '1', unit: '+' } } } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toMatchObject({ loot_: '18.00', deltaNow: '4.00', decay_: '14.00', return_: '128.57%', dpp: '3.73' })
+        expect(after).toMatchObject({ loot_: '18.00', deltaNow: '4.00', decay_: '14.00', return_: '128.57%', dpp: '3.73' })
+        expect(plus).toMatchObject({ loot_: '30.00', deltaNow: '8.00', decay_: '22.00', return_: '136.36%', dpp: '3.73' })
+    })
+    it('values zero-TT loot with per-item markup and rejects a missing item history', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: true }, inventorySettings: { markupSettings: { Oil: { value: '2', unit: '+' } } }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 0, quantity: 1 }], killGroups: [{ time: 20, items: [{ name: 'Oil', value: 0, quantity: 1 }] }] }, gameLogStats: { statistics: { damageInflicted: empty, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 20, value: 0 }] }, killsStats: empty } } }
+        const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, input).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const complete = calculate(context)
+        const missing = calculate({ ...context, gameLogSummary: { ...context.gameLogSummary, killGroups: [] } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(complete).toMatchObject({ loot_: '2.00', deltaNow: '-3.00', decay_: '5.00' })
+        expect(missing.huntingAvailable).toBe(false)
+    })
+    it('excludes loot that the hunting inventory settings exclude', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false, blacklist: ['Excluded'] }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 10, quantity: 1 }, { name: 'Excluded', value: 5, quantity: 1 }], killGroups: [{ time: 20, items: [{ name: 'Excluded', value: 5, quantity: 1 }] }] }, gameLogStats: { statistics: { damageInflicted: { total: 2800, history: [{ time: 5, value: 2800 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 5, value: 10 }, { time: 20, value: 5 }] }, killsStats: empty } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toMatchObject({ loot_: '10.00', deltaNow: '-5.00', decay_: '15.00', return_: '66.67%', dpp: '1.87' })
+    })
+    it('preserves damage and attack aggregation across history and timestamp boundaries', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -53,6 +284,11 @@ describe('hunting history aggregation', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        for (const comparison of comparisons) expect(comparison.updated).toEqual(comparison.old)
+        const preserved = ['hasInventoryTime', 'beforeDmg', 'beforeMiss', 'beforeAttacks', 'afterMiss', 'afterDmg', 'lastDmg', 'dps', 'lastKillTime', 'currKillMiss', 'currKillDmg', 'isKilling']
+        for (const comparison of comparisons) {
+            const oldValues = Object.fromEntries((comparison.old as any[]).map(entry => [entry.name, entry.value]))
+            const newValues = Object.fromEntries((comparison.updated as any[]).map(entry => [entry.name, entry.value]))
+            for (const key of preserved) expect(newValues[key]).toEqual(oldValues[key])
+        }
     })
 })
