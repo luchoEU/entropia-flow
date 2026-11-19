@@ -27,7 +27,7 @@ try {
     const menuBuild = fs.mkdtempSync(path.join(os.tmpdir(), 'entropia-menu-build-'));
     try {
         const menuLibrary = path.join(menuBuild, 'mac-menu.dylib');
-        run('clang', ['-fobjc-arc', '-dynamiclib', '-framework', 'AppKit', '-framework', 'WebKit', '-o', menuLibrary, path.join(client, 'script', 'mac-menu.m'), path.join(client, 'script', 'mac-window.m')], client);
+        run('clang', ['-fobjc-arc', '-dynamiclib', '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'UserNotifications', '-o', menuLibrary, path.join(client, 'script', 'mac-menu.m'), path.join(client, 'script', 'mac-window.m')], client);
         publishExecutable(menuLibrary, path.join(output, 'bin', 'mac-menu.dylib'));
         const supervisor = path.join(menuBuild, 'mac-window-supervisor');
         run('clang', ['-fobjc-arc', '-framework', 'AppKit', '-o', supervisor, path.join(client, 'script', 'mac-window-supervisor.m')], client);

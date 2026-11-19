@@ -872,6 +872,7 @@ class StreamDataBuilder {
             finally { try { this.timing?.('stream.common.layout-sources', performance.now() - layoutSourcesStarted) } catch { /* Diagnostics are optional. */ } }
         }
         const sourceInputs: StreamRenderObject = {};
+        if (this.apiStorage.traderSourceMode === 'standalone') commonData.chatTradeCanTestNotification = true;
         if (this.apiStorage.tradeNotificationDeliveryError) commonData.chatTradeNotificationError = this.apiStorage.tradeNotificationDeliveryError;
         if (Object.values(layouts).some(layout => layout.htmlTemplate?.includes('data-chat-trade')) && !Object.prototype.hasOwnProperty.call(commonData, 'chatTradeNotifications') && !(this._builderState.modules ?? []).some(module => module.id === 'chatTradeNotifications')) {
             try {

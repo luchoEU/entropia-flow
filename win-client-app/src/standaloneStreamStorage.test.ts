@@ -1715,7 +1715,9 @@ for (const platform of ['Windows', 'Darwin']) it(`alerts for new trade messages 
     const incoming = { serial: 1, time: 200, channel: 'Trade', player: 'Bob', message: 'Buying oil' };
     const shown: string[] = [];
     const previous = (globalThis as any).Neutralino;
+    const previousWebkit = (globalThis as any).webkit;
     (globalThis as any).Neutralino = { os: { showNotification: async (_title: string, body: string) => shown.push(body) } };
+    if (platform === 'Darwin') (globalThis as any).webkit = { messageHandlers: { flowNotifications: { postMessage: (message: any) => { shown.push(message.body); (globalThis as any).__flowNotificationResult(message.id, 'sent'); } } } };
     try {
         // ============================================================================
         // ACT
@@ -1727,7 +1729,7 @@ for (const platform of ['Windows', 'Darwin']) it(`alerts for new trade messages 
         // ASSERT
         // ============================================================================
         expect(shown).toEqual(['[Trade] Bob: Buying oil']);
-    } finally { (globalThis as any).Neutralino = previous; }
+    } finally { (globalThis as any).Neutralino = previous; (globalThis as any).webkit = previousWebkit; }
 });
 
 it('reports delivery failure without losing later game-log updates', async () => {
@@ -1773,4 +1775,63 @@ it('reports unavailable trade storage without interrupting log processing', asyn
     // ASSERT
     // ============================================================================
     expect(storage.tradeNotificationDeliveryError).toContain('storage');
+});
+it('uses the Mac application notification bridge and reports denied authorization', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage(area, false, 'Darwin');
+    await storage.saveTraderAction({ type: 'trader-chat-add', value: 'oil' });
+    const previous = (globalThis as any).webkit;
+    let status = 'denied';
+    const calls: any[] = [];
+    (globalThis as any).webkit = { messageHandlers: { flowNotifications: { postMessage: (message: any) => {
+        calls.push(message);
+        (globalThis as any).__flowNotificationResult(message.id, status);
+    } } } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.processTradeNotifications([{ serial: 1, time: 100, channel: 'Trade', player: 'Alice', message: 'oil' }]);
+        const denied = storage.tradeNotificationDeliveryError;
+        status = 'sent';
+        await storage.processTradeNotifications([{ serial: 2, time: 200, channel: 'Trade', player: 'Bob', message: 'oil' }]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(denied).toContain('System Settings');
+        expect(storage.tradeNotificationDeliveryError).toBe('');
+        expect(calls.map(call => [call.title, call.body])).toEqual([
+            ['New Trade Matches: oil', '[Trade] Alice: oil'],
+            ['New Trade Matches: oil', '[Trade] Bob: oil'],
+        ]);
+    } finally { (globalThis as any).webkit = previous; }
+});
+it('sends a test notification through the Mac client bridge and reports failures', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const storage = new StandaloneStreamStorage(makeStorage(), false, 'Darwin');
+    const previous = (globalThis as any).webkit;
+    const calls: any[] = [];
+    let status = 'sent';
+    (globalThis as any).webkit = { messageHandlers: { flowNotifications: { postMessage: (message: any) => {
+        calls.push(message);
+        (globalThis as any).__flowNotificationResult(message.id, status);
+    } } } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.saveTraderAction({ type: 'trader-chat-test' });
+        status = 'denied';
+        const denied = storage.saveTraderAction({ type: 'trader-chat-test' });
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(denied).rejects.toThrow('System Settings');
+        expect(calls[0]).toMatchObject({ title: 'Entropia Flow', body: 'Trade notifications are enabled.' });
+    } finally { (globalThis as any).webkit = previous; }
 });

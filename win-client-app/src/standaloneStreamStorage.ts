@@ -31,6 +31,26 @@ import { developmentClient } from './buildMode';
 
 const FAVORITES_KEY = 'jotai-v1-favorites';
 
+const notificationReplies = new Map<string, (status: string) => void>();
+async function showClientNotification(platform: string, title: string, body: string): Promise<void> {
+    if (platform !== 'Darwin') { await Neutralino.os.showNotification(title, body); return; }
+    const host = globalThis as any;
+    const deadline = Date.now() + 3000;
+    while (!host.webkit?.messageHandlers?.flowNotifications && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+    const bridge = host.webkit?.messageHandlers?.flowNotifications;
+    if (!bridge) throw new Error('Mac notifications are unavailable. Restart the client.');
+    host.__flowNotificationResult = (id: string, status: string) => notificationReplies.get(id)?.(status);
+    const id = crypto.randomUUID();
+    const status = await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => { notificationReplies.delete(id); reject(new Error('Mac notification request timed out.')); }, 15000);
+        notificationReplies.set(id, result => { clearTimeout(timer); notificationReplies.delete(id); resolve(result); });
+        try { bridge.postMessage({ id, title, body }); } catch (error) { clearTimeout(timer); notificationReplies.delete(id); reject(error); }
+    });
+    if (status === 'denied') throw new Error('Allow notifications for Entropia Flow Dev in macOS System Settings > Notifications.');
+    if (status !== 'sent') throw new Error('Mac notifications are unavailable. Check notification settings and restart the client.');
+}
+
+
 /** Storage interface used by the existing stream builder in standalone mode. */
 class StandaloneStreamStorage {
     /** The bundled Definition only reads shared inputs; edited formulas are excluded. */
@@ -88,12 +108,12 @@ class StandaloneStreamStorage {
                     messages.push(`[${row.channel}] ${row.player}: ${row.message}`); grouped.set(filter, messages);
                 }
             }
-            let failed = false;
+            let failure = '';
             for (const [filter, messages] of grouped) {
-                try { await step('notification', () => Neutralino.os.showNotification(`New Trade Matches: ${filter}`, messages.join('\n'))); }
-                catch { failed = true; }
+                try { await step('notification', () => showClientNotification(this.platform, `New Trade Matches: ${filter}`, messages.join('\n'))); }
+                catch (error) { failure = error instanceof Error ? error.message : 'Could not show a trade notification. Check system notification permissions.'; }
             }
-            if (grouped.size) this.tradeNotificationDeliveryError = failed ? 'Could not show a trade notification. Check system notification permissions.' : '';
+            if (grouped.size) this.tradeNotificationDeliveryError = failure;
         }, 'trade-notifications'); } catch {
             this.tradeNotificationDeliveryError = 'Trade notifications are unavailable. Check client storage and retry.';
         }
@@ -161,6 +181,11 @@ class StandaloneStreamStorage {
     }
 
     async saveTraderAction(action: TraderItemAction): Promise<void> {
+        if (action.type === 'trader-chat-test') {
+            await showClientNotification(this.platform, 'Entropia Flow', 'Trade notifications are enabled.');
+            this.tradeNotificationDeliveryError = '';
+            return;
+        }
         await this.mutate(async () => {
             if (action.type === 'trader-chat-add' || action.type === 'trader-chat-remove') {
                 const current = await this.area.get('jotai-v1-trade');
