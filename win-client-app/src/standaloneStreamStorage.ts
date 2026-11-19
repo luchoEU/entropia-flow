@@ -45,7 +45,8 @@ class StandaloneStreamStorage {
         const result = await fetchCrafterRecipe(name);
         await this.mutate(() => storeCrafterRecipe(this.area, name, result), 'crafter-recipe-save');
     });
-    private readonly notifiedTrades = new Set<string>();
+    private seenTrades = new Set<string>();
+    tradeNotificationDeliveryError = '';
     private catalogCheck?: (layoutId: string) => Promise<boolean | undefined>;
     constructor(private readonly area: IStorageArea, private readonly development = developmentClient, private readonly platform = typeof NL_OS === 'undefined' ? '' : NL_OS) {}
 
@@ -64,26 +65,38 @@ class StandaloneStreamStorage {
         return layouts;
     }
 
+    private tradeKey(row: {serial: number, time: number, channel: string, player: string, message: string}): string {
+        return JSON.stringify([row.serial, row.time, row.channel, row.player, row.message]);
+    }
+
+    initializeTradeNotifications(rows: Array<{serial: number, time: number, channel: string, player: string, message: string}>): void {
+        this.seenTrades = new Set(rows.map(row => this.tradeKey(row)));
+    }
+
     async processTradeNotifications(rows: Array<{serial: number, time: number, channel: string, player: string, message: string}>): Promise<void> {
-        await this.mutate(async step => {
+        try { await this.mutate(async step => {
             const state = await step('trade-read', () => this.area.get('jotai-v1-trade')) as any;
-            if (!state?.notifications?.length || !rows.length) return;
+            const fresh = rows.filter(row => !this.seenTrades.has(this.tradeKey(row)));
+            this.initializeTradeNotifications(rows);
+            if (!state?.notifications?.length || !fresh.length) return;
             const grouped = new Map<string, string[]>();
-            for (const row of rows) {
-                const key = `${row.player}:${row.message}`;
-                if (row.serial <= (state.lastMessageCheckSerial ?? 0)) { this.notifiedTrades.add(key); continue; }
-                if (this.notifiedTrades.has(key)) continue;
+            const filters = new Set<string>(state.notifications.map((notification: { filter: string }) => notification.filter));
+            for (const row of fresh) {
                 const text = `${row.time} ${row.channel} ${row.player} ${row.message}`.toLowerCase();
-                let matched = false;
-                for (const notification of state.notifications) if (multiIncludes(notification.filter.toLowerCase(), text, true)) {
-                    const messages = grouped.get(notification.filter) ?? [];
-                    messages.push(`[${row.channel}] ${row.player}: ${row.message}`); grouped.set(notification.filter, messages); matched = true;
+                for (const filter of filters) if (multiIncludes(filter.toLowerCase(), text, true)) {
+                    const messages = grouped.get(filter) ?? [];
+                    messages.push(`[${row.channel}] ${row.player}: ${row.message}`); grouped.set(filter, messages);
                 }
-                if (matched) this.notifiedTrades.add(key);
             }
-            for (const [filter, messages] of grouped) await step('notification', () => Neutralino.os.showNotification(`New Trade Matches: ${filter}`, messages.join('\n')));
-            await step('trade-write', () => this.area.set('jotai-v1-trade', { ...state, lastMessageCheckSerial: Math.max(...rows.map(row => row.serial)) }));
-        }, 'trade-notifications');
+            let failed = false;
+            for (const [filter, messages] of grouped) {
+                try { await step('notification', () => Neutralino.os.showNotification(`New Trade Matches: ${filter}`, messages.join('\n'))); }
+                catch { failed = true; }
+            }
+            if (grouped.size) this.tradeNotificationDeliveryError = failed ? 'Could not show a trade notification. Check system notification permissions.' : '';
+        }, 'trade-notifications'); } catch {
+            this.tradeNotificationDeliveryError = 'Trade notifications are unavailable. Check client storage and retry.';
+        }
     }
 
     async loadTradeNotifications() { return (await this.area.get('jotai-v1-trade'))?.notifications ?? []; }

@@ -40,6 +40,7 @@ class StandaloneStream {
     private profiledAvatar = ''
     private readonly hunterSession: HunterSessionReset
     private readonly craftingTracker?: CraftingTracker
+    private tradeNotificationsReady = false
 
     constructor(
         private readonly api: IApiStorage,
@@ -67,7 +68,12 @@ class StandaloneStream {
             try { await gameLogStorage.set(data) }
             finally { try { timing?.('log.storage', performance.now() - started) } catch { /* Diagnostics are optional. */ } }
         })
-        if (api.processTradeNotifications) gameLog.subscribeOnChanged(async data => { try { await api.processTradeNotifications!(data.trade) } catch { /* Keep log updates working if notifications fail. */ } })
+        if (api.processTradeNotifications) gameLog.subscribeOnChanged(async data => {
+            if (!this.tradeNotificationsReady) return
+            const previousError = api.tradeNotificationDeliveryError
+            try { await api.processTradeNotifications!(data.trade) } catch { /* Keep log updates working if notifications fail. */ }
+            if (previousError !== api.tradeNotificationDeliveryError) this.builder.requestRefresh()
+        })
         const gameLogBuilder = new GameLogVariablesBuilder(gameLog)
         this.builder = new StreamDataBuilder(api)
         this.hunterSession = new HunterSessionReset({
@@ -111,6 +117,8 @@ class StandaloneStream {
     async initialize(): Promise<void> {
         const savedLog = await this.gameLogStorage?.get()
         if (this.gameLogStorage) await this.gameLog.attachJournal(this.gameLogStorage.createJournal(this.timing), savedLog)
+        this.api.initializeTradeNotifications?.(this.gameLog.getGameLog().trade)
+        this.tradeNotificationsReady = true
         await this.craftingTracker?.initialize(this.gameLog.getGameLog().kills)
         await this.builder.updateState(undefined!)
         await this.builder.loadFavorites()

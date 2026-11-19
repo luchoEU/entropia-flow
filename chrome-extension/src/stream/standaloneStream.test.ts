@@ -1008,3 +1008,30 @@ it('shows the selected overlay appearance in its Variables inspection', async ()
     expect(variables).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'module:overlayAppearance', name: 'overlayAppearance.logoUrl', value: '2' })]))
     expect(stream.overviewData('example', 'one')?.logo).toBe('2')
 })
+
+test('dispatches new parsed trade messages after initializing the notification baseline', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area: IStorageArea = { get: async () => undefined, set: async () => {}, remove: async () => {}, clear: async () => {} }
+    const api = new MockApiStorage()
+    api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+    api.loadItemsMock.mockResolvedValue({ map: {} })
+    api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+    const initialized = jest.fn()
+    let resolveNotification!: (rows: any[]) => void
+    const notification = new Promise<any[]>(resolve => { resolveNotification = resolve })
+    Object.assign(api, { initializeTradeNotifications: initialized, processTradeNotifications: async (rows: any[]) => resolveNotification(rows) })
+    const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+    await stream.initialize()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await stream.onGameLog('2024-12-23 17:08:58 [trade] [Alice] WTB oil')
+    const rows = await notification
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(initialized).toHaveBeenCalledWith([])
+    expect(rows).toEqual([expect.objectContaining({ channel: 'trade', player: 'Alice', message: 'WTB oil' })])
+})

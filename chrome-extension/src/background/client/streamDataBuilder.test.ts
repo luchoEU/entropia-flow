@@ -4985,3 +4985,22 @@ test('renders independent Crafter filters for two overlay instances', async () =
     expect(first.crafterRows.map((row: any) => row.name)).toEqual(['Iron Blueprint'])
     expect(second.crafterRows.map((row: any) => row.name)).toEqual(['Oil Blueprint'])
 })
+
+test('exposes client trade notification delivery failures to the layout', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '<div data-chat-trade>{{chatTradeNotificationError}}</div>' } }, modules: [] } as any)
+    Object.assign(api, { tradeNotificationDeliveryError: 'Could not show a trade notification.' })
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const data = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(data.renderData.commonData.chatTradeNotificationError).toBe('Could not show a trade notification.')
+})

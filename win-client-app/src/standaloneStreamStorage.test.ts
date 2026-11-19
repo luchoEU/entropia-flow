@@ -1703,3 +1703,74 @@ it('publishes module definitions to the Modules layout and the Design chooser', 
     expect(view.list.find((item: any) => item.id === 'brokenModule')?.error).toContain('broken');
     expect(chooser.rows.some((item: any) => item.id === 'entropiaflow.modules')).toBe(true);
 });
+
+for (const platform of ['Windows', 'Darwin']) it(`alerts for new trade messages after a ${platform} client restart`, async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    await area.set('jotai-v1-trade', { lastMessageCheckSerial: 900, notifications: [{ time: 'one', filter: 'wtb oil' }, { time: 'two', filter: 'wtb oil' }] });
+    const storage = new StandaloneStreamStorage(area, false, platform);
+    const old = { serial: 900, time: 100, channel: 'Trade', player: 'Alice', message: 'Buying oil' };
+    const incoming = { serial: 1, time: 200, channel: 'Trade', player: 'Bob', message: 'Buying oil' };
+    const shown: string[] = [];
+    const previous = (globalThis as any).Neutralino;
+    (globalThis as any).Neutralino = { os: { showNotification: async (_title: string, body: string) => shown.push(body) } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        storage.initializeTradeNotifications([old]);
+        await storage.processTradeNotifications([incoming, old]);
+        await storage.processTradeNotifications([incoming, old]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(shown).toEqual(['[Trade] Bob: Buying oil']);
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
+it('reports delivery failure without losing later game-log updates', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage(area);
+    await storage.saveTraderAction({ type: 'trader-chat-add', value: 'oil' });
+    const previous = (globalThis as any).Neutralino;
+    let fail = true;
+    const shown: string[] = [];
+    (globalThis as any).Neutralino = { os: { showNotification: async (_title: string, body: string) => { if (fail) throw new Error('denied'); shown.push(body); } } };
+    const row = { serial: 1, time: 100, channel: 'Trade', player: 'Alice', message: 'oil' };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await storage.processTradeNotifications([row]);
+        const error = storage.tradeNotificationDeliveryError;
+        fail = false;
+        await storage.processTradeNotifications([{ ...row, serial: 2, time: 200, player: 'Bob' }, row]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(error).toBeTruthy();
+        expect(storage.tradeNotificationDeliveryError).toBe('');
+        expect(shown).toEqual(['[Trade] Bob: oil']);
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
+it('reports unavailable trade storage without interrupting log processing', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage({ ...area, get: async () => { throw new Error('unavailable'); } });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await storage.processTradeNotifications([{ serial: 1, time: 100, channel: 'Trade', player: 'Alice', message: 'oil' }]);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(storage.tradeNotificationDeliveryError).toContain('storage');
+});

@@ -96,6 +96,8 @@ interface IApiStorage {
     saveHunterSessionLast?(last: LastRequiredState): Promise<void>
     loadItems(): Promise<ItemsState>
     processTradeNotifications?(rows: import('./gameLogData').GameLogTrade[]): Promise<void>
+    initializeTradeNotifications?(rows: import('./gameLogData').GameLogTrade[]): void
+    readonly tradeNotificationDeliveryError?: string
     loadTradeNotifications?(): Promise<Array<{ time: string, filter: string }>>
     loadTraderState?(): Promise<{ favorites: string[], options: any, hidden: any } | undefined>
     loadCrafterMaterial?(name: string, kind: 'item' | 'rawMaterials' | 'usage'): Promise<void>
@@ -868,6 +870,7 @@ class StreamDataBuilder {
             finally { try { this.timing?.('stream.common.layout-sources', performance.now() - layoutSourcesStarted) } catch { /* Diagnostics are optional. */ } }
         }
         const sourceInputs: StreamRenderObject = {};
+        if (this.apiStorage.tradeNotificationDeliveryError) commonData.chatTradeNotificationError = this.apiStorage.tradeNotificationDeliveryError;
         if (Object.values(layouts).some(layout => layout.htmlTemplate?.includes('data-chat-trade')) && !Object.prototype.hasOwnProperty.call(commonData, 'chatTradeNotifications') && !(this._builderState.modules ?? []).some(module => module.id === 'chatTradeNotifications')) {
             try {
                 if (this._tradeNotificationsFailed) throw new Error('Trade notifications unavailable')
