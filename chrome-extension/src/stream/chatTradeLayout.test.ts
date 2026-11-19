@@ -25,4 +25,29 @@ describe('Chat Trade layout', () => {
     expect(result.chatTradeView.playerNext).toBe('false')
     expect((sandboxed.chatTradeView as any).rows.map((row: { player: string }) => row.player)).toEqual(['Amy', 'Zed'])
   })
+  it('matches trade alternatives with additional filter terms', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const messages = [
+      { time: 1, channel: 'Trade', player: 'A', message: 'Selling oil' },
+      { time: 2, channel: 'Trade', player: 'B', message: 'Buying ore' },
+      { time: 3, channel: 'Trade', player: 'C', message: 'WTS ore' },
+    ]
+    const run = (filter: string) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript, {
+      gameLogEvents: { tradeEvents: messages }, chatTradeFilter: filter,
+    }).map(value => [value.name, value.value])).chatTradeView as any
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const selling = run('WTS oil')
+    const buying = run('wtb ore')
+    const exact = run('!wts')
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(selling.rows.map((row: { player: string }) => row.player)).toEqual(['A'])
+    expect(buying.rows.map((row: { player: string }) => row.player)).toEqual(['B'])
+    expect(exact.rows).toEqual([])
+  })
 })

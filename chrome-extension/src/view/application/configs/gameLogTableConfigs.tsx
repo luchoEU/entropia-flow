@@ -441,6 +441,7 @@ export const gameLogRawConfig: JotaiTableConfig<GameLogLine> = {
 }
 
 export const gameLogTradeConfig: JotaiTableConfig<GameLogTrade> = {
+  tradeFilterAlternatives: true,
   title: 'Trade',
   columns: [
     {

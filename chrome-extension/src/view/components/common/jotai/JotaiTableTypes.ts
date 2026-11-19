@@ -37,6 +37,7 @@ export interface JotaiTableColumn<TItem = any> {
  */
 export interface JotaiTableConfig<TItem = any> {
   columns: JotaiTableColumn<TItem>[]
+  tradeFilterAlternatives?: boolean
   title?: string
   subtitle?: string
   itemTypeName?: string  // e.g., 'item', 'blueprint'

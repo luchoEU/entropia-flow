@@ -75,7 +75,7 @@ class StandaloneStreamStorage {
                 if (this.notifiedTrades.has(key)) continue;
                 const text = `${row.time} ${row.channel} ${row.player} ${row.message}`.toLowerCase();
                 let matched = false;
-                for (const notification of state.notifications) if (multiIncludes(notification.filter.toLowerCase(), text)) {
+                for (const notification of state.notifications) if (multiIncludes(notification.filter.toLowerCase(), text, true)) {
                     const messages = grouped.get(notification.filter) ?? [];
                     messages.push(`[${row.channel}] ${row.player}: ${row.message}`); grouped.set(notification.filter, messages); matched = true;
                 }

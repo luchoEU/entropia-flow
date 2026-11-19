@@ -105,4 +105,27 @@ describe('Trade Notification Deduplication Tests', () => {
         // (Without the fix/under the bug, it would be called, so this test asserts the correct behavior)
         expect(mockCreateListNotification).not.toHaveBeenCalled()
     })
+    it('notifies for selling and buying alternatives', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const store = createStore()
+        store.set(tradeAtom, { lastMessageCheckSerial: 0, notifications: [
+            { time: '1', filter: 'WTS oil' }, { time: '2', filter: 'wtb ore' }
+        ] })
+        const gameLogData = { ...emptyGameLogData(), trade: [
+            { serial: 1, time: 1000, channel: 'trade', player: 'John', message: 'Selling oil' },
+            { serial: 2, time: 1001, channel: 'trade', player: 'Jane', message: 'Buying ore' }
+        ] }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await store.set(processGameLogAtom, gameLogData)
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(mockCreateListNotification.mock.calls.map(call => call[1])).toEqual([
+            'New Trade Matches: WTS oil', 'New Trade Matches: wtb ore'
+        ])
+    })
 })

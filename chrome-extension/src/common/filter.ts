@@ -6,7 +6,7 @@ function filterOr(filters: string[]): string {
     return filters.join('|')
 }
 
-function multiIncludes(multiSearch: string | undefined, mainStr: string): boolean {
+function multiIncludes(multiSearch: string | undefined, mainStr: string, tradeAlternatives = false): boolean {
     if (!multiSearch || multiSearch.length == 0)
         return true;
 
@@ -28,7 +28,7 @@ function multiIncludes(multiSearch: string | undefined, mainStr: string): boolea
             return true;
 
         for (let n = 0; n < main.length; n++) {
-            if (main[n].includes(multi[0])) {
+            if (main[n].includes(multi[0]) || (tradeAlternatives && ((multi[0] === 'wts' && main[n].includes('sell')) || (multi[0] === 'wtb' && main[n].includes('buy'))))) {
                 const newMain = main.slice(0, n).concat(main.slice(n + 1));
                 if (check(multi.slice(1), newMain))
                 return true;

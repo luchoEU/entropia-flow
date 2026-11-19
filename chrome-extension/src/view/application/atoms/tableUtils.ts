@@ -88,7 +88,7 @@ export function createComputedTableDataAtom<TItem>(
           }
           return acc
         }, '')
-        return multiIncludes(searchTerm, filterValue)
+        return multiIncludes(searchTerm, filterValue, config.tradeFilterAlternatives)
       })
     }
 

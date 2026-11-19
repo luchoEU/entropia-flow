@@ -95,7 +95,7 @@ const handleTradeNotifications = async (get: any, set: any, gameLog: GameLogData
             // Check if trade matches filter by searching in all trade fields
             const tradeStr = `${t.time} ${t.channel} ${t.player} ${t.message}`.toLowerCase()
             const filterStr = n.filter.toLowerCase()
-            if (multiIncludes(filterStr, tradeStr)) {
+            if (multiIncludes(filterStr, tradeStr, true)) {
                 if (!linesByFilter[n.filter]) {
                     linesByFilter[n.filter] = []
                 }
