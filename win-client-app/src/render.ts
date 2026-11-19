@@ -472,7 +472,7 @@ const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefine
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
 const _miningMapView = new MiningMapView();
-const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading), (active, detected, interval, found, empty) => _miningMapView.setProbeActive(active, detected, interval, found, empty));
+const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading), (active, detected, interval, found, empty) => _miningMapView.setProbeActive(active, detected, interval, found, empty), false);
 const _miningResourcesView = new MiningResourcesView();
 const _craftingView = new CraftingView(async reading => {
     if (_layoutId !== 'entropiaflow.crafting' || _minimized) return;

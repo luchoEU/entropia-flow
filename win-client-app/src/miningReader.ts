@@ -49,7 +49,7 @@ export async function runMiningReader(adapter: MiningAdapter, signal: AbortSigna
 
 export const MINING_LAYOUT_ID = 'entropiaflow.client.mining';
 export const MINING_LAYOUT = {
-    name: 'Mining', resizeMode: 'reflow' as const,
+    name: 'Mining Map', resizeMode: 'reflow' as const,
     htmlTemplate: `<div class="mining flow-text" data-mining><div class="mining-header"><span class="mining-drag" data-flow-drag-handle title="Drag to move" aria-label="Drag to move">⠿</span><div data-mining-location>--</div><div data-mining-longitude>--</div><div data-mining-latitude>--</div></div><div class="mining-map-container">${MAP_LAYOUT.htmlTemplate}<div class="mining-finder-panel"><div data-mining-finder hidden></div><div data-mining-claim hidden></div></div></div></div>`,
     cssTemplate: `${MAP_LAYOUT.cssTemplate} .mining{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;font-size:18px}.mining-header{display:flex;align-items:center;gap:12px;padding:4px 8px;flex-wrap:wrap}.mining-drag{cursor:move;user-select:none}.mining-map-container{position:relative;flex:1;min-height:0}.mining-finder-panel{position:absolute;z-index:4;top:8px;right:8px;text-align:right;pointer-events:none;text-shadow:0 0 3px black}.mining .miner-map-toolbar{top:8px}.mining .miner-map-status{top:48px}`,
 };
@@ -76,7 +76,7 @@ function miningDelay(signal: AbortSignal, ms: number): Promise<void> {
 
 /** Owns the authenticated connection and stops immediately when unmounted. */
 export class MiningView {
-    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}, private readonly onProbe: (active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean, empty?: boolean) => void = () => {}) {}
+    constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}, private readonly onProbe: (active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean, empty?: boolean) => void = () => {}, private readonly persistResources = true) {}
     private controller?: AbortController;
     private root?: HTMLElement;
     private reading?: MiningReading;
@@ -103,7 +103,7 @@ export class MiningView {
         if (state === 'sending' || state === 'searching') this.probeActive = true;
         const result = state === 'found' || state === 'empty';
         const found = state === 'found' && !!this.attempt && this.attempt.identity === reading?.finderIdentity;
-        if (found && reading && this.attempt) {
+        if (found && reading && this.attempt && this.persistResources) {
             const drop = this.attempt.reading;
             void saveMiningResource({ id: `${drop.captureEnd || Date.now()}|${drop.finderIdentity || ''}`, location: drop.location, longitude: drop.longitude, latitude: drop.latitude, finderName: drop.finderName || '', type: reading.claimType || '', depth: reading.claimDepth || '', size: reading.claimSize || '', time: drop.captureEnd || '' }).catch(() => {});
         }

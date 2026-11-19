@@ -15,8 +15,10 @@ import {
     MSG_NAME_REGISTER_CONTENT,
     MSG_NAME_REGISTER_VIEW,
     MSG_NAME_REQUEST_NEW,
+    MSG_NAME_REQUEST_SET_LAST,
     MSG_NAME_TRADER_FAVORITE,
     MSG_NAME_TRADER_ACTION,
+    MSG_NAME_RESTORE_GAME_LOG,
     MSG_NAME_STREAM_ACTION_RESULT,
     PORT_NAME_BACK_CONTENT,
     PORT_NAME_BACK_VIEW,
@@ -30,6 +32,7 @@ import MockWebSocketClient from "./client/webSocketMock"
 import ContentTabManager from "./content/contentTab"
 import RefreshManager from "./content/refreshManager"
 import InventoryManager from './inventory/inventory'
+import InventoryStorage from './inventory/inventoryStorage'
 import {
     DATE_CONST,
     STATE_LOADING_PAGE_MONITORING_OFF,
@@ -400,6 +403,208 @@ describe('full', () => {
     })
 
     describe('client', () => {
+        test('accepts a matching mining result after a connected backend restart', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            let mining: any = { boundary: 1, inventoryBaseline: 10, attempts: [{ id: 'drop', startedAt: 2, outcome: 'pending' }] }
+            ;(apiStorage as any).loadMiningSession = async () => mining
+            ;(apiStorage as any).saveMiningSession = async (state: any) => { mining = state }
+            await doWiring()
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'mining-attempt', data: { requestId, attempt: { id: 'drop', startedAt: 2, outcome: 'found' } } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(mining.attempts).toEqual([{ id: 'drop', startedAt: 2, outcome: 'found' }])
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('mining-attempt-result', { requestId })
+        })
+
+        test('restores the connected baseline when layout reset cannot save Mining', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const tag = jest.spyOn(InventoryStorage.prototype, 'tag')
+            settingsStorage.getMock.mockResolvedValue({ last: 10 })
+            ;(apiStorage as any).loadMiningSession = async () => ({ boundary: 1, inventoryBaseline: 10, attempts: [] })
+            ;(apiStorage as any).saveMiningSession = async () => { throw new Error('mining storage failed') }
+            try {
+                await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const result = await viewPortManager.handlers[MSG_NAME_REQUEST_SET_LAST]({ tag: { last: true }, last: 20, requestId: 1 })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            const saves = settingsStorage.setMock.mock.calls.filter(call => call[1] && typeof call[1].last === 'number')
+            expect(saves[saves.length - 1][1].last).toBe(10)
+            expect(result).toMatchObject({ requestId: 1, error: expect.stringContaining('mining storage failed') })
+            expect(tag).not.toHaveBeenCalled()
+            } finally { tag.mockRestore() }
+        })
+
+        test('invalidates Mining if tagging fails after its reset', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const tag = jest.spyOn(InventoryStorage.prototype, 'tag').mockRejectedValueOnce(new Error('tag failed'))
+            settingsStorage.getMock.mockResolvedValue({ last: 10 })
+            let mining: any = { boundary: 1, inventoryBaseline: 10, attempts: [] }
+            ;(apiStorage as any).loadMiningSession = async () => mining
+            ;(apiStorage as any).saveMiningSession = async (state: any) => { mining = state }
+            try {
+                await doWiring()
+                // ============================================================================
+                // ACT
+                // ============================================================================
+                const result = await viewPortManager.handlers[MSG_NAME_REQUEST_SET_LAST]({ tag: { last: true }, last: 20, requestId: 1 })
+                // ============================================================================
+                // ASSERT
+                // ============================================================================
+                const saves = settingsStorage.setMock.mock.calls.filter(call => call[1] && typeof call[1].last === 'number')
+                expect(saves[saves.length - 1][1].last).toBe(10)
+                expect(mining.incomplete).toBe(true)
+                expect(result).toMatchObject({ requestId: 1, error: expect.stringContaining('tag failed') })
+            } finally { tag.mockRestore() }
+        })
+
+        test('marks mining counts incomplete when a prior game log is restored', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            let mining: any = { boundary: 1, inventoryBaseline: 10, attempts: [{ id: 'old', startedAt: 2, outcome: 'found' }] }
+            ;(apiStorage as any).loadMiningSession = async () => mining
+            ;(apiStorage as any).saveMiningSession = async (state: any) => { mining = state }
+            await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await viewPortManager.handlers[MSG_NAME_RESTORE_GAME_LOG]({ gameLog: emptyGameLogData(), requestId: 1 })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(mining.incomplete).toBe(true)
+        })
+
+        test('restores the connected Hunter session when mining reset fails', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const history = jest.spyOn(InventoryManager.prototype, 'getList').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+            settingsStorage.getMock.mockResolvedValue({ last: 10 })
+            ;(apiStorage as any).loadMiningSession = async () => ({ boundary: 1, inventoryBaseline: 10, attempts: [] })
+            ;(apiStorage as any).saveMiningSession = async () => { throw new Error('mining storage failed') }
+            ;(apiStorage as any).saveHunterSessionLast = async () => {}
+            apiStorage.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], notificationsDone: [], c: {} })
+            try {
+                await doWiring()
+                const requestId = '12345678-1234-1234-1234-123456789abc'
+                // ============================================================================
+                // ACT
+                // ============================================================================
+                await webSocketClient.onMessage({ type: 'hunter-item-action', data: { requestId, action: { type: 'session-reset', name: 'hunter' } } })
+                // ============================================================================
+                // ASSERT
+                // ============================================================================
+                const saves = settingsStorage.setMock.mock.calls.filter(call => call[1] && typeof call[1].last === 'number')
+                expect(saves[saves.length - 1][1].last).toBe(10)
+                expect(webSocketClient.sendMock).toHaveBeenCalledWith('hunter-item-action-result', { requestId, error: expect.stringContaining('mining storage failed') })
+            } finally { history.mockRestore() }
+        })
+
+        test('resets mining counts with the connected Hunter session', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            const history = jest.spyOn(InventoryManager.prototype, 'getList').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+            let mining: any = { boundary: 1, inventoryBaseline: 10, attempts: [{ id: 'old', startedAt: 2, outcome: 'found' }] }
+            ;(apiStorage as any).loadMiningSession = async () => mining
+            ;(apiStorage as any).saveMiningSession = async (state: any) => { mining = state }
+            ;(apiStorage as any).saveHunterSessionLast = async () => {}
+            apiStorage.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], notificationsDone: [], c: {} })
+            try {
+                await doWiring()
+                const requestId = '12345678-1234-1234-1234-123456789abc'
+                // ============================================================================
+                // ACT
+                // ============================================================================
+                await webSocketClient.onMessage({ type: 'hunter-item-action', data: { requestId, action: { type: 'session-reset', name: 'hunter' } } })
+                // ============================================================================
+                // ASSERT
+                // ============================================================================
+                expect(mining).toMatchObject({ inventoryBaseline: 20, attempts: [] })
+                expect(webSocketClient.sendMock).toHaveBeenCalledWith('hunter-item-action-result', { requestId })
+            } finally { history.mockRestore() }
+        })
+
+        test('acknowledges a mining attempt only after storage completes', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            let release!: () => void, started!: () => void
+            const gate = new Promise<void>(resolve => { release = resolve })
+            const entered = new Promise<void>(resolve => { started = resolve })
+            ;(apiStorage as any).loadMiningSession = async () => ({ boundary: 0, attempts: [] })
+            ;(apiStorage as any).saveMiningSession = async () => { started(); await gate }
+            await doWiring()
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const pending = webSocketClient.onMessage({ type: 'mining-attempt', data: { requestId, attempt: { id: 'one', startedAt: 1, outcome: 'pending' } } })
+            await entered
+            const acknowledgedBeforeSave = webSocketClient.sendMock.mock.calls.some(call => call[0] === 'mining-attempt-result')
+            release()
+            await pending
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(acknowledgedBeforeSave).toBe(false)
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('mining-attempt-result', { requestId })
+        })
+
+        test('reports mining storage failures without confirming persistence', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            ;(apiStorage as any).loadMiningSession = async () => ({ boundary: 0, attempts: [] })
+            ;(apiStorage as any).saveMiningSession = async () => { throw new Error('storage failed') }
+            await doWiring()
+            const requestId = '12345678-1234-1234-1234-123456789abc'
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'mining-attempt', data: { requestId, attempt: { id: 'one', startedAt: 1, outcome: 'pending' } } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('mining-attempt-result', { requestId, error: 'storage failed' })
+        })
+
+        test('persists finder observations sent by the client', async () => {
+            // ============================================================================
+            // ARRANGE
+            // ============================================================================
+            let mining: any = { boundary: 0, attempts: [] }
+            ;(apiStorage as any).loadMiningSession = async () => mining
+            ;(apiStorage as any).saveMiningSession = async (state: any) => { mining = state }
+            await doWiring()
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await webSocketClient.onMessage({ type: 'mining-attempt', data: { requestId: '12345678-1234-1234-1234-123456789abc', attempt: { id: 'one', startedAt: 1, outcome: 'pending' } } })
+            await webSocketClient.onMessage({ type: 'mining-attempt', data: { requestId: '12345678-1234-1234-1234-123456789abc', attempt: { id: 'one', startedAt: 1, outcome: 'found' } } })
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(mining.attempts).toEqual([{ id: 'one', startedAt: 1, outcome: 'found' }])
+            expect(webSocketClient.sendMock).toHaveBeenCalledWith('mining-attempt-result', { requestId: '12345678-1234-1234-1234-123456789abc' })
+        })
+
         test('acknowledges a correlated overlay update only after persistence completes', async () => {
             // ============================================================================
             // ARRANGE

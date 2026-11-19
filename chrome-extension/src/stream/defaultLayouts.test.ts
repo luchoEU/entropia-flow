@@ -528,7 +528,7 @@ describe('default stream layouts', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
-        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history']
+        const expected = ['entropiaflow.backgrounds', 'entropiaflow.chooser', 'entropiaflow.default', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.hunter-items', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.trader-auction', 'entropiaflow.loot', 'entropiaflow.globals', 'entropiaflow.skills', 'entropiaflow.received-damage', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.refined', 'entropiaflow.crafter', 'entropiaflow.crafting', 'entropiaflow.history']
 
         // ============================================================================
         // ACT

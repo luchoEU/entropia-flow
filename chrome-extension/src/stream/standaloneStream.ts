@@ -1,3 +1,4 @@
+import { MiningSessionTracker, type MiningAttempt } from './miningSession'
 import { HunterSessionReset, selectInventorySessionStart } from './hunterSessionReset'
 import { CraftingTracker } from './craftingTracker'
 import { highlightOverviewCode, overviewRows, legacyModuleReferences } from './overviewVariables'
@@ -40,6 +41,7 @@ class StandaloneStream {
     private profiledAvatar = ''
     private readonly hunterSession: HunterSessionReset
     private readonly craftingTracker?: CraftingTracker
+    private readonly miningTracker?: MiningSessionTracker
     private tradeNotificationsReady = false
 
     constructor(
@@ -54,6 +56,7 @@ class StandaloneStream {
         signal?: AbortSignal,
         directEvaluation = false
     ) {
+        if (api.loadMiningSession && api.saveMiningSession) this.miningTracker = new MiningSessionTracker(() => api.loadMiningSession!(), state => api.saveMiningSession!(state))
         this.gameLog = new GameLogHistory(timing, 1000, true)
         const gameLog = this.gameLog
         if (api.loadCraftingSession && api.saveCraftingSession && api.loadCrafterState) {
@@ -104,6 +107,7 @@ class StandaloneStream {
         this.builder.addBuilder(new LayoutVariablesBuilder())
         this.builder.addBuilder(gameLogBuilder)
         if (this.craftingTracker) this.builder.addBuilder(this.craftingTracker)
+        if (this.miningTracker) this.builder.addBuilder(this.miningTracker)
         this.builder.addTemporalBuilder(gameLogBuilder)
         this.builder.trustedPlainContext = true
         this.builder.trackInventorySources(() => JSON.stringify([this.inventory.getRevision(), this.settings.getRevision()]), typeof this.inventory.hasExclusiveHistory === 'function' ? { isSafe: () => this.inventory.hasExclusiveHistory(), isVerified: () => typeof this.inventory.hasVerifiedHistory === 'function' && this.inventory.hasVerifiedHistory(), markExposed: () => this.inventory.markHistoryExposed() } : undefined)
@@ -344,8 +348,16 @@ class StandaloneStream {
 
     async flushCraftingGroups(): Promise<void> { try { await this.craftingTracker?.observe(this.gameLog.getGameLog().kills) } catch { /* The tracking error is visible in Crafting. */ } }
 
-    async resetHunterSession(owner: string): Promise<void> { await this.hunterSession.reset(owner) }
-    async undoHunterSession(owner: string): Promise<void> { await this.hunterSession.undo(owner) }
+    async resetHunterSession(owner: string): Promise<void> {
+        await this.hunterSession.reset(owner)
+        try { await this.miningTracker?.reset(Date.now(), await this.settings.getLast()) }
+        catch (error) {
+            try { await this.hunterSession.undo(owner) }
+            catch (rollback) { throw new Error(`Mining session reset failed: ${String(error)}; restoring the shared session failed: ${String(rollback)}`) }
+            throw error
+        }
+    }
+    async undoHunterSession(owner: string): Promise<void> { await this.hunterSession.undo(owner); await this.miningTracker?.invalidate() }
     async selectInventorySessionStart(value: unknown): Promise<void> {
         await selectInventorySessionStart(value, () => this.inventory.getList(), timestamp => this.settings.setLast(timestamp), () => this.builder.updateState(STORAGE_VIEW_LAST))
     }
@@ -358,6 +370,12 @@ class StandaloneStream {
         return [...await this.inventory.getList()].reverse().find(entry => entry.log === undefined && Array.isArray(entry.itemlist) && (!validOnly || (Number.isFinite(entry.meta?.date) && entry.meta.date > 0)))?.meta.date
     }
 
+    async recordMiningAttempt(attempt: MiningAttempt): Promise<void> {
+        if (!this.miningTracker) throw new Error('Mining tracking is unavailable')
+        await this.miningTracker.record(attempt)
+        this.builder.requestRefresh()
+    }
+
     async resetSession(): Promise<void> {
         const latest = await this.latestInventoryDate(true)
         if (!latest) throw new Error('A valid inventory snapshot is required to reset the session')
@@ -367,6 +385,7 @@ class StandaloneStream {
             await this.settings.setLast(latest)
             await this.gameLog.clearSession()
             try { await this.craftingTracker?.reset([]) } catch { /* A tracking failure must not prevent the shared reset. */ }
+            await this.miningTracker?.reset(Date.now(), latest)
         } catch (error) {
             try {
                 await this.settings.setLast(previous)

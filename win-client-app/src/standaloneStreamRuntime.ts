@@ -61,6 +61,7 @@ interface StreamPublisher {
     flushOverlayWrites?(): Promise<void>;
     setOverlayBackground?(id: string, background: number): Promise<void>;
     resetSession(): Promise<void>;
+    recordMiningAttempt?(attempt: import('../../chrome-extension/src/stream/miningSession').MiningAttempt): Promise<void>;
     resetHunterSession?(owner: string): Promise<void>;
     selectInventorySessionStart?(value: unknown): Promise<void>;
     flushCraftingGroups?(): Promise<void>;
@@ -356,6 +357,10 @@ class StandaloneStreamRuntime {
                 await this.publisher.invalidateConversationData?.(payload.id);
                 break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;
+            case 'mining-attempt':
+                if (!this.publisher.recordMiningAttempt) throw new Error('Mining tracking is unavailable');
+                await this.publisher.recordMiningAttempt(payload);
+                this.requestRefresh(); refreshScheduled = true; break;
             case 'unregister-overlay': this.publisher.unregisterOverlay?.(payload.overlayId); break;
             case 'register-overlay':
                 if (!this.publisher.registerOverlay) throw new Error('Overlay registration is unavailable');

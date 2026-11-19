@@ -42,6 +42,8 @@ import { TRADER_FAVORITES_KEY, TRADER_OPTIONS_KEY, TRADER_HIDDEN_KEY, defaultTra
 class AtomStorageBridge implements IApiStorage {
   readonly traderSourceMode = 'extension' as const
   private markupWrites: Promise<void> = Promise.resolve()
+  async loadMiningSession(): Promise<import('../../stream/miningSession').MiningSession | undefined> { return LOCAL_STORAGE.get('mining-session') }
+  async saveMiningSession(state: import('../../stream/miningSession').MiningSession): Promise<void> { await LOCAL_STORAGE.set('mining-session', state) }
   async loadCraftingSession(): Promise<import('../../stream/craftingSession').CraftingSessionState | undefined> { return LOCAL_STORAGE.get('crafting-session') }
   async saveCraftingSession(state: import('../../stream/craftingSession').CraftingSessionState): Promise<void> { await LOCAL_STORAGE.set('crafting-session', state) }
   private readonly recipes = new CrafterRecipeQueue(async (name, isManual) => {
@@ -277,14 +279,14 @@ class AtomStorageBridge implements IApiStorage {
         const saved = stream.layouts?.[id]
         if (saved?.readonly) stream.layouts[id] = { ...saved, name: builtin.name, author: builtin.author }
       }
-      for (const id of ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.default', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', 'entropiaflow.refined']) {
+      for (const id of ['entropiaflow.loot', 'entropiaflow.skills', 'entropiaflow.globals', 'entropiaflow.inventory', 'entropiaflow.variables', 'entropiaflow.crafter', 'entropiaflow.default', 'entropiaflow.backgrounds', 'entropiaflow.hunt', 'entropiaflow.mining', 'entropiaflow.hunter-items', 'entropiaflow.trader-auction', 'entropiaflow.trader-owned-items', 'entropiaflow.chat-trade', 'entropiaflow.received-damage', 'entropiaflow.refined']) {
       if (!stream.layouts?.[id] && !stream.trashLayouts?.[id]) {
         stream.layouts = { ...stream.layouts, [id]: createInitialStreamState().layouts[id] }
         changed = true
       }
       if (stream.layouts?.[id]?.readonly) {
         const builtin = createInitialStreamState().layouts[id]
-        stream.layouts[id] = { ...stream.layouts[id], name: builtin.name, author: builtin.author, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources, resizeMode: builtin.resizeMode }
+        stream.layouts[id] = { ...stream.layouts[id], name: builtin.name, author: builtin.author, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate, formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources, resizeMode: builtin.resizeMode, ...(id === 'entropiaflow.mining' ? { roles: builtin.roles, description: builtin.description, images: builtin.images, layoutSpecification: builtin.layoutSpecification } : {}) }
       }
       }
       if (changed) await LOCAL_STORAGE.set(STORAGE_VIEW_STREAM, stream)

@@ -1,5 +1,5 @@
 # macOS Standalone Development Client Specification
-**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.4.0 | **Last modified:** 2026-11-14
+**Status:** Local macOS standalone development client contract; the test-isolation requirement awaits review. | **Version:** 5.4.1 | **Last modified:** 2026-11-19
 
 ## Purpose and scope
 
@@ -31,6 +31,8 @@ The client is a local development build for the current Mac. Public distribution
 - Verify a migrated client can access its existing settings, layouts, conversation histories, and diagnostics; launch and capture separate editor and overlay windows; and restart using the new paths. Cover migration, conflict and permission failures, concurrent old clients, and repeated builds with automated tests.
 
 ## Acceptance and validation
+
+- Link native shutdown test harnesses with the frameworks required by the client, including UserNotifications.
 
 - Build and launch locally on the current Mac without a Windows build server. Exercise the interface and at least one built-in layout through computer use.
 - A development rebuild while the client is running must not overwrite its executable in place or invalidate macOS code-signature verification for subsequently created windows. Publish the executable safely, preserve running client processes and data, and verify **New overlay** works both before and after a rebuild on macOS. Cover executable publication and failure handling with automated tests.

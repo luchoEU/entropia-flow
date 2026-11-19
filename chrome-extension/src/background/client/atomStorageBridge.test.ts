@@ -31,6 +31,59 @@ it('refreshes saved built-in metadata without changing editable copies', async (
     expect(loaded.layouts.copy).toMatchObject({ name: 'Entropia Flow Inventory History', author: 'Player' })
 })
 
+it('installs Mining for existing connected clients and respects trash', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = createInitialStreamState()
+    const mining = state.layouts['entropiaflow.mining']
+    delete state.layouts['entropiaflow.mining']
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
+    ;(LOCAL_STORAGE.set as jest.Mock).mockClear()
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const installed = await storage.loadStream()
+    const name = installed.layouts['entropiaflow.mining']?.name
+    const persisted = (LOCAL_STORAGE.set as jest.Mock).mock.calls.some(call => call[0] === 'stream' && call[1].layouts['entropiaflow.mining'])
+    delete state.layouts['entropiaflow.mining']
+    state.trashLayouts['entropiaflow.mining'] = mining
+    const trashed = await storage.loadStream()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(name).toBe('Mining')
+    expect(persisted).toBe(true)
+    expect(trashed.layouts['entropiaflow.mining']).toBeUndefined()
+    expect(trashed.trashLayouts['entropiaflow.mining']).toBeDefined()
+})
+
+it('refreshes only the read-only connected Mining definition', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const state = createInitialStreamState()
+    state.layouts['entropiaflow.mining'] = { ...state.layouts['entropiaflow.mining'], htmlTemplate: 'old', roles: ['hunter'], images: [], layoutSpecification: 'old', stared: true }
+    state.layouts.copy = { ...state.layouts['entropiaflow.mining'], readonly: false, htmlTemplate: 'custom' }
+    ;(LOCAL_STORAGE.get as jest.Mock).mockResolvedValue(state)
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream()
+    const readOnly = { ...loaded.layouts['entropiaflow.mining'] }
+    state.layouts['entropiaflow.mining'] = { ...state.layouts['entropiaflow.mining'], readonly: false, htmlTemplate: 'custom builtin' }
+    const editable = await storage.loadStream()
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(readOnly).toMatchObject({ name: 'Mining', roles: ['miner'], stared: true })
+    expect(readOnly.htmlTemplate).toContain('data-mining-session')
+    expect(readOnly.layoutSpecification).toContain('drops')
+    expect(readOnly.images?.length).toBeGreaterThan(0)
+    expect(loaded.layouts.copy.htmlTemplate).toBe('custom')
+    expect(editable.layouts['entropiaflow.mining'].htmlTemplate).toBe('custom builtin')
+})
+
 it('persists the one-time Trader module upgrade', async () => {
     // ============================================================================
     // ARRANGE

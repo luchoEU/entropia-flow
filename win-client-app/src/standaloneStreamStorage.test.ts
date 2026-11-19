@@ -678,6 +678,7 @@ describe('standalone stream storage', () => {
         // ASSERT
         // ============================================================================
         expect(ids).toEqual(['entropiaflow.client.mining', 'entropiaflow.client.mining-resources', 'entropiaflow.client.ocr', 'entropiaflow.client.skill-scanner']);
+        expect(storage.clientLayoutNavigation.find(layout => layout.id === 'entropiaflow.client.mining')?.name).toBe('Mining Map');
     });
     it('updates the saved read-only Variables layout to its bundled reflow mode', async () => {
         // ============================================================================
@@ -1104,12 +1105,64 @@ describe('standalone stream storage', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(Object.keys(initial.layouts)).toHaveLength(23);
+        expect(Object.keys(initial.layouts)).toHaveLength(24);
+        expect(reloaded.layouts['entropiaflow.mining']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-diff']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.layout-conversation']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.received-damage']).toBeDefined();
         expect(reloaded.layouts['entropiaflow.default'].name).toBe('Default');
         expect(reloaded.layouts['entropiaflow.default'].description).toBe('<h1>Goal</h1>');
+    });
+
+    it('refreshes the read-only Mining definition without changing editable copies', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const state = await storage.loadStream();
+        state.layouts['entropiaflow.mining'] = { ...state.layouts['entropiaflow.mining'], roles: ['hunter'], images: [], description: 'old', stared: true };
+        state.layouts.copy = { ...state.layouts['entropiaflow.mining'], readonly: false, htmlTemplate: 'custom' };
+        await area.set(STORAGE_VIEW_STREAM, state);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const loaded = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(loaded.layouts['entropiaflow.mining']).toMatchObject({ roles: ['miner'], stared: true });
+        expect(loaded.layouts['entropiaflow.mining'].images?.length).toBeGreaterThan(0);
+        expect(loaded.layouts['entropiaflow.mining'].description).not.toBe('old');
+        expect(loaded.layouts.copy.htmlTemplate).toBe('custom');
+    });
+
+    it('installs Mining for an existing client without restoring a trashed layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const area = makeStorage();
+        const storage = new StandaloneStreamStorage(area);
+        const existing = await storage.loadStream();
+        const layout = existing.layouts['entropiaflow.mining'];
+        delete existing.layouts['entropiaflow.mining'];
+        await area.set(STORAGE_VIEW_STREAM, existing);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const installed = await storage.loadStream();
+        const installedName = installed.layouts['entropiaflow.mining']?.name;
+        delete installed.layouts['entropiaflow.mining'];
+        installed.trashLayouts['entropiaflow.mining'] = layout;
+        await area.set(STORAGE_VIEW_STREAM, installed);
+        const trashed = await storage.loadStream();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(layout.name).toBe('Mining');
+        expect(installedName).toBe('Mining');
+        expect(trashed.layouts['entropiaflow.mining']).toBeUndefined();
+        expect(trashed.trashLayouts['entropiaflow.mining']).toBeDefined();
     });
 
     it('installs Received Damage for an existing client without restoring a trashed layout', async () => {

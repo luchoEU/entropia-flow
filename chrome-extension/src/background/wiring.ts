@@ -1,3 +1,4 @@
+import { MiningSessionTracker } from '../stream/miningSession'
 import { HunterSessionReset, selectInventorySessionStart } from '../stream/hunterSessionReset'
 import { CraftingTracker } from '../stream/craftingTracker'
 import { markItemActionTiming, type ItemActionTiming } from '../stream/itemActionTiming'
@@ -123,6 +124,8 @@ async function wiring(
         loadCrafterState: () => apiStorage.loadCrafterState!(), loadItems: () => apiStorage.loadItems(), loadLast: () => apiStorage.loadLast(),
     }) : undefined
 
+    const miningTracker = apiStorage.loadMiningSession && apiStorage.saveMiningSession ? new MiningSessionTracker(() => apiStorage.loadMiningSession!(), state => apiStorage.saveMiningSession!(state)) : undefined
+
     // stream
     const streamDataBuilder = new StreamDataBuilder(apiStorage)
     // The Hunter dashboard consumes this layout even without an overlay.
@@ -198,8 +201,16 @@ async function wiring(
                     if (typeof action?.type === 'string' && (action.type === 'markup' || action.type.startsWith('crafter-'))) try { await craftingTracker?.observe(gameLogHistory.getGameLog().kills) } catch { /* The tracking error is visible in Crafting. */ }
                     markItemActionTiming(action?.timing, 'queue-start')
                     if (action?.type === 'inventory-session-start') { await selectSessionStart(action.value)
-                    } else if (action?.type === 'session-reset') { await hunterSession.reset(String(action.name ?? ''))
-                    } else if (action?.type === 'session-undo') { await hunterSession.undo(String(action.name ?? ''))
+                    } else if (action?.type === 'session-reset') {
+                        const owner = String(action.name ?? '')
+                        await hunterSession.reset(owner)
+                        try { await miningTracker?.reset(Date.now(), await viewSettings.getLast()) }
+                        catch (error) {
+                            try { await hunterSession.undo(owner) }
+                            catch (rollback) { throw new Error(`Mining session reset failed: ${String(error)}; restoring the shared session failed: ${String(rollback)}`) }
+                            throw error
+                        }
+                    } else if (action?.type === 'session-undo') { await hunterSession.undo(String(action.name ?? '')); await miningTracker?.invalidate()
                     } else if (action?.type === 'markup') {
                         if (!apiStorage.saveHunterMarkup) throw new Error('Markup saving is unavailable')
                         await apiStorage.saveHunterMarkup(action.name, action.value, action.unit)
@@ -326,6 +337,21 @@ async function wiring(
             case "unregister-overlay":
                 if (typeof msg.data?.overlayId === 'string') streamDataBuilder.unregisterOverlay(msg.data.overlayId)
                 break;
+            case "mining-attempt": {
+                const { requestId, attempt } = msg.data ?? {}
+                if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId)) break
+                try {
+                    if (!miningTracker) throw new Error('Mining tracking is unavailable')
+                    await miningTracker.record(attempt)
+                } catch (error) {
+                    await webSocketClient.send('mining-attempt-result', { requestId, error: error instanceof Error ? error.message : String(error) })
+                    break
+                }
+                await webSocketClient.send('mining-attempt-result', { requestId })
+                streamDataBuilder.requestRefresh()
+                await streamDataBuilder.tick()
+                break
+            }
             case "used-layouts":
                 streamDataBuilder.setUsedLayouts(msg.data)
                 break;
@@ -377,6 +403,7 @@ async function wiring(
     streamDataBuilder.addBuilder(layoutBuilder)
     streamDataBuilder.addBuilder(gameLogBuilder)
     if (craftingTracker) streamDataBuilder.addBuilder(craftingTracker)
+    if (miningTracker) streamDataBuilder.addBuilder(miningTracker)
     streamDataBuilder.addTemporalBuilder(gameLogBuilder)
     await streamDataBuilder.updateState(undefined!)
     streamDataBuilder.trustedPlainContext = true
@@ -446,13 +473,31 @@ async function wiring(
             await refreshManager.manualRefresh(m.tag, m.forced) // manual request by user
         },
         [MSG_NAME_REQUEST_SET_LAST]: async (m: { tag: any, last: number, requestId?: number }) => {
+            let previous: { baseline: number, log: any } | undefined
+            let miningReset = false
             try {
+                if (m.tag?.last) previous = { baseline: await viewSettings.getLast(), log: JSON.parse(JSON.stringify(gameLogHistory.getGameLog())) }
                 await viewSettings.setLast(m.last)
+                if (m.tag?.last) {
+                    await gameLogHistory.clearSession()
+                    await miningTracker?.reset(Date.now(), m.last)
+                    miningReset = true
+                }
                 if (m.tag) await inventoryStorage.tag(m.last, m.tag)
-                if (m.tag?.last) { await gameLogHistory.clearSession(); try { await craftingTracker?.reset([]) } catch { /* A tracking failure must not prevent the shared reset. */ } }
+                if (m.tag?.last) try { await craftingTracker?.reset([]) } catch { /* A tracking failure must not prevent the shared reset. */ }
                 await viewStateManager.reload()
                 return m.requestId === undefined ? undefined : { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
             } catch (error) {
+                if (previous) {
+                    try {
+                        await viewSettings.setLast(previous.baseline)
+                        await gameLogHistory.setGameLog(previous.log)
+                        if (miningReset) await miningTracker?.invalidate()
+                        await viewStateManager.reload()
+                    } catch (rollback) {
+                        error = new Error(`Session reset failed: ${String(error)}; restoring the previous session failed: ${String(rollback)}`)
+                    }
+                }
                 if (m.requestId === undefined) throw error
                 return { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId, error: error instanceof Error ? error.message : String(error) }
             }
@@ -544,6 +589,8 @@ async function wiring(
         [MSG_NAME_RESTORE_GAME_LOG]: async (m: { gameLog: any, requestId?: number }) => {
             try {
                 await gameLogHistory.setGameLog(m.gameLog)
+                await miningTracker?.invalidate()
+                streamDataBuilder.requestRefresh()
                 return m.requestId === undefined ? undefined : { name: MSG_NAME_STREAM_ACTION_RESULT, requestId: m.requestId }
             } catch (error) {
                 if (m.requestId === undefined) throw error

@@ -30,7 +30,7 @@ function runShutdownHarness(legacy) {
         const source = path.join(root, 'main.m');
         const executable = path.join(root, 'shutdown-test');
         fs.writeFileSync(source, `#include <dispatch/dispatch.h>\n#include <signal.h>\n#include <stdlib.h>\n#include <unistd.h>\nstatic void finalizer(void) { _exit(42); }\nint main(void) { atexit(finalizer); dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100000000), dispatch_get_main_queue(), ^{ ${legacy ? 'exit(0)' : 'kill(getpid(), SIGUSR1)'}; }); dispatch_main(); }\n`);
-        const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', source, path.join(__dirname, 'mac-menu.m'), '-o', executable], { encoding: 'utf8' });
+        const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'UserNotifications', source, path.join(__dirname, 'mac-menu.m'), '-o', executable], { encoding: 'utf8' });
         if (compile.status !== 0) throw new Error(compile.stderr);
         return spawnSync(executable, [], { timeout: 5000 });
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -43,7 +43,7 @@ function runTerminationSignalHarness(signalName, intercept) {
         const executable = path.join(root, 'signal-test');
         const fakeView = intercept ? `@interface FlowMenu : NSObject\n- (WKWebView *)webView;\n@end\n@interface FakeView : NSObject @end\n@implementation FakeView\n- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))handler { _exit([script containsString:@"__flowNativeQuit"] ? 42 : 43); }\n@end\n@implementation FlowMenu (TestView)\n- (WKWebView *)webView { return (WKWebView *)[FakeView new]; }\n@end\n` : '';
         fs.writeFileSync(source, `#import <AppKit/AppKit.h>\n#import <WebKit/WebKit.h>\n#include <signal.h>\n#include <unistd.h>\n${fakeView}static void legacyHandler(int sig) { _exit(55); }\nint main(void) { signal(${signalName}, legacyHandler); dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100000000), dispatch_get_main_queue(), ^{ kill(getpid(), ${signalName}); }); dispatch_main(); }\n`);
-        const args = ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', source, ...(intercept ? [path.join(__dirname, 'mac-menu.m')] : []), '-o', executable];
+        const args = ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'UserNotifications', source, ...(intercept ? [path.join(__dirname, 'mac-menu.m')] : []), '-o', executable];
         const compile = spawnSync('clang', args, { encoding: 'utf8' });
         if (compile.status !== 0) throw new Error(compile.stderr);
         return spawnSync(executable, [], { timeout: 5000 });
@@ -90,7 +90,7 @@ describe.skipIf(process.platform !== 'darwin')('Mac native shutdown', () => {
         const executable = path.join(root, 'close-test');
         fs.writeFileSync(source, `#import <AppKit/AppKit.h>\n#import <WebKit/WebKit.h>\n#include <unistd.h>\nstatic int calls;\n@interface TestView : WKWebView @end\n@implementation TestView\n- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))handler { if ([script containsString:@"__flowNativeQuit"]) calls++; }\n@end\n@interface TestDelegate : NSObject <NSWindowDelegate> @end\n@implementation TestDelegate\n- (BOOL)windowShouldClose:(id)sender { dispatch_sync(dispatch_get_main_queue(), ^{}); return YES; }\n@end\nint main(void) { @autoreleasepool { [NSApplication sharedApplication]; NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,100,100) styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable) backing:NSBackingStoreBuffered defer:NO]; window.contentView = [[TestView alloc] initWithFrame:NSMakeRect(0,0,100,100)]; TestDelegate *delegate = [TestDelegate new]; window.delegate = delegate; [window performClose:nil]; [window performClose:nil]; _exit(calls == 2 ? 0 : 4); } }\n`);
         try {
-            const args = ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', source];
+            const args = ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'UserNotifications', source];
             if (!legacy) args.push(path.join(__dirname, 'mac-menu.m'));
             const compile = spawnSync('clang', [...args, '-o', executable], { encoding: 'utf8' });
             expect(compile.status).toBe(0);
@@ -114,7 +114,7 @@ describe.skipIf(process.platform !== 'darwin')('Mac native shutdown', () => {
         const executable = path.join(root, 'quit-test');
         fs.writeFileSync(source, `#import <AppKit/AppKit.h>\n#import <WebKit/WebKit.h>\n#include <unistd.h>\n@interface FlowMenu : NSObject\n- (void)nativeQuit;\n- (WKWebView *)webView;\n@end\n@interface FakeView : NSObject @end\n@implementation FakeView\n- (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))handler { _exit([script containsString:@"__flowNativeQuit"] ? 0 : 3); }\n@end\n@interface TestMenu : FlowMenu @end\n@implementation TestMenu\n- (WKWebView *)webView { return (WKWebView *)[FakeView new]; }\n@end\nint main(void) { [[TestMenu new] nativeQuit]; return 4; }\n`);
         try {
-            const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', source, path.join(__dirname, 'mac-menu.m'), '-o', executable], { encoding: 'utf8' });
+            const compile = spawnSync('clang', ['-fobjc-arc', '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'UserNotifications', source, path.join(__dirname, 'mac-menu.m'), '-o', executable], { encoding: 'utf8' });
             expect(compile.status).toBe(0);
             // ============================================================================
             // ACT

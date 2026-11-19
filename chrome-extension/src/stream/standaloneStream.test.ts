@@ -14,6 +14,114 @@ import { renderHtmlTemplate } from './template'
 import { serialize, deserialize } from 'v8'
 
 describe('standalone stream publisher', () => {
+    it('publishes persisted mining attempts in the Mining layout', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = { mining: { boundary: 100, inventoryBaseline: 0, attempts: [] } }
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        Object.assign(api, { loadMiningSession: async () => values.mining, saveMiningSession: async (state: any) => { values.mining = state } })
+        let published: any = {}
+        const stream = new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async delta => { published = applyDelta(published, delta) })
+        await stream.initialize()
+        stream.setUsedLayouts(['entropiaflow.mining'])
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.recordMiningAttempt({ id: 'drop', startedAt: 101, outcome: 'pending' })
+        await stream.recordMiningAttempt({ id: 'drop', startedAt: 101, outcome: 'found' })
+        await stream.tick()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(values.mining.attempts).toEqual([{ id: 'drop', startedAt: 101, outcome: 'found' }])
+        expect(published.layoutData['entropiaflow.mining']).toMatchObject({ miningDrops: 1, miningClaims: 1, miningReturn: '—' })
+    })
+
+    it('restores the Hunter baseline if resetting the shared mining session fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = { mining: { boundary: 1, inventoryBaseline: 10, attempts: [] } }
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], notificationsDone: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        Object.assign(api, { loadMiningSession: async () => values.mining, saveMiningSession: async () => { throw new Error('mining storage failed') }, saveHunterSessionLast: async () => {} })
+        const manager = new InventoryManager(new InventoryStorage(area))
+        jest.spyOn(manager, 'getList').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+        const settings = new ViewSettings(area)
+        await settings.setLast(10)
+        const stream = new StandaloneStream(api, manager, settings, () => '', async () => {})
+        await stream.initialize()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const reset = stream.resetHunterSession('hunter')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(reset).rejects.toThrow('mining storage failed')
+        expect(await settings.getLast()).toBe(10)
+    })
+
+    it('resets mining counts when the shared Hunter session is reset', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = { mining: { boundary: 1, inventoryBaseline: 10, attempts: [{ id: 'old', startedAt: 2, outcome: 'found' }] } }
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], notificationsDone: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        Object.assign(api, { loadMiningSession: async () => values.mining, saveMiningSession: async (state: any) => { values.mining = state }, saveHunterSessionLast: async () => {} })
+        const manager = new InventoryManager(new InventoryStorage(area))
+        jest.spyOn(manager, 'getList').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+        const stream = new StandaloneStream(api, manager, new ViewSettings(area), () => '', async () => {})
+        await stream.initialize()
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await stream.resetHunterSession('hunter')
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(values.mining).toMatchObject({ inventoryBaseline: 20, attempts: [] })
+    })
+
+    it('restores an in-flight mining attempt after a backend restart', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = { mining: { boundary: 100, inventoryBaseline: 90, attempts: [] } }
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        Object.assign(api, { loadMiningSession: async () => values.mining, saveMiningSession: async (state: any) => { values.mining = state } })
+        const create = () => new StandaloneStream(api, new InventoryManager(new InventoryStorage(area)), new ViewSettings(area), () => '', async () => {})
+        const original = create()
+        await original.initialize()
+        await original.recordMiningAttempt({ id: 'drop', startedAt: 101, outcome: 'pending' })
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const restored = create()
+        await restored.initialize()
+        await restored.recordMiningAttempt({ id: 'drop', startedAt: 101, outcome: 'found' })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(values.mining).toEqual({ boundary: 100, inventoryBaseline: 90, attempts: [{ id: 'drop', startedAt: 101, outcome: 'found' }] })
+    })
+
     it('updates Blueprint overlays when a construction blueprint is detected', async () => {
         // ============================================================================
         // ARRANGE
@@ -418,8 +526,11 @@ describe('standalone stream publisher', () => {
         api.loadStreamMock.mockResolvedValue(createInitialStreamState())
         const manager = new InventoryManager(new InventoryStorage(area))
         jest.spyOn(manager, 'getList').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+        jest.spyOn(manager, 'getListForStream').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
         const settings = new ViewSettings(area)
         await settings.setLast(10)
+        values.mining = { boundary: 1, inventoryBaseline: 10, attempts: [{ id: 'old', startedAt: 2, outcome: 'found' }] }
+        Object.assign(api, { loadMiningSession: async () => values.mining, saveMiningSession: async (state: any) => { values.mining = state } })
         const logStorage = new GameLogStorage(area)
         const stream = new StandaloneStream(api, manager, settings, () => '', async () => {}, logStorage)
         await stream.initialize()
@@ -436,9 +547,43 @@ describe('standalone stream publisher', () => {
         // ============================================================================
         expect(await new ViewSettings(area).getLast()).toBe(20)
         expect((await logStorage.get())?.loot).toEqual([])
+        expect(values.mining).toMatchObject({ inventoryBaseline: 20, attempts: [] })
+        stream.setUsedLayouts(['entropiaflow.mining'])
+        await stream.tick()
+        expect((stream as any).latestRenderData.layoutData['entropiaflow.mining']).toMatchObject({ miningDrops: 0, miningClaims: 0, miningValid: true })
         await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Shrapnel x (23362) Value: 2.33 PED')
         await new Promise(resolve => setTimeout(resolve, 150))
         expect((await logStorage.get())?.kills).toHaveLength(1)
+    })
+
+    it('restores the shared session if Mining reset storage fails', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const values: Record<string, any> = { mining: { boundary: 1, inventoryBaseline: 10, attempts: [] } }
+        const area: IStorageArea = { get: async key => values[key], set: async (key, value) => { values[key] = value }, remove: async key => { delete values[key] }, clear: async () => {} }
+        const api = new MockApiStorage()
+        api.loadLastMock.mockResolvedValue({ blacklist: [], permanentBlacklist: [], peds: [], c: {} })
+        api.loadItemsMock.mockResolvedValue({ map: {} })
+        api.loadStreamMock.mockResolvedValue(createInitialStreamState())
+        Object.assign(api, { loadMiningSession: async () => values.mining, saveMiningSession: async () => { throw new Error('mining storage failed') } })
+        const manager = new InventoryManager(new InventoryStorage(area))
+        jest.spyOn(manager, 'getList').mockResolvedValue([{ meta: { date: 20, total: '0' }, itemlist: [] }] as any)
+        const settings = new ViewSettings(area)
+        await settings.setLast(10)
+        const stream = new StandaloneStream(api, manager, settings, () => '', async () => {})
+        await stream.initialize()
+        await stream.onGameLog('2024-12-23 17:08:58 [System] [] You received Ore x (1) Value: 1.00 PED')
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const reset = stream.resetSession()
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        await expect(reset).rejects.toThrow('mining storage failed')
+        expect(await settings.getLast()).toBe(10)
+        expect((stream as any).gameLog.getGameLog().loot).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Ore' })]))
     })
 
     it('rejects session reset when inventory has no valid snapshot', async () => {

@@ -7,6 +7,7 @@ import { initialSharedModules } from './defaultFormulaModules'
 import type { StreamStateIn } from '../view/application/state/stream'
 import defaultLayout from '../view/application/helpers/layout/default.entropiaflow.layout.json'
 import huntLayout from '../view/application/helpers/layout/hunt.entropiaflow.layout.json'
+import miningLayout from '../view/application/helpers/layout/mining.entropiaflow.layout.json'
 import hunterItemsLayout from '../view/application/helpers/layout/hunter-items.entropiaflow.layout.json'
 import traderOwnedItemsLayout from '../view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json'
 import chatTradeLayout from '../view/application/helpers/layout/chat-trade.entropiaflow.layout.json'
@@ -53,6 +54,7 @@ function createInitialStreamState(): StreamStateIn {
             'entropiaflow.chooser': { name: 'Layout Chooser', author: 'Entropia Flow', lastModified: 0, description: 'Choose layouts and overlay groups.', roles: ['design'], purpose: 'chooser', readonly: false, stared: false, resizeMode: 'reflow', dependencies: ['layoutNavigation'], htmlTemplate: STANDARD_CHOOSER_HTML, cssTemplate: MENU_CSS_TEMPLATE + '\n.layout-root[style*="overflow: auto"] .menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }' + STANDARD_CHOOSER_CARD_CSS, formulaJavaScript: STANDARD_CHOOSER_FORMULA },
             'entropiaflow.default': loadBuiltinLayout(defaultLayout),
             'entropiaflow.hunt': loadBuiltinLayout(huntLayout as StreamExportLayout),
+            'entropiaflow.mining': loadBuiltinLayout(miningLayout as StreamExportLayout),
             'entropiaflow.hunter-items': loadBuiltinLayout(hunterItemsLayout as StreamExportLayout),
             'entropiaflow.trader-owned-items': loadBuiltinLayout(traderOwnedItemsLayout as StreamExportLayout),
             'entropiaflow.chat-trade': loadBuiltinLayout(chatTradeLayout as StreamExportLayout),

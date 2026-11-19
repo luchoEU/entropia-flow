@@ -1,3 +1,5 @@
+import { MiningObservationDelivery } from './miningObservationDelivery';
+import { MiningSessionObserver } from './miningSessionObserver';
 import { recordConversationDelivery } from './conversationDeliveryTiming';
 import { rememberCurrentOverlay, prepareAndInitializeOverlay } from './overlayLifecycle';
 import { errorDescription, showPopupError } from './popupDiagnostics';
@@ -67,6 +69,18 @@ function rejectPendingDirectStates(): void {
     pendingDirectState.rejectAll();
 }
 const standaloneOverlayCommands = new OverlayCommandQueue();
+const miningObservationDelivery = new MiningObservationDelivery((requestId, attempt) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('The extension is disconnected');
+    sendMessageToRelay('mining-attempt', { requestId, attempt });
+});
+const miningSessionObserver = new MiningSessionObserver(async attempt => {
+    if (operatingMode === 'extension') {
+        await miningObservationDelivery.deliver(attempt);
+        return;
+    }
+    const stream = await standaloneRuntimeGate.wait();
+    if (!stream || !await stream.command('mining-attempt', attempt)) throw new Error('Mining session is unavailable');
+});
 const openingTraces = new Map<string, { traceId: string; layoutId: string; started: number; published: boolean; tickCount: number; tickActive: boolean; operations: OpeningOperationBatch; registrationObserved: boolean }>();
 function openingTraceLog(traceId: string, event: string, elapsedMs: number): void {
     void Neutralino.debug.log(`Layout opening backend: ${JSON.stringify({ traceId, event, elapsedMs: Math.round(elapsedMs) })}`).catch(() => {});
@@ -447,6 +461,12 @@ async function connectWebSocket() {
             case 'window-messages-ready':
                 void pollWindowMessages().catch(error => console.error('Window message polling failed', error));
                 break;
+            case 'mining-attempt-result': {
+                if (message.from !== 'chrome-extension') break;
+                const { requestId, error } = message.data ?? {};
+                if (typeof requestId === 'string') miningObservationDelivery.acknowledge(requestId, typeof error === 'string' ? error : undefined);
+                break;
+            }
             case 'overlay-state-result': {
                 const { requestId, error } = message.data ?? {};
                 if (typeof requestId !== 'string') break;
@@ -511,6 +531,7 @@ async function connectWebSocket() {
                 break;
             case "server-status":
                 if (operatingMode === 'extension' && Array.isArray(message.data?.connectedClients) && !message.data.connectedClients.includes('chrome-extension')) {
+                    miningObservationDelivery.disconnect();
                     if (extensionDirectCapable) { rejectPendingDirectStates(); directRelay.suspend(); }
                     extensionDirectCapable = false; extensionNeedsReconnect = false;
                     if ('layouts' in _streamData) { _streamData = {}; void sendDataToWindow('stream', ++_streamVer, _streamData); }
@@ -544,6 +565,7 @@ async function connectWebSocket() {
      * We'll implement a simple auto-reconnect logic.
      */
     ws.onclose = (event) => {
+        miningObservationDelivery.disconnect();
         extensionDirectCapable = false;
         rejectPendingDirectStates();
         if (operatingMode === 'extension') {
@@ -608,6 +630,7 @@ async function sendDesktopPaths(): Promise<void> {
 // A helper function to send data TO the extension
 // This is the "sender" part of the loop
 function sendMessageToRelay(type: string, payload: any, to = "chrome-extension") {
+    if (type === 'used-layouts' && Array.isArray(payload)) miningSessionObserver.setActive(payload.includes('entropiaflow.mining') || payload.includes('entropiaflow.client.mining'));
     if (!allowRelayDestination(operatingMode, to)) {
         const candidate = type === 'register-overlay' ? openingTraces.get(payload?.overlayId) : undefined;
         const trace = candidate && !candidate.registrationObserved && candidate.layoutId === payload?.layoutId ? candidate : undefined;

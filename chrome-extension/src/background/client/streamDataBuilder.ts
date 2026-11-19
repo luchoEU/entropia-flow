@@ -105,6 +105,8 @@ interface IApiStorage {
     saveCrafterItemAction?(action: { type: string; name: string; value?: string; unit?: string }): Promise<void>
     saveCrafterAction?(action: { type: string; name: string; value?: string }): Promise<void>
     loadCrafterState?(): Promise<{ catalog: string[], refreshedAt?: number, blueprints: Record<string, any>, favorites: string[], recipeLoads?: Record<string, 'queued' | 'loading' | 'failed'> } | undefined>
+    loadMiningSession?(): Promise<import('../../stream/miningSession').MiningSession | undefined>
+    saveMiningSession?(state: import('../../stream/miningSession').MiningSession): Promise<void>
     loadCraftingSession?(): Promise<import('../../stream/craftingSession').CraftingSessionState | undefined>
     saveCraftingSession?(state: import('../../stream/craftingSession').CraftingSessionState): Promise<void>
     setCrafterQueueChanged?(callback: () => void): void
@@ -127,7 +129,7 @@ class StreamDataBuilder {
     private _connectedClientLayouts: NonNullable<IApiStorage['clientLayoutNavigation']> = []
     public setClientLayoutPlatform(platform: unknown): void {
         const scanner = { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
-        const mining = { id: 'entropiaflow.client.mining', name: 'Mining', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }
+        const mining = { id: 'entropiaflow.client.mining', name: 'Mining Map', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }
         const skillScanner = { id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
         this._connectedClientLayouts = platform === 'Windows' ? [scanner, skillScanner, mining] : platform === 'Darwin' ? [scanner, mining] : []
         this._isDirty = true

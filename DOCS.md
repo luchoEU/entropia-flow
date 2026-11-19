@@ -28,7 +28,7 @@ Quick-reference index of all documentation files in the project.
 | [spec/budget.md](spec/budget.md) | Budget feature spec: materials tracking and Google Sheets integration |
 | [spec/actions.md](spec/actions.md) | Actions system spec: activity tracking and timeline display |
 | [spec/roles.md](spec/roles.md) | Roles system spec: role-based views, access control, and extensibility |
-| [spec/mining-layout.md](spec/mining-layout.md) | Miner radar recognition and local Calypso map layout |
+| [spec/mining-map-layout.md](spec/mining-map-layout.md) | Miner radar recognition and local Calypso map layout |
 | [win-client-app/src/miningMap.ts](win-client-app/src/miningMap.ts) | Miner map layout, tile navigation, and game-data selection |
 | [win-client-app/src/nativeSocketRecovery.ts](win-client-app/src/nativeSocketRecovery.ts) | Recovery of the main client's native API connection |
 | [win-client-app/src/nativeSocketRecovery.test.ts](win-client-app/src/nativeSocketRecovery.test.ts) | Native API disconnect and reconnect coverage |
@@ -130,7 +130,7 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/application/helpers/layout/trader-auction.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/trader-auction.entropiaflow.layout.json) | Built-in Trader auction layout definition |
 | [chrome-extension/src/view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/trader-owned-items.entropiaflow.layout.json) | Built-in Trader owned items layout definition |
 | [chrome-extension/src/stream/hunterItemActions.ts](chrome-extension/src/stream/hunterItemActions.ts) | Shared Hunter item action validation and state updates |
-| [chrome-extension/src/background/client/atomStorageBridge.test.ts](chrome-extension/src/background/client/atomStorageBridge.test.ts) | Saved Hunter Items layout refresh coverage |
+| [chrome-extension/src/background/client/atomStorageBridge.test.ts](chrome-extension/src/background/client/atomStorageBridge.test.ts) | Saved built-in layout refresh and connected Mining migration coverage |
 | [chrome-extension/src/stream/hunterItemActions.test.ts](chrome-extension/src/stream/hunterItemActions.test.ts) | Hunter item action validation tests |
 | [chrome-extension/src/stream/hunterItemsView.ts](chrome-extension/src/stream/hunterItemsView.ts) | Client Hunter Items overlay presentation |
 | [chrome-extension/src/stream/hunterItemsView.test.ts](chrome-extension/src/stream/hunterItemsView.test.ts) | Hunter Items overlay interaction tests |
@@ -567,6 +567,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/activity/activityVirtualization.test.tsx](chrome-extension/src/view/components/activity/activityVirtualization.test.tsx) | Activity table virtualization coverage for collapsed and expanded states |
 | [chrome-extension/src/view/application/state/role.test.ts](chrome-extension/src/view/application/state/role.test.ts) | Role model coverage including Fishing |
 | [chrome-extension/src/view/components/Content.test.tsx](chrome-extension/src/view/components/Content.test.tsx) | Dashboard routing coverage for simplified roles |
+| [chrome-extension/src/stream/miningLayout.test.ts](chrome-extension/src/stream/miningLayout.test.ts) | Mining session presentation and valuation coverage |
+| [chrome-extension/src/view/application/helpers/layout/mining.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/mining.entropiaflow.layout.json) | Built-in Mining session layout |
 | [chrome-extension/src/view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafter-blueprints.entropiaflow.layout.json) | Built-in Blueprint and recipe layout |
 | [chrome-extension/src/stream/crafterStorage.ts](chrome-extension/src/stream/crafterStorage.ts) | Shared Crafter layout data, recipe loading, and mutations |
 | [chrome-extension/src/stream/crafterRecipeQueue.ts](chrome-extension/src/stream/crafterRecipeQueue.ts) | Overlay recipe queue interest, status, and retry controls |
@@ -609,6 +611,8 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/inventory/InventoryByStoreList.test.tsx](chrome-extension/src/view/components/inventory/InventoryByStoreList.test.tsx) | Table integration and input-focus regression coverage |
 
 ## Windows Client
+
+Mining session tracking: [delivery](win-client-app/src/miningObservationDelivery.ts), [delivery tests](win-client-app/src/miningObservationDelivery.test.ts), [observer](win-client-app/src/miningSessionObserver.ts), [observer tests](win-client-app/src/miningSessionObserver.test.ts), [implementation](chrome-extension/src/stream/miningSession.ts) and [tests](chrome-extension/src/stream/miningSession.test.ts).
 
 | File | Description |
 |------|-------------|

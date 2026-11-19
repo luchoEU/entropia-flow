@@ -494,6 +494,7 @@ test('exposes connected client layouts to chooser navigation only for the announ
     expect(ids(windows)).toContain('entropiaflow.client.skill-scanner')
     expect(ids(windows)).toContain('entropiaflow.client.mining')
     expect(ids(mac)).toContain('entropiaflow.client.mining')
+    expect((windows.renderData.commonData.layoutNavigation as any).layouts.find((layout: any) => layout.id === 'entropiaflow.client.mining').name).toBe('Mining Map')
     expect(ids(mac)).toContain('entropiaflow.client.ocr')
     expect(ids(mac)).not.toContain('entropiaflow.client.skill-scanner')
     expect(ids(disconnected)).not.toContain('entropiaflow.client.ocr')
