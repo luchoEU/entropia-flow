@@ -232,7 +232,7 @@ describe('Crafting layout', () => {
         expect(html).toContain('return-hint')
         expect(layout.htmlTemplate).not.toContain('<div class="message" data-crafting-detection>')
     })
-    it('keeps the construction status indicator out of the control layout', () => {
+    it('reserves space beneath valuation for the construction and action indicators', () => {
         // ============================================================================
         // ARRANGE
         // ============================================================================
@@ -242,12 +242,20 @@ describe('Crafting layout', () => {
         // ============================================================================
         const css = layout.cssTemplate!
         const html = renderHtmlTemplate(layout.htmlTemplate!, {})
+        const markup = renderHtmlTemplate(layout.htmlTemplate!, { craftingMarkup: true, craftingActionError: 'Action failed' })
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(html).toMatch(/class="blueprint-control"[^>]*>[\s\S]*data-crafting-detection/)
-        expect(css).toMatch(/\.blueprint-control\s*\{[^}]*position:\s*relative/)
-        expect(css).toMatch(/\.blueprint-control\s*\[data-crafting-detection\]\s*\{[^}]*position:\s*absolute/)
+        const valuation = html.indexOf('class="valuation"')
+        const status = html.indexOf('class="crafting-status-slot"')
+        expect(valuation).toBeGreaterThan(-1)
+        expect(status).toBeGreaterThan(valuation)
+        expect(html.slice(status)).toContain('data-crafting-detection')
+        expect(html.slice(status)).toContain('crafting-error-slot')
+        expect(markup.indexOf('class="crafting-status-slot"')).toBeGreaterThan(markup.indexOf('class="valuation"'))
+        expect(markup).toContain('title="Action failed"')
+        expect(css).toMatch(/\.crafting-status-slot\s*\{[^}]*height:\s*14px/)
+        expect(css).toMatch(/\.crafting-status-slot\s*\{[^}]*display:\s*flex/)
         expect(css).toMatch(/\.crafting-detection-icon\s*\{[^}]*font-size:\s*10px/)
     })
     it('does not invent valuations for older click records', () => {

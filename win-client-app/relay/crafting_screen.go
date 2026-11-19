@@ -109,7 +109,7 @@ func craftingBlueprintCandidates(lines []skillOCRLine) []skillOCRLine {
 		coherent := len(parts) > 1
 		for i := 1; i < len(parts); i++ {
 			previous, current := parts[i-1].bounds, parts[i].bounds
-			if current.Left-previous.Right > max(20, 2*max(previous.Bottom-previous.Top, current.Bottom-current.Top)) {
+			if current.Left < previous.Right || current.Left-previous.Right > max(20, 2*max(previous.Bottom-previous.Top, current.Bottom-current.Top)) {
 				coherent = false
 			}
 		}
@@ -125,7 +125,7 @@ func craftingBlueprintCandidates(lines []skillOCRLine) []skillOCRLine {
 			for i, line := range boxes {
 				b, c := line.bounds, current.bounds
 				text := strings.TrimSpace(line.text)
-				if used[i] || !b.valid() || b.Bottom > c.Top || c.Top-b.Bottom > max(6, b.Bottom-b.Top) ||
+				if used[i] || !b.valid() || b.Top >= c.Top || b.Bottom-c.Top > min(b.Bottom-b.Top, c.Bottom-c.Top)/3 || c.Top-b.Bottom > max(6, b.Bottom-b.Top) ||
 					min(b.Right, c.Right) <= max(b.Left, c.Left) || (absPanel(b.Left-c.Left) > max(12, b.Bottom-b.Top) && absPanel((b.Left+b.Right)-(c.Left+c.Right)) > 2*max(12, b.Bottom-b.Top)) ||
 					!craftingBlueprintPart.MatchString(text) {
 					continue

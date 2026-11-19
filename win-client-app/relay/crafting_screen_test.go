@@ -197,3 +197,44 @@ func TestParseCraftingScreenReadsFailureFromDiagnosticCapture(t *testing.T) {
 		t.Fatalf("reading %#v, error %v", reading, err)
 	}
 }
+
+func TestParseCraftingScreenAcceptsSlightlyOverlappingWrappedName(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"},
+		{text: "T3WeaponEconomyEnhancer", bounds: skillRect{Left: -1193, Top: -717, Right: -856, Bottom: -688}},
+		{text: "Blueprint (L)", bounds: skillRect{Left: -1097, Top: -689, Right: -955, Bottom: -660}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	reading, err := parseCraftingScreen(lines)
+	lines[3] = skillOCRLine{text: "T3 Weapon Economy Enhancer", bounds: skillRect{Left: -1192, Top: -714, Right: -857, Bottom: -688}}
+	lines[4] = skillOCRLine{text: "Blueprint (L)", bounds: skillRect{Left: -1093, Top: -694, Right: -956, Bottom: -659}}
+	tesseract, tesseractErr := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || reading.Blueprint != "T3 Weapon Economy Enhancer Blueprint (L)" || tesseractErr != nil || tesseract.Blueprint != reading.Blueprint {
+		t.Fatalf("rapid %#v, error %v; tesseract %#v, error %v", reading, err, tesseract, tesseractErr)
+	}
+}
+
+func TestParseCraftingScreenRejectsSameLineOverlapAsWrappedName(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	lines := []skillOCRLine{{text: "CONSTRUCTION"}, {text: "SESSION"}, {text: "RESULTS"},
+		{text: "Unrelated", bounds: skillRect{Left: 300, Top: 400, Right: 410, Bottom: 420}},
+		{text: "Blueprint (L)", bounds: skillRect{Left: 320, Top: 402, Right: 440, Bottom: 422}}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, err := parseCraftingScreen(lines)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatal("same-line boxes must not be combined as a wrapped name")
+	}
+}
