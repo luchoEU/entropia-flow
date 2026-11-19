@@ -1,7 +1,7 @@
 import { buildLayoutEditingPrompt } from './streamLayoutPrompt'
 import * as Babel from '@babel/standalone'
-import { callGemini, GeminiMessage } from './geminiService'
-import { StreamUserImageVariable, StreamSavedLayout } from '../../stream/data'
+import { callGeminiWithTools, GeminiMessage } from './geminiService'
+import { layoutSpecificationTemplate, StreamUserImageVariable, StreamSavedLayout } from '../../stream/data'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -26,6 +26,7 @@ export interface AgentResponse {
     images?: AgentImageEntry[]
     /** If present, replaces the layout's description */
     description?: string
+    layoutSpecification?: string
     author?: string
     roles?: string[]
     dependencies?: string[]
@@ -88,7 +89,7 @@ export function parseAgentResponse(raw: string): AgentResponse {
         throw new Error('Model did not return a JSON object')
     }
     const parsed = JSON.parse(jsonMatch[0]) as Partial<AgentResponse>
-    for (const key of ['description', 'author'] as const) if (parsed[key] !== undefined && typeof parsed[key] !== 'string') throw new Error(`Invalid ${key}`)
+    for (const key of ['description', 'layoutSpecification', 'author'] as const) if (parsed[key] !== undefined && typeof parsed[key] !== 'string') throw new Error(`Invalid ${key}`)
     for (const key of ['roles', 'dependencies'] as const) if (parsed[key] !== undefined && (!Array.isArray(parsed[key]) || parsed[key]!.some(item => typeof item !== 'string'))) throw new Error(`Invalid ${key}`)
     if (parsed.resizeMode !== undefined && parsed.resizeMode !== 'scale' && parsed.resizeMode !== 'reflow') throw new Error('Invalid resize mode')
     return {
@@ -98,6 +99,7 @@ export function parseAgentResponse(raw: string): AgentResponse {
         cssTemplate: parsed.cssTemplate,
         images: parsed.images,
         description: parsed.description,
+        layoutSpecification: parsed.layoutSpecification,
         author: parsed.author,
         roles: parsed.roles,
         dependencies: parsed.dependencies,
@@ -137,7 +139,7 @@ export async function sendAgentMessage(
     let lastError: any = null
 
     while (attempt <= maxRetries) {
-        const rawText = await callGemini(apiKey, systemPrompt, currentHistory, currentPrompt, modelName)
+        const rawText = await callGeminiWithTools(apiKey, systemPrompt, currentHistory, currentPrompt, modelName, new AbortController().signal, async name => name === 'get_layout_specification_template' ? layoutSpecificationTemplate : { error: 'Unknown tool' }, undefined, undefined, undefined, false, false, false, true, false)
 
         try {
             const response = parseAgentResponse(rawText)

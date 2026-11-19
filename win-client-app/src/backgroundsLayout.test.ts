@@ -18,7 +18,7 @@ describe('Backgrounds layout', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(layout).toEqual(backgroundsSystemLayout());
+        expect(layout).toEqual({ ...backgroundsSystemLayout(), layoutSpecification: expect.any(String) });
         expect(layout.htmlTemplate).toContain('data-background-browser');
         expect(layout.readonly).toBe(true);
     });
@@ -44,7 +44,7 @@ describe('Backgrounds layout', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(restored.layouts[BACKGROUNDS_LAYOUT_ID]).toEqual(backgroundsSystemLayout());
+        expect(restored.layouts[BACKGROUNDS_LAYOUT_ID]).toEqual({ ...backgroundsSystemLayout(), layoutSpecification: expect.any(String) });
         expect((entries.get(STORAGE_VIEW_STREAM) as typeof state).layouts[BACKGROUNDS_LAYOUT_ID]).toBeDefined();
     });
 

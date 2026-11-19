@@ -133,16 +133,17 @@ export async function callGeminiWithTools(
     signal: AbortSignal, execute: (name: string, args: any) => Promise<unknown>,
     onResponse?: (status: number) => void, onExchange?: (exchange: unknown) => Promise<void>,
     onRound?: (event: { round: number; request?: unknown; response?: unknown; status?: number; startedAt?: number; durationMs?: number }) => Promise<void>,
-    screenshotTool = false, renderedTool = false, variablesTool = false
+    screenshotTool = false, renderedTool = false, variablesTool = false, specificationTemplateTool = false, definitionTools = true
 ): Promise<string> {
     const contents: any[] = [...history, { role: 'user', parts: [{ text: input }] }];
-    const declarations: any[] = [{
+    const declarations: any[] = definitionTools ? [{
         name: 'find_definitions', description: 'Find definitions or runtime authoring references by query terms, including layout source.',
         parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['variable', 'layout', 'module', 'design', 'reference'] }, query: { type: 'STRING' } }, required: ['kind', 'query'] }
     }, {
         name: 'get_definition', description: 'Get a definition by ID. Version is latest or a numbered available history version. Use current for unsaved state.',
         parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['layout', 'module', 'design', 'reference'] }, id: { type: 'STRING' }, version: { type: 'STRING' } }, required: ['kind', 'id'] }
-    }];
+    }] : [];
+    if (specificationTemplateTool) declarations.push({ name: 'get_layout_specification_template', description: 'Get the layout specification template and guidance.', parameters: { type: 'OBJECT', properties: {} } });
     if (screenshotTool) declarations.push({ name: 'capture_overlay', description: 'Capture a specific open overlay. Omit overlayId only when the layout has exactly one open instance.', parameters: { type: 'OBJECT', properties: { layoutId: { type: 'STRING' }, overlayId: { type: 'STRING' } }, required: ['layoutId'] } });
     if (renderedTool) declarations.push({ name: 'get_rendered_overlay', description: 'Read the current rendered HTML and CSS of an open overlay. Omit overlayId only when there is one instance.', parameters: { type: 'OBJECT', properties: { layoutId: { type: 'STRING' }, overlayId: { type: 'STRING' } }, required: ['layoutId'] } });
     if (variablesTool) declarations.push({ name: 'get_overlay_variables', description: 'Read named current variables from an open overlay. Omit overlayId only when there is one instance.', parameters: { type: 'OBJECT', properties: { layoutId: { type: 'STRING' }, overlayId: { type: 'STRING' }, names: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['layoutId', 'names'] } });

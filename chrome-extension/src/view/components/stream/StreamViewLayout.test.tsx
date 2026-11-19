@@ -253,6 +253,7 @@ it('edits the rendered Crafter recipe without exposing its serialized draft', as
     // ARRANGE
     // ============================================================================
     jest.clearAllMocks()
+    if (!crypto.randomUUID) Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => '33333333-3333-4333-8333-333333333333' })
     const { createInitialStreamState } = await import('../../../stream/defaultLayouts')
     const { executeLayoutJavaScript } = await import('../../../background/client/formulaJavaScript')
     const layout = createInitialStreamState().layouts['entropiaflow.crafter']

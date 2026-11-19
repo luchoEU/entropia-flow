@@ -13,6 +13,7 @@ import {
     setStreamCssTemplateAtom,
     setStreamUserImagesAtom,
     setStreamDescriptionAtom,
+    setStreamLayoutSpecificationAtom,
     setStreamLayoutAuthorAtom,
     setStreamRolesAtom,
     setStreamLayoutDependenciesAtom,
@@ -92,6 +93,7 @@ function AgentMessageBubble({
                msg.response.cssTemplate !== undefined && 'CSS',
                msg.response.images !== undefined && 'Images',
                msg.response.description !== undefined && 'Description',
+               msg.response.layoutSpecification !== undefined && 'Specification',
                (msg.response.author !== undefined || msg.response.roles !== undefined || msg.response.dependencies !== undefined || msg.response.resizeMode !== undefined) && 'Layout information',
            ].filter(Boolean)
          : []
@@ -150,6 +152,7 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
     const setCss = useSetAtom(setStreamCssTemplateAtom)
     const setImages = useSetAtom(setStreamUserImagesAtom)
     const setStreamDescription = useSetAtom(setStreamDescriptionAtom)
+    const setLayoutSpecification = useSetAtom(setStreamLayoutSpecificationAtom)
     const setAuthor = useSetAtom(setStreamLayoutAuthorAtom)
     const setRoles = useSetAtom(setStreamRolesAtom)
     const setDependencies = useSetAtom(setStreamLayoutDependenciesAtom)
@@ -317,6 +320,7 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
             cssTemplate: layout.cssTemplate,
             images: layout.images ? [...layout.images] : undefined,
             description: layout.description,
+            layoutSpecification: layout.layoutSpecification,
             author: layout.author,
             roles: layout.roles,
             dependencies: layout.dependencies,
@@ -353,6 +357,7 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
         if (response.description !== undefined) {
             setStreamDescription(layoutId, response.description)
         }
+        if (response.layoutSpecification !== undefined) setLayoutSpecification(layoutId, response.layoutSpecification)
         if (response.author !== undefined) setAuthor(layoutId, response.author)
         if (response.roles !== undefined) setRoles(layoutId, response.roles)
         if (response.dependencies !== undefined) setDependencies(layoutId, response.dependencies)
@@ -362,7 +367,7 @@ function StreamAgentChat({ layoutId }: { layoutId: string }) {
         setMessages(prev =>
             prev.map(m => m.id === msg.id ? { ...m, applied: true } : m)
         )
-    }, [layout, layoutId, pushHistory, setFormula, setHtml, setCss, setImages, setStreamDescription, setAuthor, setRoles, setDependencies, setResizeMode])
+    }, [layout, layoutId, pushHistory, setFormula, setHtml, setCss, setImages, setStreamDescription, setLayoutSpecification, setAuthor, setRoles, setDependencies, setResizeMode])
 
     const handleUndo = useCallback(() => { undoLayout(layoutId) }, [undoLayout, layoutId])
     const handleRedo = useCallback(() => { redoLayout(layoutId) }, [redoLayout, layoutId])

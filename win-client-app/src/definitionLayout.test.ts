@@ -376,3 +376,44 @@ describe('Layout Definition', () => {
         expect(document.querySelector('[data-stream-action="copy"]')?.getAttribute('data-action-value')).toBe('bounded…');
     });
 });
+
+it('renders and edits a target specification safely while respecting read-only layouts', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const render = (readonly: boolean, editing = false) => new JSDOM(Mustache.render(definitionSystemLayout().htmlTemplate, calculate({
+        layoutCatalog: [{ id: 'a', name: 'A', readonly, layoutSpecification: '<script>bad()</script>\nExpected layout' }],
+        layoutSnapshotIds: 'a', definitionSection_specification: '1', definitionSpecEditing: editing ? '1' : '0',
+    }))).window.document;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const viewing = render(false), editing = render(false, true), readonly = render(true);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(viewing.querySelector('script')).toBeNull();
+    expect(viewing.body.textContent).toContain('<script>bad()</script>');
+    expect(viewing.body.textContent).toContain('Edit specification');
+    expect(editing.querySelector<HTMLTextAreaElement>('textarea')?.value).toContain('Expected layout');
+    expect(editing.querySelector('[data-stream-action="layout-specification"]')).not.toBeNull();
+    expect(readonly.body.textContent).not.toContain('Edit specification');
+});
+
+it('keeps an unedited specification out of the draft payload', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const context = { layoutCatalog: [{ id: 'a', name: 'A', layoutSpecification: 'A long specification' }], layoutSnapshotIds: 'a', definitionSection_specification: '1' };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const viewing = calculate(context).sections.find((section: any) => section.key === 'specification').specification;
+    const editing = calculate({ ...context, definitionSpecEditing: '1' }).sections.find((section: any) => section.key === 'specification').specification;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(viewing.text).toBe('A long specification');
+    expect(viewing.draft).toBe('');
+    expect(editing.draft).toBe('A long specification');
+});

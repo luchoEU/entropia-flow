@@ -7,7 +7,7 @@ import { definitionOnly, exportToSavedLayout, removeLegacyLayoutSpecifications }
 import { STORAGE_VIEW_STREAM } from '../../../common/const'
 import { LOCAL_STORAGE } from '../../../chrome/chromeStorageArea'
 import { initialSharedModules, initializeAccountStatusModule, initializeCrafterStatusModule, initializeCurrentInventoryModule, initializeGameLogEventsModule, initializeGameLogStatsModule, initializeGameLogSummaryModule, initializeHunterItemsModule, initializeInventorySettingsModule, initializeLayoutNavigationModule, initializeLayoutVersionsModule, initializeOverlayAppearanceModule, initializeTraderModule, initializeVariablesCatalogModule } from '../../../stream/defaultFormulaModules'
-import { createInitialStreamState, upgradeNavigationChooser } from '../../../stream/defaultLayouts'
+import { createInitialStreamState, inheritBuiltinLayoutSpecifications, upgradeNavigationChooser } from '../../../stream/defaultLayouts'
 import { favoritesAtom } from './role'
 import defaultLayout from '../helpers/layout/default.entropiaflow.layout.json'
 
@@ -44,7 +44,10 @@ const debouncedSaveStreamIn = (value: StreamStateIn) => {
 }
 
 function mergeBuiltinLayoutWithStoredData(builtin: StreamSavedLayout, stored: StreamSavedLayout): StreamSavedLayout {
-  if (stored.readonly === false) return stored
+  if (stored.readonly === false) {
+    if (stored.layoutSpecification === undefined && builtin.layoutSpecification !== undefined && stored.formulaJavaScript === builtin.formulaJavaScript && stored.htmlTemplate === builtin.htmlTemplate && stored.cssTemplate === builtin.cssTemplate) return { ...stored, layoutSpecification: builtin.layoutSpecification }
+    return stored
+  }
   return {
     ...builtin,
     stared: stored.stared,
@@ -109,6 +112,15 @@ export async function initializeStreamFromStorage(): Promise<void> {
     if (storedState) {
       let changed = removeLegacyLayoutSpecifications(storedState)
       changed = upgradeNavigationChooser(storedState.layouts?.['entropiaflow.chooser']) || changed
+      for (const [id, builtin] of Object.entries(initialStateIn.layouts)) {
+        const saved = storedState.layouts?.[id]
+        if (saved?.readonly === false) {
+          const merged = mergeBuiltinLayoutWithStoredData(builtin, saved)
+          if (merged !== saved) { storedState.layouts[id] = merged; changed = true }
+        }
+      }
+      changed = inheritBuiltinLayoutSpecifications(storedState.layouts ?? {}, initialStateIn.layouts) || changed
+      changed = inheritBuiltinLayoutSpecifications(storedState.trashLayouts ?? {}, initialStateIn.layouts) || changed
       const installed = initializeTraderModule(storedState)
       const accountInstalled = initializeAccountStatusModule(storedState)
       const inventoryInstalled = initializeCurrentInventoryModule(storedState)
@@ -399,6 +411,14 @@ export const setStreamDescriptionAtom = atom(
   }
 )
 
+export const setStreamLayoutSpecificationAtom = atom(
+  null,
+  (get, set, layoutId: string, layoutSpecification: string) => {
+    const stateIn = get(streamInAtom)
+    set(streamInAtom, _changeLayoutInState(stateIn, layoutId, { layoutSpecification }))
+  }
+)
+
 export const setStreamResizeModeAtom = atom(
   null,
   (get, set, layoutId: string, resizeMode: 'scale' | 'reflow') => {
@@ -560,6 +580,7 @@ export interface StreamLayoutSnapshot {
   cssTemplate?: string
   images?: StreamUserImageVariable[]
   description?: string
+  layoutSpecification?: string
   author?: string
   roles?: string[]
   dependencies?: string[]
@@ -612,6 +633,7 @@ export const undoStreamLayoutAtom = atom(
       cssTemplate: layout.cssTemplate,
       images: layout.images ? [...layout.images] : undefined,
       description: layout.description,
+      layoutSpecification: layout.layoutSpecification,
       author: layout.author,
       roles: layout.roles,
       dependencies: layout.dependencies,
@@ -627,6 +649,7 @@ export const undoStreamLayoutAtom = atom(
       cssTemplate: previousSnapshot.cssTemplate,
       images: previousSnapshot.images ? [...previousSnapshot.images] : undefined,
       description: previousSnapshot.description,
+      ...(Object.prototype.hasOwnProperty.call(previousSnapshot, 'layoutSpecification') ? { layoutSpecification: previousSnapshot.layoutSpecification } : {}),
       ...(Object.prototype.hasOwnProperty.call(previousSnapshot, 'author') ? { author: previousSnapshot.author } : {}),
       ...(Object.prototype.hasOwnProperty.call(previousSnapshot, 'roles') ? { roles: previousSnapshot.roles } : {}),
       ...(Object.prototype.hasOwnProperty.call(previousSnapshot, 'dependencies') ? { dependencies: previousSnapshot.dependencies } : {}),
@@ -662,6 +685,7 @@ export const redoStreamLayoutAtom = atom(
       cssTemplate: layout.cssTemplate,
       images: layout.images ? [...layout.images] : undefined,
       description: layout.description,
+      layoutSpecification: layout.layoutSpecification,
       author: layout.author,
       roles: layout.roles,
       dependencies: layout.dependencies,
@@ -677,6 +701,7 @@ export const redoStreamLayoutAtom = atom(
       cssTemplate: nextSnapshot.cssTemplate,
       images: nextSnapshot.images ? [...nextSnapshot.images] : undefined,
       description: nextSnapshot.description,
+      ...(Object.prototype.hasOwnProperty.call(nextSnapshot, 'layoutSpecification') ? { layoutSpecification: nextSnapshot.layoutSpecification } : {}),
       ...(Object.prototype.hasOwnProperty.call(nextSnapshot, 'author') ? { author: nextSnapshot.author } : {}),
       ...(Object.prototype.hasOwnProperty.call(nextSnapshot, 'roles') ? { roles: nextSnapshot.roles } : {}),
       ...(Object.prototype.hasOwnProperty.call(nextSnapshot, 'dependencies') ? { dependencies: nextSnapshot.dependencies } : {}),

@@ -1,5 +1,5 @@
 import { buildLayoutEditingPrompt } from './streamLayoutPrompt'
-import { extractVarsFromRenderData, describeVariableTypes, parseAgentResponse, validateFormulaJavaScript } from './streamAgentService'
+import { extractVarsFromRenderData, describeVariableTypes, parseAgentResponse, validateFormulaJavaScript, sendAgentMessage } from './streamAgentService'
 
 describe('streamAgentService', () => {
     it('guides new layouts toward explicit returns and preserves legacy outputs', () => {
@@ -18,6 +18,8 @@ describe('streamAgentService', () => {
         expect(prompt).toContain('preserve its exposed values')
         expect(prompt).toContain('{{image.name}}')
         expect(prompt).toContain('- input (number)')
+        expect(prompt).toContain('include an updated layoutSpecification in the same response')
+        expect(prompt).toContain('describe its actual behavior and presentation without changing its code unless requested')
         expect(prompt).toContain('"resizeMode": "scale"')
         expect(prompt).toContain('data-stream-action="inventory-session-start"')
         expect(prompt).toContain('without clearing the game log')
@@ -175,4 +177,32 @@ describe('streamAgentService', () => {
             }).toThrow('Formula JavaScript syntax error:')
         })
     })
+})
+
+
+it('retrieves the shared specification template during an extension chat request', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previousFetch = global.fetch
+    const requests: any[] = []
+    global.fetch = jest.fn(async (_url, init) => {
+        requests.push(JSON.parse(String(init?.body)))
+        const parts = requests.length === 1
+            ? [{ functionCall: { name: 'get_layout_specification_template', args: {} } }]
+            : [{ text: JSON.stringify({ explanation: 'Done', layoutSpecification: '## Purpose\nShow inventory' }) }]
+        return { ok: true, status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts } }] }) } as Response
+    }) as typeof fetch
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await sendAgentMessage('key', 'Describe this layout', { name: 'Example', author: '', lastModified: 0 }, {}, {}, {}, [])
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(requests[0].tools[0].functionDeclarations.map((tool: any) => tool.name)).toEqual(['get_layout_specification_template'])
+        expect(requests[1].contents[2].parts[0].functionResponse.response.result.sections.map((section: any) => section.name)).toContain('Presentation')
+        expect(result.response.layoutSpecification).toContain('Show inventory')
+    } finally { global.fetch = previousFetch }
 })

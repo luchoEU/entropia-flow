@@ -21,7 +21,7 @@ Whenever you write or modify a specification, simplify the affected text before 
 
 Use tables and lists, not prose.
 
-- Keep `stream-layout.md` limited to behavior shared by layouts. Put information about particular layouts in their own specifications.
+- Keep `stream-layout.md` limited to behavior shared by layouts. Prefer each layout’s in-app specification as the authority for its behavior and presentation; do not duplicate those requirements in repository specs. Refer to the in-layout specification where needed.
 
 ## Open Questions Workflow
 

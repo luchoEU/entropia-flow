@@ -7,7 +7,7 @@ import type { StreamExportLayout, StreamSavedLayout, SharedFormulaModule } from 
 import { usesCommonVariables } from '../../chrome-extension/src/stream/data';
 import type { StreamStateIn } from '../../chrome-extension/src/view/application/state/stream';
 import type { RoleFavorites } from '../../chrome-extension/src/view/application/state/role';
-import { createInitialStreamState } from '../../chrome-extension/src/stream/defaultLayouts';
+import { createInitialStreamState, applyBuiltinLayoutSpecifications, inheritBuiltinLayoutSpecifications } from '../../chrome-extension/src/stream/defaultLayouts';
 import { LEGACY_STANDARD_CHOOSER_HTML, MENU_CSS_TEMPLATE, PREVIOUS_CHOOSER_CARD_CSS, PREVIOUS_STANDARD_CHOOSER_HTML, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from '../../chrome-extension/src/stream/chooserTemplate';
 import { STORAGE_VIEW_LAST, STORAGE_VIEW_ITEMS, STORAGE_VIEW_STREAM } from '../../chrome-extension/src/common/const';
 import { defaultRefinedItems, updateRefinedMarkup } from '../../chrome-extension/src/stream/refinedMarkup';
@@ -267,6 +267,7 @@ class StandaloneStreamStorage {
             defaults.layouts[CONVERSATION_LAYOUT_ID] = conversationSystemLayout();
             defaults.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
             if (this.platform === 'Windows' || this.platform === 'Darwin') defaults.layouts[SKILL_SCANNER_LAYOUT_ID] = skillScannerLayout();
+            applyBuiltinLayoutSpecifications(defaults.layouts);
             let changed = removeLegacyLayoutSpecifications(existing);
             changed = initializeTraderModule(existing) || changed;
             changed = initializeAccountStatusModule(existing) || changed;
@@ -311,6 +312,7 @@ class StandaloneStreamStorage {
                 chooser.dependencies = [...new Set([...(chooser.dependencies ?? []), 'layoutNavigation'])];
                 changed = true;
             }
+            if (chooser && chooser.layoutSpecification === undefined && chooser.formulaJavaScript === defaults.layouts['entropiaflow.chooser'].formulaJavaScript && chooser.htmlTemplate === defaults.layouts['entropiaflow.chooser'].htmlTemplate && chooser.cssTemplate === defaults.layouts['entropiaflow.chooser'].cssTemplate) { chooser.layoutSpecification = defaults.layouts['entropiaflow.chooser'].layoutSpecification; changed = true; }
             for (const collection of [existing.layouts, existing.trashLayouts]) {
                 for (const id of ['entropiaflow.chooser', CONVERSATION_LAYOUT_ID, DEFINITION_LAYOUT_ID]) {
                     const layout = collection?.[id];
@@ -334,7 +336,7 @@ class StandaloneStreamStorage {
                 const saved = existing.layouts[id];
                 if (!saved?.readonly) continue;
                 if (id === SKILL_SCANNER_LAYOUT_ID && (saved.scannerWorkflow !== builtin.scannerWorkflow || saved.author !== builtin.author)) changed = true;
-                existing.layouts[id] = { ...saved, name: builtin.name, author: builtin.author, resizeMode: builtin.resizeMode ?? saved.resizeMode, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
+                existing.layouts[id] = { ...saved, name: builtin.name, author: builtin.author, layoutSpecification: builtin.layoutSpecification, resizeMode: builtin.resizeMode ?? saved.resizeMode, htmlTemplate: builtin.htmlTemplate, cssTemplate: builtin.cssTemplate,
                     formulaJavaScript: builtin.formulaJavaScript, dependencies: builtin.dependencies, builtinDataSources: builtin.builtinDataSources,
                     ...(id === SKILL_SCANNER_LAYOUT_ID ? { scannerWorkflow: builtin.scannerWorkflow, author: builtin.author } : {}) };
             }
@@ -365,6 +367,8 @@ class StandaloneStreamStorage {
                     layout.builtinDataSources = ['commonVariables'];
                 }
             }
+            changed = inheritBuiltinLayoutSpecifications(existing.layouts, defaults.layouts) || changed;
+            changed = inheritBuiltinLayoutSpecifications(existing.trashLayouts ?? {}, defaults.layouts) || changed;
             if (changed) await this.area.set(STORAGE_VIEW_STREAM, existing);
             return existing;
         }
@@ -375,6 +379,7 @@ class StandaloneStreamStorage {
         initial.layouts[CONVERSATION_LAYOUT_ID] = conversationSystemLayout();
         initial.layouts[LAYOUT_DIFF_ID] = layoutDiffLayout();
         if (this.platform === 'Windows' || this.platform === 'Darwin') initial.layouts[SKILL_SCANNER_LAYOUT_ID] = skillScannerLayout();
+        applyBuiltinLayoutSpecifications(initial.layouts);
         await this.area.set(STORAGE_VIEW_STREAM, initial);
         return initial;
     }
@@ -450,7 +455,7 @@ class StandaloneStreamStorage {
     async importLayout(id: string, content: string): Promise<void> {
         const data = JSON.parse(content) as StreamExportLayout;
         if (!data || data.schema !== 2 || ['parameters', 'state', 'backgroundType'].some(key => Object.prototype.hasOwnProperty.call(data, key)) || typeof data.name !== 'string' || typeof data.author !== 'string' || typeof data.lastModified !== 'number' || !Number.isFinite(data.lastModified)) throw new Error('Invalid or unsupported layout file');
-        for (const key of ['description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
+        for (const key of ['description', 'layoutSpecification', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow'] as const) if (data[key] !== undefined && typeof data[key] !== 'string') throw new Error(`Invalid ${key}`);
         if (data.resizeMode !== undefined && data.resizeMode !== 'scale' && data.resizeMode !== 'reflow') throw new Error('Invalid resize mode');
         if (data.purpose !== undefined && !['normal', 'chooser', 'customization-chat', 'layout-definition'].includes(data.purpose)) throw new Error('Invalid layout purpose');
         for (const list of [data.roles, data.dependencies, data.favoriteRoles]) if (list !== undefined && (!Array.isArray(list) || list.some(item => typeof item !== 'string'))) throw new Error('Invalid layout list');
@@ -561,12 +566,12 @@ class StandaloneStreamStorage {
     }
 
     private editableSnapshot(layout: StreamSavedLayout): Partial<StreamSavedLayout> {
-        const { name, description, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, scannerWorkflow, images, resizeMode, purpose } = layout;
-        return structuredClone({ name, description, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, scannerWorkflow, images, resizeMode: resizeMode ?? 'scale', purpose: purpose ?? 'normal' });
+        const { name, description, layoutSpecification, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, scannerWorkflow, images, resizeMode, purpose } = layout;
+        return structuredClone({ name, description, layoutSpecification, author, roles, dependencies, formulaJavaScript, htmlTemplate, cssTemplate, scannerWorkflow, images, resizeMode: resizeMode ?? 'scale', purpose: purpose ?? 'normal' });
     }
 
     private restoreSnapshot(layout: StreamSavedLayout, snapshot: Partial<StreamSavedLayout>): void {
-        const keys = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow', 'images', 'resizeMode', 'purpose'] as const;
+        const keys = ['name', 'description', 'layoutSpecification', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow', 'images', 'resizeMode', 'purpose'] as const;
         for (const key of keys) {
             if ((key === 'author' || key === 'resizeMode') && !Object.prototype.hasOwnProperty.call(snapshot, key)) continue;
             (layout as any)[key] = structuredClone(snapshot[key]);
@@ -582,7 +587,7 @@ class StandaloneStreamStorage {
         if (expected && JSON.stringify(layout) !== JSON.stringify(expected)) throw new Error('The layout changed during the request. Please retry.');
         if (message !== undefined && (typeof message !== 'string' || !message.trim() || message.length > 100 || /[\r\n]/.test(message))) throw new Error('Invalid change message');
         if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('Invalid layout result');
-        const textFields = ['name', 'description', 'author', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow'];
+        const textFields = ['name', 'description', 'layoutSpecification', 'author', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow'];
         const listFields = ['roles', 'dependencies'];
         for (const [key, value] of Object.entries(changes)) {
             if (textFields.includes(key)) {

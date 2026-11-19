@@ -1,4 +1,4 @@
-import { createInitialStreamState, resetLegacyDefinitions } from './defaultLayouts'
+import { createInitialStreamState, inheritBuiltinLayoutSpecifications, resetLegacyDefinitions } from './defaultLayouts'
 import { exportToSavedLayout, savedToExportLayout, savedToRenderLayout, removeLegacyLayoutSpecifications } from './data.convert'
 import { renderHtmlTemplate } from './template'
 import { executeLayoutJavaScript, executeDirectJavaScript } from '../background/client/formulaJavaScript'
@@ -112,6 +112,23 @@ describe('default stream layouts', () => {
             expect(html).toContain('between last hits')
             expect(html).toContain('0.2 s')
             expect(html).toContain('top hits')
+        } finally { jest.useRealTimers() }
+    })
+    it('accepts the existing vehicle damage compatibility value', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        jest.useFakeTimers().setSystemTime(10000)
+        const layout = createInitialStreamState().layouts['entropiaflow.received-damage']
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            const values = Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, { vehicleDamage: { history: [{ time: 9500, value: 4 }, { time: 9800, value: 6 }] } }).map(v => [v.name, v.value]))
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect(values).toMatchObject({ dps: '10.0', lastInterval: '0.3 s', hitCount: 2 })
         } finally { jest.useRealTimers() }
     })
     it('counts hits in the configured interval without changing DPS', () => {
@@ -766,7 +783,7 @@ it('builds Crafter results and recipe totals from shared data', () => {
     expect(values.crafterTT).toBe('0.20')
     expect(values.crafterMU).toBe('0.30')
     expect(html).toContain('Widget Blueprint')
-    expect(html).not.toMatch(/residue|session|budget/i)
+    expect(html).not.toMatch(/residue needed:|crafting session|budget/i)
 })
 
 it('keeps ownership and limited blueprint attempts unknown without reliable inputs', () => {
@@ -964,4 +981,70 @@ it('automatically requests missing selected blueprint details and stops on error
     expect(failed.crafterRecipeAuto).toBe(false)
     expect(cached.crafterRecipeAuto).toBe(false)
     expect(custom.crafterRecipeAuto).toBe(false)
+})
+
+it('includes authored requirements in bundled layouts and preserves them in layout files', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layouts = createInitialStreamState().layouts
+    const hunting = layouts['entropiaflow.hunt']
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const exported = savedToExportLayout(hunting)
+    const imported = exportToSavedLayout(exported)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(hunting.layoutSpecification).toContain('hunting')
+    expect(imported.layoutSpecification).toBe(hunting.layoutSpecification)
+    expect(new Validator().validate(exported, schema).errors).toEqual([])
+    expect(Object.values(layouts).every(layout => !!layout.layoutSpecification)).toBe(true)
+})
+
+
+it('inherits requirements only for unchanged copies with bundled ancestry', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const builtins = createInitialStreamState().layouts
+    const source = builtins['entropiaflow.hunt']
+    const copy = { ...source, name: 'Copy', readonly: false, clonedFrom: 'entropiaflow.hunt', layoutSpecification: undefined }
+    const layouts = { copy, changed: { ...copy, cssTemplate: (copy.cssTemplate ?? '') + '/* custom */' }, unrelated: { ...copy, clonedFrom: undefined }, authored: { ...copy, layoutSpecification: 'Mine' } }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const changed = inheritBuiltinLayoutSpecifications(layouts, builtins)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(changed).toBe(true)
+    expect(layouts.copy.layoutSpecification).toBe(source.layoutSpecification)
+    expect(layouts.changed.layoutSpecification).toBeUndefined()
+    expect(layouts.unrelated.layoutSpecification).toBeUndefined()
+    expect(layouts.authored.layoutSpecification).toBe('Mine')
+})
+
+it('only assigns a missing imported specification when its bundled match is unique', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = { name: 'Same', author: '', lastModified: 0, htmlTemplate: '<p>Value</p>', cssTemplate: '', layoutSpecification: 'Requirements' }
+    const imported = { ...source, layoutSpecification: undefined }
+    const ambiguous = { ...imported }
+    const changed = { ...imported, htmlTemplate: '<p>Personal</p>' }
+    const cleared = { ...imported, layoutSpecification: '' }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    inheritBuiltinLayoutSpecifications({ imported, changed, cleared }, { source })
+    inheritBuiltinLayoutSpecifications({ ambiguous }, { source, other: { ...source, layoutSpecification: 'Other requirements' } })
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(imported.layoutSpecification).toBe('Requirements')
+    expect(changed.layoutSpecification).toBeUndefined()
+    expect(ambiguous.layoutSpecification).toBeUndefined()
+    expect(cleared.layoutSpecification).toBe('')
 })

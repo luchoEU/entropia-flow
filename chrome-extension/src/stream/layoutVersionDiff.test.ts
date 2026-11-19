@@ -78,3 +78,21 @@ describe('layout version comparison', () => {
     });
 
 });
+
+it('compares authored specification changes between versions', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const current = { name: 'Example', author: '', lastModified: 0, layoutSpecification: '## Purpose\nNew' }
+    const history = { undo: [{ ...current, layoutSpecification: '## Purpose\nOld' }], redo: [] }
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = layoutVersionDiff(current, history, undefined, undefined)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.changes.find(change => change.field === 'layoutSpecification')?.lines).toEqual(expect.arrayContaining([
+        { kind: 'removed', text: '− Old' }, { kind: 'added', text: '+ New' },
+    ]))
+})

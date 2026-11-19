@@ -6,6 +6,7 @@ export function buildLayoutEditingPrompt(layout: StreamSavedLayout, variablesDes
 
 ## Layout Structure
 A layout consists of:
+- **layoutSpecification**: Authored requirements for behavior and visual structure. Use get_layout_specification_template for its structure. When asked to specify an existing layout, inspect its current definition and describe its actual behavior and presentation without changing its code unless requested. When changing behavior or visual structure, include an updated layoutSpecification in the same response; if none exists, create one. Preserve unrelated requirements.
 - **description**: A short text description of the layout's purpose/role (can be changed if requested).
 - **author**, **roles**, **dependencies**, and **resizeMode** are editable definition information. Scale ("scale") preserves aspect ratio and zooms the whole layout; Reflow ("reflow") allows independent dimensions and natural content arrangement. A missing mode means Scale.
 - **formulaJavaScript**: JavaScript that computes layout variables using available stream data. For new layouts, return an object of the calculated properties templates need, for example \`const helper = 2; return { total: helper };\`; helper variables stay private. Common stream variables and \`image.name\` remain directly available. Existing layouts without a top-level return use legacy top-level exports; when editing one, preserve its exposed values unless you update code and template references coherently.
@@ -22,6 +23,7 @@ ${variablesDesc || '- (no data loaded yet)'}
 ${JSON.stringify({
     name: layout.name,
     description: layout.description ?? '',
+    layoutSpecification: layout.layoutSpecification ?? '',
     author: layout.author,
     roles: layout.roles ?? [],
     dependencies: layout.dependencies ?? [],
@@ -38,6 +40,7 @@ You MUST respond with ONLY a valid JSON object (no markdown fences, no extra tex
 {
   "explanation": "Human-readable explanation of what you generated and why",
   "description": "...layout description or omit if unchanged...",
+  "layoutSpecification": "...layout requirements or omit if unchanged...",
   "author": "...author or omit if unchanged...",
   "roles": ["...role names..."],
   "dependencies": ["...module IDs..."],

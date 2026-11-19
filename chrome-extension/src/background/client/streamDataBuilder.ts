@@ -35,14 +35,14 @@ function isBundledDefinitionFormula(source: string): boolean {
     source = source.replace(/\\u(?:2026|00a0|2514)/gi, escape => String.fromCharCode(parseInt(escape.slice(2), 16)));
     let first = 2166136261, second = 0x9e3779b9;
     for (let i = 0; i < source.length; i++) { first = Math.imul(first ^ source.charCodeAt(i), 16777619); second = Math.imul(second ^ source.charCodeAt(i), 2246822519); }
-    return source.length === 8458 && (first >>> 0) === 1115080409 && (second >>> 0) === 2125444961;
+    return source.length === 9146 && (first >>> 0) === 3081247199 && (second >>> 0) === 2045657803;
 }
 
 // Only the exact bundled template hides a collapsed section's detail fields.
 function isBundledDefinitionTemplate(source: string): boolean {
     let first = 2166136261, second = 0x9e3779b9;
     for (let i = 0; i < source.length; i++) { first = Math.imul(first ^ source.charCodeAt(i), 16777619); second = Math.imul(second ^ source.charCodeAt(i), 2246822519); }
-    return source.length === 5180 && (first >>> 0) === 3191312226 && (second >>> 0) === 3463421358;
+    return source.length === 6219 && (first >>> 0) === 1451451863 && (second >>> 0) === 2373228327;
 }
 
 /** Intern only repeated large copy payloads, leaving source snapshots untouched. */
@@ -1063,7 +1063,7 @@ class StreamDataBuilder {
             const source = JSON.stringify([layout.formulaJavaScript, layout.cssTemplate, layout.htmlTemplate])
             let cached = this._highlightedSources.get(id)
             if (!cached || cached.source !== source) { cached = { source, highlighted: highlightOverviewCode(layout) }; this._highlightedSources.set(id, cached) }
-            return { id, name: layout.name, clonedFrom: layout.clonedFrom, author: layout.author, description: layout.description, lastModified: layout.lastModified, readonly: !!layout.readonly, purpose: layout.purpose ?? 'normal', resizeMode: layout.resizeMode ?? 'scale', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '', cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], highlightedSource: cached.highlighted }
+            return { id, name: layout.name, clonedFrom: layout.clonedFrom, author: layout.author, description: layout.description, layoutSpecification: layout.layoutSpecification, lastModified: layout.lastModified, readonly: !!layout.readonly, purpose: layout.purpose ?? 'normal', resizeMode: layout.resizeMode ?? 'scale', roles: layout.roles ?? [], dependencies: layout.dependencies ?? [], formulaJavaScript: layout.formulaJavaScript ?? '', htmlTemplate: layout.htmlTemplate ?? '', cssTemplate: layout.cssTemplate ?? '', images: layout.images ?? [], highlightedSource: cached.highlighted }
         }) : []
         if (useCatalog) for (const id of this._highlightedSources.keys()) if (!Object.prototype.hasOwnProperty.call(layouts, id)) this._highlightedSources.delete(id)
         if (!requestedLayouts && useCatalog) for (const [, layout] of work) {

@@ -4967,10 +4967,11 @@ test('renders independent Crafter filters for two overlay instances', async () =
     // ============================================================================
     const api = new MockApiStorage() as any
     const layout = createInitialStreamState().layouts['entropiaflow.crafter']
-    api.loadStreamMock.mockResolvedValue({ layouts: { crafter: layout }, modules: [initialSharedModules().find(module => module.id === 'crafterStatus')], view: [], trashLayouts: {} })
+    api.loadStreamMock.mockResolvedValue({ layouts: { crafter: layout }, modules: initialSharedModules(), view: [], trashLayouts: {} })
     api.saveOverlay = jest.fn().mockResolvedValue(undefined)
     api.loadCrafterState = jest.fn().mockResolvedValue({ catalog: ['Iron Blueprint', 'Oil Blueprint'], favorites: [], blueprints: {} })
     const builder = new StreamDataBuilder(api)
+    builder.addBuilder({ getName: () => 'inventory', getVariables: async () => [{ name: 'inventoryHistory', value: [] }, { name: 'inventorySessionBoundary', value: 0 }, { name: 'inventorySessionSettings', value: {} }] })
     await builder.updateState('stream')
     await builder.registerOverlay('first', 'crafter', { crafterScope: 'all', crafterQuery: 'iron' })
     await builder.registerOverlay('second', 'crafter', { crafterScope: 'all', crafterQuery: 'oil' })

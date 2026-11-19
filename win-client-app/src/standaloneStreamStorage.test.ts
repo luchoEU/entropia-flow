@@ -1704,6 +1704,36 @@ it('publishes module definitions to the Modules layout and the Design chooser', 
     expect(chooser.rows.some((item: any) => item.id === 'entropiaflow.modules')).toBe(true);
 });
 
+it('preserves layout specifications through edits, history, cloning and transfer', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage(area);
+    const builtin = (await storage.loadStream()).layouts['entropiaflow.default'];
+    await storage.createLayout('spec-source', { ...builtin, readonly: false, layoutSpecification: 'Original requirements' });
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await storage.applyLayoutResult('spec-source', { layoutSpecification: 'Updated requirements', htmlTemplate: '<p>Updated</p>' });
+    await storage.undoLayout('spec-source');
+    const undone = (await storage.loadStream()).layouts['spec-source'];
+    await storage.redoLayout('spec-source');
+    await storage.cloneLayout('spec-source', 'spec-copy', 'Copy', 1);
+    const exported = await storage.exportLayout('spec-source');
+    await storage.importLayout('spec-import', exported);
+    const reloaded = await new StandaloneStreamStorage(area).loadStream();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(undone.layoutSpecification).toBe('Original requirements');
+    expect(undone.htmlTemplate).toBe(builtin.htmlTemplate);
+    for (const id of ['spec-source', 'spec-copy', 'spec-import']) {
+        expect(reloaded.layouts[id].layoutSpecification).toBe('Updated requirements');
+        expect(reloaded.layouts[id].htmlTemplate).toBe('<p>Updated</p>');
+    }
+});
+
 for (const platform of ['Windows', 'Darwin']) it(`alerts for new trade messages after a ${platform} client restart`, async () => {
     // ============================================================================
     // ARRANGE
@@ -1776,6 +1806,82 @@ it('reports unavailable trade storage without interrupting log processing', asyn
     // ============================================================================
     expect(storage.tradeNotificationDeliveryError).toContain('storage');
 });
+
+it('adds bundled requirements after upgrading an unchanged saved chooser', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage();
+    const storage = new StandaloneStreamStorage(area);
+    const stream = await storage.loadStream();
+    const chooser = stream.layouts['entropiaflow.chooser'];
+    delete chooser.layoutSpecification;
+    chooser.htmlTemplate = LEGACY_STANDARD_CHOOSER_HTML;
+    chooser.cssTemplate = MENU_CSS_TEMPLATE + '\n.menu-container { width: 100%; height: 100%; min-height: 0; max-height: none; }';
+    await area.set(STORAGE_VIEW_STREAM, stream);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream();
+    const persisted = await area.get(STORAGE_VIEW_STREAM) as typeof loaded;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(loaded.layouts['entropiaflow.chooser'].layoutSpecification).toContain('Choose and manage');
+    expect(persisted.layouts['entropiaflow.chooser'].layoutSpecification).toBe(loaded.layouts['entropiaflow.chooser'].layoutSpecification);
+});
+
+it('preserves customized and authored chooser specifications during migration', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const customArea = makeStorage(), authoredArea = makeStorage();
+    const customStorage = new StandaloneStreamStorage(customArea), authoredStorage = new StandaloneStreamStorage(authoredArea);
+    const custom = await customStorage.loadStream(), authored = await authoredStorage.loadStream();
+    delete custom.layouts['entropiaflow.chooser'].layoutSpecification;
+    custom.layouts['entropiaflow.chooser'].cssTemplate = 'custom styling';
+    authored.layouts['entropiaflow.chooser'].layoutSpecification = 'My own requirements';
+    await customArea.set(STORAGE_VIEW_STREAM, custom);
+    await authoredArea.set(STORAGE_VIEW_STREAM, authored);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const customResult = await customStorage.loadStream(), authoredResult = await authoredStorage.loadStream();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(customResult.layouts['entropiaflow.chooser'].layoutSpecification).toBeUndefined();
+    expect(authoredResult.layouts['entropiaflow.chooser'].layoutSpecification).toBe('My own requirements');
+});
+
+it('restores a missing specification only to unchanged saved copies of bundled layouts', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage(), storage = new StandaloneStreamStorage(area);
+    await storage.cloneLayout('entropiaflow.hunt', 'same', 'Same', 1);
+    await storage.cloneLayout('entropiaflow.hunt', 'edited', 'Edited', 1);
+    await storage.cloneLayout('entropiaflow.hunt', 'authored', 'Authored', 1);
+    const stream = await storage.loadStream();
+    delete stream.layouts.same.layoutSpecification;
+    delete stream.layouts.edited.layoutSpecification;
+    stream.layouts.edited.cssTemplate += '\n/* personalized */';
+    stream.layouts.authored.layoutSpecification = 'My own specification';
+    await area.set(STORAGE_VIEW_STREAM, stream);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream();
+    const persisted = await area.get(STORAGE_VIEW_STREAM) as typeof loaded;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(loaded.layouts.same.layoutSpecification).toBe(loaded.layouts['entropiaflow.hunt'].layoutSpecification);
+    expect(persisted.layouts.same.layoutSpecification).toBe(loaded.layouts.same.layoutSpecification);
+    expect(loaded.layouts.edited.layoutSpecification).toBeUndefined();
+    expect(loaded.layouts.authored.layoutSpecification).toBe('My own specification');
+});
+
 it('uses the Mac application notification bridge and reports denied authorization', async () => {
     // ============================================================================
     // ARRANGE
@@ -1809,6 +1915,29 @@ it('uses the Mac application notification bridge and reports denied authorizatio
         ]);
     } finally { (globalThis as any).webkit = previous; }
 });
+
+it('restores missing requirements to an exact imported bundled layout without ancestry', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage(), storage = new StandaloneStreamStorage(area);
+    const exported = JSON.parse(await storage.exportLayout('entropiaflow.hunt'));
+    delete exported.layoutSpecification;
+    const modified = { ...exported, cssTemplate: (exported.cssTemplate ?? '') + '\n/* personal */' };
+    await storage.importLayout('imported', JSON.stringify(exported));
+    await storage.importLayout('modified-import', JSON.stringify(modified));
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream();
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(loaded.layouts.imported.clonedFrom).toBeUndefined();
+    expect(loaded.layouts.imported.layoutSpecification).toBe(loaded.layouts['entropiaflow.hunt'].layoutSpecification);
+    expect(loaded.layouts['modified-import'].layoutSpecification).toBeUndefined();
+});
+
 it('sends a test notification through the Mac client bridge and reports failures', async () => {
     // ============================================================================
     // ARRANGE
@@ -1834,4 +1963,25 @@ it('sends a test notification through the Mac client bridge and reports failures
         await expect(denied).rejects.toThrow('System Settings');
         expect(calls[0]).toMatchObject({ title: 'Entropia Flow', body: 'Trade notifications are enabled.' });
     } finally { (globalThis as any).webkit = previous; }
+});
+
+it('restores a missing specification for an unchanged saved bundled definition', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const area = makeStorage(), storage = new StandaloneStreamStorage(area);
+    const stream = await storage.loadStream();
+    const definition = stream.layouts['entropiaflow.layout-diff'];
+    delete definition.layoutSpecification;
+    await area.set(STORAGE_VIEW_STREAM, stream);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const loaded = await storage.loadStream();
+    const persisted = await area.get(STORAGE_VIEW_STREAM) as typeof loaded;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(loaded.layouts['entropiaflow.layout-diff'].layoutSpecification).toContain('Layout Comparer');
+    expect(persisted.layouts['entropiaflow.layout-diff'].layoutSpecification).toBe(loaded.layouts['entropiaflow.layout-diff'].layoutSpecification);
 });

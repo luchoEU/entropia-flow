@@ -1,9 +1,9 @@
 # Stream Layout Specification
-**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 9.5.0 | **Last modified:** 2026-11-17
+**Status:** Layout contract for layout definitions, overlay instances and standalone agent-led editing. | **Version:** 10.0.0 | **Last modified:** 2026-11-19
 
 ## Purpose
 
-A layout definition is reusable content and metadata. An overlay is an independent instance referencing one definition and owning its own interactive state, position, size, and background. Multiple overlays can use the same definition without sharing instance state. The generated **Definition** view presents the selected definition; neither model contains an agent-authored specification or layout parameters.
+A layout definition is reusable content and metadata. An overlay is an independent instance referencing one definition and owning its own interactive state, position, size, and background. Multiple overlays can use the same definition without sharing instance state. The **Definition** view presents the selected definition, including its authored specification. Layout parameters are not part of either model.
 
 ## Rendering
 
@@ -20,6 +20,7 @@ A definition has an internal identifier that is not presented to users. Its save
 | `author` | string | Layout author. |
 | `lastModified` | number | Last-modified timestamp. |
 | `description` | string, optional | Short description of the layout. |
+| `layoutSpecification` | string, optional | Authored description of the layout’s intended behavior and visual structure. |
 | Resize mode | mode | Definition-level choice of Scale or Reflow. |
 | `roles` | string array, optional | Roles associated with the layout. |
 | `dependencies` | string array, optional | IDs of shared formula modules used by the layout. |
@@ -201,7 +202,7 @@ Read-only layouts visibly say they are read-only and hide voice and conversation
 
 Definition windows provide a **Clone** button for both built-in and editable layouts. Cloning creates an editable copy using the normal cloning rules. When initiated from an overlay and its associated Definition, switch only that overlay to the copy and replace its associated Definition with the copy’s Definition. Leave other overlay and Definition windows on their existing layouts and keep the original layout intact. The switched overlay keeps its own state, background, position, and size. If cloning is initiated from a separate management window without an originating overlay, open only the copy’s Definition. The control supports keyboard activation and visible focus and prevents duplicate requests while cloning. Complete selection and view changes only after the copy is confirmed to exist. If creation fails, retain the original selection and views and report the error. If a view cannot switch after creation, retain a usable original view, report that the copy exists and can be opened from the layout chooser, and identify the affected view; do not create another copy on an uncertain result.
 
-The standalone Definition allows direct editing of the name of an editable layout as described below. Other layout content, including the remaining metadata, variables, images, and source code, is read-only. Other changes to editable layouts are requested through the voice model or the editing model in conversation; the Definition has no direct undo/redo controls. Viewing controls such as expanding sections, filtering, sorting, copying values, opening the overlay, and cloning remain available. The agent asks about important missing information and makes lesser decisions that the user can revise. It receives the current layout and conversation, plus the structure and types of available stream variables; live values are available only through the inspection tool described below.
+The standalone Definition allows direct editing of the name and specification of an editable layout. Other layout content, including the remaining metadata, variables, images, and source code, is read-only. Other changes to editable layouts are requested through the voice model or the editing model in conversation; the Definition has no direct undo/redo controls. Viewing controls such as expanding sections, filtering, sorting, copying values, opening the overlay, and cloning remain available. The agent asks about important missing information and makes lesser decisions that the user can revise. It receives the current layout and conversation, plus the structure and types of available stream variables; live values are available only through the inspection tool described below.
 
 The standalone layout editing model can request a screenshot of a specified open overlay to inspect its current appearance and diagnose visual problems. Identify the overlay by its layout and distinguish multiple matching instances; report unavailable windows or capture failures explicitly. The screenshot is a point-in-time image and can contain live values and rendered text. Explain to the model that a window-only image may omit the desktop or other windows visible through transparency. Send it to the selected model provider only when requested for the conversation, and do not capture unrelated windows. Remove temporary capture data after the request or on expiry and omit screenshot bytes from diagnostics. Verify correct targeting, multiple instances, unavailable windows, failures, and both model providers.
 
@@ -217,7 +218,7 @@ Version comparisons are described by the [Layout Comparer specification](layout-
 
 New user direction immediately interrupts in-progress work. Keep completed results and the last working overlay, discard unfinished changes, show the new message and a brief note that the previous work stopped, and set the status to updating while processing the new direction, then ready when it completes.
 
-Definitions remain usable and editable without a specification field. The extension editor described above remains distinct from this standalone interface.
+Definitions remain usable when their specification is empty. The extension editor described above remains distinct from this standalone interface.
 
 All built-in overlays, the layout menu, and layout-style Definition/editor windows follow the selected design system. The selected overlay design system, automatic palette selection, and per-overlay backgrounds are defined in [Overlay design systems](stream-design-system.md).
 
@@ -229,7 +230,7 @@ For this transition, do not migrate custom layouts or their parameter values. On
 
 Keep account and sign-in information, inventory and game-log data, shared formula modules, design systems and palettes, application settings, and unrelated data unchanged. Do not delete or modify exported layout files outside application-owned storage. Perform the reset once and atomically per runtime; if it cannot complete, retain the previous data and report the failure rather than claiming success or repeatedly deleting layouts created after the upgrade. New custom definitions created after the reset persist normally.
 
-Import and export use the new definition-only representation. Reject older layout files containing parameters or instance settings with a clear explanation; do not rewrite or modify the source file. Permanently remove legacy authored specification text from application-owned layout data and do not import or export it. Verify the exact reset scope, one-time behavior, failure recovery, retained unrelated data, default layout behavior, removed parameter UI, and import/export in extension and standalone runtimes.
+Import and export use the new definition-only representation. Reject older layout files containing parameters or instance settings with a clear explanation; do not rewrite or modify the source file. Remove legacy authored specification text under the existing reset; new specifications follow the persistence and transfer contract below. Verify the exact reset scope, one-time behavior, failure recovery, retained unrelated data, default layout behavior, removed parameter UI, and import/export in extension and standalone runtimes.
 
 ## Persistence and transfer
 
@@ -243,6 +244,7 @@ Generate a consistent Definition from the current layout data, following the des
 | --- | --- |
 | Title | The current layout name followed by ` Definition` in the visible and native window titles, with no duplicate heading beneath the title bar or in the generated content. |
 | Information | The current description, or guidance to describe the goal, data, and appearance when absent. In the client Definition, show the layout name before the description, followed by the author, last modification date and time, assigned roles, and shared formula module dependencies. Clearly indicate when a detail is absent. |
+| Specification | The layout’s authored specification, using the template below; show an empty state when absent. |
 | Variables | Root variables used by the layout’s JavaScript, HTML, or CSS, and root values produced by its JavaScript, as defined below. Show each root once per actual source, without separate rows for fields or list-item properties. The table has **Source**, **Name**, **Value**, and **Description** columns, in that order. Every row has a Source: `local`, `module:<module ID>`, the built-in source (such as `stream:layouts`), or `unknown` when its source cannot be determined. Show the supplied source and description for runtime inputs. Name identifies the root, Value shows its current value in a safely rendered, readable, bounded form, and Description shows its supplied description or is blank. Show unavailable values as unavailable. Preserve genuinely distinct roots from different sources. Provide column sorting, text filtering, copy-value actions, and the original formula as a tooltip when applicable. Show an empty state when no variables are available or referenced, and distinguish a filter with no matches. |
 | Images | In the client Definition, list the layout’s saved images by name, with a bounded preview and optional description for each. Identify images that cannot be displayed. Show an empty state when there are no saved images. Image assets are distinct from the selected background. |
 | JavaScript | In the client Definition, show the layout’s JavaScript source as read-only code with language-appropriate syntax coloring; indicate when it is empty. |
@@ -255,7 +257,7 @@ Classify overlay-state variables set by the layout’s HTML state controls or `d
 
 For every structured variable, including an object, array, or nested combination, show only its root variable row; do not create rows for its fields, nested object properties, or list-item properties, whether referenced by JavaScript, HTML, or CSS. For example, show `list` rather than `list[].player`, and `killsStats` rather than `killsStats.total`. Resolve Mustache section references and parent-context fallback to the root that actually supplies the value. A genuinely distinct top-level variable remains visible even if an item or object has a property with the same name. When a structure is empty, unavailable, or its owner is ambiguous, do not promote a nested property to a top-level variable or invent an owner; show the known referenced root or an appropriate unavailable indication. Verify objects, arrays and nested combinations, direct JavaScript and template references, parent fallback, same-named root and nested properties, empty or missing structures, shared-module roots, image namespaces, and data refreshes.
 
-In the client Definition, Information, Variables, Images, JavaScript, CSS, and HTML are separate collapsible sections in the order shown. All start collapsed whenever the Definition opens. Each section displays its heading and expand/collapse control in both expanded and collapsed states; while scrolling through an expanded section, keep its heading and control visible on screen until the next section is reached. The controls are keyboard accessible, expose their expanded state, and retain the user’s expanded or collapsed choices during live Definition data refreshes. Except for the editable layout name described below, the content is read-only; refresh images after completed layout changes, and render names, descriptions, values, and image previews safely.
+In the client Definition, Information, Specification, Variables, Images, JavaScript, CSS, and HTML are separate collapsible sections in the order shown. All start collapsed whenever the Definition opens. Each section displays its heading and expand/collapse control in both expanded and collapsed states; while scrolling through an expanded section, keep its heading and control visible on screen until the next section is reached. The controls are keyboard accessible, expose their expanded state, and retain the user’s expanded or collapsed choices during live Definition data refreshes. Except for the editable layout name and specification, the content is read-only; refresh images after completed layout changes, and render names, descriptions, values, and image previews safely.
 
 In the client Definition’s Information section, show a pencil control immediately to the right of the name for editable layouts, with a transparent background. Activating it opens an input initialized to the current name, styled to match the read-only name text, with check and cross controls to confirm or cancel. The check and cross controls have transparent backgrounds. Enter confirms and Escape cancels. Confirm persists the name through the normal layout update flow and updates the visible and native Definition titles and other views of the layout; cancel discards the draft and retains the saved name. Keep the draft while the Definition refreshes, and report a save failure without claiming success or discarding the draft. Built-in and other read-only layouts show their name without an editing control. Give the input and controls accessible names, keyboard access, and visible focus. Verify confirm and cancel by both controls and keyboard, refresh during editing, save failure, title updates, and read-only layouts.
 
@@ -265,7 +267,26 @@ When opened from an overlay, show variables using that overlay’s current data 
 
 A clone of a built-in layout retains the data dependencies needed by its copied templates and calculations under its new ID. Do not overwrite user-defined fields or expose built-in-specific data to unrelated layouts.
 
-The separate overlay preview supplies live appearance and data. Legacy authored specification content is deleted permanently from application-owned layout data, imports, trash, and historical snapshots; it is not shown, sent to an agent, or exported.
+The separate overlay preview supplies live appearance and data. Legacy authored specification content removed by the reset is not restored automatically.
+
+## Layout specification
+
+- Each layout may have an authored specification describing its intended behavior and visual structure. It belongs to the definition, not an overlay instance. Bundled layout requirements are supplied with their definitions. An unchanged saved editable bundled definition receives its missing bundled specification; unchanged saved copies with bundled ancestry, and same-named imports that uniquely match a bundled definition, also receive it when their content and dependencies match. Preserve authored specifications and customized definitions. Existing custom layouts without specifications remain usable.
+- Persist it with the layout and preserve it through cloning, import, export, and normal layout history. Existing layouts without a specification remain usable.
+- Display the specification in the Definition after Information. Render authored content safely and show a useful empty state when absent. New layouts start empty.
+- Allow direct specification editing for editable layouts and changes requested through chat or voice. Read-only layouts show the specification without editing controls. The extension editor also includes the specification in its generated Definition.
+- Provide the layout editing chat with a read-only tool that returns the current specification template and its section guidance. The agent can request it when creating or updating a specification, including for edits delegated from voice. Calling the tool does not change the layout or its history. When asked to specify an existing user-created or imported layout, inspect its saved definition and describe its actual behavior and presentation without changing its code unless requested.
+- Keep the specification current when layout changes affect its documented behavior or presentation. Include specification updates in the same coherent layout change and history action; preserve unrelated authored content.
+- Verify template retrieval and its lack of side effects; direct, chat, and voice edits; read-only behavior; synchronization after layout changes; persistence, cloning, import, export, undo, and redo.
+- Use the following template as guidance; omit sections that do not apply and keep requirements specific and testable.
+
+| Section | Contents |
+| --- | --- |
+| Purpose | The user’s goal and the layout’s scope. |
+| Data and calculations | Information shown, meaningful calculations, and unavailable or empty states. |
+| Presentation | Main regions, their order and visual hierarchy, and relevant resizing behavior. |
+| Interactions | Controls, user actions, resulting behavior, and error feedback. |
+| Acceptance criteria | Observable examples that verify the intended behavior and presentation. |
 
 ## Live voice conversation
 
@@ -281,7 +302,7 @@ On macOS, voice in layout and design-system windows must obtain microphone audio
 
 - Existing extension layout management, editing, rendering, and agent behavior remain available.
 - The standalone menu manages layouts and the agent-led windows, immediate updates, failure recovery, and persistent histories behave as specified above.
-- Layouts have no agent-authored specification field; their generated Definition reflects current layout data.
+- Each Definition shows its layout’s authored specification alongside the generated layout data; layouts without one remain usable.
 - Bundled definitions remain usable and read-only; newly created and supported imported layouts remain editable. The one-time reset and legacy authored specification removal behave as described above.
 - Verify the agent control's placement, accessible label, tooltip, focus and keyboard behavior, current-layout targeting in multiple overlay windows, the chat-to-Definition action, and voice controls in chat. On Mac and Windows, verify direct Definition opening for read-only layouts and chat opening for editable layouts. Cover layout changes, chooser and loading states, unsupported modes, and opening failures.
 

@@ -1,5 +1,13 @@
 import { TemporalValue } from "../common/state"
 
+export const layoutSpecificationTemplate = { sections: [
+    { name: 'Purpose', guidance: 'The user’s goal and the layout’s scope.' },
+    { name: 'Data and calculations', guidance: 'Information shown, meaningful calculations, and unavailable or empty states.' },
+    { name: 'Presentation', guidance: 'Main regions, their order and visual hierarchy, and relevant resizing behavior.' },
+    { name: 'Interactions', guidance: 'Controls, user actions, resulting behavior, and error feedback.' },
+    { name: 'Acceptance criteria', guidance: 'Observable examples that verify the intended behavior and presentation.' },
+] };
+
 interface StreamBaseVariable<T> {
     name: string
     value: T
@@ -39,6 +47,7 @@ interface StreamRenderLayout {
     cssTemplate?: string
     scannerWorkflow?: string
     description?: string
+    layoutSpecification?: string
     roles?: string[]
     readonly?: boolean
     resizeMode?: LayoutResizeMode
@@ -80,6 +89,7 @@ interface StreamExportLayout {
     cssTemplate?: string
     scannerWorkflow?: string
     description?: string
+    layoutSpecification?: string
     resizeMode?: LayoutResizeMode
     purpose?: LayoutPurpose
     roles?: string[]

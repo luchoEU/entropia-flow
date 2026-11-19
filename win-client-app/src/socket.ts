@@ -903,6 +903,18 @@ async function processWindowMessage(message: any, key: string, originChoice?: Pr
                         })();
                         break;
                     }
+                    case 'set-layout-specification': {
+                        const { id, specification, requestId } = message.payload ?? {};
+                        if (typeof id !== 'string' || typeof specification !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;
+                        void (async () => {
+                            try {
+                                if (operatingMode !== 'standalone' || !standaloneStream) throw new Error('Layout editing is unavailable.');
+                                if (!await standaloneStream.command('apply-layout-result', { id, changes: { layoutSpecification: specification } })) throw new Error('Layout editing is unavailable.');
+                                await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ ok: true }));
+                            } catch (error) { await Neutralino.storage.setData(editorOpenResultKey(requestId), JSON.stringify({ error: error instanceof Error ? error.message : 'Could not save specification.' })); }
+                        })();
+                        break;
+                    }
                     case 'rename-layout-from-overview': {
                         const { id, name, requestId } = message.payload ?? {};
                         if (typeof id !== 'string' || typeof name !== 'string' || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
 import { createStore } from 'jotai'
-import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamUiAtom, streamVariablesAtom, pushStreamHistoryAtom, undoStreamLayoutAtom, redoStreamLayoutAtom, setStreamLayoutAuthorAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, setStreamResizeModeAtom, cloneStreamLayoutAtom } from './stream'
+import { importStreamLayoutFromFileAtom, mergeBuiltinLayoutWithStoredData, normalizeStreamView, setStreamStaredAtom, setStreamVariablesAtom, streamInAtom, streamUiAtom, streamVariablesAtom, pushStreamHistoryAtom, undoStreamLayoutAtom, redoStreamLayoutAtom, setStreamLayoutAuthorAtom, setStreamLayoutSpecificationAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, setStreamResizeModeAtom, cloneStreamLayoutAtom } from './stream'
 import { streamVariablesItemsAtom } from './streamTables'
 import { LEGACY_VARIABLES_TEMPLATE } from '../../../stream/data'
 import { savedToExportLayout, exportToSavedLayout } from '../../../stream/data.convert'
@@ -217,4 +217,48 @@ describe('favorite stream layouts', () => {
     expect(store.get(streamInAtom).view).toEqual([id])
     expect(store.get(streamInAtom).layouts[id].stared).toBe(true)
   })
+})
+
+
+test('restores authored layout specifications through undo and redo', () => {
+  // ============================================================================
+  // ARRANGE
+  // ============================================================================
+  const store = createStore()
+  const state = store.get(streamInAtom)
+  const layout = { name: 'Editable', author: '', lastModified: 0, layoutSpecification: 'Before' }
+  store.set(streamInAtom, { ...state, layouts: { ...state.layouts, specHistory: layout } })
+  store.set(pushStreamHistoryAtom, 'specHistory', layout)
+  // ============================================================================
+  // ACT
+  // ============================================================================
+  store.set(setStreamLayoutSpecificationAtom, 'specHistory', 'After')
+  store.set(undoStreamLayoutAtom, 'specHistory')
+  const before = store.get(streamInAtom).layouts.specHistory.layoutSpecification
+  store.set(redoStreamLayoutAtom, 'specHistory')
+  // ============================================================================
+  // ASSERT
+  // ============================================================================
+  expect(before).toBe('Before')
+  expect(store.get(streamInAtom).layouts.specHistory.layoutSpecification).toBe('After')
+})
+
+test('fills a missing specification only for an unchanged editable bundled layout', () => {
+  // ============================================================================
+  // ARRANGE
+  // ============================================================================
+  const builtin = { name: 'Chooser', author: '', lastModified: 0, readonly: false, formulaJavaScript: 'formula', htmlTemplate: 'html', cssTemplate: 'css', layoutSpecification: 'Bundled requirements' }
+  const { layoutSpecification: _specification, ...saved } = builtin
+  // ============================================================================
+  // ACT
+  // ============================================================================
+  const unchanged = mergeBuiltinLayoutWithStoredData(builtin, saved)
+  const customized = mergeBuiltinLayoutWithStoredData(builtin, { ...saved, cssTemplate: 'custom css' })
+  const authored = mergeBuiltinLayoutWithStoredData(builtin, { ...saved, layoutSpecification: 'My requirements' })
+  // ============================================================================
+  // ASSERT
+  // ============================================================================
+  expect(unchanged.layoutSpecification).toBe('Bundled requirements')
+  expect(customized.layoutSpecification).toBeUndefined()
+  expect(authored.layoutSpecification).toBe('My requirements')
 })

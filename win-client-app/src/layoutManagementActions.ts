@@ -4,7 +4,7 @@ import { restoreCopy } from '../../chrome-extension/src/stream/compactCopy';
 
 /** Actions are available to every layout through data-stream-action. */
 export type LayoutManagementAction = { type: string; name: string; value?: string; unit?: string; closeOnSuccess?: boolean };
-const supported = new Set(['module-save', 'module-delete', 'conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-chat', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-author', 'copy']);
+const supported = new Set(['module-save', 'module-delete', 'conversation-select', 'conversation-send', 'conversation-clear', 'conversation-voice-start', 'conversation-voice-stop', 'design-create', 'design-import', 'design-select', 'design-view', 'design-edit', 'design-clone', 'design-export', 'design-delete', 'design-restore', 'design-purge', 'layout-purpose', 'layout-create', 'layout-import', 'layout-restore', 'layout-purge', 'layout-select', 'layout-definition', 'layout-chat', 'layout-role', 'layout-favorite', 'layout-open', 'layout-open-new', 'layout-clone', 'layout-delete', 'layout-export', 'layout-rename', 'layout-specification', 'layout-author', 'copy']);
 export function handlesLayoutManagementAction(type: string): boolean { return supported.has(type); }
 
 export interface LayoutManagementApi {
@@ -74,7 +74,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
             const id = action.name;
             const layout = await api.loadLayout(id);
             if (!layout) throw new Error('This layout is no longer available.');
-            if (layout.readonly && ['layout-delete', 'layout-rename', 'layout-author', 'layout-purpose'].includes(action.type)) throw new Error('This layout is read-only.');
+            if (layout.readonly && ['layout-delete', 'layout-rename', 'layout-specification', 'layout-author', 'layout-purpose'].includes(action.type)) throw new Error('This layout is read-only.');
             const origin = Number.isSafeInteger(originPid) && originPid! > 0 ? originPid : undefined;
             const stateKey = action.unit && /^[A-Za-z_$][\w$]*$/.test(action.unit) ? action.unit : undefined;
             const targetStillCurrent = () => api.isActive() && (!stateKey || api.getState(stateKey) === id);
@@ -85,6 +85,7 @@ export function createLayoutManagementActions(api: LayoutManagementApi) {
             else if (action.type === 'layout-open-new') await request(id, 'open-new-layout-overlay', {}, 'The new overlay did not confirm it opened.');
             else if (action.type === 'layout-open') await request(id, 'focus-or-open-layout-overlay', { originPid: origin }, 'The overlay did not confirm it opened or received focus.');
             else if (action.type === 'layout-rename') await request(id, 'rename-layout-from-overview', { name: action.value ?? '' }, 'The rename could not be confirmed. Check the layout before retrying.');
+            else if (action.type === 'layout-specification') await request(id, 'set-layout-specification', { specification: action.value ?? '' }, 'The specification could not be confirmed.');
             else if (action.type === 'layout-purpose') await request(id, 'set-layout-purpose', { purpose: action.value ?? '' }, 'The purpose could not be confirmed.');
             else if (action.type === 'layout-author') await request(id, 'assign-layout-author', {}, 'The author assignment could not be confirmed.');
             else if (action.type === 'layout-export') await api.download(`${layout.name.replace(/[^a-z0-9_-]+/gi, '-')}.json`, await api.exportLayout(id));

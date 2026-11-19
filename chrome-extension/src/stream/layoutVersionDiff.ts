@@ -1,6 +1,6 @@
 import type { StreamSavedLayout } from './data';
 
-const fields = ['name', 'description', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'] as const;
+const fields = ['name', 'description', 'layoutSpecification', 'author', 'roles', 'dependencies', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'images', 'resizeMode', 'purpose'] as const;
 
 /** Read-only comparison data for any layout that requests a target in its state. */
 export function layoutVersionDiff(layout: StreamSavedLayout | undefined, history: { undo: Partial<StreamSavedLayout>[]; redo: Partial<StreamSavedLayout>[] } | undefined, first: unknown, second: unknown, source?: StreamSavedLayout) {

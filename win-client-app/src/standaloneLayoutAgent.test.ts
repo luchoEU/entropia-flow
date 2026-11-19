@@ -245,3 +245,26 @@ describe('standalone layout agent', () => {
     });
 
 });
+
+it('applies a specification-only request to an existing custom layout', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = { name: 'Imported layout', htmlTemplate: '<p>{{total}}</p>', cssTemplate: 'p { color: red }', formulaJavaScript: 'return { total: 2 };' };
+    const applied: any[] = [], conversation: any[] = [];
+    const storage = { loadLayoutConversation: async () => conversation, saveLayoutConversation: async () => {}, loadStream: async () => ({ layouts: { custom: layout } }), applyLayoutResult: async (...args: any[]) => { applied.push(args); } };
+    const agent = new StandaloneLayoutAgent('custom', storage as any, async current => ({ explanation: current.name, changeMessage: 'Document layout', changes: { layoutSpecification: '## Purpose\nShow the total.' } }), () => {});
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await agent.send('Write a specification for this imported layout');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(applied).toHaveLength(1);
+    expect(applied[0][1]).toEqual({ layoutSpecification: '## Purpose\nShow the total.' });
+    expect(applied[0][4]).toBe(layout);
+    expect(layout.htmlTemplate).toBe('<p>{{total}}</p>');
+    expect(layout.cssTemplate).toBe('p { color: red }');
+    expect(layout.formulaJavaScript).toBe('return { total: 2 };');
+});

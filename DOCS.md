@@ -58,15 +58,16 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx](chrome-extension/src/view/components/stream/StreamViewLayout.test.tsx) | Extension preview layout interaction coverage |
 | [spec/stream-formula-module.md](spec/stream-formula-module.md) | Shared formula modules, standalone management, and default inventory-change module |
 | [spec/stream-layout.md](spec/stream-layout.md) | Stream layout fields, standalone agent-led editing, and generated overview |
+| [chrome-extension/src/stream/builtinLayoutSpecifications.json](chrome-extension/src/stream/builtinLayoutSpecifications.json) | Authored specifications included in bundled layout definitions |
 | [chrome-extension/src/view/application/helpers/layout/received-damage.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/received-damage.entropiaflow.layout.json) | Pilot received damage and hit timing layout |
-| [spec/hunting-layout.md](spec/hunting-layout.md) | Hunting layout calculation and presentation |
-| [spec/loot-layout.md](spec/loot-layout.md) | Loot layout reflow resizing |
-| [spec/globals-layout.md](spec/globals-layout.md) | Globals layout action responsiveness |
-| [spec/inventory-layout.md](spec/inventory-layout.md) | Inventory layout filtering |
-| [spec/variables-layout.md](spec/variables-layout.md) | Variables layout filtering and cloning |
-| [spec/refined-layout.md](spec/refined-layout.md) | Refined calculator editing and refresh behavior |
-| [spec/craft-blueprint-layout.md](spec/craft-blueprint-layout.md) | Blueprint and recipe layout |
-| [spec/crafting-layout.md](spec/crafting-layout.md) | Crafting session layout and click costs |
+| [spec/hunting-layout.md](spec/hunting-layout.md) | Reference to the Hunting layout specification |
+| [spec/loot-layout.md](spec/loot-layout.md) | Reference to the Loot layout specification |
+| [spec/globals-layout.md](spec/globals-layout.md) | Reference to the Globals layout specification |
+| [spec/inventory-layout.md](spec/inventory-layout.md) | Reference to the Inventory layout specification |
+| [spec/variables-layout.md](spec/variables-layout.md) | Reference to the Variables layout specification |
+| [spec/refined-layout.md](spec/refined-layout.md) | Reference to the Refined layout specification |
+| [spec/craft-blueprint-layout.md](spec/craft-blueprint-layout.md) | Reference to the Blueprint layout specification |
+| [spec/crafting-layout.md](spec/crafting-layout.md) | Reference to the Crafting layout specification |
 | [chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json](chrome-extension/src/view/application/helpers/layout/crafting.entropiaflow.layout.json) | Built-in Crafting overlay definition |
 | [chrome-extension/src/stream/craftingSession.ts](chrome-extension/src/stream/craftingSession.ts) | Crafting click recording and session totals |
 | [chrome-extension/src/stream/craftingLayout.test.ts](chrome-extension/src/stream/craftingLayout.test.ts) | Crafting overlay calculation and navigation coverage |
@@ -85,10 +86,10 @@ Quick-reference index of all documentation files in the project.
 | [chrome-extension/src/stream/craftingTracker.ts](chrome-extension/src/stream/craftingTracker.ts) | Serialized crafting session tracking and persistence |
 | [chrome-extension/src/stream/craftingTracker.test.ts](chrome-extension/src/stream/craftingTracker.test.ts) | Crafting tracking and restart coverage |
 | [chrome-extension/src/stream/craftingSession.test.ts](chrome-extension/src/stream/craftingSession.test.ts) | Crafting click cost and outcome coverage |
-| [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Layout Definition built-in layout behavior |
-| [spec/layout-conversation-layout.md](spec/layout-conversation-layout.md) | Customization chat built-in layout behavior |
-| [spec/layout-diff-layout.md](spec/layout-diff-layout.md) | Layout Comparer behavior |
-| [spec/backgrounds-layout.md](spec/backgrounds-layout.md) | Backgrounds built-in layout behavior |
+| [spec/layout-definition-layout.md](spec/layout-definition-layout.md) | Reference to the Layout Definition layout specification |
+| [spec/layout-conversation-layout.md](spec/layout-conversation-layout.md) | Reference to the Customization chat layout specification |
+| [spec/layout-diff-layout.md](spec/layout-diff-layout.md) | Reference to the Layout Comparer specification |
+| [spec/backgrounds-layout.md](spec/backgrounds-layout.md) | Reference to the Backgrounds layout specification |
 | [chrome-extension/src/stream/backgroundsLayout.ts](chrome-extension/src/stream/backgroundsLayout.ts) | Built-in Backgrounds layout definition |
 | [chrome-extension/src/stream/background.test.ts](chrome-extension/src/stream/background.test.ts) | Overlay and nested background preview rendering coverage |
 | [win-client-app/src/backgroundsLayout.ts](win-client-app/src/backgroundsLayout.ts) | Background preview and overlay selection controls |
@@ -99,11 +100,11 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/backgroundFavorites.ts](win-client-app/src/backgroundFavorites.ts) | Shared background favorite persistence and change observation |
 | [win-client-app/src/backgroundFavorites.test.ts](win-client-app/src/backgroundFavorites.test.ts) | Background favorite persistence and ordering coverage |
 | [spec/hunter.md](spec/hunter.md) | Stream-based Hunter dashboard and auction separation |
-| [spec/client-hunter-items.md](spec/client-hunter-items.md) | Client layout matching the Hunter Items section |
-| [spec/client-inventory-history.md](spec/client-inventory-history.md) | History layout expansion, copy, and session-start actions |
-| [spec/chat-trade-layout.md](spec/chat-trade-layout.md) | Chat Trade layout and notification behavior |
-| [spec/client-trader-auction.md](spec/client-trader-auction.md) | Client layout matching the Trader auction and favorites section |
-| [spec/client-trader-owned-items.md](spec/client-trader-owned-items.md) | Client layout matching the Trader Owned Items section |
+| [spec/client-hunter-items.md](spec/client-hunter-items.md) | Reference to the Hunter Items layout specification |
+| [spec/client-inventory-history.md](spec/client-inventory-history.md) | Reference to the History layout specification |
+| [spec/chat-trade-layout.md](spec/chat-trade-layout.md) | Reference to the Chat Trade layout specification |
+| [spec/client-trader-auction.md](spec/client-trader-auction.md) | Reference to the Trader Auction layout specification |
+| [spec/client-trader-owned-items.md](spec/client-trader-owned-items.md) | Reference to the Trader Owned Items layout specification |
 | [chrome-extension/src/stream/defaultTraderInventoryModule.ts](chrome-extension/src/stream/defaultTraderInventoryModule.ts) | Editable Trader inventory shared formula module |
 | [chrome-extension/src/stream/traderAuctionData.ts](chrome-extension/src/stream/traderAuctionData.ts) | Trader auction and favorite row composition and sorting |
 | [chrome-extension/src/stream/traderAuctionData.test.ts](chrome-extension/src/stream/traderAuctionData.test.ts) | Trader auction row composition and sorting coverage |

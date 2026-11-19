@@ -67,3 +67,22 @@ describe('generated layout overview', () => {
     });
 
 });
+
+it('shows the authored specification safely and identifies an absent specification', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = { name: 'Example', author: '', lastModified: 0, layoutSpecification: '## Purpose\n<script>unsafe()</script>' };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const html = layoutOverview(layout, undefined, false, true);
+    const empty = layoutOverview({ ...layout, layoutSpecification: undefined }, undefined, false, true);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(html).toContain('<summary>Specification</summary>');
+    expect(html).toContain('&lt;script&gt;unsafe()&lt;/script&gt;');
+    expect(html).not.toContain('<script>unsafe()');
+    expect(empty).toContain('No specification yet.');
+});

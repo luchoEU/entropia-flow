@@ -1,10 +1,10 @@
 
 import { layoutOverview } from '../../../stream/layoutOverview'
-import React, { useMemo, useCallback, useEffect, useState } from "react"
+import React, { useMemo, useCallback, useEffect, useState, useRef } from "react"
 import { useAtomValue, useSetAtom } from "jotai"
 import { atom } from "jotai"
 import { STREAM_TABULAR_IMAGES } from "../../application/state/stream"
-import { streamInAtom, streamRenderDataAtom, streamUiAtom, setStreamFormulaJavaScriptAtom, setStreamHtmlTemplateAtom, setStreamCssTemplateAtom, setStreamShowingLayoutIdAtom, setStreamNameAtom, setStreamAdvancedAtom, clearStreamLayoutAliasAtom, addStreamUserImageAtom, setStreamDescriptionAtom, setStreamRolesAtom, setStreamLayoutDependenciesAtom, cloneStreamLayoutAtom } from "../../application/atoms/stream"
+import { streamInAtom, streamRenderDataAtom, streamUiAtom, setStreamFormulaJavaScriptAtom, setStreamHtmlTemplateAtom, setStreamCssTemplateAtom, setStreamShowingLayoutIdAtom, setStreamNameAtom, setStreamAdvancedAtom, clearStreamLayoutAliasAtom, addStreamUserImageAtom, setStreamDescriptionAtom, setStreamLayoutSpecificationAtom, pushStreamHistoryAtom, type StreamLayoutSnapshot, setStreamRolesAtom, setStreamLayoutDependenciesAtom, cloneStreamLayoutAtom } from "../../application/atoms/stream"
 import { streamImagesItemsAtom } from "../../application/atoms/streamTables"
 import { createStreamImagesConfig } from "../../application/configs/streamTableConfigs"
 import { setStreamUserPartialAtom, removeStreamUserAtom } from "../../application/atoms/stream"
@@ -96,6 +96,9 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
     }, [cloneLayout, layoutId, layout?.name, navigate])
 
     const setDescriptionSetter = useSetAtom(setStreamDescriptionAtom)
+    const setLayoutSpecification = useSetAtom(setStreamLayoutSpecificationAtom)
+    const pushHistory = useSetAtom(pushStreamHistoryAtom)
+    const specificationEdit = useRef<{ id: string; initial: string; snapshot: StreamLayoutSnapshot } | null>(null)
     const setRolesSetter = useSetAtom(setStreamRolesAtom)
     const setDependencies = useSetAtom(setStreamLayoutDependenciesAtom)
 
@@ -202,6 +205,13 @@ function StreamEditor({ layoutId }: { layoutId: string }) {
                             onChange={(e) => { e.stopPropagation(); setStreamDescription(layoutId)(e.target.value) }}
                         />
                     </td>
+                </tr>
+                <tr>
+                    <td><label htmlFor="layout-specification">Specification</label></td>
+                    <td colSpan={2}><textarea id="layout-specification" value={layout.layoutSpecification ?? ''} readOnly={layout.readonly}
+                        onFocus={() => { if (!layout.readonly) specificationEdit.current = { id: layoutId, initial: layout.layoutSpecification ?? '', snapshot: { formulaJavaScript: layout.formulaJavaScript, htmlTemplate: layout.htmlTemplate, cssTemplate: layout.cssTemplate, images: layout.images ? [...layout.images] : undefined, description: layout.description, layoutSpecification: layout.layoutSpecification, author: layout.author, roles: layout.roles, dependencies: layout.dependencies, resizeMode: layout.resizeMode } } }}
+                        onChange={e => setLayoutSpecification(layoutId, e.target.value)}
+                        onBlur={e => { const edit = specificationEdit.current; specificationEdit.current = null; if (edit && edit.id === layoutId && edit.initial !== e.target.value) pushHistory(edit.id, edit.snapshot) }} /></td>
                 </tr>
                 <tr>
                     <td><label>Roles</label></td>

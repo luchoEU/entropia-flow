@@ -248,6 +248,25 @@ describe('generic layout management actions', () => {
         expect(calls.find(([type]) => type === 'rename-layout-from-overview')?.[1]).toMatchObject({ id: 'original', name: value });
     });
 
+    it('saves specification text as data and rejects edits to a read-only target', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const editable = fixture(), readonly = fixture(true);
+        const specification = '## Purpose\nShow <loot>; set:ignored=1';
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await createLayoutManagementActions(editable.api).execute({ type: 'layout-specification', name: 'original', value: specification });
+        const error = await createLayoutManagementActions(readonly.api).execute({ type: 'layout-specification', name: 'original', value: specification }).catch(failure => failure);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(editable.calls.find(([type]) => type === 'set-layout-specification')?.[1]).toMatchObject({ id: 'original', specification });
+        expect(error.message).toContain('read-only');
+        expect(readonly.calls.some(([type]) => type === 'set-layout-specification')).toBe(false);
+    });
+
     it('reports a created copy when the requesting view can no longer update', async () => {
         // ============================================================================
         // ARRANGE

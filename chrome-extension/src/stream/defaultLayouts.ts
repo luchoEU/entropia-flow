@@ -1,3 +1,4 @@
+import builtinLayoutSpecifications from './builtinLayoutSpecifications.json'
 import { MENU_CSS_TEMPLATE, PRIOR_STANDARD_CHOOSER_HTML, STANDARD_CHOOSER_CARD_CSS, STANDARD_CHOOSER_FORMULA, STANDARD_CHOOSER_HTML } from './chooserTemplate'
 import { BACKGROUNDS_LAYOUT_ID, backgroundsSystemLayout } from './backgroundsLayout'
 import type { StreamExportLayout, StreamSavedLayout } from './data'
@@ -28,7 +29,7 @@ function loadBuiltinLayout(layout: StreamExportLayout): StreamSavedLayout {
 
 /** Creates independent default stream state for either runtime. */
 function createInitialStreamState(): StreamStateIn {
-    return {
+    const state: StreamStateIn = {
         definitionVersion: 2,
         traderModuleInitialized: true,
         accountStatusModuleInitialized: true,
@@ -69,6 +70,34 @@ function createInitialStreamState(): StreamStateIn {
         },
         trashLayouts: {},
     }
+    applyBuiltinLayoutSpecifications(state.layouts)
+    return state
+}
+
+/** Attach authored requirements to the matching bundled definitions. */
+function applyBuiltinLayoutSpecifications(layouts: StreamStateIn['layouts']): void {
+    for (const [id, specification] of Object.entries(builtinLayoutSpecifications)) {
+        if (layouts[id]) layouts[id].layoutSpecification = specification
+    }
+}
+
+/** Populate missing requirements only when a saved definition uniquely matches its bundled source. */
+function inheritBuiltinLayoutSpecifications(layouts: StreamStateIn['layouts'], builtins: StreamStateIn['layouts']): boolean {
+    let changed = false
+    const fields = ['description', 'formulaJavaScript', 'htmlTemplate', 'cssTemplate', 'scannerWorkflow', 'dependencies', 'builtinDataSources', 'images', 'roles', 'purpose'] as const
+    for (const [id, layout] of Object.entries(layouts)) {
+        if (layout.layoutSpecification !== undefined) continue
+        const candidates = layout.clonedFrom
+            ? Object.entries(builtins).filter(([sourceId]) => sourceId === layout.clonedFrom)
+            : Object.entries(builtins).filter(([, source]) => source.name === layout.name)
+        const matches = candidates.filter(([sourceId, source]) => (sourceId !== id || !layout.clonedFrom) && !!source.layoutSpecification
+            && (layout.resizeMode ?? 'scale') === (source.resizeMode ?? 'scale')
+            && fields.every(field => JSON.stringify(layout[field]) === JSON.stringify(source[field])))
+        if (matches.length !== 1) continue
+        layout.layoutSpecification = matches[0][1].layoutSpecification
+        changed = true
+    }
+    return changed
 }
 
 /** Upgrade only the unchanged built-in chooser, preserving edited layouts. */
@@ -91,4 +120,4 @@ function resetLegacyDefinitions(existing: StreamStateIn): StreamStateIn {
         view: (existing.view ?? []).filter(id => !!layouts[id]) };
 }
 
-export { createInitialStreamState, resetLegacyDefinitions, upgradeNavigationChooser }
+export { createInitialStreamState, applyBuiltinLayoutSpecifications, inheritBuiltinLayoutSpecifications, resetLegacyDefinitions, upgradeNavigationChooser }

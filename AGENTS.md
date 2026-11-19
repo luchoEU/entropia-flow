@@ -8,7 +8,7 @@ All project documentation is indexed in [DOCS.md](DOCS.md). When adding, removin
 
 Specifications must describe the final intended implementation and behavior directly, independent of the transition from the current implementation. Do not write specifications as plans or diffs.
 
-Keep generic specifications generic: do not reference individual layouts in `spec/stream-layout.md`; document layout-specific behavior in the relevant layout specification.
+Keep generic specifications generic: do not reference individual layouts in `spec/stream-layout.md`. Prefer the in-layout specification as the authoritative source for an individual layout’s behavior and presentation; do not duplicate those requirements in repository specifications. Repository specs cover shared behavior and may link or refer to the relevant in-layout specification.
 
 ## Git Flow
 

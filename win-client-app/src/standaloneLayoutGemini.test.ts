@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { createLayoutGenerator } from './standaloneLayoutGemini';
+import { createLayoutGenerator, definitionLookup } from './standaloneLayoutGemini';
 import { OverlayDesignSystems, DEFAULT_SYSTEM_ID } from './overlayDesignSystems';
 import { callGemini, callGeminiWithTools } from '../../chrome-extension/src/view/services/geminiService';
 
@@ -388,7 +388,9 @@ describe('definition lookup', () => {
             // ============================================================================
             // ASSERT
             // ============================================================================
-            expect(record.rounds[0].request.tools[0].functionDeclarations).toHaveLength(2);
+            expect(record.rounds[0].request.tools[0].functionDeclarations.map((tool: any) => tool.name)).toContain('get_layout_specification_template');
+            expect(record.rounds[0].request.system_instruction.parts[0].text).toContain('include an updated layoutSpecification in the same changes');
+            expect(record.rounds[0].request.system_instruction.parts[0].text).toContain('describe its actual behavior and presentation; do not change its code unless requested');
             expect(record.rounds[1].status).toBe(429);
             expect(record.rounds[1].response).toContain('[redacted] exhausted');
             expect(JSON.stringify(record)).not.toContain('secret-key');
@@ -670,5 +672,55 @@ it('exposes live variables only on request and redacts tool results for both pro
         expect(JSON.stringify(requests[1])).toContain('private-value');
         expect(JSON.stringify(requests[3])).toContain('private-value');
         expect(JSON.stringify(redacted)).not.toContain('private-value');
+    } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
+});
+
+
+it('returns the layout specification template without reading or changing layout data', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    let calls = 0;
+    const sources = { stream: async () => { calls++; throw new Error('unexpected'); }, designs: async () => { calls++; throw new Error('unexpected'); }, variables: async () => { calls++; throw new Error('unexpected'); } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await definitionLookup(sources)('get_layout_specification_template', {}) as { sections: { name: string }[] };
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.sections.map(section => section.name)).toEqual(['Purpose', 'Data and calculations', 'Presentation', 'Interactions', 'Acceptance criteria']);
+    expect(calls).toBe(0);
+});
+
+it('makes the specification template available to both standalone providers', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const originalFetch = globalThis.fetch, originalNeutralino = (globalThis as any).Neutralino;
+    (globalThis as any).Neutralino = { storage: { setData: async () => {}, getData: async () => { throw { code: 'NE_ST_NOSTKEX' }; } } };
+    const sources: any = { stream: async () => ({ layouts: {} }), designs: async () => ({ systems: {}, histories: {} }), variables: async () => '' };
+    const exchanges: any[] = [];
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        for (const provider of ['gemini', 'openai'] as const) {
+            const requests: any[] = [];
+            globalThis.fetch = (async (_url: unknown, options: any) => {
+                requests.push(JSON.parse(options.body));
+                if (provider === 'gemini') return Response.json({ candidates: [{ content: { parts: requests.length === 1 ? [{ functionCall: { name: 'get_layout_specification_template', args: {} } }] : [{ text: '{"explanation":"done"}' }] } }] });
+                return Response.json(requests.length === 1 ? { status: 'completed', output: [{ type: 'function_call', call_id: 'one', name: 'get_layout_specification_template', arguments: '{}' }] } : { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '{"explanation":"done"}' }] }] });
+            }) as typeof fetch;
+            await createLayoutGenerator('key', 'model', '', undefined, sources, provider)({ name: 'Current', author: '', lastModified: 0 }, [], 'Describe this layout', new AbortController().signal, 'current');
+            exchanges.push(requests);
+        }
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(exchanges[0][0].tools[0].functionDeclarations.map((tool: any) => tool.name)).toContain('get_layout_specification_template');
+        expect(exchanges[1][0].tools.map((tool: any) => tool.name)).toContain('get_layout_specification_template');
+        expect(JSON.stringify(exchanges[0][1])).toContain('Acceptance criteria');
+        expect(JSON.stringify(exchanges[1][1])).toContain('Acceptance criteria');
     } finally { globalThis.fetch = originalFetch; (globalThis as any).Neutralino = originalNeutralino; }
 });
