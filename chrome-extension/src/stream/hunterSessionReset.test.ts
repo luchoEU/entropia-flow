@@ -59,6 +59,24 @@ it('starts automatic DPP at 2.80 and retains the last positive snapshot value', 
     expect([initial, updated, invalid]).toEqual(['2.80', '3.20', '3.20'])
 })
 
+it('retains automatic DPP when a hunting session resets', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const latch = new HuntingReturnLatch()
+    latch.dpp('one', 10, '3.20', 0)
+    latch.update('one', 1, 5, { return_: '90%', loot_: '9', decay_: '10' })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    latch.update('one', 0, 0, { return_: '', loot_: '', decay_: '' })
+    const value = latch.dpp('one', 20, '—', 0)
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(value).toBe('3.20')
+})
+
 it('selects only a valid recorded inventory snapshot without resetting the log', async () => {
     // ============================================================================
     // ARRANGE

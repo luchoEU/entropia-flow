@@ -13,7 +13,6 @@ export class HuntingReturnLatch {
     }
     update(id: string, count: number, time: number, values: { return_: string; loot_: string; decay_: string }) {
         if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(time) || time <= 0) {
-            if (this.entries.has(id)) this.dppEntries.delete(id)
             this.entries.delete(id)
             return { return_: '', loot_: '', decay_: '' }
         }

@@ -5048,5 +5048,5 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
     expect(revisedHistory.afterDecay).toBeCloseTo(2800 / (1.87 * 100))
     expect(refreshed.dpp).toBe('1.40')
     expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
-    expect(next.return_).toBe('50.00%')
+    expect(next.return_).toBe('25.00%')
 })

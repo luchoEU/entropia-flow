@@ -6,6 +6,21 @@ import { renderHtmlTemplate } from './template'
 import { bindLayoutClick } from './layoutClick'
 
 describe('hunting history aggregation', () => {
+    it('estimates costs since the last kill strictly before the snapshot', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { huntingFixedDPP: '2', currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -10, huntingDeltaWithMarkup: -10 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 700, history: [{ time: 11, value: 200 }, { time: 10, value: 300 }, { time: 6, value: 100 }, { time: 4, value: 100 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: empty, killsStats: { history: [{ time: 10 }, { time: 5 }] } } } }
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, context).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result.deltaNow).toBe('-13.00')
+    })
     it('calculates DPP through the inventory snapshot and updates it on refresh', () => {
         // ============================================================================
         // ARRANGE
