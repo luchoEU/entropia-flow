@@ -297,3 +297,22 @@ it('saves the edited recipe through the confirmed action', async () => {
     // ============================================================================
     await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith(expect.objectContaining({ type: 'crafter-recipe-save', name: 'Widget Blueprint', value: JSON.stringify([{ name: 'Iron', quantity: '2' }]) })))
 })
+
+it('loads selected blueprint details automatically in the preview', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    jest.clearAllMocks()
+    ;(messages.saveTraderActionConfirmed as jest.Mock).mockReset().mockResolvedValue(undefined)
+    const layout = { name: 'Crafter', backgroundType: 0, htmlTemplate: '<button hidden data-crafter-recipe-autoload data-stream-action="crafter-recipe-ensure" data-action-name="Widget Blueprint"></button>', cssTemplate: '' }
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    render(<StreamViewLayout id="preview-selected-recipe" layoutId="crafter" single={{ layout, data: {} } as any} />)
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await waitFor(() => expect(messages.saveTraderActionConfirmed).toHaveBeenCalledWith({ type: 'crafter-recipe-ensure', name: 'Widget Blueprint' }))
+})

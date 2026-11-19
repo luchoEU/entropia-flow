@@ -121,6 +121,8 @@ const StreamViewLayout = ({ id, layoutId, single, scale }: {
                 if (current.current.generation === generation && root.isConnected) send('set-input:' + JSON.stringify({ key: 'streamActionError', value: error instanceof Error ? error.message : String(error) }));
             }).finally(() => { if (previewActionQueues.get(queueKey) === pending) previewActionQueues.delete(queueKey); if (crafterLoad) { crafterPendingLoads.current--; if (current.current.generation === generation && root.isConnected) showCrafterLoading(); } });
         });
+        const recipeTrigger = root.querySelector<HTMLButtonElement>('[data-crafter-recipe-autoload]');
+        if (recipeTrigger && !previewActionQueues.has(`crafter-recipe-ensure:${recipeTrigger.dataset.actionName ?? ''}`)) recipeTrigger.click();
         const catalogTrigger = root.querySelector<HTMLButtonElement>('[data-crafter-autoload]');
         if (catalogTrigger && !crafterCatalogRequested.current) { crafterCatalogRequested.current = true; catalogTrigger.click(); }
         if (root.querySelector('[data-crafter-queue]')) {

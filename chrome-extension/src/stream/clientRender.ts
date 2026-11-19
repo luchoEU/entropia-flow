@@ -199,7 +199,7 @@ export async function render(single: StreamRenderSingle, dispatchOnClick: (actio
         const usageTrigger = streamElement.querySelector<HTMLButtonElement>('[data-trader-usage-autoload]');
         if (usageTrigger && !actionQueues.has(`crafter-material-load:${usageTrigger.dataset.actionName ?? ''}`)) usageTrigger.click();
 
-        const recipeTrigger = streamElement.querySelector<HTMLButtonElement>('[data-trader-recipe-autoload]');
+        const recipeTrigger = streamElement.querySelector<HTMLButtonElement>('[data-trader-recipe-autoload], [data-crafter-recipe-autoload]');
         if (recipeTrigger && !actionQueues.has(`crafter-recipe-ensure:${recipeTrigger.dataset.actionName ?? ''}`)) recipeTrigger.click();
 
         const catalogTrigger = streamElement.querySelector<HTMLButtonElement>('[data-crafter-autoload]');

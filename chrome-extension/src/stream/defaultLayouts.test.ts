@@ -938,3 +938,30 @@ it('shows net inventory quantities in the Blueprint Run column', () => {
     expect(html).toContain('>+4</td>')
     expect(html).not.toContain('title="Baseline unavailable"')
 })
+
+it('automatically requests missing selected blueprint details and stops on errors or existing recipes', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const layout = createInitialStreamState().layouts['entropiaflow.crafter']
+    const calculate = (blueprint: unknown) => Object.fromEntries(executeLayoutJavaScript(layout.formulaJavaScript!, {
+        crafterSelected: 'Widget Blueprint', crafterSource: { catalog: [], favorites: [], blueprints: { 'Widget Blueprint': blueprint } },
+    }).map(v => [v.name, v.value])) as any
+
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const missing = calculate({})
+    const failed = calculate({ web: { blueprint: { errors: [{ message: 'Failed' }] } } })
+    const cached = calculate({ web: { blueprint: { data: { value: { materials: [] } } } } })
+    const custom = calculate({ user: { materials: [] } })
+
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(missing.crafterRecipeAuto).toBe(true)
+    expect(layout.htmlTemplate).toContain('data-crafter-recipe-autoload')
+    expect(failed.crafterRecipeAuto).toBe(false)
+    expect(cached.crafterRecipeAuto).toBe(false)
+    expect(custom.crafterRecipeAuto).toBe(false)
+})
