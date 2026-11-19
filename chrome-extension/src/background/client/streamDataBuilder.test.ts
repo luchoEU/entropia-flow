@@ -5005,3 +5005,42 @@ test('exposes client trade notification delivery failures to the layout', async 
     // ============================================================================
     expect(data.renderData.commonData.chatTradeNotificationError).toBe('Could not show a trade notification.')
 })
+
+test('holds hunting return and its tooltip across refreshes until the next kill', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { hunt: huntLayout }, modules: [
+        { id: 'inventoryChanges', name: 'Inventory changes', dependencies: [], source: 'var available = true; var incomplete = false; var huntingDeltaNoMarkup = huntingDelta; var huntingDeltaWithMarkup = huntingDelta;' }, ...huntingDependencies,
+    ] } as any)
+    const builder = new StreamDataBuilder(api)
+    let snapshotTime = 10, delta = -5, kills = [{ time: 5, value: 1 }]
+    let damage = { total: 2800, history: [{ time: 5, value: 2800 }] }
+    const empty = { history: [] }
+    builder.addBuilder({ getName: () => 'test', getVariables: async () => [
+        { name: 'inventoryTime', value: snapshotTime }, { name: 'huntingDelta', value: delta }, { name: 'loot', value: [{ name: 'Oil', value: 10, quantity: 10 }] }, { name: 'inventorySessionSettings', value: { showMarkup: false } },
+        ...['damageInflicted', 'targetDodgedAttack', 'targetEvadedAttack', 'lootStats'].map(name => ({ name, value: name === 'lootStats' ? { history: [{ time: 5, value: 10 }] } : name === 'damageInflicted' ? damage : empty })),
+        { name: 'killsStats', value: { history: kills, count: kills.length, total: kills.length } },
+    ] as any })
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const first = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    damage = { total: 5600, history: [{ time: 6, value: 2800 }, ...damage.history] }
+    const sameSnapshot = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    snapshotTime = 20; delta = -10
+    const refreshed = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    kills = [{ time: 25, value: 1 }, ...kills]
+    const next = (await builder.getVariablesAndData()).renderData.layoutData.hunt
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(first.return_).toBe('66.67%')
+    expect(first.dpp).toBe('1.87')
+    expect(sameSnapshot.dpp).toBe('1.87')
+    expect(refreshed.dpp).toBe('2.80')
+    expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
+    expect(next.return_).toBe('50.00%')
+})

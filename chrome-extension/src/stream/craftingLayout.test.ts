@@ -62,8 +62,8 @@ describe('Crafting layout', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(missing).toMatchObject({ craftingValid: true, craftingEstimated: true, craftingDelta: '1.00', craftingReturnTip: 'Loot: 2.00 PED / Cycle: 1.00 PED (estimated; assumes no residue)' })
-        expect(missingMarkup).toMatchObject({ craftingValid: true, craftingEstimated: true, craftingDelta: '1.50', craftingReturnTip: 'Loot: 3.00 PED / Cycle: 1.50 PED (estimated; assumes no residue)' })
+        expect(missing).toMatchObject({ craftingValid: true, craftingEstimated: true, craftingDelta: '1.00', craftingReturnTip: 'Loot: 2.00 PED / Cycle: 1.00 PED' })
+        expect(missingMarkup).toMatchObject({ craftingValid: true, craftingEstimated: true, craftingDelta: '1.50', craftingReturnTip: 'Loot: 3.00 PED / Cycle: 1.50 PED' })
         expect(tt).toMatchObject({ craftingValid: true, craftingDelta: '0.75', craftingReturnTip: 'Loot: 2.00 PED / Cycle: 1.25 PED' })
         expect(mu).toMatchObject({ craftingValid: true, craftingDelta: '1.10', craftingReturnTip: 'Loot: 3.00 PED / Cycle: 1.90 PED' })
         expect(refreshed).toMatchObject({ craftingValid: true, craftingDelta: '0.75', craftingReturnTip: 'Loot: 2.00 PED / Cycle: 1.25 PED' })
@@ -73,9 +73,10 @@ describe('Crafting layout', () => {
         expect(unknown).toMatchObject({ craftingValid: true, craftingEstimated: true })
         expect(invalid).toMatchObject({ craftingValid: true, craftingEstimated: true })
         const html = renderHtmlTemplate(layout.htmlTemplate!, missing)
-        expect(html).toContain('≈1.00 PED')
-        expect(html).toContain('≈200.00%')
-        expect(html).toContain('title="Estimated; assumes no residue was consumed"')
+        expect(html).toContain('1.00 PED')
+        expect(html).toContain('200.00%')
+        expect(html).not.toContain('≈')
+        expect(html.toLowerCase()).not.toContain('estimated')
         expect(renderHtmlTemplate(layout.htmlTemplate!, nonpositive)).not.toContain('≈—')
     })
     it('requires a refresh for older limited clicks that lack recorded wear', () => {

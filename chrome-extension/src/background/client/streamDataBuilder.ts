@@ -27,6 +27,7 @@ import { highlightOverviewCode, overviewRows, legacyModuleReferences, type Overv
 import { overviewJavaScriptUsage } from '../../stream/layoutJavaScriptUsage';
 import { gameLogStatsKeys } from './gameLogData';
 import { compactCopy } from '../../stream/compactCopy';
+import { HuntingReturnLatch } from '../../stream/hunterSessionReset';
 
 // Fingerprint the audited bundled formula; changed formulas retain full snapshots.
 // The matching fixture in streamDataBuilder.test.ts detects changes to the bundle.
@@ -122,6 +123,7 @@ interface IApiStorage {
 }
 
 class StreamDataBuilder {
+    private readonly huntingReturns = new HuntingReturnLatch()
     private _connectedClientLayouts: NonNullable<IApiStorage['clientLayoutNavigation']> = []
     public setClientLayoutPlatform(platform: unknown): void {
         const scanner = { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
@@ -1207,12 +1209,22 @@ class StreamDataBuilder {
             if (previous && previous.key === key) {
                 try { reused = structuredClone(previous.variables) } catch { /* Recalculate values that cannot be cloned. */ }
             }
-            const layoutVariables = failedDependency
+            let layoutVariables = failedDependency
                 ? [{ name: '!error', value: `Layout ${layout.name} requires module ${failedDependency}: ${overlayErrors[failedDependency] ?? 'module is missing'}` }]
                 : reused ?? await this.getLayoutVariables(backComputed, layout, id === validatingId ? 1000000 : undefined, currentIndex, signal);
             if (reused) try { this.timing?.('layout.reuse', 0) } catch { /* Optional diagnostics. */ }
             if (!reused && key !== undefined && !layoutVariables.some(variable => variable.name === '!error')) {
                 try { refreshResults.set(definitionId, { key, variables: structuredClone(layoutVariables) }) } catch { /* Recalculate values that cannot be cloned. */ }
+            }
+            if (source === huntingLayout.formulaJavaScript && !layoutVariables.some(variable => variable.name === '!error')) {
+                const values = Object.fromEntries(layoutVariables.map(variable => [variable.name, variable.value])) as Record<string, any>
+                const kills = (layoutInputs.gameLogStats as any)?.statistics?.killsStats
+                const time = typeof values.lastKillTime === 'number' ? values.lastKillTime : 0
+                const count = typeof kills?.count === 'number' ? kills.count : typeof kills?.total === 'number' ? kills.total : time > 0 ? 1 : 0
+                const captured = this.huntingReturns.update(id, count, time, { return_: String(values.return_ || ''), loot_: String(values.loot_ || ''), decay_: String(values.decay_ || '') })
+                const snapshot = (layoutInputs.currentInventory as any)?.snapshotTime
+                const dpp = this.huntingReturns.dpp(id, typeof snapshot === 'number' ? snapshot : NaN, String(values.snapshotDPP || '—'), Number(values.fixedDPP_) || 0)
+                layoutVariables = layoutVariables.map(variable => variable.name === 'dpp' ? { ...variable, value: dpp } : Object.prototype.hasOwnProperty.call(captured, variable.name) ? { ...variable, value: captured[variable.name as keyof typeof captured] } : variable)
             }
             try { this.timing?.('layout.calculate', performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }
             try { this.timing?.(`layout.${currentIndex}.total`, performance.now() - layoutStarted) } catch { /* Diagnostics are optional. */ }

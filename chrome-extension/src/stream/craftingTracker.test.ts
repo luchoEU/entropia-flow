@@ -30,7 +30,7 @@ describe('crafting tracker', () => {
         expect(saved?.clicks[0]).toMatchObject({ limitedWearIncluded: true, outcome: 'success' })
         expect(saved?.clicks[0].costTT).toBeCloseTo(0.21)
         expect(saved?.clicks[0].costMarkup).toBeCloseTo(0.215)
-        expect(before).toMatchObject({ craftingValid: true, craftingEstimated: true, craftingReturnTip: 'Loot: 0.30 PED / Cycle: 0.21 PED (estimated; assumes no residue)' })
+        expect(before).toMatchObject({ craftingValid: true, craftingEstimated: true, craftingReturnTip: 'Loot: 0.30 PED / Cycle: 0.21 PED' })
         expect(after).toMatchObject({ craftingValid: true, craftingEstimated: false, craftingDelta: '0.04', craftingReturnTip: 'Loot: 0.30 PED / Cycle: 0.26 PED' })
     })
     it('resumes tracking after a reset recovers from an initial storage failure', async () => {

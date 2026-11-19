@@ -6,6 +6,24 @@ import { renderHtmlTemplate } from './template'
 import { bindLayoutClick } from './layoutClick'
 
 describe('hunting history aggregation', () => {
+    it('calculates DPP through the inventory snapshot and updates it on refresh', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const empty = { history: [] }
+        const context = { currentInventory: { snapshotTime: 10 }, inventoryChanges: { available: true, incomplete: false, huntingDeltaNoMarkup: -5, huntingDeltaWithMarkup: -5 }, inventorySessionSettings: { showMarkup: false }, gameLogSummary: { lootTotals: [{ name: 'Oil', value: 15, quantity: 15 }], killGroups: [] }, gameLogStats: { statistics: { damageInflicted: { total: 5600, history: [{ time: 20, value: 2800 }, { time: 5, value: 2800 }] }, targetDodgedAttack: empty, targetEvadedAttack: empty, lootStats: { history: [{ time: 20, value: 5 }, { time: 5, value: 10 }] }, killsStats: empty } } }
+        const calculate = (input: any) => Object.fromEntries(executeLayoutJavaScript(huntingLayout.formulaJavaScript, input).map(entry => [entry.name, entry.value]))
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = calculate(context)
+        const after = calculate({ ...context, currentInventory: { snapshotTime: 30 } })
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before.dpp).toBe('1.87')
+        expect(after.dpp).toBe('2.80')
+    })
     it('saves and cancels the rendered fixed-DPP editor with its keyboard controls', () => {
         // ============================================================================
         // ARRANGE
@@ -58,7 +76,7 @@ describe('hunting history aggregation', () => {
         // ============================================================================
         expect(result.huntingAvailable).toBe(false)
         expect(result.huntingError).toContain('Refresh inventory')
-        expect(result.dpp).toBe('2.80')
+        expect(result.dpp).toBe('—')
     })
     it('rejects malformed post-snapshot loot groups even if other groups match the log', () => {
         // ============================================================================
