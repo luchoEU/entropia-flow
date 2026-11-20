@@ -4,7 +4,7 @@ import { Socket } from "./socket";
 import { Updater } from "./updater";
 import { openGameWindow, openSettingsWindow } from "./windows";
 import { accountNeedsSignIn } from './accountControls';
-import { trayMenuItems } from './trayMenu';
+import { trayIcon, trayMenuItems } from './trayMenu';
 import { closeEditorWindow } from './clientPlatform';
 
 let showSignIn = false;
@@ -22,7 +22,7 @@ function setTray() {
 
     // Define tray menu items
     let tray = {
-        icon: "/resources/img/appIcon.png",
+        icon: trayIcon(NL_OS),
         menuItems: trayMenuItems(showSignIn, clientVersion)
     };
 

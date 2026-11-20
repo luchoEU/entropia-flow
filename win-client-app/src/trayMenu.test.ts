@@ -13,6 +13,39 @@ function nativeMenuBuffer() {
 }
 
 describe('tray menu updates', () => {
+    it('reproduces the oversized menu bar icon when using the application icon', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const image = require('node:fs').readFileSync(`${import.meta.dir}/../resources/img/appIcon.png`);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const height = image.readUInt32BE(20);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(height).toBeGreaterThan(22);
+    });
+
+    it('selects a menu-bar-sized icon on Mac and retains the application icon on Windows', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const { trayIcon } = require('./trayMenu');
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const macIcon = trayIcon('Darwin');
+        const windowsIcon = trayIcon('Windows');
+        const image = require('node:fs').readFileSync(`${import.meta.dir}/..${macIcon}`);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(image.readUInt32BE(16)).toBe(18);
+        expect(image.readUInt32BE(20)).toBe(18);
+        expect(windowsIcon).toBe('/resources/img/appIcon.png');
+    });
     it('finishes client cleanup and exits on Mac without invoking the crashing native window close', async () => {
         // ============================================================================
         // ARRANGE

@@ -637,6 +637,7 @@ Mining session tracking: [delivery](win-client-app/src/miningObservationDelivery
 | [chrome-extension/src/view/application/atoms/stream.test.ts](chrome-extension/src/view/application/atoms/stream.test.ts) | Startup merge coverage for preserving stream background selections |
 | [win-client-app/resources/img/appIcon.svg](win-client-app/resources/img/appIcon.svg) | Vector source for the desktop application icon |
 | [win-client-app/resources/img/appIcon.png](win-client-app/resources/img/appIcon.png) | Raster application icon used by desktop windows |
+| [win-client-app/resources/img/macTrayIcon.png](win-client-app/resources/img/macTrayIcon.png) | Menu-bar-sized macOS status icon |
 | [win-client-app/resources/img/flow128.svg](win-client-app/resources/img/flow128.svg) | Vector source for the desktop Flow logo and minimize control |
 | [win-client-app/resources/img/up.svg](win-client-app/resources/img/up.svg) | Vector icon for the desktop layout menu control |
 | [win-client-app/resources/img/right.svg](win-client-app/resources/img/right.svg) | Vector icon for the desktop next layout control |
