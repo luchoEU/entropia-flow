@@ -1,5 +1,5 @@
 import { MAP_LAYOUT } from './miningMap';
-import { saveMiningResource } from './miningResources';
+import { miningResourceGeneration, saveMiningResource } from './miningResources';
 
 export interface MiningRegions { location: unknown; longitude: unknown; latitude: unknown }
 export interface MiningReading { location: string; longitude: string; latitude: string; finderName?: string; finderIdentity?: string; probeState?: 'idle' | 'sending' | 'searching' | 'empty' | 'found'; captureStart?: string; captureEnd?: string; claimActive?: boolean | string; claimDepth?: string; claimType?: string; claimSize?: string }
@@ -24,7 +24,7 @@ export function validateMiningReading(value: MiningReading): MiningReading | und
     const start = Date.parse(value.captureStart ?? ''), end = Date.parse(value.captureEnd ?? '');
     const interval = Number.isFinite(start) && Number.isFinite(end) && start <= end ? { captureStart: value.captureStart, captureEnd: value.captureEnd } : {};
     const claimActive = value.claimActive === true || value.claimActive === 'true';
-    return { location, longitude: `LON ${lon[1]}`, latitude: `LAT ${lat[1]}`, ...(finderName ? { finderName } : {}), ...(finderName && probeState ? { probeState, ...interval } : {}), ...(finderName && finderIdentity ? { finderIdentity } : {}), ...(finderName && claimActive ? { claimActive: true, claimDepth, claimType, claimSize } : {}) };
+    return { location, longitude: `LON ${lon[1]}`, latitude: `LAT ${lat[1]}`, ...(finderName ? { finderName } : {}), ...interval, ...(finderName && probeState ? { probeState } : {}), ...(finderName && finderIdentity ? { finderIdentity } : {}), ...(finderName && claimActive ? { claimActive: true, claimDepth, claimType, claimSize } : {}) };
 }
 
 /** A failed or ambiguous reading clears the output and forces a new calibration. */
@@ -74,6 +74,19 @@ function miningDelay(signal: AbortSignal, ms: number): Promise<void> {
     });
 }
 
+async function readProbeRadius(at: number): Promise<number | undefined> {
+    try {
+        const state = JSON.parse(await Neutralino.storage.getData('mining-map-state'));
+        const baseline = Number.isFinite(state.radiusBaseline) && state.radiusBaseline >= 1 ? state.radiusBaseline : state.radius;
+        const changes = Array.isArray(state.radiusChanges) ? state.radiusChanges.filter((change: any) => Number.isFinite(change.at) && change.at <= at && Number.isFinite(change.value) && change.value >= 1).sort((a: any, b: any) => b.at - a.at) : [];
+        const radius = changes[0]?.value ?? baseline;
+        return Number.isFinite(radius) && radius >= 1 ? radius : 50;
+    } catch (error) {
+        const code = (error as { code?: string })?.code;
+        return code === 'NE_ST_NOSTKEX' || code === 'NE_ST_NOSTDIR' ? 50 : undefined;
+    }
+}
+
 /** Owns the authenticated connection and stops immediately when unmounted. */
 export class MiningView {
     constructor(private readonly createChannel: () => Promise<MiningChannel> = newMiningChannel, private readonly delay: (signal: AbortSignal, ms: number) => Promise<void> = miningDelay, private readonly onReading: (reading?: MiningReading) => void = () => {}, private readonly onProbe: (active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean, empty?: boolean) => void = () => {}, private readonly persistResources = true) {}
@@ -81,7 +94,7 @@ export class MiningView {
     private root?: HTMLElement;
     private reading?: MiningReading;
     private detecting = true;
-    private attempt?: { reading: MiningReading; identity?: string };
+    private attempt?: { reading: MiningReading; identity?: string; generation: Promise<string | undefined> };
     private probeActive = false;
     mount(root: HTMLElement): void {
         this.root = root;
@@ -99,13 +112,13 @@ export class MiningView {
         const finderLost = !!reading && (!reading.finderName || (!!this.attempt?.identity && !!reading.finderIdentity && this.attempt.identity !== reading.finderIdentity));
         if (finderLost) { this.probeActive = false; this.attempt = undefined; }
         const detected = state === 'sending' && !this.probeActive && !!reading;
-        if (detected && reading) this.attempt = { reading, identity: reading.finderIdentity };
+        if (detected && reading) this.attempt = { reading, identity: reading.finderIdentity, generation: miningResourceGeneration().catch(() => undefined) };
         if (state === 'sending' || state === 'searching') this.probeActive = true;
         const result = state === 'found' || state === 'empty';
         const found = state === 'found' && !!this.attempt && this.attempt.identity === reading?.finderIdentity;
         if (found && reading && this.attempt && this.persistResources) {
             const drop = this.attempt.reading;
-            void saveMiningResource({ id: `${drop.captureEnd || Date.now()}|${drop.finderIdentity || ''}`, location: drop.location, longitude: drop.longitude, latitude: drop.latitude, finderName: drop.finderName || '', type: reading.claimType || '', depth: reading.claimDepth || '', size: reading.claimSize || '', time: drop.captureEnd || '' }).catch(() => {});
+            void Promise.all([readProbeRadius(Date.parse(drop.captureEnd ?? '') || Date.now()), this.attempt.generation]).then(([radius, generation]) => generation === undefined ? undefined : saveMiningResource({ id: `${drop.captureEnd || Date.now()}|${drop.finderIdentity || ''}`, location: drop.location, longitude: drop.longitude, latitude: drop.latitude, finderName: drop.finderName || '', type: reading.claimType || '', depth: reading.claimDepth || '', size: reading.claimSize || '', time: drop.captureEnd || '', ...(radius !== undefined ? { radius } : {}) }, generation)).catch(() => {});
         }
         if (result || (finderLost && state !== 'sending')) this.probeActive = false;
         const interval = reading?.captureStart && reading.captureEnd ? { start: reading.captureStart, end: reading.captureEnd } : undefined;

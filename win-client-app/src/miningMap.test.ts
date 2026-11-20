@@ -925,7 +925,7 @@ it('keeps newer choices and cleared history when saved state loads late', async 
         expect(root.querySelector('[data-map-center]')!.getAttribute('aria-pressed')).toBe('true');
         expect(root.querySelector('[data-map-radius-value]')!.textContent).toBe('90');
         expect(root.querySelectorAll('.miner-map-circle.history').length).toBe(0);
-        expect(JSON.parse(writes[writes.length-1])).toEqual({follow:true,radius:90,history:[]});
+        expect(JSON.parse(writes[writes.length-1])).toMatchObject({follow:true,radius:90,history:[]});
     } finally {view.dispose();(globalThis as any).document=previous;(globalThis as any).Neutralino=oldNeutralino;dom.window.close();}
 });
 

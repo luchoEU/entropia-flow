@@ -3,6 +3,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"log"
@@ -265,6 +267,13 @@ func (lw *LogWatcher) watchLoop(filePath string, watcher *fsnotify.Watcher, done
 	}
 }
 
+// miningLogLineID identifies repeated reads of a line while keeping identical
+// messages at different file offsets distinct.
+func miningLogLineID(path string, offset int64, line string) string {
+	id := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%s", path, offset, line)))
+	return fmt.Sprintf("%x", id)
+}
+
 // processNewLines reads new content from the file and dispatches it.
 func (lw *LogWatcher) processNewLines(filePath string, position *int64) {
 	file, err := os.OpenFile(filePath, os.O_RDONLY, 0)
@@ -280,12 +289,30 @@ func (lw *LogWatcher) processNewLines(filePath string, position *int64) {
 	}
 
 	var newLines []string
+	type miningLogLine struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
+	var miningLines []miningLogLine
+	offset := *position
 	scanner := bufio.NewScanner(file)
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			return i + 1, data[:i+1], nil
+		}
+		if atEOF && len(data) > 0 {
+			return len(data), data, nil
+		}
+		return 0, nil, nil
+	})
 	for scanner.Scan() {
-		line := scanner.Text()
+		raw := scanner.Text()
+		line := strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
 		if line != "" {
 			newLines = append(newLines, line)
+			miningLines = append(miningLines, miningLogLine{ID: miningLogLineID(filePath, offset, line), Text: line})
 		}
+		offset += int64(len(raw))
 	}
 
 	if err := scanner.Err(); err != nil {
@@ -296,6 +323,7 @@ func (lw *LogWatcher) processNewLines(filePath string, position *int64) {
 	if len(newLines) > 0 {
 		allNewLines := strings.Join(newLines, "\n")
 		lw.sendLog(allNewLines)
+		lw.server.router.RouteMessage(RelayMessage{MessageType: "mining-log", From: "logwatcher", To: "entropia-flow-client", Payload: miningLines})
 	}
 
 	// Update the position to the end of what was just read.

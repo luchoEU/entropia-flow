@@ -318,3 +318,62 @@ it('ends an active attempt when the finder becomes unavailable', async () => {
     // ============================================================================
     expect(events).toEqual([true, false]);
 });
+
+it('does not restore a claim when reset occurs during its attempt', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: {
+        getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); },
+        setData: async (key: string, value: string) => { stored.set(key, value); },
+    } };
+    const { MiningView } = await import('./miningReader');
+    const { loadMiningResources } = await import('./miningResources');
+    const view = new MiningView();
+    const drop = { location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 200', finderName: 'Finder', finderIdentity: 'window', probeState: 'sending', captureStart: '2026-11-17T00:00:00Z', captureEnd: '2026-11-17T00:00:01Z' };
+    try {
+        (view as any).publish(drop);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        stored.set('mining-map-reset', 'new-session');
+        (view as any).publish({ ...drop, probeState: 'found', claimType: 'Petonium Stone' });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(await loadMiningResources()).toEqual([]);
+    } finally { view.dispose(); (globalThis as any).Neutralino = previous; }
+});
+
+it('stores the radius in effect when the probe was captured', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const dropTime = Date.parse('2026-11-17T00:00:01Z');
+    const stored = new Map<string, string>([['mining-map-state', JSON.stringify({ radius: 80, radiusBaseline: 50, radiusChanges: [{ at: dropTime + 1000, value: 80 }] })]]);
+    (globalThis as any).Neutralino = { storage: {
+        getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); },
+        setData: async (key: string, value: string) => { stored.set(key, value); },
+    } };
+    const { MiningView } = await import('./miningReader');
+    const { loadMiningResources } = await import('./miningResources');
+    const view = new MiningView();
+    const drop = { location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 200', finderName: 'Finder', finderIdentity: 'window', probeState: 'sending', captureStart: '2026-11-17T00:00:00Z', captureEnd: '2026-11-17T00:00:01Z' };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        (view as any).publish(drop);
+        (view as any).publish({ ...drop, probeState: 'found', claimType: 'Petonium Stone' });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((await loadMiningResources())[0].radius).toBe(50);
+    } finally { view.dispose(); (globalThis as any).Neutralino = previous; }
+});

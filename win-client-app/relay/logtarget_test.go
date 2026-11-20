@@ -32,3 +32,24 @@ func TestLogDestination(t *testing.T) {
 		})
 	}
 }
+
+func TestMiningLogLineIdentity(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	line := "2026-01-01 00:00:10 [System] [] You received Ore x (3) Value: 1.00 PED"
+
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	first := miningLogLineID("chat.log", 42, line)
+	replayed := miningLogLineID("chat.log", 42, line)
+	next := miningLogLineID("chat.log", 42+int64(len(line))+1, line)
+
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if first != replayed || first == next || first == "" {
+		t.Fatalf("unexpected line identities: %q %q %q", first, replayed, next)
+	}
+}

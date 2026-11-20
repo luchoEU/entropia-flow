@@ -1,5 +1,5 @@
 # Mining Map Layout Specification
-**Status:** Final contract for the Miner role, radar location display, map, and finder monitoring. | **Version:** 4.0.0 | **Last modified:** 2026-11-19
+**Status:** Final contract for the Miner role, radar location display, map, and finder monitoring. | **Version:** 4.1.0 | **Last modified:** 2026-11-20
 
 ## Display
 
@@ -59,6 +59,7 @@
 - Save each found resource once, associated with its probe's captured drop location. Store the map or location, longitude, latitude, finder name, resource type, depth, estimated size and observation time when available; show unavailable fields as such rather than guessing.
 - Provide a separate Mining Resources layout under the Miner role that displays the saved entries. Persist the list locally across layout closure and client restarts, update an open list when a resource is found, and clear saved and displayed entries on the shared session reset. Do not add entries for no-resource results or duplicate entries from repeated observations of the same result.
 - Complete the initial list load even when refreshes occur while storage is slow. Show saved entries or the empty state after a successful read; if storage cannot be read, show a recoverable error instead of leaving the loading indicator indefinitely. Retry while the layout remains open and display the recovered list when storage becomes available.
+- Show the excavated quantity for each claim. Add game-log loot when its resource name matches and the player is within the original drop radius on the same map. Leave loot unassigned if the position is unavailable or multiple claims match. Persist amounts across restarts, count each loot event once, and clear amounts on session reset. Show unavailable amounts distinctly from zero. Test matching, ambiguity, repeated loot, restarts, and reset.
 
 ## Diagnostics
 

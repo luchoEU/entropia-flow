@@ -22,6 +22,17 @@ export function resolveMiningMap(location: string, catalog: string[]): string | 
  const matches = catalog.filter(path => { const leaf = path.replace(/\/$/, '').split('/').pop() ?? ''; return alias ? leaf.toLowerCase() === alias : leaf.toLowerCase().replace(/^\d+_/, '').replace(/[_-]+/g, ' ') === key; });
  return matches.length === 1 ? matches[0] : undefined;
 }
+/** Compare locations using the same known map names as the map view. */
+export function sameMiningMap(first: string, second: string): boolean {
+    const normalize = (value: string) => value.trim().toLowerCase().replace(/[.,]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+    const a = normalize(first), b = normalize(second);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const catalog = Object.values(mapAliases);
+    const canonical = (value: string) => catalog.find(id => normalize(id) === normalize(value)) ?? resolveMiningMap(value, catalog);
+    const left = canonical(first), right = canonical(second);
+    return !!left && left === right;
+}
 export function miningMapError(error: unknown, directory: string, location: string): string {
     const message = error instanceof Error ? error.message : 'Could not read game files';
     if (message.includes('Game data folder not found or unreadable')) return `Game data folder unavailable${directory ? `: ${directory}` : ''}. Check the game data folder in client settings.`;
@@ -57,7 +68,7 @@ export class MiningMapView {
             this.resetToken=token;
             if ((state.resetToken ?? '') !== token) this.historyCleared=true;
             if (!this.followEdited && typeof state.follow === 'boolean') this.followLocation=state.follow;
-            if (!this.radiusEdited && Number.isFinite(state.radius) && state.radius>=1) { this.radius=state.radius; this.radiusChanges=[{at:-Infinity,value:this.radius}]; }
+            if (!this.radiusEdited && Number.isFinite(state.radius) && state.radius>=1) { this.radius=state.radius; this.radiusChanges=Array.isArray(state.radiusChanges) ? state.radiusChanges.filter((change:any)=>Number.isFinite(change.at) && Number.isFinite(change.value) && change.value>=1) : []; this.radiusChanges.unshift({at:-Infinity,value:Number.isFinite(state.radiusBaseline) && state.radiusBaseline>=1 ? state.radiusBaseline : this.radius}); }
             if (!this.historyCleared && Array.isArray(state.history)) {
                 const valid=state.history.filter((c:any)=>c && typeof c.mapId==='string' && c.mapId && Number.isFinite(c.lon) && Number.isFinite(c.lat) && Number.isFinite(c.radius) && c.radius>=1 && (c.found===true || c.empty===true));
                 this.history=[...valid,...this.history];
@@ -72,7 +83,7 @@ export class MiningMapView {
         const ready=this.stateReady ?? Promise.resolve();
         miningStateWrites=miningStateWrites.catch(()=>{}).then(async()=>{
             await ready;
-            if(typeof Neutralino !== 'undefined') await Neutralino.storage.setData(miningStateKey,JSON.stringify({follow:this.followLocation,radius:this.radius,history:this.history.filter(c=>c.found || c.empty), ...(this.resetToken ? {resetToken:this.resetToken} : {})}));
+            if(typeof Neutralino !== 'undefined') await Neutralino.storage.setData(miningStateKey,JSON.stringify({follow:this.followLocation,radius:this.radius,radiusBaseline:this.radiusChanges[0]?.value ?? this.radius,radiusChanges:this.radiusChanges.filter(change=>Number.isFinite(change.at)),history:this.history.filter(c=>c.found || c.empty), ...(this.resetToken ? {resetToken:this.resetToken} : {})}));
         }).catch(()=>{});
     }
     private resolvePending() {
@@ -97,7 +108,7 @@ export class MiningMapView {
         const radiusValue=root.querySelector<HTMLElement>('[data-map-radius-value]')!, edit=root.querySelector<HTMLButtonElement>('[data-map-radius-edit]')!;
         radiusValue.textContent=String(this.radius); radiusView.hidden=false; radiusEditor.hidden=true;
         edit.onclick=()=>{radiusInput.value=String(this.radius);radiusView.hidden=true;radiusEditor.hidden=false;radiusInput.focus();radiusInput.select()};
-        const saveRadius=()=>{const value=Number(radiusInput.value);if(!radiusInput.value || !Number.isFinite(value) || value<1){radiusInput.setCustomValidity('Enter a radius of at least 1 meter');radiusInput.reportValidity();return}radiusInput.setCustomValidity('');this.radius=value;this.radiusEdited=true;this.saveState();this.radiusChanges.push({at:Date.now(),value});radiusValue.textContent=String(value);radiusEditor.hidden=true;radiusView.hidden=false;this.paintMarker();edit.focus()};
+        const saveRadius=()=>{const value=Number(radiusInput.value);if(!radiusInput.value || !Number.isFinite(value) || value<1){radiusInput.setCustomValidity('Enter a radius of at least 1 meter');radiusInput.reportValidity();return}radiusInput.setCustomValidity('');this.radius=value;this.radiusEdited=true;this.radiusChanges.push({at:Date.now(),value});this.saveState();radiusValue.textContent=String(value);radiusEditor.hidden=true;radiusView.hidden=false;this.paintMarker();edit.focus()};
         radiusInput.oninput=()=>radiusInput.setCustomValidity('');
         radiusInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveRadius()}};
         root.querySelector<HTMLButtonElement>('[data-map-radius-save]')!.onclick=saveRadius;
@@ -140,7 +151,7 @@ export class MiningMapView {
     }
     setLocation(location?: string) { const next=location?.trim() ?? ''; if(this.location===next)return; this.location=next; if(this.root && this.automatic) { if (!next && (this.tiles.length || this.mapState==='loading')) { this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent='Detecting location…'; } else if(next && this.mapState==='loading' && !this.catalog) { /* Resolve the newest location when the catalog arrives. */ } else if(next && this.catalog && this.mapId && resolveMiningMap(next,this.catalog)===this.mapId && (this.mapState==='loading' || this.mapState==='ready')) { this.root.querySelector<HTMLElement>('[data-map-status]')!.textContent=this.mapState==='ready'?'':'Loading map…'; this.resolvePending(); this.paintMarker(); } else void this.load(); } }
     private async refreshDirectory() { const version=++this.settingsGeneration; const directory=await this.readDirectory().catch(() => ''); if(version!==this.settingsGeneration || !this.root)return; if(directory!==this.loadedPath || !this.controller) { if(directory!==this.loadedPath)this.catalog=undefined; this.loadedPath=directory; void this.load(); } }
-    dispose(){if(this.resetTimer)clearInterval(this.resetTimer);this.resetTimer=undefined;this.settingsGeneration++; if(this.settingsTimer)clearInterval(this.settingsTimer);this.settingsTimer=undefined;this.generation++;this.controller?.abort();this.channel?.close();this.observer?.disconnect();this.controller=undefined;this.channel=undefined;this.observer=undefined;this.root=undefined;this.reading=undefined;this.history=this.history.filter(circle=>circle.found || circle.empty);this.pendingProbes=[];this.radiusChanges=[{at:-Infinity,value:this.radius}];this.probeActive=false;this.probeMarked=false;this.activeCircle=undefined;this.mapState='unavailable';this.tiles=[];this.images.clear();this.pending.clear()}
+    dispose(){if(this.resetTimer)clearInterval(this.resetTimer);this.resetTimer=undefined;this.settingsGeneration++; if(this.settingsTimer)clearInterval(this.settingsTimer);this.settingsTimer=undefined;this.generation++;this.controller?.abort();this.channel?.close();this.observer?.disconnect();this.controller=undefined;this.channel=undefined;this.observer=undefined;this.root=undefined;this.reading=undefined;this.history=this.history.filter(circle=>circle.found || circle.empty);this.pendingProbes=[];this.probeActive=false;this.probeMarked=false;this.activeCircle=undefined;this.mapState='unavailable';this.tiles=[];this.images.clear();this.pending.clear()}
     private async load(){
         const root=this.root; if(!root)return; const gen=++this.generation; this.controller?.abort(); this.channel?.close(); this.images.clear();this.pending.clear();this.tiles=[];this.mapState='loading';
         const status=root.querySelector<HTMLElement>('[data-map-status]')!; root.querySelector<HTMLElement>('[data-map-plane]')!.replaceChildren(); this.mapId=''; this.paintMarker(); if (this.automatic && !this.location) { this.mapState='unavailable';status.textContent='Waiting for radar location…'; return; } status.textContent='Loading map…';

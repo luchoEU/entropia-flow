@@ -121,3 +121,31 @@ describe('mining session observer', () => {
     });
 
 });
+
+it('reads resources without counting attempts when only the resource list is open', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const previous = globalThis.document;
+    (globalThis as any).document = new JSDOM('<body></body>').window.document;
+    const sent: MiningAttempt[] = [];
+    let publish!: (active: boolean, detected: boolean, interval?: any, found?: boolean) => void;
+    const observer = new MiningSessionObserver(async event => { sent.push(event); }, callback => { publish = callback; return { mount: () => {}, dispose: () => {} }; }, () => 100, () => 'id');
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        observer.setActive(true, false);
+        publish(true, true);
+        publish(false, false, undefined, true);
+        observer.setActive(true, true);
+        publish(true, true);
+        observer.setActive(true, false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(sent).toEqual([{ id: 'id', startedAt: 100, outcome: 'pending' }, { id: 'id', startedAt: 100, outcome: 'unknown' }]);
+    } finally { observer.setActive(false); (globalThis as any).document = previous; }
+});

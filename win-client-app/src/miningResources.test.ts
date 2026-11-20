@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { loadMiningResources, saveMiningResource, MiningResourcesView, MINING_RESOURCES_LAYOUT } from './miningResources';
+import { creditMiningLoot, observeMiningLoot, MiningLootTracker, loadMiningResources, saveMiningResource, MiningResourcesView, MINING_RESOURCES_LAYOUT } from './miningResources';
 
 it('persists found resources once and displays their captured details', async () => {
     // ============================================================================
@@ -126,27 +126,63 @@ it('retains legacy resources when a reset token already exists at upgrade', asyn
 });
 
 
-it('prepares an optional resource history when the storage directory does not exist yet', async () => {
+it('credits unique loot only to one matching claim within its original radius', async () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
     const previous = (globalThis as any).Neutralino;
     const stored = new Map<string, string>();
-    (globalThis as any).Neutralino = { storage: {
-        getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTDIR', message: 'Storage directory does not exist' }; return stored.get(key); },
-        setData: async (key: string, value: string) => { stored.set(key, value); },
-    } };
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const claim = { id: 'one', location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 100', finderName: '', type: 'Ore', depth: '', size: '', time: '2026-01-01T00:00:00Z', radius: 50 };
+    const loot = { id: 'loot-1', name: 'Ore', quantity: 4, location: 'Calypso', longitude: 'LON 130', latitude: 'LAT 140', time: Date.parse('2026-01-01T00:01:00Z') };
     try {
+        await saveMiningResource(claim);
         // ============================================================================
         // ACT
         // ============================================================================
-        const result = await loadMiningResources();
+        await creditMiningLoot({ ...loot, location: '02_Calypso' });
+        await creditMiningLoot(loot);
+        await creditMiningLoot({ ...loot, id: 'outside', longitude: 'LON 131' });
+        await saveMiningResource({ ...claim, id: 'two' });
+        const ambiguousHandled = await creditMiningLoot({ ...loot, id: 'ambiguous' });
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(result).toEqual([]);
-        expect(stored.get('mining-resource-history-migrated')).toBe('1');
+        const list = await loadMiningResources();
+        expect(ambiguousHandled).toBe(true);
+        expect(list.find(item => item.id === 'one')?.excavated).toBe(4);
+        expect(list.find(item => item.id === 'two')?.excavated).toBeUndefined();
     } finally { (globalThis as any).Neutralino = previous; }
+});
+
+
+it('credits timely loot and deduplicates replay after restarting the tracker', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const restartedTracker = new MiningLootTracker();
+    const time = Date.parse('2026-01-01T00:00:10Z');
+    const position = { location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 100', captureEnd: '2026-01-01T00:00:09.900Z' };
+    const line = { id: 'stable-id', text: '2026-01-01 00:00:10 [System] [] You received Ore x (3) Value: 1.00 PED' };
+    try {
+        await saveMiningResource({ id: 'claim', location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 100', finderName: '', type: 'Ore', depth: '', size: '', time: '2026-01-01T00:00:00Z', radius: 50 });
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await observeMiningLoot([line], time + 100, [position]);
+        restartedTracker.reading(position);
+        restartedTracker.receive([line, { ...line, id: 'distinct-event' }], time + 100);
+        await restartedTracker.flush(time + 200);
+        await observeMiningLoot([{ ...line, id: 'late' }], time + 10000, [position]);
+        await observeMiningLoot([{ ...line, id: 'future' }], time + 1500, [{ ...position, captureEnd: '2026-01-01T00:00:11.100Z' }]);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect((await loadMiningResources())[0].excavated).toBe(6);
+    } finally { restartedTracker.dispose(); (globalThis as any).Neutralino = previous; }
 });
 
 it('recovers from a storage failure while the list remains open', async () => {
@@ -225,4 +261,63 @@ it('finishes a slow read when the layout is mounted again', async () => {
         // ============================================================================
         expect(root.textContent).toContain('No resources found yet.');
     } finally { release(); view.dispose(); (globalThis as any).document = previousDocument; (globalThis as any).Neutralino = previous; dom.window.close(); }
+});
+
+it('prepares an optional resource history when the storage directory does not exist yet', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: {
+        getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTDIR', message: 'Storage directory does not exist' }; return stored.get(key); },
+        setData: async (key: string, value: string) => { stored.set(key, value); },
+    } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await loadMiningResources();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual([]);
+        expect(stored.get('mining-resource-history-migrated')).toBe('1');
+    } finally { (globalThis as any).Neutralino = previous; }
+});
+
+
+it('waits for delayed radar and claim readings and drops pending loot on reset', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTKEX' }; return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const tracker = new MiningLootTracker();
+    const time = Date.parse('2026-01-01T00:00:10Z');
+    const position = { location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 100', captureEnd: '2026-01-01T00:00:09.900Z' };
+    const line = { id: 'one', text: '2026-01-01 00:00:10 [System] [] You received Ore x (3) Value: 1.00 PED' };
+    const claim = { id: 'claim', location: 'Calypso', longitude: 'LON 100', latitude: 'LAT 100', finderName: '', type: 'Ore', depth: '', size: '', time: '2026-01-01T00:00:00Z', radius: 50 };
+    try {
+        tracker.receive([line], time + 100);
+        await tracker.flush(time + 200);
+        tracker.reading(position);
+        await tracker.flush(time + 300);
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        await saveMiningResource(claim);
+        await tracker.flush(time + 400);
+        tracker.receive([{ ...line, id: 'two' }], time + 100);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        stored.set('mining-map-reset', 'new-session');
+        await saveMiningResource({ ...claim, id: 'new-claim' });
+        await tracker.flush(time + 500);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(JSON.parse(stored.get('mining-resource-history')!)[0].excavated).toBe(3);
+        expect((await loadMiningResources())[0].excavated).toBeUndefined();
+    } finally { tracker.dispose(); (globalThis as any).Neutralino = previous; }
 });

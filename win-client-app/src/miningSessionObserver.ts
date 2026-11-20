@@ -1,4 +1,4 @@
-import { MiningView, type MiningObservationInterval } from './miningReader';
+import { MiningView, type MiningObservationInterval, type MiningReading } from './miningReader';
 import type { MiningAttempt } from '../../chrome-extension/src/stream/miningSession';
 
 /** Own one finder observer for all open Mining overlays. */
@@ -7,17 +7,25 @@ export class MiningSessionObserver {
     private attempt?: MiningAttempt;
     private readonly queue: MiningAttempt[] = [];
     private sending = false;
+    private trackSession = false;
     private retry?: ReturnType<typeof setTimeout>;
     constructor(
         private readonly send: (attempt: MiningAttempt) => Promise<void>,
-        private readonly createView: (publish: (active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean, empty?: boolean) => void) => { mount(root: HTMLElement): void; dispose(): void } = publish => new MiningView(undefined, undefined, undefined, publish),
+        private readonly createView: ((publish: (active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean, empty?: boolean) => void) => { mount(root: HTMLElement): void; dispose(): void }) | undefined = undefined,
         private readonly now: () => number = Date.now,
         private readonly newId: () => string = () => crypto.randomUUID(),
         private readonly retryDelay = 2000,
+        private readonly onReading: (reading?: MiningReading) => void = () => {},
     ) {}
-    setActive(active: boolean): void {
+    setActive(active: boolean, trackSession = active): void {
+        if (this.trackSession && !trackSession && this.attempt) {
+            this.publish({ ...this.attempt, outcome: 'unknown' });
+            this.attempt = undefined;
+        }
+        this.trackSession = trackSession;
         if (active && !this.view) {
-            this.view = this.createView((...args) => this.observe(...args));
+            const createView = this.createView ?? (publish => new MiningView(undefined, undefined, this.onReading, publish));
+            this.view = createView((...args) => this.observe(...args));
             this.view.mount(document.createElement('div'));
         } else if (!active && this.view) {
             const view = this.view; this.view = undefined; view.dispose();
@@ -42,6 +50,7 @@ export class MiningSessionObserver {
         } finally { this.sending = false; }
     }
     private observe(active: boolean, detected: boolean, interval?: MiningObservationInterval, found?: boolean, empty?: boolean): void {
+        if (!this.trackSession) return;
         if (detected) {
             if (this.attempt) this.publish({ ...this.attempt, outcome: 'unknown' });
             const time = Date.parse(interval?.end ?? '');
