@@ -6,8 +6,8 @@ it('persists found resources once and displays their captured details', async ()
     // ARRANGE
     // ============================================================================
     const previous = (globalThis as any).Neutralino;
-    let stored = '';
-    (globalThis as any).Neutralino = { storage: { getData: async () => stored, setData: async (_: string, value: string) => { stored = value; } } };
+    const stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw Error('missing'); return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
     const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
     const dom = new JSDOM(MINING_RESOURCES_LAYOUT.htmlTemplate);
     const previousDocument = (globalThis as any).document;
@@ -32,4 +32,95 @@ it('persists found resources once and displays their captured details', async ()
         expect(root.textContent).toContain('LON 12');
         expect(root.textContent).toContain('344 m');
     } finally { view.dispose(); (globalThis as any).document = previousDocument; (globalThis as any).Neutralino = previous; dom.window.close(); }
+});
+
+
+it('clears resources after reset and rejects delayed old writes', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const stored = new Map<string, string>();
+    let release!: () => void, entered!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    let delay = false;
+    (globalThis as any).Neutralino = { storage: {
+        getData: async (key: string) => { if (!stored.has(key)) throw Error('missing'); return stored.get(key); },
+        setData: async (key: string, value: string) => { if (delay && key.startsWith('mining-resource-history')) { entered(); await blocked; delay = false; } stored.set(key, value); },
+    } };
+    const old = { id: 'old', location: 'Calypso', longitude: '12', latitude: '34', finderName: '', type: 'Old', depth: '', size: '', time: '' };
+    try {
+        await saveMiningResource(old);
+        delay = true;
+        const pending = saveMiningResource({ ...old, id: 'delayed' });
+        await started;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        stored.set('mining-map-reset', 'new-session');
+        const afterReset = await loadMiningResources();
+        release(); await pending;
+        const afterDelayedWrite = await loadMiningResources();
+        const fresh = { ...old, id: 'fresh', type: 'New' };
+        await saveMiningResource(fresh);
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(afterReset).toEqual([]);
+        expect(afterDelayedWrite).toEqual([]);
+        expect(await loadMiningResources()).toEqual([fresh]);
+    } finally { release?.(); (globalThis as any).Neutralino = previous; }
+});
+
+it('updates an open resource list when another layout resets', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino, previousDocument = (globalThis as any).document;
+    const stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw Error('missing'); return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const dom = new JSDOM(MINING_RESOURCES_LAYOUT.htmlTemplate);
+    (globalThis as any).document = dom.window.document;
+    const view = new MiningResourcesView();
+    try {
+        await saveMiningResource({ id: 'old', location: '', longitude: '', latitude: '', finderName: '', type: 'Old resource', depth: '', size: '', time: '' });
+        const root = dom.window.document.querySelector('[data-mining-resources]');
+        view.mount(root); await new Promise(resolve => setTimeout(resolve, 30));
+        const before = root.textContent;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        stored.set('mining-map-reset', 'new-session');
+        await new Promise(resolve => setTimeout(resolve, 2300));
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toContain('Old resource');
+        expect(root.textContent).toContain('No resources found yet.');
+    } finally { view.dispose(); (globalThis as any).document = previousDocument; (globalThis as any).Neutralino = previous; dom.window.close(); }
+});
+
+it('retains legacy resources when a reset token already exists at upgrade', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const resource = { id: 'legacy', location: '', longitude: '', latitude: '', finderName: '', type: 'Legacy', depth: '', size: '', time: '' };
+    const stored = new Map<string, string>([['mining-map-reset', 'existing-token'], ['mining-resource-history', JSON.stringify([resource])]]);
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!stored.has(key)) throw Error('missing'); return stored.get(key); }, setData: async (key: string, value: string) => { stored.set(key, value); } } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const before = await loadMiningResources();
+        stored.set('mining-map-reset', 'later-reset');
+        const after = await loadMiningResources();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toEqual([resource]);
+        expect(after).toEqual([]);
+    } finally { (globalThis as any).Neutralino = previous; }
 });

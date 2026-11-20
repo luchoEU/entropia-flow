@@ -37,7 +37,7 @@ import { receiveStreamSnapshot, stripDirectSnapshotMetadata } from './windowData
 import { requestOverlayGeometry, requestRoleSwitch, requestConversationTarget } from './overlayInstanceBridge';
 import { SkillScannerUi } from './skillScannerUi';
 import { MINING_LAYOUT, MINING_LAYOUT_ID, MiningView } from './miningReader';
-import { MINING_RESOURCES_ID, MINING_RESOURCES_LAYOUT, MiningResourcesView } from './miningResources';
+import { MINING_RESOURCES_ID, MINING_RESOURCES_LAYOUT, MiningResourcesView, prepareMiningResources } from './miningResources';
 import { MAP_LAYOUT, MAP_LAYOUT_ID, MiningMapView, miningResetKey } from './miningMap';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
@@ -747,7 +747,7 @@ function dispatchOnClick(action: string) {
         });
         return;
     }
-    const signal = action === 'flowSetLast' ? Neutralino.storage.setData(miningResetKey, crypto.randomUUID()) : Promise.resolve();
+    const signal = action === 'flowSetLast' ? prepareMiningResources().then(() => Neutralino.storage.setData(miningResetKey, crypto.randomUUID())) : Promise.resolve();
     void signal.then(() => sendMessageToMain('dispatch', action, 'chrome-extension')).catch(error => showPopupError('Layout action failed', String(error), 'overlay'));
 }
 
