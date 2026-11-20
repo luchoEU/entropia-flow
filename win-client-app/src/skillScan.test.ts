@@ -1112,6 +1112,32 @@ it('groups a dim next-page arrow split into adjacent components', async () => {
     await expect(runSkillLayoutWorkflow(SKILL_PAGE_ARROW_WORKFLOW, {components:async () => ({components:ambiguous})}, new AbortController().signal, executeLayoutJavaScript, {grid})).rejects.toThrow('arrow is unclear');
 });
 
+it('retries a dim page arrow at a lower threshold without accepting ambiguity', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const grid = {window:{left:-1920,top:-1080,right:0,bottom:0},pageIndicator:{left:-700,top:-939,right:-659,bottom:-922},buttons:{right:{left:-600,top:-500,right:-580,bottom:-476}}};
+    const border = {bounds:{left:-595,top:-944,right:-587,bottom:-917},pixels:216};
+    const dim = {bounds:{left:-632,top:-934,right:-627,bottom:-926},pixels:16};
+    const thresholds: number[] = [];
+    const components = async (args: any) => {
+        const threshold = args.colorFilter.minRed;
+        thresholds.push(threshold);
+        return {components: threshold === 60 ? [border, {bounds:{left:-632,top:-934,right:-631,bottom:-933},pixels:1}, {bounds:{left:-629,top:-931,right:-628,bottom:-930},pixels:1}] : [border, dim]};
+    };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runSkillLayoutWorkflow(SKILL_PAGE_ARROW_WORKFLOW, {components}, new AbortController().signal, executeLayoutJavaScript, {grid}) as {point:{x:number;y:number}};
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(thresholds).toEqual([60, 50]);
+    expect(result.point).toEqual({x:-630,y:-930});
+    const ambiguous = {bounds:{left:-645,top:-934,right:-641,bottom:-926},pixels:12};
+    await expect(runSkillLayoutWorkflow(SKILL_PAGE_ARROW_WORKFLOW, {components:async () => ({components:[dim, ambiguous]})}, new AbortController().signal, executeLayoutJavaScript, {grid})).rejects.toThrow('arrow is unclear');
+});
+
 it('identifies the previous-page arrow beside the page indicator', async () => {
     // ============================================================================
     // ARRANGE
