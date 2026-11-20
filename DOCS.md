@@ -456,6 +456,8 @@ Quick-reference index of all documentation files in the project.
 | [win-client-app/src/standaloneStreamStorage.test.ts](win-client-app/src/standaloneStreamStorage.test.ts) | Default layouts, persistent stream state, layout lifecycle, conversation, and undo/redo coverage |
 | [win-client-app/src/liveVoiceSession.test.ts](win-client-app/src/liveVoiceSession.test.ts) | Live speech, editing responses, and interruption coverage |
 | [win-client-app/src/liveVoiceSession.ts](win-client-app/src/liveVoiceSession.ts) | Realtime microphone, playback, and live-session lifecycle |
+| [win-client-app/src/voiceRecording.ts](win-client-app/src/voiceRecording.ts) | Bounded microphone capture for voice diagnostics |
+| [win-client-app/src/voiceRecording.test.ts](win-client-app/src/voiceRecording.test.ts) | Voice diagnostic capture tests |
 | [win-client-app/src/liveVoiceBridge.ts](win-client-app/src/liveVoiceBridge.ts) | Local voice-to-editing-agent request bridge |
 | [win-client-app/src/liveVoiceControl.test.ts](win-client-app/src/liveVoiceControl.test.ts) | Voice-control errors and retry coverage |
 | [win-client-app/src/liveVoiceControl.ts](win-client-app/src/liveVoiceControl.ts) | Voice controls and explicit Google data-sharing status |

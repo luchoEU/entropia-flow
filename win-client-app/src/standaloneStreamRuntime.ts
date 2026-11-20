@@ -353,7 +353,7 @@ class StandaloneStreamRuntime {
                 this.layoutAgents.get(payload.id)?.cancel();
                 await this.api.saveLayoutConversation(payload.id, []);
                 if ((await this.api.loadLayoutAgentStatus(payload.id)).state === 'error') await this.api.setLayoutAgentStatus(payload.id, { state: 'ready' });
-                await clearConversationDebug(payload.id).catch(() => {});
+                await clearConversationDebug(payload.id);
                 await this.publisher.invalidateConversationData?.(payload.id);
                 break;
             case 'used-layouts': this.publisher.setUsedLayouts(payload); break;

@@ -137,11 +137,59 @@ async function readDebug(id: string): Promise<{ category: string; item: string; 
     }));
     return values.filter((entry): entry is { category: string; item: string; value: any } => !!entry && !!entry.category);
 }
+// Recording files are kept separately from transient voice session logs.
+const recordingQueues = new Map<string, Promise<void>>();
+function recordingOperation(id: string, operation: () => Promise<void>): Promise<void> {
+    const prior = recordingQueues.get(id) ?? Promise.resolve();
+    const next = prior.catch(() => {}).then(operation);
+    recordingQueues.set(id, next);
+    void next.finally(() => { if (recordingQueues.get(id) === next) recordingQueues.delete(id); }).catch(() => {});
+    return next;
+}
+async function recordingFiles(id: string): Promise<{ directory: string; names: string[] }> {
+    const directory = await diagnosticDirectory();
+    if (!directory) throw new Error('Voice recording diagnostics are unavailable on this platform.');
+    const base = `${await prefix(id)}recording_`;
+    const names = (await Neutralino.filesystem.readDirectory(directory)).filter(entry => entry.type === 'FILE' && entry.entry.startsWith(base) && /\.(wav|json)$/.test(entry.entry)).map(entry => entry.entry);
+    return { directory, names };
+}
+async function clearVoiceRecordings(id: string): Promise<void> {
+    await recordingOperation(id, async () => {
+        if (!await diagnosticDirectory()) return;
+        const { directory, names } = await recordingFiles(id);
+        await Promise.all(names.map(name => Neutralino.filesystem.remove(`${directory}/${name}`)));
+    });
+}
+function saveVoiceRecording(id: string, sessionId: string, provider: string, audio: ArrayBuffer, metadata: { text: string; start: number; end: number; sampleRate: number; truncated: boolean; association: string }): Promise<void> {
+    return recordingOperation(id, async () => {
+        const marker = `ldc_${await hash(id)}`;
+        const cleared = async () => { try { return Number(await Neutralino.storage.getData(marker)) >= metadata.start; } catch (error) { if (['NE_ST_NOSTKEX', 'NE_ST_NOSTDIR'].includes((error as { code?: string })?.code ?? '')) return false; throw error; } };
+        if (await cleared()) return;
+        const { directory, names } = await recordingFiles(id);
+        const name = `${await prefix(id)}recording_${String(metadata.end).padStart(13, '0')}_${crypto.randomUUID()}`;
+        const wav = `${directory}/${name}.wav`, json = `${directory}/${name}.json`;
+        try {
+            await Neutralino.filesystem.writeBinaryFile(wav, audio);
+            await Neutralino.filesystem.writeFile(json, JSON.stringify({ ...metadata, sessionId, provider, audio: `${name}.wav` }, null, 2));
+            if (await cleared()) { await Neutralino.filesystem.remove(wav); await Neutralino.filesystem.remove(json); return; }
+            const roots = [...new Set([...names.map(file => file.replace(/\.(wav|json)$/, '')), name])].sort().reverse();
+            await Promise.all(roots.slice(3).flatMap(root => ['wav', 'json'].map(async extension => {
+                const filename = `${directory}/${root}.${extension}`;
+                try { await Neutralino.filesystem.remove(filename); } catch (error) { if (!['NE_FS_NOPAT', 'ENOENT'].includes((error as { code?: string })?.code ?? '')) throw error; }
+            })));
+        } catch (error) {
+            await Promise.all([wav, json].map(path => Neutralino.filesystem.remove(path).catch(() => {})));
+            throw error;
+        }
+    });
+}
 async function clearDebug(id: string): Promise<void> {
+    await clearVoiceRecordings(id);
     await Promise.all((await diagnosticKeys(await prefix(id))).map(removeDiagnostic));
 }
 async function clearConversationDebug(id: string): Promise<void> {
     await Neutralino.storage.setData(`ldc_${await hash(id)}`, String(Date.now()));
+    await clearVoiceRecordings(id);
     const base = await prefix(id);
     const keys = (await diagnosticKeys(base)).filter(name => name.startsWith(`${base}e_`) || name.startsWith(`${base}a_`));
     await Promise.all(keys.map(removeDiagnostic));
@@ -177,4 +225,4 @@ const diagnosticStore = {
         catch (error) { if (!['NE_FS_NOPAT', 'NE_ST_NOSTKEX', 'ENOENT'].includes((error as { code?: string })?.code ?? '')) throw error; }
     },
 };
-export { diagnosticStore, writeDebug, updateRequestDebug, readDebug, clearDebug, clearConversationDebug, clearVoiceDebug, sanitize, prefix as layoutDebugPrefix };
+export { saveVoiceRecording, clearVoiceRecordings, diagnosticStore, writeDebug, updateRequestDebug, readDebug, clearDebug, clearConversationDebug, clearVoiceDebug, sanitize, prefix as layoutDebugPrefix };

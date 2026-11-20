@@ -401,10 +401,16 @@ describe('standalone stream runtime', () => {
         // ============================================================================
         // ACT
         // ============================================================================
-        await runtime.command('clear-layout-conversation', { id: 'layout' });
-        const clearedStatus = status;
-        status = { state: 'updating' };
-        await runtime.command('clear-layout-conversation', { id: 'layout' });
+        const host = globalThis as any, previous = host.Neutralino, previousOs = host.NL_OS;
+        host.NL_OS = 'Linux';
+        host.Neutralino = { storage: { setData: async () => {}, getKeys: async () => [] } };
+        let clearedStatus: any;
+        try {
+            await runtime.command('clear-layout-conversation', { id: 'layout' });
+            clearedStatus = status;
+            status = { state: 'updating' };
+            await runtime.command('clear-layout-conversation', { id: 'layout' });
+        } finally { host.Neutralino = previous; host.NL_OS = previousOs; }
         // ============================================================================
         // ASSERT
         // ============================================================================

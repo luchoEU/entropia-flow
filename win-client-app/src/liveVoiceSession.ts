@@ -1,6 +1,8 @@
+import type { VoiceRecording } from './voiceRecording';
 import { createLiveToken, liveSetup, liveUrl, pcm16, type VoiceMessage, type VoiceLayoutContext } from './liveVoiceProtocol';
 
 type LiveVoiceOptions = {
+    recording?: VoiceRecording;
     kind: 'layout' | 'design system';
     apiKey: string;
     model?: string;
@@ -46,6 +48,7 @@ class LiveVoiceSession {
             this.options.status('Connecting voice… waiting for microphone permission.');
             this.media = await navigator.mediaDevices.getUserMedia({ audio: true });
             if (this.stopped) { this.media.getTracks().forEach(track => track.stop()); return; }
+            this.options.recording?.start(this.media);
             this.audio ??= new AudioContext();
             this.options.status('Connecting voice… starting audio.');
             await new Promise<void>((resolve, reject) => {
@@ -118,6 +121,7 @@ class LiveVoiceSession {
         const text = (role === 'user' ? this.userText : this.assistantText).trim();
         if (role === 'user') this.userText = ''; else this.assistantText = '';
         if (!text) return;
+        if (role === 'user') this.options.recording?.flush(text);
         this.writes = this.writes.then(() => this.options.record({ role, text })).catch(() => { if (!this.stopped) this.fail('Could not save the voice conversation.'); });
     }
 
@@ -159,12 +163,12 @@ class LiveVoiceSession {
         if (message.toolCallCancellation) { this.toolEpoch++; this.options.cancelEdit(); }
     }
 
-    settled(): Promise<void> { return this.writes; }
+    settled(): Promise<void> { return Promise.all([this.writes, this.options.recording?.settled()]).then(() => {}); }
 
     private fail(message: string): void { if (this.stopped) return; this.stop(); this.options.status(message); }
     stop(): void {
         if (this.stopped) return;
-        this.stopped = true; clearTimeout(this.setupTimeout); this.setupTimeout = undefined; this.options.apiKey = ''; this.options.cancelEdit(); this.flush('user'); this.flush('assistant');
+        this.stopped = true; clearTimeout(this.setupTimeout); this.setupTimeout = undefined; this.options.apiKey = ''; this.options.cancelEdit(); this.flush('user'); this.flush('assistant'); this.options.recording?.stop();
         this.stopPlayback(); this.processor?.disconnect(); this.input?.disconnect();
         this.media?.getTracks().forEach(track => track.stop()); this.socket?.close(); void this.audio?.close();
     }

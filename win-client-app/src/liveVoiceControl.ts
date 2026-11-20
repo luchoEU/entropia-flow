@@ -1,3 +1,5 @@
+import { VoiceRecording } from './voiceRecording';
+import { saveVoiceRecording } from './layoutDebug';
 import { OpenAIVoiceSession } from './openaiVoiceSession';
 import { writeDebug, clearVoiceDebug } from './layoutDebug';
 import { liveSetup } from './liveVoiceProtocol';
@@ -30,7 +32,7 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
     stop.settled = () => stopping;
     stop.updateLayout = (layout: VoiceLayoutContext) => active?.updateLayout(layout);
     button.title = 'Voice sends microphone audio and conversation to the selected model provider.';
-    const updateDisclosure = () => { void readClientSettings().then(settings => { button.title = `Voice sends microphone audio and conversation to ${settings.chatProvider === 'openai' ? 'OpenAI' : 'Google'}.`; }); };
+    const updateDisclosure = () => { void readClientSettings().then(settings => { button.title = `Voice sends microphone audio and conversation to ${settings.chatProvider === 'openai' ? 'OpenAI' : 'Google'}.${kind === 'layout' ? ' The last three user utterances and their transcripts are saved locally in diagnostics.' : ''}`; }); };
     updateDisclosure(); button.addEventListener('mouseenter', updateDisclosure); button.addEventListener('focus', updateDisclosure);
     button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => {
@@ -64,6 +66,12 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
             const localBridge = bridge = new LiveVoiceBridge(kind, id());
             const sessionId = crypto.randomUUID();
             const model = voiceModel;
+            const audio = pendingAudio; pendingAudio = undefined;
+            const recording = kind === 'layout' ? new VoiceRecording(
+                (audio, metadata) => saveVoiceRecording(startingId, sessionId, provider, audio, metadata),
+                () => { status.textContent = 'Voice active — could not save microphone diagnostics. Check access to the diagnostics folder.'; },
+                audio, provider === 'openai',
+            ) : undefined;
             const sessionSnapshot = { layoutId: id(), sessionId, model, provider, time: Date.now(), status: 'starting', setup: provider === 'gemini' ? liveSetup(kind === 'layout' ? 'layout' : 'design system', messages, model, layoutContext) : undefined };
             let debugQueue = Promise.resolve();
             let debugActive = true;
@@ -73,10 +81,9 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
             };
             debug('voice', sessionId, sessionSnapshot);
             reportStopped = () => { debugActive = false; if (kind === 'layout') debugQueue = debugQueue.then(() => clearVoiceDebug(id(), sessionId)).catch(() => {}); };
-            const audio = pendingAudio; pendingAudio = undefined;
             if (provider === 'openai') {
-                if (audio) void audio.close();
-                const session = active = new OpenAIVoiceSession({ kind: kind === 'layout' ? 'layout' : 'design system', apiKey: secret, model, history: messages, layout: layoutContext, sessionId, debug,
+                if (audio && !recording) void audio.close();
+                const session = active = new OpenAIVoiceSession({ recording, kind: kind === 'layout' ? 'layout' : 'design system', apiKey: secret, model, history: messages, layout: layoutContext, sessionId, debug,
                     record: message => localBridge.record(message), edit: instruction => localBridge.edit(instruction), question: question => localBridge.question(question), cancelEdit: () => localBridge.cancel(),
                     status: message => { if (current !== generation) return; status.textContent = message; if (!message.startsWith('Voice active') && !message.startsWith('Connecting')) stop(); },
                 });
@@ -84,7 +91,7 @@ function setupLiveVoice(button: HTMLButtonElement, status: HTMLElement, kind: 'l
                 await session.start(); return;
             }
             const session = active = new LiveVoiceSession({
-                audio, audioReady, layout: layoutContext,
+                audio, audioReady, recording, layout: layoutContext,
                 debug: (category, item, value) => debug(category, item, value), sessionId,
                 kind: kind === 'layout' ? 'layout' : 'design system', apiKey: secret, model, history: messages,
                 record: message => localBridge.record(message), edit: instruction => localBridge.edit(instruction), question: question => localBridge.question(question), cancelEdit: () => localBridge.cancel(),

@@ -1,7 +1,9 @@
+import type { VoiceRecording } from './voiceRecording';
 import type { VoiceLayoutContext, VoiceMessage } from './liveVoiceProtocol';
 import { OPENAI_VOICE_MODELS } from './openaiModels';
 
 type Options = {
+    recording?: VoiceRecording;
     kind: 'layout' | 'design system'; apiKey: string; model: string; history: VoiceMessage[]; layout?: VoiceLayoutContext;
     record(message: VoiceMessage): Promise<void>; edit(instruction: string): Promise<string>; question?(question: string): Promise<string>;
     cancelEdit(): void; status(message: string): void; debug?(category: string, item: string, value: unknown): void; sessionId?: string;
@@ -37,6 +39,7 @@ export class OpenAIVoiceSession {
             if (this.stopped) return;
             this.media = await navigator.mediaDevices.getUserMedia({ audio: true });
             if (this.stopped) { this.media.getTracks().forEach(track => track.stop()); return; }
+            this.options.recording?.start(this.media);
             const peer = this.peer = new RTCPeerConnection();
             const player = this.player = document.createElement('audio'); player.autoplay = true;
             peer.ontrack = event => { player.srcObject = event.streams[0]; void player.play().catch(() => this.fail('Could not play voice audio. Check your audio settings.')); };
@@ -77,7 +80,7 @@ export class OpenAIVoiceSession {
         this.writes = this.writes.then(() => this.options.record({ role, text })).catch(() => { if (!this.stopped) this.fail('Could not save the voice conversation.'); });
     }
     private flushTranscript(role: 'user' | 'assistant') {
-        if (role === 'user') { const value = this.inputText; this.inputText = ''; if (value.trim()) { this.recentUser = value; this.record(role, value); } return value; }
+        if (role === 'user') { const value = this.inputText; this.inputText = ''; if (value.trim()) { this.options.recording?.flush(value); this.recentUser = value; this.record(role, value); } return value; }
         const value = this.outputText; this.outputText = ''; this.record(role, value); return value;
     }
     private async handle(raw: string) {
@@ -127,11 +130,12 @@ export class OpenAIVoiceSession {
         try { this.send({ type: 'session.thinking.append', event_id: crypto.randomUUID(), delegation_id: null, content: `Current layout context: ${JSON.stringify(layout)}` }); }
         catch { this.fail('Could not update voice layout context. Restart voice to retry.'); }
     }
-    settled() { return this.writes; }
+    settled() { return Promise.all([this.writes, this.options.recording?.settled()]).then(() => {}); }
     private fail(message: string) { if (!this.stopped) { this.stop(); this.options.status(message); } }
     stop() {
         if (this.stopped) return;
         clearTimeout(this.inputTimer); clearTimeout(this.outputTimer); this.flushTranscript('user'); this.flushTranscript('assistant');
+        this.options.recording?.stop();
         this.stopped = true; clearTimeout(this.setupTimeout); this.epoch++; this.options.apiKey = ''; this.controller.abort(); this.options.cancelEdit();
         this.channel?.close(); this.peer?.close(); this.media?.getTracks().forEach(track => track.stop());
         if (this.player) { this.player.pause(); this.player.srcObject = null; }
