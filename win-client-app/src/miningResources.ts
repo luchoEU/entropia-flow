@@ -10,23 +10,32 @@ export interface MiningResource { id: string; location: string; longitude: strin
 const KEY = 'mining-resource-history';
 const MIGRATION_KEY = 'mining-resource-history-migrated';
 let writes = Promise.resolve();
-async function resetToken(): Promise<string> {
-    try { return await Neutralino.storage.getData(miningResetKey) || ''; } catch { return ''; }
+function missing(error: unknown): boolean { const code = (error as { code?: string })?.code; return code === 'NE_ST_NOSTKEX' || code === 'NE_ST_NOSTDIR'; }
+async function readOptional(key: string): Promise<string> {
+    try { return await Neutralino.storage.getData(key) || ''; } catch (error) { if (missing(error)) return ''; throw error; }
 }
-function historyKey(token: string): string { return token ? `${KEY}-${token}` : KEY; }
+async function resetToken(): Promise<string> {
+    return readOptional(miningResetKey);
+}
+function historyKey(token: string): string { const key = token ? `${KEY}-${token}` : KEY; return key.length > 50 ? `mr-${token}` : key; }
+async function readHistory(token: string): Promise<string> {
+    const key = historyKey(token), value = await readOptional(key);
+    if (value || !token || key === `${KEY}-${token}`) return value;
+    try { return await readOptional(`${KEY}-${token}`); } catch (error) { if ((error as { code?: string })?.code === 'NE_ST_INVSTKY') return ''; throw error; }
+}
 export async function prepareMiningResources(): Promise<void> {
-    try { if (await Neutralino.storage.getData(MIGRATION_KEY)) return; } catch { /* First run of generation-aware storage. */ }
+    if (await readOptional(MIGRATION_KEY)) return;
     const token = await resetToken();
     if (token) {
-        let legacy = '', existing = '';
-        try { legacy = await Neutralino.storage.getData(KEY); } catch { /* There is no legacy history. */ }
-        try { existing = await Neutralino.storage.getData(historyKey(token)); } catch { /* No history for this generation yet. */ }
+        const legacy = await readOptional(KEY), existing = await readHistory(token);
         if (!existing && legacy) await Neutralino.storage.setData(historyKey(token), legacy);
     }
     await Neutralino.storage.setData(MIGRATION_KEY, '1');
 }
 async function loadHistory(token: string): Promise<MiningResource[]> {
-    try { const value = JSON.parse(await Neutralino.storage.getData(historyKey(token))); return Array.isArray(value) ? value : []; } catch { return []; }
+    const stored = await readHistory(token);
+    if (!stored) return [];
+    const value = JSON.parse(stored); return Array.isArray(value) ? value : [];
 }
 export async function loadMiningResources(): Promise<MiningResource[]> {
     await prepareMiningResources();
@@ -39,11 +48,20 @@ export function saveMiningResource(resource: MiningResource): Promise<void> {
     writes = job.catch(() => {}); return job;
 }
 export class MiningResourcesView {
-    private root?: HTMLElement; private timer?: ReturnType<typeof setInterval>; private paintGeneration = 0;
-    mount(root: HTMLElement) { this.root = root; void this.paint(); if (!this.timer) this.timer = setInterval(() => void this.paint(), 2000); }
+    private root?: HTMLElement; private timer?: ReturnType<typeof setInterval>; private paintGeneration = 0; private loading = false;
+    mount(root: HTMLElement) { if (this.root !== root) { this.root = root; this.paintGeneration++; this.loading = false; void this.paint(); } if (!this.timer) this.timer = setInterval(() => void this.paint(), 2000); }
     dispose() { if (this.timer) clearInterval(this.timer); this.timer = undefined; this.root = undefined; this.paintGeneration++; }
     private async paint() {
-        const root = this.root; if (!root) return; const generation = ++this.paintGeneration; const list = await loadMiningResources(); if (this.root !== root || generation !== this.paintGeneration) return;
+        const root = this.root; if (!root || this.loading) return; const generation = this.paintGeneration; this.loading = true;
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        let list: MiningResource[];
+        try {
+            list = await Promise.race([loadMiningResources(), new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Storage timed out')), 10000); })]);
+        } catch {
+            if (this.root === root && generation === this.paintGeneration) { const target = root.querySelector<HTMLElement>('[data-mining-resources-list]'); if (target) target.textContent = 'Unable to load resources. Retrying…'; }
+            return;
+        } finally { if (timeout) clearTimeout(timeout); if (generation === this.paintGeneration) this.loading = false; }
+        if (this.root !== root || generation !== this.paintGeneration) return;
         const target = root.querySelector<HTMLElement>('[data-mining-resources-list]'); if (!target) return; target.replaceChildren();
         if (!list.length) { target.textContent = 'No resources found yet.'; return; }
         for (const item of list) { const row = document.createElement('div'); row.className = 'mining-resource'; const title = document.createElement('div'); title.textContent = item.type || 'Unknown resource'; const detail = document.createElement('small'); detail.textContent = `${item.location} · ${item.longitude} · ${item.latitude} · ${item.depth || '--'} · ${item.size || '--'} · ${item.finderName || '--'} · ${item.time || '--'}`; row.append(title, detail); target.append(row); }

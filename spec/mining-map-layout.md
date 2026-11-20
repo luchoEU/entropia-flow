@@ -58,6 +58,7 @@
 
 - Save each found resource once, associated with its probe's captured drop location. Store the map or location, longitude, latitude, finder name, resource type, depth, estimated size and observation time when available; show unavailable fields as such rather than guessing.
 - Provide a separate Mining Resources layout under the Miner role that displays the saved entries. Persist the list locally across layout closure and client restarts, update an open list when a resource is found, and clear saved and displayed entries on the shared session reset. Do not add entries for no-resource results or duplicate entries from repeated observations of the same result.
+- Complete the initial list load even when refreshes occur while storage is slow. Show saved entries or the empty state after a successful read; if storage cannot be read, show a recoverable error instead of leaving the loading indicator indefinitely. Retry while the layout remains open and display the recovered list when storage becomes available.
 
 ## Diagnostics
 
