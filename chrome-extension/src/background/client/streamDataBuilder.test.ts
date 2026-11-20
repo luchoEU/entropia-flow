@@ -4989,25 +4989,6 @@ test('renders independent Crafter filters for two overlay instances', async () =
     expect(second.crafterRows.map((row: any) => row.name)).toEqual(['Oil Blueprint'])
 })
 
-test('exposes client trade notification delivery failures to the layout', async () => {
-    // ============================================================================
-    // ARRANGE
-    // ============================================================================
-    const api = new MockApiStorage()
-    api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '<div data-chat-trade>{{chatTradeNotificationError}}</div>' } }, modules: [] } as any)
-    Object.assign(api, { tradeNotificationDeliveryError: 'Could not show a trade notification.' })
-    const builder = new StreamDataBuilder(api)
-    await builder.updateState('stream')
-    // ============================================================================
-    // ACT
-    // ============================================================================
-    const data = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
-    // ============================================================================
-    // ASSERT
-    // ============================================================================
-    expect(data.renderData.commonData.chatTradeNotificationError).toBe('Could not show a trade notification.')
-})
-
 test('holds hunting return and its tooltip across refreshes until the next kill', async () => {
     // ============================================================================
     // ARRANGE
@@ -5051,4 +5032,76 @@ test('holds hunting return and its tooltip across refreshes until the next kill'
     expect(refreshed.dpp).toBe('1.40')
     expect(refreshed).toMatchObject({ return_: first.return_, loot_: first.loot_, decay_: first.decay_ })
     expect(next.return_).toBe('25.00%')
+})
+
+test('publishes the selected layout specification to its Definition overlay', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    const definition = definitionSystemLayout()
+    api.loadLastMock.mockResolvedValue({})
+    api.loadItemsMock.mockResolvedValue({})
+    api.loadStreamMock.mockResolvedValue({ layouts: { definition, target: { name: 'Target', layoutSpecification: '## Purpose\nShow data' } }, modules: [] })
+    api.loadOverlay = async () => undefined
+    api.saveOverlay = async () => {}
+    const builder = new StreamDataBuilder(api) as any
+    await builder.updateState('stream')
+    await builder.registerOverlay('one', 'definition', { layoutSnapshotIds: 'target', definitionSection_specification: '1' })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await builder.getVariablesAndData(undefined, undefined, new Set(['definition']))
+    const section = result.renderData.layoutData['overlay:one'].sections.find((item: any) => item.key === 'specification')
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(section.expanded).toBe(true)
+    expect(section.specification.text).toBe('## Purpose\nShow data')
+})
+
+test('bounds Definition self-inspection while its specification is expanded', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage() as any
+    const definition = { ...definitionSystemLayout(), layoutSpecification: 'Purpose: ' + 'x'.repeat(4096) }
+    api.loadStreamMock.mockResolvedValue({ layouts: { definition }, modules: [] })
+    api.loadOverlay = async () => undefined
+    api.saveOverlay = async () => {}
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    await builder.registerOverlay('self', 'definition')
+    await builder.changeOverlayState('self', { layoutSnapshotIds: 'definition', layoutSnapshotKey: 'overlay:self', definitionSection_variables: '1', definitionSection_specification: '1' })
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    let result: Awaited<ReturnType<typeof builder.getVariablesAndData>> | undefined
+    for (let i = 0; i < 6; i++) result = await builder.getVariablesAndData(undefined, undefined, new Set(['definition']))
+    const data = result!.renderData.layoutData['overlay:self'] as any
+    const snapshot = data.layoutSnapshots['overlay:self']
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(data.sections.find((section: any) => section.key === 'specification').specification.text).toBe(definition.layoutSpecification)
+    expect(JSON.stringify(snapshot).length).toBeLessThan(300000)
+})
+
+test('exposes client trade notification delivery failures to the layout', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const api = new MockApiStorage()
+    api.loadStreamMock.mockResolvedValue({ layouts: { view: { name: 'View', htmlTemplate: '<div data-chat-trade>{{chatTradeNotificationError}}</div>' } }, modules: [] } as any)
+    Object.assign(api, { tradeNotificationDeliveryError: 'Could not show a trade notification.' })
+    const builder = new StreamDataBuilder(api)
+    await builder.updateState('stream')
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const data = await builder.getVariablesAndData(undefined, undefined, new Set(['view']))
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(data.renderData.commonData.chatTradeNotificationError).toBe('Could not show a trade notification.')
 })

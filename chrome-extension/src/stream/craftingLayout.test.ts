@@ -114,7 +114,7 @@ describe('Crafting layout', () => {
         // ============================================================================
         expect(before.craftingValid).toBe(false)
         expect(before.craftingError).toContain('Refresh inventory')
-        expect(recorded).toMatchObject({ craftingValid: true, craftingCost: '0.21 PED/click', craftingDelta: '0.09' })
+        expect(recorded).toMatchObject({ craftingValid: true, craftingCost: '0.21', craftingDelta: '0.09' })
         expect(refreshed.craftingValid).toBe(true)
     })
     it('derives cycle from loot and inventory delta across a refresh', () => {
@@ -204,8 +204,8 @@ describe('Crafting layout', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(tt).toMatchObject({ craftingCost: '1.00 PED/click', craftingDelta: '0.50', craftingReturn: '150.00%' })
-        expect(markup).toMatchObject({ craftingCost: '2.00 PED/click', craftingDelta: '1.00', craftingReturn: '150.00%' })
+        expect(tt).toMatchObject({ craftingCost: '1.00', craftingDelta: '0.50', craftingReturn: '150.00%' })
+        expect(markup).toMatchObject({ craftingCost: '2.00', craftingDelta: '1.00', craftingReturn: '150.00%' })
         expect(renderHtmlTemplate(layout.htmlTemplate!, { ...markup, logoUrl: 'logo-light' })).toContain('logo-light')
     })
     it('shows return loot and cycle totals for each valuation', () => {

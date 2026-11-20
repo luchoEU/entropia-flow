@@ -58,6 +58,10 @@
     "file": "loot.entropiaflow.layout.json"
   },
   {
+    "id": "entropiaflow.mining",
+    "file": "mining.entropiaflow.layout.json"
+  },
+  {
     "id": "entropiaflow.modules",
     "file": "menuLayout.ts",
     "function": "modulesLayout",

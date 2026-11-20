@@ -50,7 +50,6 @@ async function showClientNotification(platform: string, title: string, body: str
     if (status !== 'sent') throw new Error('Mac notifications are unavailable. Check notification settings and restart the client.');
 }
 
-
 /** Storage interface used by the existing stream builder in standalone mode. */
 class StandaloneStreamStorage {
     /** The bundled Definition only reads shared inputs; edited formulas are excluded. */

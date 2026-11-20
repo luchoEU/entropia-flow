@@ -402,8 +402,8 @@ describe('default stream layouts', () => {
         // ============================================================================
         expect(countdown?.textContent).toContain('Next refresh')
         expect(duration).toBeNull()
-        expect(layout.cssTemplate).toContain('.message { font-size: 10px; }')
-        expect(layout.cssTemplate).toContain('.message { text-align: center; width: 100%; }')
+        expect(layout.cssTemplate).toMatch(/\.message\s*\{[^}]*font-size:\s*10px/)
+        expect(layout.cssTemplate).toMatch(/\.message\s*\{[^}]*text-align:\s*center;[^}]*width:\s*100%/)
     })
     it('copies only referenced layout inputs and retains dynamic global access', () => {
         // ============================================================================
