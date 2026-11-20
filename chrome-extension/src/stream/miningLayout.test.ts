@@ -25,6 +25,7 @@ describe('Mining layout', () => {
             expect(button.getAttribute('aria-label')).toBe('Reset session')
             expect(button.getAttribute('data-click')).toBe('flowSetLast')
             expect(button.querySelector('svg.reset-icon circle')).not.toBeNull()
+            expect(button.querySelectorAll('svg.reset-icon path')).toHaveLength(2)
         }
     })
 

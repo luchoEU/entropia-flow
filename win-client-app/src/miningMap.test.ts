@@ -971,5 +971,7 @@ it('clears open and restored drops when another layout resets the session', asyn
         // ============================================================================
         expect(before).toBe(1); expect(after).toBe(0); expect(restored).toBe(0); expect(restoredAfterClosedReset).toBe(0); expect(resets).toBe(1);
         expect(root.querySelector('[data-map-clear-history]')!.getAttribute('aria-label')).toBe('Reset session');
+        expect(root.querySelectorAll('[data-map-clear-history] svg.reset-icon path')).toHaveLength(2);
+        expect(root.querySelector('[data-map-clear-history] svg.reset-icon circle')).not.toBeNull();
     } finally { view.dispose(); (globalThis as any).document = previous; (globalThis as any).Neutralino = oldNeutralino; dom.window.close(); }
 });
