@@ -140,7 +140,10 @@ func acceptSkillFallback(ctx context.Context, img image.Image, numeric bool, pri
 		return "", fmt.Errorf("Tesseract fallback could not read the value")
 	}
 	if numeric {
-		if !validSkillNumericReading(value) && (strings.Contains(value, "/") || partialSkillPagePattern.MatchString(prior)) {
+		partial := partialSkillPagePattern.FindStringSubmatch(prior)
+		page := skillPagePattern.FindStringSubmatch(value)
+		disagrees := partial != nil && page != nil && partial[1] != page[2]
+		if (!validSkillNumericReading(value) && (strings.Contains(value, "/") || partial != nil)) || disagrees {
 			value, err = read(ctx, enhanceSkillPage(img), true)
 			if err != nil {
 				return "", err
@@ -150,8 +153,7 @@ func acceptSkillFallback(ctx context.Context, img image.Image, numeric bool, pri
 			}
 			value = strings.TrimSpace(value)
 		}
-		partial := partialSkillPagePattern.FindStringSubmatch(prior)
-		page := skillPagePattern.FindStringSubmatch(value)
+		page = skillPagePattern.FindStringSubmatch(value)
 		if partial != nil && page != nil && partial[1] != page[2] {
 			return "", fmt.Errorf("incomplete page readings disagree")
 		}
@@ -173,14 +175,14 @@ func validSkillNumericReading(value string) bool {
 	}
 	page, errPage := strconv.Atoi(parts[1])
 	total, errTotal := strconv.Atoi(parts[2])
-	return errPage == nil && errTotal == nil && page >= 1 && total >= 7 && page <= total
+	return errPage == nil && errTotal == nil && page >= 1 && total >= 1 && total <= 1000 && page <= total
 }
 
 func acceptSkillPageFallback(prior, fallback string) (int, error) {
 	if previous := skillPagePattern.FindStringSubmatch(prior); previous != nil {
 		page, errPage := strconv.Atoi(previous[1])
 		total, errTotal := strconv.Atoi(previous[2])
-		if errPage == nil && errTotal == nil && page >= 1 && total >= 7 && page <= total {
+		if errPage == nil && errTotal == nil && page >= 1 && total >= 1 && total <= 1000 && page <= total {
 			return page, nil
 		}
 	}
@@ -190,7 +192,7 @@ func acceptSkillPageFallback(prior, fallback string) (int, error) {
 	}
 	page, pageErr := strconv.Atoi(parts[1])
 	total, totalErr := strconv.Atoi(parts[2])
-	if pageErr != nil || totalErr != nil || page < 1 || total < 7 || page > total {
+	if pageErr != nil || totalErr != nil || page < 1 || (total < 1 || total > 1000) || page > total {
 		return 0, fmt.Errorf("invalid fallback page indicator")
 	}
 	if partial := partialSkillPagePattern.FindStringSubmatch(prior); partial != nil && partial[1] != parts[2] {

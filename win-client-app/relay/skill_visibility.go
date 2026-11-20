@@ -23,13 +23,21 @@ type skillVisibilitySession struct {
 }
 
 type relaySkillCapture struct {
-	relay      *directRelay
-	ctx        context.Context
-	requester  string
-	base       skillCaptureEnvironment
-	session    *skillVisibilitySession
-	persistent bool
-	scanner    *directPeer
+	relay        *directRelay
+	ctx          context.Context
+	requester    string
+	base         skillCaptureEnvironment
+	session      *skillVisibilitySession
+	persistent   bool
+	leaveVisible bool
+	scanner      *directPeer
+}
+
+func (c *relaySkillCapture) activate(window skillWindow) error {
+	if activator, ok := c.base.(interface{ activate(skillWindow) error }); ok {
+		return activator.activate(window)
+	}
+	return nil
 }
 
 func (d *directRelay) visibilityChangedLocked() {
@@ -106,13 +114,15 @@ func (c *relaySkillCapture) prepare() (skillWindow, func() error, error) {
 	}
 	c.scanner = requester
 	for peer := range d.overlays {
-		if !c.persistent || peer != requester {
+		if !c.leaveVisible && (!c.persistent || peer != requester) {
 			s.peers[peer] = true
 		}
 	}
 	d.visibility = s
 	c.session = s
-	skillProgress(c.ctx, "Hiding overlays")
+	if !c.leaveVisible {
+		skillProgress(c.ctx, "Hiding overlays")
+	}
 	d.visibilityMessageLocked(s, "hide")
 	d.mu.Unlock()
 	renewStop := make(chan struct{})
@@ -178,6 +188,10 @@ func (c *relaySkillCapture) guard(ctx context.Context, region skillRect, action 
 	if d.visibility != s || s.invalid {
 		d.mu.Unlock()
 		return fmt.Errorf("overlay connections changed during scan")
+	}
+	if c.leaveVisible {
+		d.mu.Unlock()
+		return action()
 	}
 	send("guard")
 	d.mu.Unlock()

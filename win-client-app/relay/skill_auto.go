@@ -225,9 +225,151 @@ func findSkillGridForButton(img image.Image, origin skillPoint, button skillRect
 	}
 	grid, anchor, err := findSkillGridForButtonThreshold(img, origin, button, 15)
 	if err != nil {
-		return findSkillGridForButtonThreshold(img, origin, button, 6)
+		grid, anchor, err = findSkillGridForButtonThreshold(img, origin, button, 6)
 	}
-	return grid, anchor, nil
+	if err != nil {
+		return grid, anchor, err
+	}
+	b := img.Bounds()
+	window := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
+	if !skillGreenRowBoundary(img, window, grid) {
+		return grid, anchor, nil
+	}
+	w, h := button.Right-button.Left, button.Bottom-button.Top
+	area := skillRect{max(window.Left, grid.Right-5*w), window.Top, min(window.Right, grid.Right), grid.Top}
+	components, componentErr := skillPanelComponents(img, origin, area, func(r, g, b uint32) bool { return r >= 90*257 && g >= 90*257 && b >= 90*257 })
+	if componentErr != nil {
+		return skillRect{}, skillRect{}, componentErr
+	}
+	var matches []skillRect
+	for _, component := range components {
+		c := component.box
+		cw, ch := c.Right-c.Left, c.Bottom-c.Top
+		if cw < 6 || cw > 20 || ch < 8 || ch > 24 || cw*2 < ch || cw > ch+3 || component.pixels < 20 || component.pixels*4 < cw*ch || component.pixels*4 > 3*cw*ch {
+			continue
+		}
+		full, titleErr := findSkillGridForTitle(img, origin, c)
+		full.Bottom = grid.Bottom
+		if titleErr == nil && full.containsRect(button) && absPanel(full.Right-grid.Right) <= max(6, h/3) && skillReferenceBordersMatch(img, window, full, c) {
+			matches = append(matches, full)
+		}
+	}
+	if len(matches) != 1 {
+		return skillRect{}, skillRect{}, fmt.Errorf("could not uniquely recover skill window above selected row")
+	}
+	return matches[0], anchor, nil
+}
+
+// A title-bar anchor needs the bottom of the enclosing window, not the first
+// long row separator below it. Independently check both the right border and
+// the horizontal edges beside its ends before accepting the rectangle.
+func findSkillGridForTitle(img image.Image, origin skillPoint, anchor skillRect) (skillRect, error) {
+	if origin.X < 0 || origin.Y < 0 {
+		grid, err := findSkillGridForTitle(img, skillPoint{}, translateSkillRect(anchor, -origin.X, -origin.Y))
+		return translateSkillRect(grid, origin.X, origin.Y), err
+	}
+	b := img.Bounds()
+	window := skillRect{origin.X, origin.Y, origin.X + b.Dx(), origin.Y + b.Dy()}
+	w, h := anchor.Right-anchor.Left, anchor.Bottom-anchor.Top
+	if w < 1 || h < 1 || !window.containsRect(anchor) {
+		return skillRect{}, fmt.Errorf("invalid title anchor")
+	}
+	gray := func(x, y int) int {
+		r, g, blue, _ := img.At(b.Min.X+x-origin.X, b.Min.Y+y-origin.Y).RGBA()
+		return int((r + g + blue) / (3 * 257))
+	}
+	vertical := func(x, y int) bool {
+		return x-2 >= window.Left && x+2 < window.Right && absPanel(gray(x-2, y)-gray(x+2, y)) > 15
+	}
+	center := (anchor.Top + anchor.Bottom) / 2
+	run := func(x int) (int, int) {
+		start := -1
+		for y := max(window.Top, center-8); y < min(window.Bottom, center+9); y++ {
+			if vertical(x, y) {
+				start = y
+				break
+			}
+		}
+		if start < 0 {
+			return 0, 0
+		}
+		lo, hi, gap := start, start+1, 0
+		for y := start - 1; y >= window.Top; y-- {
+			if vertical(x, y) {
+				lo = y
+				gap = 0
+			} else {
+				gap++
+				if gap > max(8, h) {
+					break
+				}
+			}
+		}
+		gap = 0
+		for y := start + 1; y < window.Bottom; y++ {
+			if vertical(x, y) {
+				hi = y + 1
+				gap = 0
+			} else {
+				gap++
+				if gap > max(8, h) {
+					break
+				}
+			}
+		}
+		return lo, hi
+	}
+	bestTop, bestEnd, right := 0, 0, -1
+	for x := max(window.Left+2, anchor.Right); x <= min(window.Right-3, anchor.Right+5*w); x++ {
+		lo, hi := run(x)
+		if hi-lo > bestEnd-bestTop {
+			bestTop, bestEnd, right = lo, hi, x
+		}
+	}
+	if right < 0 || bestEnd-bestTop < 9*h {
+		return skillRect{}, fmt.Errorf("could not identify title window border")
+	}
+	left := window.Left
+	for x := window.Left + 2; x < anchor.Left-8*w; x++ {
+		lo, hi := run(x)
+		if hi-lo >= 9*h && absPanel(lo-bestTop) <= 2*h && absPanel(hi-bestEnd) <= 2*h {
+			left = x
+			break
+		}
+	}
+	if right-left < 8*w {
+		return skillRect{}, fmt.Errorf("could not identify title window width")
+	}
+	horizontal := func(y int) bool {
+		if y-2 < window.Top || y+2 >= window.Bottom {
+			return false
+		}
+		matches := 0
+		for x := left; x < right; x++ {
+			if absPanel(gray(x, y-2)-gray(x, y+2)) > 15 {
+				matches++
+			}
+		}
+		return matches*10 >= (right-left)*8
+	}
+	top, bottom := -1, -1
+	for y := max(window.Top+2, anchor.Top-3*h); y < anchor.Top; y++ {
+		if horizontal(y) {
+			top = y
+			break
+		}
+	}
+	for y := max(anchor.Bottom+1, bestEnd-2*h); y < min(window.Bottom-2, bestEnd+2*h); y++ {
+		if horizontal(y) {
+			bottom = y + 1
+			break
+		}
+	}
+	grid := skillRect{left, top, right, bottom}
+	if top < 0 || bottom < 0 || anchor.Top-top > 3*h || !window.containsRect(grid) || !grid.containsRect(anchor) || grid.Bottom-grid.Top < 9*h {
+		return skillRect{}, fmt.Errorf("could not verify title window boundaries")
+	}
+	return grid, nil
 }
 
 func findSkillGridForButtonThreshold(img image.Image, origin skillPoint, button skillRect, threshold int) (skillRect, skillRect, error) {
@@ -1140,6 +1282,14 @@ func guardedSkillDetectionClicks(ctx context.Context, env skillCaptureEnvironmen
 	err := guardedSkillOperation(ctx, env, window, skillRect{p.X, p.Y, p.X + 1, p.Y + 1}, func() error {
 		current, err := mouse.inspect(window)
 		if err != nil || current != window || !mouse.unobstructed(window, p) {
+			if err == nil && current == window {
+				if describer, ok := mouse.(interface{ targetWindowDescription(skillPoint) string }); ok {
+					return fmt.Errorf("game window or click target is unavailable: %s", describer.targetWindowDescription(p))
+				}
+				if receiver, ok := mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
+					return fmt.Errorf("game window or click target is unavailable: window %d", receiver.targetWindow(p))
+				}
+			}
 			return fmt.Errorf("game window or click target is unavailable")
 		}
 		if err := mouse.move(p); err != nil {

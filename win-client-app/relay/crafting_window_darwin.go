@@ -6,6 +6,7 @@ package main
 #include <CoreFoundation/CoreFoundation.h>
 #include <ApplicationServices/ApplicationServices.h>
 #include <stdint.h>
+#include <math.h>
 
 typedef struct { uint32_t id; double x, y, width, height; int count; char title[1024]; } flowWindow;
 
@@ -30,6 +31,21 @@ static uint32_t skillWindowAt(double x, double y) {
     CFRelease(windows);
     return result;
 }
+static void skillWindowOwner(uint32_t wanted, char *output, size_t capacity) {
+    if (capacity == 0) return;
+    output[0] = 0;
+    CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    if (!windows) return;
+    for (CFIndex i = 0; i < CFArrayGetCount(windows); i++) {
+        CFDictionaryRef item = CFArrayGetValueAtIndex(windows, i);
+        CFNumberRef number = CFDictionaryGetValue(item, kCGWindowNumber); uint32_t id = 0;
+        if (!number || !CFNumberGetValue(number, kCFNumberSInt32Type, &id) || id != wanted) continue;
+        CFStringRef owner = CFDictionaryGetValue(item, kCGWindowOwnerName);
+        if (owner && CFGetTypeID(owner) == CFStringGetTypeID()) CFStringGetCString(owner, output, capacity, kCFStringEncodingUTF8);
+        break;
+    }
+    CFRelease(windows);
+}
 static uint32_t skillForegroundWindow(void) {
     CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
     if (!windows) return 0;
@@ -43,6 +59,40 @@ static uint32_t skillForegroundWindow(void) {
             CFNumberGetValue(number, kCFNumberSInt32Type, &id)) { result = id; break; }
     }
     CFRelease(windows); return result;
+}
+// Locate the exact window through its public accessibility position and size.
+// Refuse ambiguous matches instead of raising a different Parallels window.
+static int skillActivateWindow(uint32_t wanted) {
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    if (!list) return -1;
+    CFDictionaryRef item = NULL;
+    for (CFIndex i = 0; i < CFArrayGetCount(list); i++) {
+        CFDictionaryRef candidate = CFArrayGetValueAtIndex(list, i);
+        CFNumberRef number = CFDictionaryGetValue(candidate, kCGWindowNumber);
+        uint32_t id = 0;
+        if (number && CFNumberGetValue(number, kCFNumberSInt32Type, &id) && id == wanted) { item = candidate; break; }
+    }
+    if (!item) { CFRelease(list); return -1; }
+    CFNumberRef owner = CFDictionaryGetValue(item, kCGWindowOwnerPID);
+    CFDictionaryRef raw = CFDictionaryGetValue(item, kCGWindowBounds);
+    int pid = 0; CGRect bounds;
+    if (!owner || !raw || !CFNumberGetValue(owner, kCFNumberIntType, &pid) || !CGRectMakeWithDictionaryRepresentation(raw, &bounds)) { CFRelease(list); return -1; }
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    CFTypeRef value = NULL;
+    if (!app || AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &value) != kAXErrorSuccess || !value || CFGetTypeID(value) != CFArrayGetTypeID()) { if (value) CFRelease(value); if (app) CFRelease(app); CFRelease(list); return -2; }
+    CFArrayRef windows = (CFArrayRef)value; AXUIElementRef match = NULL; int count = 0;
+    for (CFIndex i = 0; i < CFArrayGetCount(windows); i++) {
+        AXUIElementRef candidate = (AXUIElementRef)CFArrayGetValueAtIndex(windows, i);
+        CFTypeRef pos = NULL, size = NULL; CGPoint p; CGSize s;
+        if (AXUIElementCopyAttributeValue(candidate, kAXPositionAttribute, &pos) == kAXErrorSuccess &&
+            AXUIElementCopyAttributeValue(candidate, kAXSizeAttribute, &size) == kAXErrorSuccess &&
+            pos && size && AXValueGetValue((AXValueRef)pos, kAXValueCGPointType, &p) && AXValueGetValue((AXValueRef)size, kAXValueCGSizeType, &s) &&
+            fabs(p.x-bounds.origin.x) <= 2 && fabs(p.y-bounds.origin.y) <= 2 && fabs(s.width-bounds.size.width) <= 2 && fabs(s.height-bounds.size.height) <= 2) { match = candidate; count++; }
+        if (pos) CFRelease(pos); if (size) CFRelease(size);
+    }
+    int ok = count == 1 ? -4 : -3;
+    if (count == 1 && AXUIElementSetAttributeValue(app, kAXFrontmostAttribute, kCFBooleanTrue) == kAXErrorSuccess && AXUIElementPerformAction(match, kAXRaiseAction) == kAXErrorSuccess) ok = 1;
+    CFRelease(value); CFRelease(app); CFRelease(list); return ok;
 }
 static int skillScreenPermission(void) { return CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess(); }
 static int skillAccessibilityPermission(void) {
@@ -135,8 +185,10 @@ import (
 // The Mac client scans a single visible Parallels window. The workflow still
 // verifies the game controls from captures before allowing any input.
 type macSkillCapture struct {
-	permission func() bool
-	locate     func() (skillWindow, error)
+	permission     func() bool
+	locate         func() (skillWindow, error)
+	accessibility  func() bool
+	activateWindow func(uintptr) int
 }
 
 func (c macSkillCapture) locateWindow() (skillWindow, error) {
@@ -185,6 +237,38 @@ func (c macSkillCapture) inspect(expected skillWindow) (skillWindow, error) {
 	return current, nil
 }
 
+func (c macSkillCapture) activate(window skillWindow) error {
+	permission := c.accessibility
+	if permission == nil {
+		permission = func() bool { return C.skillAccessibilityPermission() != 0 }
+	}
+	if !permission() {
+		return fmt.Errorf("allow Accessibility access for the client or relay in macOS settings, then retry")
+	}
+	activate := c.activateWindow
+	if activate == nil {
+		activate = func(id uintptr) int { return int(C.skillActivateWindow(C.uint32_t(id))) }
+	}
+	switch activate(window.ID) {
+	case 1:
+	case -1:
+		return fmt.Errorf("Parallels game window is unavailable for activation")
+	case -2:
+		return fmt.Errorf("Parallels Accessibility windows could not be read")
+	case -3:
+		return fmt.Errorf("Parallels Accessibility window is missing or ambiguous")
+	default:
+		return fmt.Errorf("could not raise the Parallels game window")
+	}
+	for i := 0; i < 20; i++ {
+		if uintptr(C.skillForegroundWindow()) == window.ID {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return fmt.Errorf("Parallels game window did not come to the front")
+}
+
 type macSkillMouse struct{}
 
 func newPlatformSkillMouse() (skillMouse, error) {
@@ -211,6 +295,12 @@ func (macSkillMouse) unobstructed(window skillWindow, point skillPoint) bool {
 }
 func (macSkillMouse) targetWindow(point skillPoint) uintptr {
 	return uintptr(C.skillWindowAt(C.double(point.X), C.double(point.Y)))
+}
+func (m macSkillMouse) targetWindowDescription(point skillPoint) string {
+	id := m.targetWindow(point)
+	var owner [512]C.char
+	C.skillWindowOwner(C.uint32_t(id), &owner[0], C.size_t(len(owner)))
+	return fmt.Sprintf("window %d (%s)", id, C.GoString(&owner[0]))
 }
 func (macSkillMouse) move(point skillPoint) error {
 	if C.skillMove(C.double(point.X), C.double(point.Y)) == 0 {

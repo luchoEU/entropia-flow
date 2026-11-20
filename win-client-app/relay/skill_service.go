@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"path/filepath"
 	"sort"
@@ -23,6 +24,63 @@ import (
 
 type skillProgressKey struct{}
 
+// skillSnapshots retains only bounded game crops, independently of the live
+// capture session. The owner can release game input before reading them.
+type skillSnapshot struct {
+	image  *image.RGBA
+	region skillRect
+}
+
+type skillSnapshots struct {
+	mu       sync.Mutex
+	items    map[uint64]skillSnapshot
+	next     uint64
+	bytes    int64
+	maxItems int
+	maxBytes int64
+}
+
+func newSkillSnapshots(maxItems int, maxBytes int64) *skillSnapshots {
+	return &skillSnapshots{items: make(map[uint64]skillSnapshot), maxItems: maxItems, maxBytes: maxBytes}
+}
+
+func (s *skillSnapshots) add(img image.Image, region skillRect) (uint64, error) {
+	if img == nil || region.Right <= region.Left || region.Bottom <= region.Top || img.Bounds().Dx() != region.Right-region.Left || img.Bounds().Dy() != region.Bottom-region.Top {
+		return 0, fmt.Errorf("invalid scanner snapshot")
+	}
+	size := int64(img.Bounds().Dx()) * int64(img.Bounds().Dy()) * 4
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.items) >= s.maxItems || size > s.maxBytes-s.bytes {
+		return 0, fmt.Errorf("scanner snapshot capacity exceeded")
+	}
+	copy := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
+	draw.Draw(copy, copy.Bounds(), img, img.Bounds().Min, draw.Src)
+	s.next++
+	s.items[s.next] = skillSnapshot{image: copy, region: region}
+	s.bytes += size
+	return s.next, nil
+}
+
+func (s *skillSnapshots) crop(id uint64, region skillRect) (*image.RGBA, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snapshot, ok := s.items[id]
+	if !ok || !snapshot.region.containsRect(region) {
+		return nil, fmt.Errorf("scanner snapshot or region unavailable")
+	}
+	return skillVerificationCrop(snapshot.image, skillPoint{snapshot.region.Left, snapshot.region.Top}, region)
+}
+
+func (s *skillSnapshots) drop(id uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if snapshot, ok := s.items[id]; ok {
+		s.bytes -= int64(snapshot.image.Bounds().Dx()) * int64(snapshot.image.Bounds().Dy()) * 4
+		delete(s.items, id)
+	}
+}
+
 func skillProgress(ctx context.Context, stage string) {
 	if report, ok := ctx.Value(skillProgressKey{}).(func(string)); ok {
 		report(stage)
@@ -35,6 +93,7 @@ type skillRPC struct {
 	MapTile         string                 `json:"mapTile"`
 	RequestID       string                 `json:"requestId"`
 	FrameID         *uint64                `json:"frameId"`
+	SnapshotID      uint64                 `json:"snapshotId"`
 	Action          string                 `json:"action"`
 	ScanID          string                 `json:"scanId"`
 	DelayMs         int                    `json:"delayMs"`
@@ -69,17 +128,43 @@ type skillRPC struct {
 	ResumePointer   bool                   `json:"resumePointer"`
 	Page            int                    `json:"page"`
 	Row             int                    `json:"row"`
-	ColorFilter     struct {
-		MinRed           int  `json:"minRed"`
-		MinGreen         int  `json:"minGreen"`
-		MinBlue          int  `json:"minBlue"`
-		RedGreenPercent  int  `json:"redGreenPercent"`
-		GreenRedPercent  int  `json:"greenRedPercent"`
-		GreenBluePercent int  `json:"greenBluePercent"`
-		BlueAtLeastGreen bool `json:"blueAtLeastGreen"`
-		MaxChannel       int  `json:"maxChannel"`
-		MaxSpread        int  `json:"maxSpread"`
-	} `json:"colorFilter"`
+	ColorFilter     skillColorFilter       `json:"colorFilter"`
+}
+
+type skillColorFilter struct {
+	MinRed           int  `json:"minRed"`
+	MinGreen         int  `json:"minGreen"`
+	MinBlue          int  `json:"minBlue"`
+	RedGreenPercent  int  `json:"redGreenPercent"`
+	GreenRedPercent  int  `json:"greenRedPercent"`
+	GreenBluePercent int  `json:"greenBluePercent"`
+	BlueAtLeastGreen bool `json:"blueAtLeastGreen"`
+	MaxChannel       int  `json:"maxChannel"`
+	MaxSpread        int  `json:"maxSpread"`
+}
+
+func skillGenericComponents(img image.Image, region skillRect, filter skillColorFilter) ([]map[string]interface{}, error) {
+
+	if filter.MinRed < 0 || filter.MinRed > 255 || filter.MinGreen < 0 || filter.MinGreen > 255 || filter.MinBlue < 0 || filter.MinBlue > 255 || filter.RedGreenPercent < 0 || filter.RedGreenPercent > 1000 || filter.GreenRedPercent < 0 || filter.GreenRedPercent > 1000 || filter.GreenBluePercent < 0 || filter.GreenBluePercent > 1000 || filter.MaxChannel < 0 || filter.MaxChannel > 255 || filter.MaxSpread < 0 || filter.MaxSpread > 255 {
+		return nil, fmt.Errorf("invalid color filter")
+	}
+	components, err := skillPanelComponents(img, skillPoint{region.Left, region.Top}, region, func(r, g, b uint32) bool {
+		maximum, minimum := max(r, max(g, b)), min(r, min(g, b))
+		return r >= uint32(filter.MinRed)*257 && g >= uint32(filter.MinGreen)*257 && b >= uint32(filter.MinBlue)*257 && uint64(r)*100 >= uint64(g)*uint64(filter.RedGreenPercent) && uint64(g)*100 >= uint64(r)*uint64(filter.GreenRedPercent) && uint64(g)*100 >= uint64(b)*uint64(filter.GreenBluePercent) && (!filter.BlueAtLeastGreen || b >= g) && (filter.MaxChannel == 0 || maximum <= uint32(filter.MaxChannel)*257) && (filter.MaxSpread == 0 || maximum-minimum <= uint32(filter.MaxSpread)*257)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(components) > 10000 {
+		return nil, fmt.Errorf("too many image components")
+	}
+	result := make([]map[string]interface{}, 0, len(components))
+	for _, component := range components {
+		center := skillPanelCenter(component.box)
+		r, g, b, _ := img.At(img.Bounds().Min.X+center.X-region.Left, img.Bounds().Min.Y+center.Y-region.Top).RGBA()
+		result = append(result, map[string]interface{}{"bounds": component.box, "pixels": component.pixels, "color": skillColor{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8)}})
+	}
+	return result, nil
 }
 
 type genericEdge struct {
@@ -343,6 +428,7 @@ type skillService struct {
 	runs                        map[string]*skillRun
 	active                      *skillRun
 	primitives                  map[*directPeer]*skillPrimitiveSession
+	snapshots                   map[*directPeer]*skillSnapshots
 	newMouse                    func() (skillMouse, error)
 	readPixel                   func(skillPoint) (skillColor, error)
 	autoCapture                 func(skillRect) (image.Image, error)
@@ -388,6 +474,7 @@ func (s *skillService) closeOwner(owner *directPeer) {
 	delete(s.crafting, owner)
 	delete(s.captures, owner)
 	delete(s.captureOverlays, owner)
+	delete(s.snapshots, owner)
 	if session := s.primitives[owner]; session != nil {
 		session.cancel()
 	}
@@ -746,14 +833,14 @@ func primitivePanelSafetyRegion(img image.Image, window, reference, anchor, forb
 	return true, expanded, nil
 }
 
-// Ambiguous borders may be checked using the independently read panel labels
-// and confirmation boundary; the caller must still run verifyPrimitiveTarget.
+// Ambiguous or missed expected panel borders may be checked using independent
+// panel labels and confirmation boundary; verifyPrimitiveTarget remains required.
 func primitiveCanVerifyAmbiguousPanel(window, reference, anchor, forbidden, crop skillRect, err error) bool {
 	if err == nil || errors.Is(err, errSkillPanelNotFound) {
 		return false
 	}
 	message := err.Error()
-	if !strings.Contains(message, "uniquely identify extraction panel") && !strings.Contains(message, "too many possible extraction") {
+	if message != "confirmation area could not be verified" && !strings.Contains(message, "uniquely identify extraction panel") && !strings.Contains(message, "too many possible extraction") {
 		return false
 	}
 	return window.containsRect(reference) && reference.containsRect(anchor) && window.containsRect(crop) && crop != window && crop.containsRect(forbidden) && (forbidden.Right-forbidden.Left)*(forbidden.Bottom-forbidden.Top) > 100
@@ -764,10 +851,117 @@ func primitiveVerifyGridReference(img image.Image, window, reference, anchor ski
 		return fmt.Errorf("grid reference could not be verified")
 	}
 	observed, _, err := findSkillGridForButton(img, skillPoint{window.Left, window.Top}, anchor)
-	if err != nil || !skillRectsNear(reference, observed, max(6, (anchor.Bottom-anchor.Top)/3)) {
-		return fmt.Errorf("grid reference could not be verified")
+	if err == nil && skillRectsNear(reference, observed, max(6, (anchor.Bottom-anchor.Top)/3)) && !skillGreenRowBoundary(img, window, observed) {
+		return nil
 	}
-	return nil
+	titleGrid, titleErr := findSkillGridForTitle(img, skillPoint{window.Left, window.Top}, anchor)
+	if titleErr == nil && skillRectsNear(reference, titleGrid, max(6, (anchor.Bottom-anchor.Top)/3)) {
+		return nil
+	}
+	// A selected row can interrupt the button-side border and look like the
+	// window top. Locate the title-bar close control independently and require
+	// its full-height window boundaries to agree with the saved reference.
+	width, height := anchor.Right-anchor.Left, anchor.Bottom-anchor.Top
+	titleArea := skillRect{max(window.Left, reference.Right-5*width), max(window.Top, reference.Top), min(window.Right, reference.Right), min(window.Bottom, reference.Top+4*height)}
+	components, componentErr := skillPanelComponents(img, skillPoint{window.Left, window.Top}, titleArea, func(r, g, b uint32) bool {
+		return r >= 90*257 && g >= 90*257 && b >= 90*257
+	})
+	if componentErr == nil {
+		for _, component := range components {
+			candidate := component.box
+			w, h := candidate.Right-candidate.Left, candidate.Bottom-candidate.Top
+			if w < 6 || w > 20 || h < 8 || h > 24 || w*2 < h || w > h+3 || component.pixels < 20 || component.pixels*4 < w*h || component.pixels*4 > 3*w*h {
+				continue
+			}
+			observed, err := findSkillGridForTitle(img, skillPoint{window.Left, window.Top}, candidate)
+			if err == nil && skillRectsNear(reference, observed, max(6, height/3)) {
+				return nil
+			}
+			if skillReferenceBordersMatch(img, window, reference, candidate) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("grid reference could not be verified")
+}
+
+func skillGreenRowBoundary(img image.Image, window, rect skillRect) bool {
+	b := img.Bounds()
+	for y := max(window.Top, rect.Top-3); y < min(window.Bottom, rect.Top+4); y++ {
+		green := 0
+		for x := rect.Left; x < rect.Right; x++ {
+			r, g, blue, _ := img.At(b.Min.X+x-window.Left, b.Min.Y+y-window.Top).RGBA()
+			if g > 60*257 && g*10 > r*12 && g*10 > blue*12 {
+				green++
+			}
+		}
+		if green*2 >= rect.Right-rect.Left {
+			return true
+		}
+	}
+	return false
+}
+
+// Verify the horizontal boundaries and most of the right boundary independently
+// of the interrupted button-side edge run. The title control must be an X.
+func skillReferenceBordersMatch(img image.Image, window, ref, title skillRect) bool {
+	b := img.Bounds()
+	gray := func(x, y int) int {
+		r, g, blue, _ := img.At(b.Min.X+x-window.Left, b.Min.Y+y-window.Top).RGBA()
+		return int((r + g + blue) / (3 * 257))
+	}
+	w, h := title.Right-title.Left, title.Bottom-title.Top
+	var cells [9]int
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			if gray(title.Left+x, title.Top+y) >= 90 {
+				cells[3*(y*3/h)+x*3/w]++
+			}
+		}
+	}
+	if cells[0] == 0 || cells[2] == 0 || cells[4] == 0 || cells[6] == 0 || cells[8] == 0 || cells[4] < cells[3]+cells[5] {
+		return false
+	}
+	const tolerance = 6
+	horizontal := func(expected int) bool {
+		for y := max(window.Top+2, expected-tolerance); y <= min(window.Bottom-3, expected+tolerance); y++ {
+			matches := 0
+			for x := ref.Left; x < ref.Right; x++ {
+				if absPanel(gray(x, y-2)-gray(x, y+2)) > 15 {
+					matches++
+				}
+			}
+			if matches*10 >= (ref.Right-ref.Left)*8 {
+				return true
+			}
+		}
+		return false
+	}
+	if !horizontal(ref.Top) || !horizontal(ref.Bottom-1) {
+		return false
+	}
+	for x := max(window.Left+2, ref.Right-tolerance); x <= min(window.Right-3, ref.Right+tolerance); x++ {
+		matchingQuarters := 0
+		totalMatches := 0
+		for quarter := 0; quarter < 4; quarter++ {
+			start := ref.Top + (ref.Bottom-ref.Top)*quarter/4
+			end := ref.Top + (ref.Bottom-ref.Top)*(quarter+1)/4
+			matches := 0
+			for y := start; y < end; y++ {
+				if absPanel(gray(x-2, y)-gray(x+2, y)) > 15 {
+					matches++
+				}
+			}
+			totalMatches += matches
+			if matches*10 >= (end-start)*6 {
+				matchingQuarters++
+			}
+		}
+		if matchingQuarters >= 3 && totalMatches*10 >= (ref.Bottom-ref.Top)*6 {
+			return true
+		}
+	}
+	return false
 }
 
 func primitiveVerifyGrid(session *skillPrimitiveSession, img image.Image, origin skillPoint) error {
@@ -994,7 +1188,70 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			s.mu.Unlock()
 			close(session.done)
 		}()
-	case "primitive-capture", "primitive-ocr", "primitive-sample", "primitive-components", "primitive-edges", "primitive-rectangle", "primitive-click", "primitive-scroll-at", "primitive-save-diagnostic", "primitive-bind-regions", "primitive-reference-button", "primitive-find-grid", "primitive-find-panel", "primitive-open-panel", "primitive-close-panel", "primitive-read-value", "primitive-increment", "primitive-read-rows", "primitive-select-skill", "primitive-verify-selected", "primitive-scroll", "primitive-next-page", "primitive-rearm":
+	case "primitive-ocr-frame", "primitive-components-frame", "primitive-drop-frame":
+		s.mu.Lock()
+		store := s.snapshots[owner]
+		s.mu.Unlock()
+		if store == nil || request.SnapshotID == 0 {
+			skillRespond(owner, request.RequestID, nil, fmt.Errorf("scanner snapshot unavailable"))
+			return
+		}
+		if request.Action == "primitive-drop-frame" {
+			store.drop(request.SnapshotID)
+			skillRespond(owner, request.RequestID, map[string]interface{}{"ok": true}, nil)
+			return
+		}
+		img, err := store.crop(request.SnapshotID, request.Region)
+		if err != nil {
+			skillRespond(owner, request.RequestID, nil, err)
+			return
+		}
+		if request.Action == "primitive-components-frame" {
+			result, err := skillGenericComponents(img, request.Region, request.ColorFilter)
+			skillRespond(owner, request.RequestID, map[string]interface{}{"components": result}, err)
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go func() {
+				select {
+				case <-owner.done:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract"))) {
+				skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid OCR engine"))
+				return
+			}
+			if request.Numeric {
+				var value string
+				var err error
+				if request.Scale == 2 {
+					value, err = recognizeSkillDoubleSize(ctx, img, request.Engine)
+				} else if request.SingleCharacter {
+					value, err = s.primitiveSingleCharacter(ctx, img)
+				} else if request.Engine == "tesseract" {
+					value, err = acceptSkillFallback(ctx, img, true, "", tesseractSkillText)
+				} else {
+					value, err = s.primitiveNumeric(ctx, img, true)
+				}
+				skillRespond(owner, request.RequestID, map[string]interface{}{"text": value}, err)
+				return
+			}
+			ocr := s.genericOCR
+			if request.Engine == "tesseract" {
+				ocr = s.genericFallbackOCR
+			}
+			lines, err := ocr(ctx, img, skillPoint{request.Region.Left, request.Region.Top})
+			result := make([]map[string]interface{}, 0, len(lines))
+			for _, line := range lines {
+				result = append(result, map[string]interface{}{"text": line.text, "bounds": line.bounds})
+			}
+			skillRespond(owner, request.RequestID, map[string]interface{}{"lines": result}, err)
+		}()
+	case "primitive-capture", "primitive-capture-frame", "primitive-ocr", "primitive-sample", "primitive-components", "primitive-edges", "primitive-rectangle", "primitive-click", "primitive-scroll-at", "primitive-save-diagnostic", "primitive-bind-regions", "primitive-reference-button", "primitive-find-grid", "primitive-find-panel", "primitive-open-panel", "primitive-close-panel", "primitive-read-value", "primitive-increment", "primitive-read-rows", "primitive-select-skill", "primitive-verify-selected", "primitive-scroll", "primitive-next-page", "primitive-rearm":
 		s.mu.Lock()
 		session := s.primitives[owner]
 		s.mu.Unlock()
@@ -1039,6 +1296,32 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 			captureMs := float64(time.Since(captureStarted).Microseconds()) / 1000
 			if err != nil {
 				skillRespond(owner, request.RequestID, nil, err)
+				return
+			}
+			if request.Action == "primitive-capture-frame" {
+				if region == session.window.Bounds {
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("full-window snapshots are not allowed"))
+					return
+				}
+				s.mu.Lock()
+				select {
+				case <-owner.done:
+					s.mu.Unlock()
+					skillRespond(owner, request.RequestID, nil, fmt.Errorf("scanner connection closed"))
+					return
+				default:
+				}
+				if s.snapshots == nil {
+					s.snapshots = make(map[*directPeer]*skillSnapshots)
+				}
+				store := s.snapshots[owner]
+				if store == nil {
+					store = newSkillSnapshots(2048, 512*1024*1024)
+					s.snapshots[owner] = store
+				}
+				s.mu.Unlock()
+				id, err := store.add(img, region)
+				skillRespond(owner, request.RequestID, map[string]interface{}{"snapshotId": id}, err)
 				return
 			}
 			if session.detectionImage == nil && region == session.window.Bounds && request.Action == "primitive-components" {
@@ -1196,8 +1479,8 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 						return
 					}
 					current, err := mouse.position()
-					if err != nil || !session.window.Bounds.contains(current) {
-						skillRespond(owner, request.RequestID, nil, fmt.Errorf("pointer is outside the game window"))
+					if err != nil {
+						skillRespond(owner, request.RequestID, nil, fmt.Errorf("could not read pointer position: %w", err))
 						return
 					}
 					session.pointer, session.hasPointer = current, true
@@ -1868,7 +2151,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("full-window OCR is not allowed"))
 					return
 				}
-				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract"))) {
+				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" && request.Engine != "page" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") || request.Engine == "page" && (!request.Numeric || request.SingleCharacter))) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid OCR engine"))
 					return
 				}
@@ -1879,6 +2162,8 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 					var err error
 					if request.Scale == 2 {
 						text, err = recognizeSkillDoubleSize(ocrCtx, img, request.Engine)
+					} else if request.Engine == "page" {
+						text, err = tesseractSkillText(ocrCtx, enhanceSkillPage(img), true)
 					} else if request.SingleCharacter {
 						text, err = s.primitiveSingleCharacter(ocrCtx, img)
 					} else if request.Engine == "tesseract" {
@@ -1944,6 +2229,8 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 				switch request.RectangleMode {
 				case "enclosing":
 					rectangle, _, rectangleErr = findSkillGridForButton(img, origin, request.Anchor)
+				case "title-enclosing":
+					rectangle, rectangleErr = findSkillGridForTitle(img, origin, request.Anchor)
 				case "overlapping":
 					if !region.containsRect(request.Reference) {
 						rectangleErr = fmt.Errorf("rectangle reference is outside the capture")
@@ -1961,30 +2248,8 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 				return
 			}
 			if request.Action == "primitive-components" {
-				filter := request.ColorFilter
-				if filter.MinRed < 0 || filter.MinRed > 255 || filter.MinGreen < 0 || filter.MinGreen > 255 || filter.MinBlue < 0 || filter.MinBlue > 255 || filter.RedGreenPercent < 0 || filter.RedGreenPercent > 1000 || filter.GreenRedPercent < 0 || filter.GreenRedPercent > 1000 || filter.GreenBluePercent < 0 || filter.GreenBluePercent > 1000 || filter.MaxChannel < 0 || filter.MaxChannel > 255 || filter.MaxSpread < 0 || filter.MaxSpread > 255 {
-					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid color filter"))
-					return
-				}
-				components, err := skillPanelComponents(img, skillPoint{region.Left, region.Top}, region, func(r, g, b uint32) bool {
-					maximum, minimum := max(r, max(g, b)), min(r, min(g, b))
-					return r >= uint32(filter.MinRed)*257 && g >= uint32(filter.MinGreen)*257 && b >= uint32(filter.MinBlue)*257 && uint64(r)*100 >= uint64(g)*uint64(filter.RedGreenPercent) && uint64(g)*100 >= uint64(r)*uint64(filter.GreenRedPercent) && uint64(g)*100 >= uint64(b)*uint64(filter.GreenBluePercent) && (!filter.BlueAtLeastGreen || b >= g) && (filter.MaxChannel == 0 || maximum <= uint32(filter.MaxChannel)*257) && (filter.MaxSpread == 0 || maximum-minimum <= uint32(filter.MaxSpread)*257)
-				})
-				if err != nil {
-					skillRespond(owner, request.RequestID, nil, err)
-					return
-				}
-				if len(components) > 10000 {
-					skillRespond(owner, request.RequestID, nil, fmt.Errorf("too many image components"))
-					return
-				}
-				result := make([]map[string]interface{}, 0, len(components))
-				for _, component := range components {
-					center := skillPanelCenter(component.box)
-					r, g, b, _ := img.At(img.Bounds().Min.X+center.X-region.Left, img.Bounds().Min.Y+center.Y-region.Top).RGBA()
-					result = append(result, map[string]interface{}{"bounds": component.box, "pixels": component.pixels, "color": skillColor{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8)}})
-				}
-				skillRespond(owner, request.RequestID, map[string]interface{}{"components": result}, nil)
+				result, err := skillGenericComponents(img, region, request.ColorFilter)
+				skillRespond(owner, request.RequestID, map[string]interface{}{"components": result}, err)
 				return
 			}
 			var encoded bytes.Buffer

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -429,7 +430,7 @@ func newDirectRelay(port int) (*directRelay, error) {
 	}
 	d := &directRelay{clients: make(map[string]*directPeer), overlays: make(map[*directPeer]bool), token: token, path: path, skills: newSkillService(), catalogDir: os.Getenv("ENTROPIA_FLOW_STORAGE_DIR")}
 	d.skills.autoEnvironment = func(ctx context.Context, id string) skillCaptureEnvironment {
-		return &relaySkillCapture{relay: d, ctx: ctx, requester: id, base: newSkillCaptureEnvironment()}
+		return &relaySkillCapture{relay: d, ctx: ctx, requester: id, base: newSkillCaptureEnvironment(), leaveVisible: runtime.GOOS == "darwin"}
 	}
 	return d, nil
 }

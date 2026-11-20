@@ -1,4 +1,4 @@
-import { DEFAULT_SKILL_SCANNER_WORKFLOW } from './skillScan';
+import { DEFAULT_SKILL_SCANNER_WORKFLOW, SKILL_READ_VIEW_WORKFLOW } from './skillScan';
 import { executeLayoutJavaScript } from '../../chrome-extension/src/background/client/formulaJavaScript';
 import { expect, it } from 'bun:test';
 import { WindowsSkillScannerBackend, withScannerPrimitives, runWindowsSkillWorkflow, saveScannerPreflightFailure, waitForScannerOverlayId } from './skillScannerBackend';
@@ -377,6 +377,103 @@ it('runs a layout workflow through the authenticated primitive session', async (
     expect(actions).toEqual(['primitive-hide-overlays', 'primitive-capture', 'primitive-restore-overlays']);
     expect(timings.map(item => [item.action, item.durationMs === undefined])).toEqual([['hideOverlays', true], ['hideOverlays', false], ['capture', true], ['capture', false]]);
     expect(timings[3].parts).toEqual({ captureMs: 12 });
+});
+
+it('accepts verified scan pages beyond seven', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const channel = { open: async () => {}, request: async () => ({}), close: () => {} } as unknown as SkillScannerChannel;
+    const script = `if (!workflowState.step) return {action:'page',args:8,state:{step:1}}; if (workflowState.step===1) return {action:'record',args:{name:'Aim',points:'10',maximum:'8',page:8},state:{step:2}}; return {done:true,result:true};`;
+    const pages: number[] = [], rows: SkillScanRow[] = [];
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runWindowsSkillWorkflow(channel, 'overlay-1', script, new AbortController().signal, executeLayoutJavaScript, row => rows.push(row), page => pages.push(page));
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe(true);
+    expect(pages).toEqual([8]);
+    expect(rows[0].page).toBe(8);
+});
+
+it('reads a captured frame after restoring overlays', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    const channel = { open: async () => {}, close: () => {}, request: async (action: string) => { actions.push(action); if (action === 'primitive-hide-overlays') return {window: {id: 1}}; if (action === 'primitive-capture-frame') return {snapshotId: 1}; if (action === 'primitive-ocr-frame') return {lines: [{text: 'Aim'}]}; return {}; } } as unknown as SkillScannerChannel;
+    const source = `if(!workflowState.step)return {action:'hideOverlays',state:{step:1}}; if(workflowState.step===1)return {action:'captureFrame',args:{region:{left:1,top:1,right:10,bottom:10}},state:{step:2}}; if(workflowState.step===2)return {action:'restoreOverlays',state:{step:3,id:workflowResult.snapshotId}}; if(workflowState.step===3)return {action:'componentsFrame',args:{snapshotId:workflowState.id,region:{left:1,top:1,right:10,bottom:10},colorFilter:{minRed:65}},state:{step:4,id:workflowState.id}}; if(workflowState.step===4)return {action:'ocrFrame',args:{snapshotId:workflowState.id,region:{left:1,top:1,right:10,bottom:10}},state:{step:5}}; return {done:true,result:workflowResult.lines[0].text};`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runWindowsSkillWorkflow(channel, 'overlay-1', source, new AbortController().signal, executeLayoutJavaScript);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe('Aim');
+    expect(actions).toEqual(['primitive-hide-overlays', 'primitive-capture-frame', 'primitive-restore-overlays', 'primitive-components-frame', 'primitive-ocr-frame']);
+});
+
+it('runs queued frame OCR without delaying overlay restoration', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const actions: string[] = [];
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const channel = { open: async () => {}, close: () => {}, request: async (action: string) => { actions.push(action); if (action === 'primitive-hide-overlays') return {window: {id: 1}}; if (action === 'primitive-ocr-frame') { await gate; return {text: '123'}; } if (action === 'primitive-restore-overlays') release?.(); return {}; } } as unknown as SkillScannerChannel;
+    const task = `if(!workflowState.step)return {action:'ocr',args:{region:{left:1,top:1,right:5,bottom:5},numeric:true},state:{step:1}}; return {done:true,result:workflowResult.text};`;
+    const source = `if(!workflowState.step)return {action:'hideOverlays',state:{step:1}}; if(workflowState.step===1)return {action:'queueFrameWorkflow',args:{snapshotId:1,source:${JSON.stringify(task)},state:{}},state:{step:2}}; if(workflowState.step===2)return {action:'restoreOverlays',state:{step:3,id:workflowResult.taskId}}; if(workflowState.step===3)return {action:'waitFrameWorkflow',args:{taskId:workflowState.id},state:{step:4}}; return {done:true,result:workflowResult};`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runWindowsSkillWorkflow(channel, 'overlay-1', source, new AbortController().signal, executeLayoutJavaScript);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toBe('123');
+    expect(actions).toContain('primitive-ocr-frame');
+    expect(actions).toContain('primitive-restore-overlays');
+});
+
+it('reads skill names and points from a queued captured frame', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const requests: string[] = [];
+    const channel = {open: async () => {}, close: () => {}, request: async (action: string) => {requests.push(action); return action === 'primitive-ocr-frame' ? {text:'92.50'} : {};}} as unknown as SkillScannerChannel;
+    const state = {rows:[{nameRegion:{left:0,top:0,right:50,bottom:20},pointsRegion:{left:60,top:0,right:100,bottom:20},position:{x:10,y:10}}], catalog:[{name:'Aim',normalized:'aim'}], batch:[{text:'Aim',bounds:{left:1,top:1,right:20,bottom:15}}], previousPoints:[], seen:[]};
+    const source = `if(!workflowState.step)return {action:'queueFrameWorkflow',args:{snapshotId:1,source:${JSON.stringify(SKILL_READ_VIEW_WORKFLOW)},state:${JSON.stringify(state)}},state:{step:1}}; if(workflowState.step===1)return {action:'waitFrameWorkflow',args:{taskId:workflowResult.taskId},state:{step:2}}; return {done:true,result:workflowResult};`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runWindowsSkillWorkflow(channel, 'overlay-1', source, new AbortController().signal, executeLayoutJavaScript);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual([{name:'Aim',points:'92.50',position:{x:10,y:10}}]);
+    expect(requests).toEqual(['primitive-ocr-frame']);
+});
+
+it('reuses overlapping names when reading the next captured frame', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const requests: string[] = [];
+    const channel = {open: async () => {}, close: () => {}, request: async (action: string) => {requests.push(action); return action === 'primitive-ocr-frame' ? {text:'92.50'} : {};}} as unknown as SkillScannerChannel;
+    const state = {rows:[{nameRegion:{left:0,top:0,right:50,bottom:20},pointsRegion:{left:60,top:0,right:100,bottom:20},position:{x:10,y:10}}], catalog:[{name:'Aim',normalized:'aim'}], batch:[{text:'Aim',bounds:{left:1,top:1,right:20,bottom:15}}], previousPoints:[], seen:[]};
+    const source = `if(!workflowState.step)return {action:'queueFrameWorkflow',args:{snapshotId:1,source:${JSON.stringify(SKILL_READ_VIEW_WORKFLOW)},state:${JSON.stringify(state)}},state:{step:1}}; if(workflowState.step===1)return {action:'queueFrameWorkflow',args:{snapshotId:2,previousTaskId:workflowResult.taskId,source:${JSON.stringify(SKILL_READ_VIEW_WORKFLOW)},state:${JSON.stringify(state)}},state:{step:2}}; if(workflowState.step===2)return {action:'waitFrameWorkflow',args:{taskId:workflowResult.taskId},state:{step:3}}; return {done:true,result:workflowResult};`;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = await runWindowsSkillWorkflow(channel, 'overlay-1', source, new AbortController().signal, executeLayoutJavaScript);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result).toEqual([{name:'Aim',position:{x:10,y:10}}]);
+    expect(requests).toEqual(['primitive-ocr-frame']);
 });
 
 it('closes a panel before ending a failed workflow', async () => {

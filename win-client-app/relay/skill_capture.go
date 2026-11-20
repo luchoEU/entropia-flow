@@ -37,6 +37,20 @@ func beginSkillVisibility(ctx context.Context, env skillCaptureEnvironment, expe
 		}
 		return window, nil, fmt.Errorf("game window changed or is unavailable")
 	}
+	if activator, ok := env.(interface{ activate(skillWindow) error }); ok {
+		if activationErr := activator.activate(window); activationErr != nil {
+			if restoreErr := finish(); restoreErr != nil {
+				return window, nil, fmt.Errorf("%v; could not restore overlays: %w", activationErr, restoreErr)
+			}
+			return window, nil, activationErr
+		}
+		if current, inspectErr := env.inspect(window); inspectErr != nil || current != window {
+			if restoreErr := finish(); restoreErr != nil {
+				return window, nil, fmt.Errorf("game window changed after activation; could not restore overlays: %w", restoreErr)
+			}
+			return window, nil, fmt.Errorf("game window changed after activation")
+		}
+	}
 	return window, finish, nil
 }
 

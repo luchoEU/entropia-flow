@@ -6,6 +6,29 @@ import (
 	"testing"
 )
 
+func TestMacSkillActivationReportsDistinctFailures(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillWindow{ID: 12}
+	capture := macSkillCapture{accessibility: func() bool { return false }, activateWindow: func(uintptr) int { t.Fatal("activation called without permission"); return 1 }}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	permissionErr := capture.activate(window)
+	capture.accessibility = func() bool { return true }
+	capture.activateWindow = func(uintptr) int { return -3 }
+	matchErr := capture.activate(window)
+	capture.activateWindow = func(uintptr) int { return -4 }
+	raiseErr := capture.activate(window)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if permissionErr == nil || !strings.Contains(permissionErr.Error(), "Accessibility access") || matchErr == nil || !strings.Contains(matchErr.Error(), "ambiguous") || raiseErr == nil || !strings.Contains(raiseErr.Error(), "raise") {
+		t.Fatalf("permission=%v match=%v raise=%v", permissionErr, matchErr, raiseErr)
+	}
+}
+
 func TestMacSkillCaptureRejectsMissingPermissionBeforeLocatingWindow(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

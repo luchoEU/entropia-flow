@@ -23,6 +23,78 @@ type primitivePanelTestMouse struct {
 	increments int
 }
 
+func TestReferenceBordersPermitOneDarkQuarterOnly(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillRect{0, 0, 240, 240}
+	ref := skillRect{10, 10, 210, 210}
+	title := skillRect{180, 18, 189, 27}
+	img := image.NewRGBA(image.Rect(0, 0, 240, 240))
+	white := color.RGBA{255, 255, 255, 255}
+	for x := ref.Left; x < ref.Right; x++ {
+		img.Set(x, ref.Top, white)
+		img.Set(x, ref.Bottom-1, white)
+	}
+	for y := 60; y < ref.Bottom; y++ {
+		for x := ref.Right; x < ref.Right+5; x++ {
+			img.Set(x, y, white)
+		}
+	}
+	for i := 0; i < 9; i++ {
+		img.Set(title.Left+i, title.Top+i, white)
+		img.Set(title.Right-1-i, title.Top+i, white)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	oneDarkQuarter := skillReferenceBordersMatch(img, window, ref, title)
+	for y := 60; y < 110; y++ {
+		for x := ref.Right; x < ref.Right+5; x++ {
+			img.Set(x, y, color.RGBA{})
+		}
+	}
+	twoDarkQuarters := skillReferenceBordersMatch(img, window, ref, title)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if !oneDarkQuarter || twoDarkQuarters {
+		t.Fatalf("one dark quarter=%v two dark quarters=%v", oneDarkQuarter, twoDarkQuarters)
+	}
+}
+
+func TestSkillSnapshotsRemainIndependentAndAreBounded(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	store := newSkillSnapshots(2, 256)
+	first := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	first.Set(1, 1, color.RGBA{R: 255, A: 255})
+	region := skillRect{10, 20, 14, 24}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	id, err := store.add(first, region)
+	first.Set(1, 1, color.RGBA{B: 255, A: 255})
+	crop, cropErr := store.crop(id, skillRect{11, 21, 12, 22})
+	_, outsideErr := store.crop(id, skillRect{9, 20, 11, 22})
+	secondID, secondErr := store.add(first, skillRect{-4, -8, 0, -4})
+	_, negativeErr := store.crop(secondID, skillRect{-3, -7, -2, -6})
+	_, limitErr := store.add(first, region)
+	store.drop(id)
+	_, droppedErr := store.crop(id, region)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || cropErr != nil || secondErr != nil || negativeErr != nil || outsideErr == nil || limitErr == nil || droppedErr == nil {
+		t.Fatalf("snapshot errors: add=%v crop=%v second=%v negative=%v outside=%v limit=%v dropped=%v", err, cropErr, secondErr, negativeErr, outsideErr, limitErr, droppedErr)
+	}
+	r, _, b, _ := crop.At(0, 0).RGBA()
+	if r != 0xffff || b != 0 {
+		t.Fatalf("snapshot changed with its source: red=%d blue=%d", r, b)
+	}
+}
+
 func (m *primitivePanelTestMouse) click() error {
 	if m.opened && m.pos.X >= 910 && m.pos.X <= 925 && m.pos.Y >= 535 && m.pos.Y <= 545 {
 		m.increments++
@@ -447,6 +519,9 @@ func TestPrimitiveCaptureSessionIsBoundedAndRestoresOverlays(t *testing.T) {
 	invalid := skillTestResponse(t, owner)
 	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-capture", Region: skillRect{0, 0, 10, 10}})
 	captured := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-capture-frame", Region: skillRect{10, 20, 20, 30}})
+	snapshot := skillTestResponse(t, owner)
+	frameID := uint64(snapshot["result"].(map[string]interface{})["snapshotId"].(float64))
 	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-ocr", Region: skillRect{10, 20, 20, 30}})
 	read := skillTestResponse(t, owner)
 	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-ocr", Region: skillRect{10, 20, 20, 30}, Engine: "tesseract"})
@@ -477,11 +552,24 @@ func TestPrimitiveCaptureSessionIsBoundedAndRestoresOverlays(t *testing.T) {
 	before := env.restores
 	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-end", Outcome: "Scan completed"})
 	ended := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-ocr-frame", SnapshotID: frameID, Region: skillRect{10, 20, 20, 30}})
+	offline := skillTestResponse(t, owner)
+	componentFrameRequest := skillRPC{RequestID: id, Action: "primitive-components-frame", SnapshotID: frameID, Region: skillRect{10, 20, 20, 30}}
+	componentFrameRequest.ColorFilter.MinRed = 200
+	service.handle(owner, componentFrameRequest)
+	offlineComponents := skillTestResponse(t, owner)
+	service.handle(other, skillRPC{RequestID: id, Action: "primitive-ocr-frame", SnapshotID: frameID, Region: skillRect{10, 20, 20, 30}})
+	foreignSnapshot := skillTestResponse(t, other)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-drop-frame", SnapshotID: frameID})
+	dropped := skillTestResponse(t, owner)
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
 	if begin["error"] != nil || foreign["error"] == nil || invalid["error"] == nil || captured["error"] != nil || read["error"] != nil || fallbackRead["error"] != nil || fallbackRead["result"].(map[string]interface{})["lines"].([]interface{})[0].(map[string]interface{})["text"] != "Fallback" || sampled["error"] != nil || components["error"] != nil || len(components["result"].(map[string]interface{})["components"].([]interface{})) != 1 || greenComponents["error"] != nil || len(greenComponents["result"].(map[string]interface{})["components"].([]interface{})) != 1 || decodeErr != nil || len(bytes) != 75 || ended["error"] != nil || before != 0 || env.restores != 1 {
 		t.Fatalf("begin=%v foreign=%v invalid=%v capture=%v read=%v end=%v restores=%d/%d", begin, foreign, invalid, captured, read, ended, before, env.restores)
+	}
+	if offline["error"] != nil || offlineComponents["error"] != nil || len(offlineComponents["result"].(map[string]interface{})["components"].([]interface{})) != 1 || foreignSnapshot["error"] == nil || dropped["error"] != nil || offline["result"].(map[string]interface{})["lines"].([]interface{})[0].(map[string]interface{})["text"] != "Skill" {
+		t.Fatalf("offline=%v components=%v foreign=%v dropped=%v", offline, offlineComponents, foreignSnapshot, dropped)
 	}
 	if saved["error"] != nil || len(reports) < 2 || reports[len(reports)-1].Outcome != "layout observation" || reports[len(reports)-1].Stage != "measured grid" {
 		t.Fatalf("explicit diagnostic was overwritten: %+v", reports)
@@ -1270,6 +1358,51 @@ func TestScannerClickUsesStepCaptureForProofAndSafety(t *testing.T) {
 	// ASSERT
 	if sample["error"] != nil || clicked["error"] != nil || diagnostic["error"] != nil || count != 1 || mouse.clicks != 1 {
 		t.Fatalf("sample=%v click=%v diagnostic=%v captures=%d clicks=%d", sample, clicked, diagnostic, count, mouse.clicks)
+	}
+}
+
+func TestScannerResumeAcceptsPointerOutsideGameAfterContinue(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	owner := skillTestPeer()
+	window := skillWindow{ID: 42, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 80}}
+	env := &fakeCaptureEnv{game: window, current: window, focused: true}
+	mouse := &fakeSkillMouse{window: window, pos: skillPoint{150, 90}}
+	img := image.NewRGBA(image.Rect(0, 0, 100, 80))
+	service := newSkillService()
+	service.autoEnvironment = func(context.Context, string) skillCaptureEnvironment { return env }
+	service.newMouse = func() (skillMouse, error) { return mouse, nil }
+	service.verifyGridReference = func(image.Image, skillRect, skillRect, skillRect) error { return nil }
+	service.saveScanDiagnostic = func(skillScanDiagnostic) string { return "diagnostic" }
+	service.saveDiagnostic = func(image.Image, skillDiagnostic) string { return "diagnostic" }
+	service.genericOCR = func(context.Context, image.Image, skillPoint) ([]skillOCRLine, error) {
+		return []skillOCRLine{{"Skill Name", skillRect{5, 20, 25, 25}}}, nil
+	}
+	service.autoCapture = func(skillRect) (image.Image, error) { return img, nil }
+	id := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-hide-overlays", OverlayID: "overlay-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})
+	if response := skillTestResponse(t, owner); response["error"] != nil {
+		t.Fatal(response)
+	}
+	proofRegion := skillRect{10, 10, 15, 15}
+	proof, err := sampleSkillVerificationPatch(img, skillPoint{}, proofRegion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	safety := skillRect{0, 0, 99, 79}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-click", ResumePointer: true, Point: skillPoint{12, 12}, ProofRegion: proofRegion, Proof: proof, Forbidden: skillRect{95, 75, 97, 77}, SafetyRegion: &safety, Reference: safety, Anchor: skillRect{60, 50, 70, 60}})
+	result := skillTestResponse(t, owner)
+	service.handle(owner, skillRPC{RequestID: id, Action: "primitive-restore-overlays"})
+	_ = skillTestResponse(t, owner)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if result["error"] != nil || mouse.clicks != 1 {
+		t.Fatalf("response=%v clicks=%d", result, mouse.clicks)
 	}
 }
 
@@ -2312,13 +2445,14 @@ func TestPanelSafetyAllowsOnlyBoundedAmbiguousLabelVerification(t *testing.T) {
 	// ============================================================================
 	valid := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, forbidden, crop, ambiguous)
 	missing := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, forbidden, crop, errSkillPanelNotFound)
+	expectedMissing := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, forbidden, crop, errors.New("confirmation area could not be verified"))
 	whole := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, forbidden, window, ambiguous)
 	unprotected := primitiveCanVerifyAmbiguousPanel(window, grid, anchor, skillRect{1, 1, 2, 2}, crop, ambiguous)
 	// ============================================================================
 	// ASSERT
 	// ============================================================================
-	if !valid || missing || whole || unprotected {
-		t.Fatalf("valid=%v missing=%v whole=%v unprotected=%v", valid, missing, whole, unprotected)
+	if !valid || missing || !expectedMissing || whole || unprotected {
+		t.Fatalf("valid=%v missing=%v expectedMissing=%v whole=%v unprotected=%v", valid, missing, expectedMissing, whole, unprotected)
 	}
 }
 

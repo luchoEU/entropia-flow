@@ -12,6 +12,71 @@ import (
 	"testing"
 )
 
+func TestEnhancedPageReadsExtractReference(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_EXTRACT_PAGE_REFERENCE")
+	if path == "" {
+		t.Skip("saved Extract Skill page reference not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, err := tesseractSkillText(context.Background(), enhanceSkillPage(img), true)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || value != "1/14" {
+		t.Fatalf("enhanced page reading = %q, %v", value, err)
+	}
+}
+
+func TestSingleDigitsReadExtractValueReference(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_EXTRACT_VALUE_REFERENCE")
+	if path == "" {
+		t.Skip("saved extraction value reference not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts, ok := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
+	if !ok {
+		t.Fatal("reference does not support cropping")
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	first, firstErr := tesseractSkillSingleDigit(context.Background(), parts.SubImage(image.Rect(0, 0, 25, 23)))
+	second, secondErr := tesseractSkillSingleDigit(context.Background(), parts.SubImage(image.Rect(25, 0, 50, 23)))
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if firstErr != nil || secondErr != nil || first+second != "10" {
+		t.Fatalf("digit readings = %q, %q; errors: %v, %v", first, second, firstErr, secondErr)
+	}
+}
+
 func TestOriginalSizeSingleDigitReadsSavedZero(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
@@ -182,6 +247,21 @@ func TestPageFallbackRequiresAgreement(t *testing.T) {
 	// ============================================================================
 	if err != nil || page != 1 || conflict == nil || missing == nil || wrongPage != nil || preferred != 2 {
 		t.Fatalf("page=%d err=%v conflict=%v missing=%v preferred=%d wrong=%v", page, err, conflict, missing, preferred, wrongPage)
+	}
+}
+
+func TestSkillPageReadingAcceptsVariablePageCounts(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	cases := map[string]bool{"1/1": true, "8/14": true, "1/1001": false, "2/1": false}
+	// ============================================================================
+	// ACT & ASSERT
+	// ============================================================================
+	for value, expected := range cases {
+		if got := validSkillNumericReading(value); got != expected {
+			t.Errorf("validSkillNumericReading(%q) = %t, want %t", value, got, expected)
+		}
 	}
 }
 

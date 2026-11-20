@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"strings"
 	"testing"
 	"time"
 )
@@ -18,6 +19,46 @@ type fakeCaptureEnv struct {
 type progressCaptureEnv struct {
 	*fakeCaptureEnv
 	ctx context.Context
+}
+
+type activatingCaptureEnv struct {
+	*fakeCaptureEnv
+	err       error
+	activated int
+	change    bool
+}
+
+func (e *activatingCaptureEnv) activate(window skillWindow) error {
+	e.activated++
+	if e.change {
+		e.current.ID++
+	}
+	return e.err
+}
+
+func TestSkillVisibilityActivatesGameAndRestoresOnFailure(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &activatingCaptureEnv{fakeCaptureEnv: &fakeCaptureEnv{game: game, current: game}}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, finish, err := beginSkillVisibility(context.Background(), env, nil)
+	if err == nil {
+		err = finish()
+	}
+	env.err = errors.New("activation failed")
+	_, _, failed := beginSkillVisibility(context.Background(), env, nil)
+	env.err, env.change = nil, true
+	_, _, changed := beginSkillVisibility(context.Background(), env, nil)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || failed == nil || changed == nil || env.activated != 3 || env.restores != 3 {
+		t.Fatalf("success=%v failed=%v changed=%v activations=%d restores=%d", err, failed, changed, env.activated, env.restores)
+	}
 }
 
 func TestDetectionClickRejectsObstructedOrChangedGame(t *testing.T) {
@@ -39,6 +80,25 @@ func TestDetectionClickRejectsObstructedOrChangedGame(t *testing.T) {
 	// ============================================================================
 	if covered == nil || changed == nil || mouse.clicks != 0 {
 		t.Fatalf("covered=%v changed=%v clicks=%d", covered, changed, mouse.clicks)
+	}
+}
+
+func TestDetectionClickReportsTheBlockingWindow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &fakeCaptureEnv{game: game, current: game}
+	mouse := &fakeSkillMouse{window: game, covered: true}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := guardedSkillDetectionClick(context.Background(), env, game, mouse, skillPoint{50, 50})
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil || !strings.Contains(err.Error(), "123") || mouse.clicks != 0 {
+		t.Fatalf("err=%v clicks=%d", err, mouse.clicks)
 	}
 }
 

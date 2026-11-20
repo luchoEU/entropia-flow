@@ -171,15 +171,15 @@ export class SkillScannerUi {
             await backend.scan(controller.signal, row => {
                 if (this.abort === controller) {
                     this.rows.push(row);
-                    if (!this.paused && !this.resuming) this.status = `Scanning page ${this.page} of 7 — ${this.rows.length} skills recorded.`;
+                    if (!this.paused && !this.resuming) this.status = `Scanning page ${this.page} — ${this.rows.length} skills recorded.`;
                     this.paint();
                 }
             }, page => {
-                if (!controller.signal.aborted) { this.page = page; if (!this.paused && !this.resuming) this.status = `Scanning page ${page} of 7 — ${this.rows.length} skills recorded.`; this.paint(); }
+                if (!controller.signal.aborted) { this.page = page; if (!this.paused && !this.resuming) this.status = `Scanning page ${page} — ${this.rows.length} skills recorded.`; this.paint(); }
             }, message => { scanDiagnostic = message; }, state => {
                 if (controller.signal.aborted || this.abort !== controller) return;
                 this.paused = state === 'paused'; this.resuming = state === 'resuming';
-                this.status = state === 'paused' ? 'Scan paused because the pointer moved. Continue when ready.' : state === 'resuming' ? 'Checking the game before continuing…' : `Scanning page ${this.page} of 7 — ${this.rows.length} skills recorded.`;
+                this.status = state === 'paused' ? 'Scan paused because the pointer moved. Continue when ready.' : state === 'resuming' ? 'Checking the game before continuing…' : `Scanning page ${this.page} — ${this.rows.length} skills recorded.`;
                 this.paint();
             }, step => { if (!controller.signal.aborted && this.abort === controller) { this.scanStep = step; this.paint(); } });
             completed = !controller.signal.aborted;

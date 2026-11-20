@@ -446,7 +446,7 @@ func readSkillPage(ctx context.Context, img image.Image, read func(context.Conte
 		if parts != nil {
 			page, pageErr := strconv.Atoi(parts[1])
 			total, totalErr := strconv.Atoi(parts[2])
-			if pageErr == nil && totalErr == nil && page >= 1 && total >= 7 && page <= total {
+			if pageErr == nil && totalErr == nil && page >= 1 && total >= 1 && total <= 1000 && page <= total {
 				return page, nil
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -15,6 +16,428 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 )
+
+func TestExtractGridReferenceWithSelectedRow(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_EXTRACT_SELECTED_REFERENCE")
+	if path == "" {
+		t.Skip("saved selected-row reference not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := skillRect{-1920, -1080, 0, 0}
+	reference := skillRect{-1920, -1050, -595, -301}
+	anchor := skillRect{-644, -375, -621, -354}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err = primitiveVerifyGridReference(img, window, reference, anchor)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatalf("selected row must not be mistaken for the grid boundary: %v", err)
+	}
+	wrong := reference
+	wrong.Top = -718
+	if err := primitiveVerifyGridReference(img, window, wrong, anchor); err == nil {
+		t.Fatal("selected row was accepted as the window top")
+	}
+}
+
+func TestExtractGridDetectionWithSelectedRowAtSmallScale(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_EXTRACT_SELECTED_REFERENCE")
+	if path == "" {
+		t.Skip("saved selected-row reference not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scaled := image.NewRGBA(image.Rect(0, 0, 1512, 851))
+	xdraw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), img, img.Bounds(), draw.Src, nil)
+	button := skillRect{1005, 554, 1024, 572}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, _, err := findSkillGridForButton(scaled, skillPoint{}, button)
+	draw.Draw(scaled, image.Rect(1014, 40, 1025, 54), image.Black, image.Point{}, draw.Src)
+	_, _, unclear := findSkillGridForButton(scaled, skillPoint{}, button)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !skillRectsNear(grid, skillRect{0, 24, 1044, 613}, 12) {
+		t.Fatalf("selected-row grid=%+v err=%v", grid, err)
+	}
+	if unclear == nil {
+		t.Fatal("accepted selected-row bounds without a visible title control")
+	}
+}
+
+func TestExtractGridDetectionRejectsDockObscuredBoundary(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_EXTRACT_DOCK_REFERENCE")
+	if path == "" {
+		t.Skip("saved dock reference not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	button := skillRect{1005, 600, 1024, 620}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	grid, _, err := findSkillGridForButton(img, skillPoint{}, button)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err == nil {
+		t.Fatalf("accepted grid with an obscured boundary: %+v", grid)
+	}
+}
+
+func TestSkillsReferenceWindowGeometry(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILLS_REFERENCE_CAPTURE")
+	if path == "" {
+		t.Skip("saved Skills & Professions reference not supplied")
+	}
+	if os.Getenv("ENTROPIA_RAPIDOCR_EXECUTABLE") == "" || os.Getenv("ENTROPIA_RAPIDOCR_MODELS") == "" || os.Getenv("ENTROPIA_RAPIDOCR_WORKER") == "" {
+		t.Skip("RapidOCR reference runtime not supplied")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := jpeg.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scaled := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx()/2, img.Bounds().Dy()/2))
+	xdraw.NearestNeighbor.Scale(scaled, scaled.Bounds(), img, img.Bounds(), draw.Src, nil)
+	window := skillRect{0, 0, scaled.Bounds().Dx(), scaled.Bounds().Dy()}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	components, err := skillPanelComponents(scaled, skillPoint{}, window, func(r, g, b uint32) bool { return r >= 90*257 && g >= 90*257 && b >= 90*257 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(components) > 10000 {
+		t.Fatalf("reference has %d white components", len(components))
+	}
+	purple, err := skillPanelComponents(scaled, skillPoint{}, window, func(r, g, b uint32) bool {
+		return r >= 35*257 && b >= 24*257 && uint64(r)*100 >= uint64(g)*105 && b >= g
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(purple) > 10000 {
+		t.Fatalf("reference has %d purple components", len(purple))
+	}
+	var controls []skillRect
+	for _, component := range purple {
+		b := component.box
+		w, h := b.Right-b.Left, b.Bottom-b.Top
+		if w >= 8 && h >= 8 && w <= 120 && h <= 120 && w*4 >= h*3 && h*4 >= w*3 && component.pixels >= w*h/4 {
+			controls = append(controls, b)
+		}
+	}
+	if len(controls) > 150 {
+		t.Fatalf("reference has %d purple control candidates", len(controls))
+	}
+	matches, pairs := 0, 0
+	for _, a := range controls {
+		for _, b := range controls {
+			aw, ah, bw, bh := a.Right-a.Left, a.Bottom-a.Top, b.Right-b.Left, b.Bottom-b.Top
+			if b.Left <= a.Right || b.Left-a.Right > 3*aw || absPanel(aw-bw) > aw/2 || absPanel(ah-bh) > ah/2 || absPanel((a.Top+a.Bottom)-(b.Top+b.Bottom)) > ah {
+				continue
+			}
+			pairs++
+			rect, _, err := findSkillGridForButton(scaled, skillPoint{}, b)
+			if err == nil && rect.Bottom-rect.Top >= 9*bh && rect.containsRect(a) && rect.containsRect(b) && rect != window {
+				matches++
+			}
+		}
+	}
+	if pairs > 30 {
+		t.Fatalf("reference has %d purple control pairs", pairs)
+	}
+	if matches != 0 {
+		t.Fatalf("reference has %d misleading extraction-button grid matches", matches)
+	}
+	var grid, anchor skillRect
+	candidates := 0
+	for _, component := range components {
+		b := component.box
+		w, h := b.Right-b.Left, b.Bottom-b.Top
+		if w < 6 || w > 20 || h < 8 || h > 24 || w*2 < h || w > h+3 || component.pixels < 20 || component.pixels*4 < w*h || component.pixels*4 > 3*w*h {
+			continue
+		}
+		candidates++
+		if b.Left < 1210 || b.Right > 1255 || b.Top < 90 || b.Bottom > 130 {
+			continue
+		}
+		candidate, candidateErr := findSkillGridForTitle(scaled, skillPoint{}, b)
+		if candidateErr == nil {
+			grid, anchor = candidate, b
+		}
+	}
+	if candidates > 500 {
+		t.Fatalf("reference has %d close-control candidates", candidates)
+	}
+	t.Logf("reference has %d close-control candidates", candidates)
+	if !grid.valid() {
+		t.Fatalf("reference close control did not identify a grid; nearby components: %+v", components)
+	}
+	var cells [9]int
+	for y := anchor.Top; y < anchor.Bottom; y++ {
+		for x := anchor.Left; x < anchor.Right; x++ {
+			r, g, b, _ := scaled.At(x, y).RGBA()
+			if r >= 90*257 && g >= 90*257 && b >= 90*257 {
+				cells[3*((y-anchor.Top)*3/(anchor.Bottom-anchor.Top))+(x-anchor.Left)*3/(anchor.Right-anchor.Left)]++
+			}
+		}
+	}
+	if cells[0] == 0 || cells[2] == 0 || cells[4] == 0 || cells[6] == 0 || cells[8] == 0 || cells[4] < 2*(cells[3]+cells[5]+1) {
+		t.Fatalf("title close control was rejected by shape filtering: anchor=%+v cells=%v", anchor, cells)
+	}
+	if err := primitiveVerifyGridReference(scaled, window, grid, anchor); err != nil {
+		t.Fatalf("could not independently verify the title-anchored grid: %v", err)
+	}
+	pagePoint := skillPoint{X: 1230, Y: 212}
+	forbidden := skillRect{grid.Left + 1, grid.Top + 1, grid.Left + 3, grid.Top + 3}
+	panelFound, _, safetyErr := primitivePanelSafetyRegion(scaled, window, grid, anchor, forbidden, grid, func(img image.Image, origin skillPoint, grid, anchor skillRect) (skillRect, error) {
+		return findSkillPanelNearPoint(img, origin, grid, anchor, pagePoint)
+	})
+	if safetyErr != nil || panelFound {
+		t.Fatalf("page navigation safety check: panel=%v err=%v", panelFound, safetyErr)
+	}
+	h := anchor.Bottom - anchor.Top
+	titleRegion := skillRect{grid.Left, grid.Top, grid.Right, min(grid.Bottom, grid.Top+max(4*h, (grid.Bottom-grid.Top+9)/10))}
+	titleImage, err := skillVerificationCrop(scaled, skillPoint{}, titleRegion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	titleLines, err := genericSkillOCRForEngine(context.Background(), titleImage, skillPoint{titleRegion.Left, titleRegion.Top}, "tesseract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titleText string
+	for _, line := range titleLines {
+		titleText += normalizeSkillName(line.text)
+	}
+	t.Logf("reference title OCR: %+v", titleLines)
+	if !strings.Contains(titleText, "skillsprofessions") && !strings.Contains(titleText, "skillsandprofessions") {
+		t.Fatalf("normal-window title unreadable: %+v", titleLines)
+	}
+	headerRegion := skillRect{grid.Left, grid.Top, grid.Right, min(grid.Bottom, grid.Top+max((grid.Bottom-grid.Top)*30/100, 9*h))}
+	headerImage, err := skillVerificationCrop(scaled, skillPoint{}, headerRegion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headerLines, err := genericSkillOCR(context.Background(), headerImage, skillPoint{headerRegion.Left, headerRegion.Top})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var headerText string
+	for _, line := range headerLines {
+		headerText += " " + normalizeSkillName(line.text)
+	}
+	t.Logf("reference header OCR: %+v", headerLines)
+	if !strings.Contains(headerText, "allcategories") || !strings.Contains(headerText, "skillname") || !strings.Contains(headerText, "points") {
+		t.Fatalf("normal-window headers unreadable: %s", headerText)
+	}
+	pageRegion := skillRect{1158, 200, 1206, 225}
+	pageImage, err := skillVerificationCrop(scaled, skillPoint{}, pageRegion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageText, err := recognizeSkillImage(context.Background(), pageImage, true)
+	if err != nil || strings.ReplaceAll(pageText, " ", "") != "1/14" {
+		t.Fatalf("page OCR=%q err=%v", pageText, err)
+	}
+	var pageBounds skillRect
+	for _, line := range headerLines {
+		if strings.ReplaceAll(line.text, " ", "") == "1/14" {
+			pageBounds = line.bounds
+			break
+		}
+	}
+	if !pageBounds.valid() {
+		t.Fatal("reference page indicator bounds missing")
+	}
+	arrowRegion := skillRect{pageBounds.Right + 4, max(window.Top, pageBounds.Top-5), min(window.Right, pageBounds.Right+3*h), min(window.Bottom, pageBounds.Bottom+5)}
+	arrows, err := skillPanelComponents(scaled, skillPoint{}, arrowRegion, func(r, g, b uint32) bool { return r >= 60*257 && g >= 60*257 && b >= 60*257 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arrows) == 0 {
+		t.Fatalf("next-page area had no visible components: %+v", arrowRegion)
+	}
+	region := skillRect{grid.Left + 2*h, max(265+3*h, grid.Top+(grid.Bottom-grid.Top)*40/100), grid.Right - 2*h, grid.Bottom - 4*h}
+	crop, err := skillVerificationCrop(scaled, skillPoint{}, region)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, err := genericImageEdges(crop, skillPoint{region.Left, region.Top}, "horizontal", 8, 70, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	for _, edge := range edges {
+		if edge.Position > last {
+			last = edge.Position
+		}
+	}
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if last < 677 || last > 684 {
+		t.Fatalf("grid=%+v anchor=%+v region=%+v last divider=%d edges=%+v", grid, anchor, region, last, edges)
+	}
+	pointsRegion := skillRect{1178 - 3*h, 267, min(window.Right, 1215+h), last}
+	pointsImage, err := skillVerificationCrop(scaled, skillPoint{}, pointsRegion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pointLines, err := genericSkillOCR(context.Background(), pointsImage, skillPoint{pointsRegion.Left, pointsRegion.Top})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pointLines) < 3 {
+		t.Fatalf("too few visible points: %+v", pointLines)
+	}
+	t.Logf("reference points OCR: %+v", pointLines)
+	track := skillRect{1215, 253 - h/2, min(window.Right, grid.Right+h/2), last}
+	thumbs, err := skillPanelComponents(scaled, skillPoint{}, track, func(r, g, b uint32) bool {
+		maximum, minimum := max(r, max(g, b)), min(r, min(g, b))
+		return r >= 65*257 && g >= 65*257 && b >= 65*257 && maximum <= 210*257 && maximum-minimum <= 35*257
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumbCount := 0
+	var thumb skillRect
+	for _, item := range thumbs {
+		w, h := item.box.Right-item.box.Left, item.box.Bottom-item.box.Top
+		if w >= 5 && w <= 30 && h >= 3*w && item.pixels >= 3*w*w {
+			thumbCount++
+			thumb = item.box
+		}
+	}
+	if thumbCount != 1 {
+		t.Fatalf("scrollbar candidates=%d in %+v; components=%+v", thumbCount, track, thumbs)
+	}
+	if thumb.Top-track.Top > max(3, (thumb.Right-thumb.Left+1)/2) {
+		t.Fatalf("reference scrollbar was not recognized at its top: track=%+v thumb=%+v", track, thumb)
+	}
+	if output := os.Getenv("ENTROPIA_SKILLS_REFERENCE_OBSERVATIONS"); output != "" {
+		lines := func(input []skillOCRLine) []map[string]interface{} {
+			result := make([]map[string]interface{}, 0, len(input))
+			for _, line := range input {
+				result = append(result, map[string]interface{}{"text": line.text, "bounds": line.bounds})
+			}
+			return result
+		}
+		var thumbOutput []map[string]interface{}
+		for _, item := range thumbs {
+			thumbOutput = append(thumbOutput, map[string]interface{}{"bounds": item.box, "pixels": item.pixels})
+		}
+		componentOutput := func(input []skillPanelComponent) []map[string]interface{} {
+			out := make([]map[string]interface{}, 0, len(input))
+			for _, item := range input {
+				out = append(out, map[string]interface{}{"bounds": item.box, "pixels": item.pixels})
+			}
+			return out
+		}
+		key := func(r skillRect) string { return fmt.Sprintf("%d,%d,%d,%d", r.Left, r.Top, r.Right, r.Bottom) }
+		samples := map[string][]byte{}
+		rectangles := map[string]skillRect{}
+		titleReadings := map[string]map[string]interface{}{}
+		for _, item := range components {
+			b := item.box
+			w, h := b.Right-b.Left, b.Bottom-b.Top
+			if w < 6 || w > 20 || h < 8 || h > 24 || w*2 < h || w > h+3 || item.pixels < 20 || item.pixels*4 < w*h || item.pixels*4 > 3*w*h {
+				continue
+			}
+			rgb, err := sampleSkillVerificationPatch(scaled, skillPoint{}, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			samples[key(b)] = rgb
+			var shape [9]int
+			for y := 0; y < h; y++ {
+				for x := 0; x < w; x++ {
+					i := 3 * (y*w + x)
+					if rgb[i] >= 90 && rgb[i+1] >= 90 && rgb[i+2] >= 90 {
+						shape[3*(y*3/h)+x*3/w]++
+					}
+				}
+			}
+			if shape[0] == 0 || shape[2] == 0 || shape[4] == 0 || shape[6] == 0 || shape[8] == 0 || shape[4] < 2*(shape[3]+shape[5]+1) {
+				continue
+			}
+			rect, err := findSkillGridForTitle(scaled, skillPoint{}, b)
+			if err != nil {
+				continue
+			}
+			rectangles[key(b)] = rect
+			title := skillRect{rect.Left, rect.Top, rect.Right, min(rect.Bottom, rect.Top+max(4*h, (rect.Bottom-rect.Top+9)/10))}
+			if _, ok := titleReadings[key(title)]; ok {
+				continue
+			}
+			titleCrop, err := skillVerificationCrop(scaled, skillPoint{}, title)
+			if err != nil {
+				t.Fatal(err)
+			}
+			auto, err := genericSkillOCR(context.Background(), titleCrop, skillPoint{title.Left, title.Top})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fallback, err := genericSkillOCRForEngine(context.Background(), titleCrop, skillPoint{title.Left, title.Top}, "tesseract")
+			if err != nil {
+				t.Fatal(err)
+			}
+			titleReadings[key(title)] = map[string]interface{}{"auto": lines(auto), "fallback": lines(fallback)}
+		}
+		data, err := json.Marshal(map[string]interface{}{"window": window, "grid": grid, "anchor": anchor, "titleLines": lines(titleLines), "headerLines": lines(headerLines), "pointLines": lines(pointLines), "edges": edges, "thumbs": thumbOutput, "arrows": componentOutput(arrows), "white": componentOutput(components), "purple": componentOutput(purple), "samples": samples, "rectangles": rectangles, "titleReadings": titleReadings})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(output, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 type twoStageTestMouse struct {
 	*fakeSkillMouse
@@ -2204,6 +2627,56 @@ func TestGridRectanglePreservesNegativeScreenCoordinates(t *testing.T) {
 		if baselineErr != nil || err != nil || actual != expected {
 			t.Fatalf("origin=%+v baseline=%+v %v expected=%+v actual=%+v %v", origin, baseline, baselineErr, expected, actual, err)
 		}
+	}
+}
+
+func TestTitleAnchoredGridIgnoresHighlightedRowAndPreservesOrigins(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 220, 200))
+	draw.Draw(img, image.Rect(0, 20, 180, 170), &image.Uniform{C: color.RGBA{R: 50, G: 50, B: 50, A: 255}}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(0, 90, 180, 93), &image.Uniform{C: color.RGBA{G: 255, A: 255}}, image.Point{}, draw.Src)
+	anchor := skillRect{160, 30, 170, 42}
+	origins := []skillPoint{{0, 0}, {-1920, 200}, {100, -1080}, {-1920, -1080}}
+	// ============================================================================
+	// ACT & ASSERT
+	// ============================================================================
+	for _, origin := range origins {
+		actual, err := findSkillGridForTitle(img, origin, translateSkillRect(anchor, origin.X, origin.Y))
+		expected := translateSkillRect(skillRect{0, 20, 180, 170}, origin.X, origin.Y)
+		if err != nil || !skillRectsNear(actual, expected, 6) {
+			t.Fatalf("origin=%+v expected=%+v actual=%+v err=%v", origin, expected, actual, err)
+		}
+		window := translateSkillRect(skillRect{0, 0, 220, 200}, origin.X, origin.Y)
+		if err := primitiveVerifyGridReference(img, window, actual, translateSkillRect(anchor, origin.X, origin.Y)); err != nil {
+			t.Fatalf("origin=%+v grid verification failed: %v", origin, err)
+		}
+		shifted := actual
+		shifted.Bottom -= 20
+		if err := primitiveVerifyGridReference(img, window, shifted, translateSkillRect(anchor, origin.X, origin.Y)); err == nil {
+			t.Fatalf("origin=%+v accepted a shifted grid", origin)
+		}
+	}
+}
+
+func TestTitleAnchoredGridCanBeMovedAwayFromScreenEdge(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	img := image.NewRGBA(image.Rect(0, 0, 800, 600))
+	draw.Draw(img, image.Rect(200, 40, 700, 500), &image.Uniform{C: color.RGBA{R: 50, G: 50, B: 50, A: 255}}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(200, 300, 700, 303), &image.Uniform{C: color.RGBA{G: 255, A: 255}}, image.Point{}, draw.Src)
+	anchor := skillRect{680, 50, 690, 62}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	actual, err := findSkillGridForTitle(img, skillPoint{}, anchor)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || !skillRectsNear(actual, skillRect{200, 40, 700, 500}, 6) {
+		t.Fatalf("moved grid=%+v err=%v", actual, err)
 	}
 }
 
