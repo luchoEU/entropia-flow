@@ -660,7 +660,7 @@ class StandaloneStreamStorage {
         return this.mutate(async step => {
             let confirmed = false;
             if (this.catalogCheck) try { confirmed = await step('catalog-check', () => this.catalogCheck!(overlay.definitionId)) === true; } catch { /* Use the authoritative storage read. */ }
-            if (!confirmed) {
+            if (!confirmed && !this.clientLayoutNavigation.some(layout => layout.id === overlay.definitionId)) {
                 const stored = await step('catalog-read', () => this.area.get(STORAGE_VIEW_STREAM)) as StreamStateIn | undefined;
                 const stream = stored?.definitionVersion === 2 && stored.layouts?.[overlay.definitionId] ? stored : await step('catalog-load', () => this.loadStream());
                 if (!stream.layouts[overlay.definitionId]) throw new Error('Overlay definition is unavailable');

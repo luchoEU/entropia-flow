@@ -815,6 +815,30 @@ describe('standalone stream runtime', () => {
         // ============================================================================
         expect(sent).toEqual([]);
     });
+    it('changes the background of the client-provided Mining Resources overlay', async () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const records = new Map<string, string>();
+        const native = { getKeys: async () => [...records.keys()], getData: async (key: string) => { const value = records.get(key); if (value === undefined) throw { code: 'NE_ST_NOSTKEX' }; return value; }, setData: async (key: string, value: string | null) => { if (value === null) records.delete(key); else records.set(key, value); } };
+        const api = new StandaloneStreamStorage(new StandaloneStorage(native, 'stream'));
+        let published: any = {};
+        const runtime = new StandaloneStreamRuntime(async () => ({ createStandaloneStream } as any), api, new StandaloneStorage(native, 'signed-out'), async delta => { published = applyDelta(published, delta); });
+        await runtime.start();
+        try {
+            // ============================================================================
+            // ACT
+            // ============================================================================
+            await runtime.command('used-layouts', ['entropiaflow.client.mining-resources']);
+            await runtime.command('set-background', { overlayId: 'resources', layoutId: 'entropiaflow.client.mining-resources', backgroundType: 1 });
+
+            // ============================================================================
+            // ASSERT
+            // ============================================================================
+            expect((await api.loadOverlay('resources'))?.backgroundType).toBe(1);
+            expect(published.layoutData['overlay:resources'].__backgroundType).toBe(1);
+        } finally { await runtime.stop(); }
+    });
     it('publishes independent calculated data for two overlays of one definition', async () => {
         // ARRANGE
         const records = new Map<string, string>();

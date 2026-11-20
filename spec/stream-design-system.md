@@ -12,6 +12,7 @@ The bundled **Design systems** manager is a standard read-only layout. Users can
 ## Background selection
 
 - Background favorites persist across sessions and are shared across overlays. Changing a favorite does not change an overlay's current background.
+- Selecting an available background for an open overlay applies and persists that selection in both desktop client modes, including when multiple overlays use the same layout. The target overlay retains its state and other overlays retain their own backgrounds and state. A failed selection reports an actionable error and can be retried.
 - **Next background** cycles through favorites in catalog order, or all backgrounds when none are favorited. Wrap at the end; if the current background is outside the cycle, select its first entry. Hide the button when exactly one background is favorited.
 - Verify favorite persistence, cycling and button visibility with zero, one, and multiple favorites, and independent open overlays in both desktop client modes.
 

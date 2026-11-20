@@ -130,8 +130,9 @@ class StreamDataBuilder {
     public setClientLayoutPlatform(platform: unknown): void {
         const scanner = { id: 'entropiaflow.client.ocr', name: 'Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
         const mining = { id: 'entropiaflow.client.mining', name: 'Mining Map', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }
+        const resources = { id: 'entropiaflow.client.mining-resources', name: 'Mining Resources', author: 'Entropia Flow', description: '', roles: ['miner'], readonly: true }
         const skillScanner = { id: 'entropiaflow.client.skill-scanner', name: 'Skill Scanner', author: 'Entropia Flow', description: '', roles: ['tools'], readonly: true }
-        this._connectedClientLayouts = platform === 'Windows' ? [scanner, skillScanner, mining] : platform === 'Darwin' ? [scanner, mining] : []
+        this._connectedClientLayouts = platform === 'Windows' ? [scanner, skillScanner, mining, resources] : platform === 'Darwin' ? [scanner, mining, resources] : []
         this._isDirty = true
     }
     private _conversations = new Map<string, Record<string, any>>()
@@ -402,7 +403,7 @@ class StreamDataBuilder {
         if (!this._overlayTransitions.has(id) && this._activeOverlays.has(id) && active?.definitionId === definitionId) return Promise.resolve()
         this._overlayTransitions.set(id, (this._overlayTransitions.get(id) ?? 0) + 1)
         const result = this.mutateOverlay(async step => {
-            const layout = this._builderState.layouts?.[definitionId];
+            const layout = this._builderState.layouts?.[definitionId] ?? this.clientOverlayDefinition(definitionId);
             if (!layout || !id || !this.apiStorage.saveOverlay) throw new Error('Overlay definition is unavailable');
             await this.prepareLayoutSources(undefined, new Set([definitionId]));
             const loaded = this._overlayInstances[id] ?? await step('overlay-read', async () => this.apiStorage.loadOverlay?.(id));
@@ -442,6 +443,11 @@ class StreamDataBuilder {
     }
 
     public unregisterOverlay(id: string): void { this._activeOverlays.delete(id); this._overlayActionBusy.delete(id); this._isDirty = true; }
+
+    private clientOverlayDefinition(id: string): StreamSavedLayout | undefined {
+        const client = (this.apiStorage.clientLayoutNavigation ?? this._connectedClientLayouts).find(layout => layout.id === id);
+        return client ? { ...client, lastModified: 0, htmlTemplate: '', cssTemplate: '' } : undefined;
+    }
 
     /** Action progress belongs to the active window, not its saved state. */
     public setOverlayActionBusy(id: string, busy: boolean): void {
@@ -1053,7 +1059,7 @@ class StreamDataBuilder {
         const work: [string, StreamSavedLayout, string][] = Object.entries(layouts).map(([id, layout]) => [id, layout, id]);
         for (const [overlayId, overlay] of Object.entries(this._overlayInstances)) {
             if (!this._activeOverlays.has(overlayId)) continue;
-            const definition = layouts[overlay.definitionId];
+            const definition = layouts[overlay.definitionId] ?? this.clientOverlayDefinition(overlay.definitionId);
             if (definition) work.push([`overlay:${overlayId}`, { ...definition, state: { ...overlay.state, ...(this._overlayActionBusy.has(overlayId) ? { layoutActionBusy: this._overlayActionBusy.get(overlayId) } : {}) }, backgroundType: overlay.backgroundType }, overlay.definitionId]);
         }
         // Producers run before consumers so subscriptions see current data;
