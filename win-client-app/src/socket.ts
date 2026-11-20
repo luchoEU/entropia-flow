@@ -546,7 +546,7 @@ async function connectWebSocket() {
                 sendDataToWindow(STORE_OCR, ++_ocrVer, message.data);
                 break;
             case "layout-action-error":
-                void showPopupError('Layout action failed', String(message.data?.error ?? 'The action could not be completed.'), 'main');
+                void showPopupError('Layout action failed', message.data?.error ?? 'The action could not be completed.', 'main');
                 break;
             case "disconnect":
                 if (operatingMode === 'extension') { extensionDirectCapable = false; rejectPendingDirectStates(); directRelay.suspend(); }
@@ -647,7 +647,7 @@ function sendMessageToRelay(type: string, payload: any, to = "chrome-extension")
             if ((type === 'dispatch' || type === 'change-state' || type === 'set-background') && !handled) throw new Error('Standalone stream is unavailable');
         }, typeof payload?.overlayId === 'string' ? payload.overlayId : undefined).catch(error => {
             console.error('Standalone stream action failed', error);
-            const message = `Error: ${error instanceof Error ? error.message : String(error)}`;
+            const message = `Error: ${errorDescription(error)}`;
             if (type.includes('design')) void new OverlayDesignSystems(new StandaloneStorage(nativeStorage, 'design-systems')).setNotice(message);
             else if (type.includes('layout')) void new StandaloneStreamStorage(new StandaloneStorage(nativeStorage, 'stream')).setLayoutManagerNotice(message);
             else if (type === 'dispatch' || type === 'change-state' || type === 'set-background') {

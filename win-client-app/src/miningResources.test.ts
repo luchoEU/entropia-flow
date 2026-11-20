@@ -124,3 +124,27 @@ it('retains legacy resources when a reset token already exists at upgrade', asyn
         expect(after).toEqual([]);
     } finally { (globalThis as any).Neutralino = previous; }
 });
+
+
+it('prepares an optional resource history when the storage directory does not exist yet', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const previous = (globalThis as any).Neutralino;
+    const stored = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: {
+        getData: async (key: string) => { if (!stored.has(key)) throw { code: 'NE_ST_NOSTDIR', message: 'Storage directory does not exist' }; return stored.get(key); },
+        setData: async (key: string, value: string) => { stored.set(key, value); },
+    } };
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const result = await loadMiningResources();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(result).toEqual([]);
+        expect(stored.get('mining-resource-history-migrated')).toBe('1');
+    } finally { (globalThis as any).Neutralino = previous; }
+});

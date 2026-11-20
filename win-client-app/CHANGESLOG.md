@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rename the Crafter overlay to Blueprint and share its selection with Crafting.
 
 ### Fixed
+- Allow session reset with missing optional mining storage and show readable layout action errors.
 - Clear Mining Resources along with map drops when a session is reset.
 - Restore Hunting calculations and refresh status using shared module data.
 - Render inline SVG layouts without assigning read-only DOM properties.

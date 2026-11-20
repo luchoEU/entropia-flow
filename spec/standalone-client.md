@@ -1,5 +1,5 @@
 # Standalone Windows Client Specification
-**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.8.3 | **Last modified:** 2026-11-17
+**Status:** Contract for standalone and extension-connected Windows operation, subject to account-session validation. | **Version:** 2.8.4 | **Last modified:** 2026-11-20
 
 ## Purpose and scope
 
@@ -243,6 +243,10 @@ Confirm login with an authenticated request and identify the account before sele
 For a standalone avatar with no selected inventory session boundary, the first successful new inventory refresh selects that snapshot as the baseline. Do not infer a start from older history, replace an existing boundary, or create a baseline from failed refreshes. Retain the selected snapshot during history pruning and publish the boundary to the running stream. Store it in the avatar's own namespace. If a previously selected baseline is missing from history, preserve the boundary and report the session as unavailable rather than silently starting a new session.
 
 In standalone overlays, the `flowSetLast` layout action starts a new session for the active avatar: select the latest valid inventory snapshot as the baseline, clear session game-log data using the shared session-reset behavior, persist both changes, and refresh affected overlay values. If no valid snapshot is available or the reset fails, report the failure without presenting a successful reset. The Hunting and Skills reset controls both use this action. A click executes only the nearest clickable element's action, once; clicking the nested Skills reset must not also trigger its parent sort action. Layout `set:` actions must persist only the originating layout's state, and `copy:` actions copy their payload to the clipboard. Unsupported actions must not fail silently.
+
+- Shared session resets complete when the required inventory and storage are available, including when optional mining history has not yet been saved.
+- If a layout action fails, show a readable, actionable error from structured failures; never display `[object Object]`.
+- Verify reset from each control with missing optional storage and verify readable errors for storage and action failures.
 
 Desktop adapters use the interfaces in `chrome-extension/src/background/wiring.ts`. Remote account content is subject to the client security boundaries.
 

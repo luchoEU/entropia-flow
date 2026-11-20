@@ -625,7 +625,7 @@ function _setupButtons() {
             const layoutId = _layoutId;
             setTimeout(() => { if (_desiredBackgrounds.get(layoutId) === next) _desiredBackgrounds.delete(layoutId); }, 5000);
             void sendMessageToMain('set-background', { overlayId: _overlayId, layoutId, backgroundType: next }, 'chrome-extension')
-                .catch(error => { _desiredBackgrounds.delete(layoutId); void showPopupError('Layout action failed', String(error), 'overlay'); });
+                .catch(error => { _desiredBackgrounds.delete(layoutId); void showPopupError('Layout action failed', error, 'overlay'); });
         }
     });
 
@@ -748,7 +748,7 @@ function dispatchOnClick(action: string) {
         return;
     }
     const signal = action === 'flowSetLast' ? prepareMiningResources().then(() => Neutralino.storage.setData(miningResetKey, crypto.randomUUID())) : Promise.resolve();
-    void signal.then(() => sendMessageToMain('dispatch', action, 'chrome-extension')).catch(error => showPopupError('Layout action failed', String(error), 'overlay'));
+    void signal.then(() => sendMessageToMain('dispatch', action, 'chrome-extension')).catch(error => showPopupError('Layout action failed', error, 'overlay'));
 }
 
 const layoutTargetTracker = new LayoutTargetTracker(new URLSearchParams(location.search).has("launch"));
