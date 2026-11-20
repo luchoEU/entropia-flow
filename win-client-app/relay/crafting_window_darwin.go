@@ -60,6 +60,30 @@ static uint32_t skillForegroundWindow(void) {
     }
     CFRelease(windows); return result;
 }
+static int skillWindowIsFocused(uint32_t wanted) {
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    if (!list) return 0;
+    int result = 0;
+    for (CFIndex i = 0; i < CFArrayGetCount(list); i++) {
+        CFDictionaryRef item = CFArrayGetValueAtIndex(list, i);
+        CFNumberRef number = CFDictionaryGetValue(item, kCGWindowNumber), owner = CFDictionaryGetValue(item, kCGWindowOwnerPID);
+        CFDictionaryRef raw = CFDictionaryGetValue(item, kCGWindowBounds);
+        uint32_t id = 0; int pid = 0; CGRect bounds;
+        if (!number || !owner || !raw || !CFNumberGetValue(number, kCFNumberSInt32Type, &id) || id != wanted ||
+            !CFNumberGetValue(owner, kCFNumberIntType, &pid) || !CGRectMakeWithDictionaryRepresentation(raw, &bounds)) continue;
+        AXUIElementRef app = AXUIElementCreateApplication(pid); CFTypeRef front = NULL, focused = NULL, pos = NULL, size = NULL;
+        CGPoint p; CGSize s;
+        if (app && AXUIElementCopyAttributeValue(app, kAXFrontmostAttribute, &front) == kAXErrorSuccess && front == kCFBooleanTrue &&
+            AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &focused) == kAXErrorSuccess && focused &&
+            AXUIElementCopyAttributeValue((AXUIElementRef)focused, kAXPositionAttribute, &pos) == kAXErrorSuccess &&
+            AXUIElementCopyAttributeValue((AXUIElementRef)focused, kAXSizeAttribute, &size) == kAXErrorSuccess && pos && size &&
+            AXValueGetValue((AXValueRef)pos, kAXValueCGPointType, &p) && AXValueGetValue((AXValueRef)size, kAXValueCGSizeType, &s) &&
+            fabs(p.x-bounds.origin.x)<=2 && fabs(p.y-bounds.origin.y)<=2 && fabs(s.width-bounds.size.width)<=2 && fabs(s.height-bounds.size.height)<=2) result = 1;
+        if (size) CFRelease(size); if (pos) CFRelease(pos); if (focused) CFRelease(focused); if (front) CFRelease(front); if (app) CFRelease(app);
+        break;
+    }
+    CFRelease(list); return result;
+}
 // Locate the exact window through its public accessibility position and size.
 // Refuse ambiguous matches instead of raising a different Parallels window.
 static int skillActivateWindow(uint32_t wanted) {
@@ -189,6 +213,7 @@ type macSkillCapture struct {
 	locate         func() (skillWindow, error)
 	accessibility  func() bool
 	activateWindow func(uintptr) int
+	focusedWindow  func(uintptr) bool
 }
 
 func (c macSkillCapture) locateWindow() (skillWindow, error) {
@@ -260,8 +285,12 @@ func (c macSkillCapture) activate(window skillWindow) error {
 	default:
 		return fmt.Errorf("could not raise the Parallels game window")
 	}
+	focused := c.focusedWindow
+	if focused == nil {
+		focused = func(id uintptr) bool { return C.skillWindowIsFocused(C.uint32_t(id)) != 0 }
+	}
 	for i := 0; i < 20; i++ {
-		if uintptr(C.skillForegroundWindow()) == window.ID {
+		if focused(window.ID) {
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -278,6 +307,9 @@ func newPlatformSkillMouse() (skillMouse, error) {
 	return macSkillMouse{}, nil
 }
 func (macSkillMouse) foreground() (skillWindow, error) {
+	if window, err := locateMacSkillWindow(); err == nil && C.skillWindowIsFocused(C.uint32_t(window.ID)) != 0 {
+		return window, nil
+	}
 	id := uintptr(C.skillForegroundWindow())
 	if id == 0 {
 		return skillWindow{}, fmt.Errorf("cannot identify foreground window")

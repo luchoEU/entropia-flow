@@ -1798,9 +1798,9 @@ function pageMachine(){throw new Error('Unexpected page advance');}
     // ASSERT
     // ============================================================================
     await expect(run).rejects.toThrow('recorded');
-    expect(increments).toBe(50);
+    expect(increments).toBe(40);
     expect(recorded?.maximum).toBe('25');
-    expect(fullReads).toBeGreaterThanOrEqual(5);
+    expect(fullReads).toBeGreaterThanOrEqual(4);
     expect(digitReads).toBe(0);
     expect(componentReads).toBeGreaterThanOrEqual(1);
     expect(titleReads).toBeGreaterThanOrEqual(2);
@@ -2565,8 +2565,8 @@ it('clicks ten times before OCR even when the value has already stopped changing
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     // ASSERT
     await expect(run).rejects.toThrow('maximum ready');
-    expect(targets).toEqual([{ x: 918, count: 10 }, { x: 918, count: 10 }, { x: 918, count: 10 }]);
-    expect(valueReads).toBe(3);
+    expect(targets).toEqual([{ x: 918, count: 10 }, { x: 918, count: 10 }]);
+    expect(valueReads).toBe(2);
 });
 
 it('rereads an unchanged later batch but rejects an unchanged first batch', () => {
@@ -2583,7 +2583,25 @@ it('rereads an unchanged later batch but rejects an unchanged first batch', () =
     expect(()=>run(null)).toThrow();
 });
 
-it('continues extraction batches until the value remains unchanged twice', () => {
+it('rechecks an unchanged later batch after one second while allowing five seconds for the first', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g,'[]').replace(/REFERENCE/g,'"reference"');
+    const run=(previousBatchValue:string|null,elapsed:number)=>Object.fromEntries(executeLayoutJavaScript(source,{workflowState:{phase:'responseWait',responseKind:'increase',responseElapsed:elapsed,responseDelay:200,afterInput:'preparePanel',previousBatchValue},workflowResult:{}},100000).map(item=>[item.name,item.value])) as any;
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const later = run('12',800), first = run(null,800);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(later.state.phase).toBe('preparePanel');
+    expect(first.state.phase).toBe('responseCapture');
+    expect(()=>run(null,4800)).toThrow('Extraction value did not change after the first batch');
+});
+
+it('stops extraction after one unchanged batch', () => {
     // ============================================================================
     // ARRANGE
     // ============================================================================
@@ -2593,11 +2611,11 @@ it('continues extraction batches until the value remains unchanged twice', () =>
     // ============================================================================
     // ACT
     // ============================================================================
-    const first = run('12',null,0), growing = run('22','12',0), once = run('22','22',0), finished = run('22','22',1);
+    const first = run('12',null,0), growing = run('22','12',0), finished = run('22','22',0);
     // ============================================================================
     // ASSERT
     // ============================================================================
-    expect([first.state.afterInput,growing.state.afterInput,once.state.afterInput]).toEqual(['preparePanel','preparePanel','preparePanel']);
+    expect([first.state.afterInput,growing.state.afterInput]).toEqual(['preparePanel','preparePanel']);
     expect(finished.state.afterInput).toBe('verifyClosed');
     expect(finished.state.maximum).toBe('22');
     expect(()=>run('12','22',0)).toThrow();
@@ -2707,6 +2725,29 @@ it('checks individual digits when whole-value OCR cannot resolve a candidate', a
     expect(calls.slice(1).every(v=>v.numeric && v.engine==='tesseract' && v.singleCharacter)).toBe(true);
 });
 
+it('retries an unreadable verification digit and requires agreement with a whole-value read', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const digit = {left:120,top:100,right:128,bottom:112};
+    const state = {phase:'verifyDigitNext',verifyDigitIndex:1,verifyDigits:'1',valueFirst:'14',valueSecond:'',valueThird:'',clicks:10,window:{bounds:{left:0,top:0,right:500,bottom:500}},panel:{pairs:[{digit},{digit}]}};
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const calls:any[]=[];
+    const ops={ocr:async(args:any)=>{calls.push(args);if(calls.length===1)throw new Error('single digit could not be read');return {text:'4'};},wait:async()=>null,step:async()=>{throw new Error('verified');}};
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const run=runSkillLayoutWorkflow(source,ops,new AbortController().signal,executeLayoutJavaScript,state);
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(run).rejects.toThrow('verified');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({engine:'rapid-digit',numeric:true,scale:2});
+    const disagreementOps={ocr:async(args:any)=>{if(args.engine==='tesseract')throw new Error('single digit could not be read');return {text:'5'};},wait:async()=>null};
+    await expect(runSkillLayoutWorkflow(source,disagreementOps,new AbortController().signal,executeLayoutJavaScript,state)).rejects.toThrow('Extraction value OCR disagreed');
+});
+
 it('records inconsistent digit counts and stops before reading or clicking', async () => {
     // ============================================================================
     // ARRANGE
@@ -2742,7 +2783,7 @@ it('continues a partially completed click batch without repeating completed clic
     const run = runSkillLayoutWorkflow(source, operations, new AbortController().signal, executeLayoutJavaScript, { phase: 'test' });
     // ASSERT
     await expect(run).rejects.toThrow('maximum ready');
-    expect(counts).toEqual([10, 7, 10, 10]);
+    expect(counts).toEqual([10, 7, 10]);
     expect(pauses).toBe(1);
 });
 

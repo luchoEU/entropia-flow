@@ -1305,8 +1305,20 @@ func guardedSkillDetectionClicks(ctx context.Context, env skillCaptureEnvironmen
 			}
 			actual, err := mouse.position()
 			current, inspectErr := mouse.inspect(window)
-			if inspectErr != nil || current != window || !mouse.unobstructed(window, p) {
-				return fmt.Errorf("game window or click target changed")
+			if inspectErr != nil {
+				return fmt.Errorf("game window changed after %d clicks: %w", completed, inspectErr)
+			}
+			if current != window {
+				return fmt.Errorf("game window changed after %d clicks", completed)
+			}
+			if !mouse.unobstructed(window, p) {
+				if describer, ok := mouse.(interface{ targetWindowDescription(skillPoint) string }); ok {
+					return fmt.Errorf("click target became obstructed after %d clicks: %s", completed, describer.targetWindowDescription(p))
+				}
+				if receiver, ok := mouse.(interface{ targetWindow(skillPoint) uintptr }); ok {
+					return fmt.Errorf("click target became obstructed after %d clicks: window %d", completed, receiver.targetWindow(p))
+				}
+				return fmt.Errorf("click target became obstructed after %d clicks", completed)
 			}
 			if err != nil {
 				return fmt.Errorf("could not read pointer position: %w", err)

@@ -357,3 +357,26 @@ func TestGuardedClickBatchStopsAndReportsPartialPointerInterruption(t *testing.T
 		t.Fatalf("completed=%d clicks=%d err=%v", completed, mouse.clicks, err)
 	}
 }
+
+func TestGuardedClickReportsChangedOrCoveredTarget(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	game := skillWindow{ID: 1, Title: "Entropia Universe", Bounds: skillRect{0, 0, 100, 100}}
+	env := &fakeCaptureEnv{game: game, current: game}
+	covered := &fakeSkillMouse{window: game}
+	covered.afterMove = func() { covered.covered = true }
+	changed := &fakeSkillMouse{window: game}
+	changed.afterMove = func() { changed.window.ID = 2 }
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, coveredErr := guardedSkillDetectionClicks(context.Background(), env, game, covered, skillPoint{50, 50}, 10)
+	_, changedErr := guardedSkillDetectionClicks(context.Background(), env, game, changed, skillPoint{50, 50}, 10)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if coveredErr == nil || !strings.Contains(coveredErr.Error(), "window 123") || changedErr == nil || !strings.Contains(changedErr.Error(), "game window changed") || covered.clicks != 0 || changed.clicks != 0 {
+		t.Fatalf("covered=%v changed=%v clicks=%d/%d", coveredErr, changedErr, covered.clicks, changed.clicks)
+	}
+}

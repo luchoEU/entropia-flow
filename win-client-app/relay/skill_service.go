@@ -570,9 +570,22 @@ func verifyPrimitiveTarget(img image.Image, window skillWindow, point skillPoint
 			return fmt.Errorf("confirmation area could not be verified")
 		}
 		protected, err := skillPanelProtection(img, skillPoint{window.Bounds.Left, window.Bounds.Top}, title.bounds, confirm.bounds)
-		if err != nil || !forbidden.containsRect(protected) || protected.contains(point) {
-			return fmt.Errorf("input target is in or near the confirmation area")
+		if err := validatePanelProtection(forbidden, protected, point, err); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func validatePanelProtection(forbidden, protected skillRect, point skillPoint, boundaryErr error) error {
+	if boundaryErr != nil {
+		return fmt.Errorf("confirmation boundary could not be detected: %w", boundaryErr)
+	}
+	if !forbidden.containsRect(protected) {
+		return fmt.Errorf("declared confirmation area %+v does not cover verified area %+v (target %+v)", forbidden, protected, point)
+	}
+	if protected.contains(point) {
+		return fmt.Errorf("input target %+v is inside verified confirmation area %+v", point, protected)
 	}
 	return nil
 }
@@ -2151,7 +2164,7 @@ func (s *skillService) handle(owner *directPeer, request skillRPC) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("full-window OCR is not allowed"))
 					return
 				}
-				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" && request.Engine != "page" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") || request.Engine == "page" && (!request.Numeric || request.SingleCharacter))) {
+				if (request.Scale != 0 && request.Scale != 2) || (request.Scale == 2 && (!request.Numeric || (request.Engine != "rapid" && request.Engine != "rapid-digit" && request.Engine != "tesseract") || request.SingleCharacter)) || (request.Scale == 0 && (request.Engine != "" && request.Engine != "auto" && request.Engine != "tesseract" && request.Engine != "page" || request.SingleCharacter && (!request.Numeric || request.Engine != "tesseract") || request.Engine == "page" && (!request.Numeric || request.SingleCharacter))) {
 					skillRespond(owner, request.RequestID, nil, fmt.Errorf("invalid OCR engine"))
 					return
 				}

@@ -303,6 +303,16 @@ func recognizeSkillDoubleSize(ctx context.Context, img image.Image, engine strin
 	b := img.Bounds()
 	scaled := image.NewRGBA(image.Rect(0, 0, b.Dx()*2, b.Dy()*2))
 	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, b, draw.Over, nil)
+	if engine == "rapid-digit" {
+		if b.Dx() > 64 || b.Dy() > 64 {
+			return "", fmt.Errorf("invalid single-digit crop")
+		}
+		const padding = 30
+		padded := image.NewRGBA(image.Rect(0, 0, scaled.Bounds().Dx()+2*padding, scaled.Bounds().Dy()+2*padding))
+		draw.Draw(padded, padded.Bounds(), image.NewUniform(color.Black), image.Point{}, draw.Src)
+		draw.Draw(padded, image.Rect(padding, padding, padding+scaled.Bounds().Dx(), padding+scaled.Bounds().Dy()), scaled, image.Point{}, draw.Src)
+		scaled = padded
+	}
 	if engine == "tesseract" {
 		value, err := runSkillTesseract(ctx, scaled, "7", true, false)
 		return strings.Join(strings.Fields(value), ""), err

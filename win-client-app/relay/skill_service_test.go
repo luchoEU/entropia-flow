@@ -1830,6 +1830,56 @@ func TestGenericClickRejectsConfirmationAreaInSavedPanel(t *testing.T) {
 	}
 }
 
+func TestPanelProtectionDiagnosticsDistinguishFailures(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	protected := skillRect{100, 100, 200, 150}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	boundaryErr := validatePanelProtection(skillRect{}, skillRect{}, skillPoint{}, errors.New("missing border"))
+	coverageErr := validatePanelProtection(skillRect{105, 100, 200, 150}, protected, skillPoint{120, 50}, nil)
+	targetErr := validatePanelProtection(skillRect{90, 90, 210, 160}, protected, skillPoint{120, 120}, nil)
+	allowed := validatePanelProtection(skillRect{90, 90, 210, 160}, protected, skillPoint{120, 50}, nil)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if boundaryErr == nil || !strings.Contains(boundaryErr.Error(), "boundary") || coverageErr == nil || !strings.Contains(coverageErr.Error(), "does not cover") || targetErr == nil || !strings.Contains(targetErr.Error(), "inside") || allowed != nil {
+		t.Fatalf("boundary=%v coverage=%v target=%v allowed=%v", boundaryErr, coverageErr, targetErr, allowed)
+	}
+}
+
+func TestRapidDigitReadsDiagnosticCapture(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	path := os.Getenv("ENTROPIA_SKILL_DIGIT_CAPTURE")
+	if path == "" {
+		t.Skip("diagnostic capture not supplied")
+	}
+	requireRapidOCR(t)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	value, err := recognizeSkillDoubleSize(context.Background(), img, "rapid-digit")
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil || value != "4" {
+		t.Fatalf("value=%q err=%v", value, err)
+	}
+}
+
 func TestGenericPanelClickUsesBoundedSafetyOCR(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

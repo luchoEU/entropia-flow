@@ -29,6 +29,24 @@ func TestMacSkillActivationReportsDistinctFailures(t *testing.T) {
 	}
 }
 
+func TestMacSkillActivationAcceptsFocusedGameOnAnotherDisplay(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	window := skillWindow{ID: 12}
+	capture := macSkillCapture{accessibility: func() bool { return true }, activateWindow: func(uintptr) int { return 1 }, focusedWindow: func(id uintptr) bool { return id == window.ID }}
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	err := capture.activate(window)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if err != nil {
+		t.Fatalf("focused game rejected: %v", err)
+	}
+}
+
 func TestMacSkillCaptureRejectsMissingPermissionBeforeLocatingWindow(t *testing.T) {
 	// ============================================================================
 	// ARRANGE
