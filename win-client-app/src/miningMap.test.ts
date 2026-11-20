@@ -928,3 +928,48 @@ it('keeps newer choices and cleared history when saved state loads late', async 
         expect(JSON.parse(writes[writes.length-1])).toEqual({follow:true,radius:90,history:[]});
     } finally {view.dispose();(globalThis as any).document=previous;(globalThis as any).Neutralino=oldNeutralino;dom.window.close();}
 });
+
+it('clears open and restored drops when another layout resets the session', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT, miningResetKey } = await import('./miningMap');
+    const dom = new JSDOM(`<div data-mining>${MAP_LAYOUT.htmlTemplate}</div>`);
+    const previous = (globalThis as any).document, oldNeutralino = (globalThis as any).Neutralino;
+    (globalThis as any).document = dom.window.document;
+    const saved = new Map<string, string>();
+    (globalThis as any).Neutralino = { storage: { getData: async (key: string) => { if (!saved.has(key)) throw Error('missing'); return saved.get(key); }, setData: async (key: string, value: string) => { saved.set(key, value); } } };
+    const root = dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport = root.querySelector('[data-map-viewport]')!;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 }); Object.defineProperty(viewport, 'clientHeight', { value: 600 });
+    const channel = () => ({ open: async () => {}, close: () => {}, request: async (action: string) => action === 'map-catalog' ? ['maps/06_aris/'] : action === 'map-list' ? ['x1/01_01.jpg'] : 'YWJj' });
+    const reading = { location: 'ARIS', longitude: 'LON 37400', latitude: 'LAT 24000' } as any;
+    const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
+    let resets = 0;
+    let view = new MiningMapView(channel as any, async () => '', () => { resets++; });
+    try {
+        view.mount(root); view.setReading(reading); await tick();
+        view.setProbeActive(true, true); view.setProbeActive(false, false, undefined, true); await tick();
+        const before = root.querySelectorAll('.miner-map-circle.history').length;
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        saved.set(miningResetKey, 'reset-from-another-layout'); await tick(250);
+        const after = root.querySelectorAll('.miner-map-circle.history').length;
+        view.dispose(); view = new MiningMapView(channel as any, async () => '', () => { resets++; });
+        view.mount(root); view.setReading(reading); await tick();
+        const restored = root.querySelectorAll('.miner-map-circle.history').length;
+        view.setProbeActive(true, true); view.setProbeActive(false, false, undefined, true); await tick();
+        view.dispose(); saved.set(miningResetKey, 'reset-while-closed');
+        view = new MiningMapView(channel as any, async () => '', () => { resets++; });
+        view.mount(root); view.setReading(reading); await tick();
+        const restoredAfterClosedReset = root.querySelectorAll('.miner-map-circle.history').length;
+        root.querySelector<HTMLButtonElement>('[data-map-clear-history]')!.click();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(before).toBe(1); expect(after).toBe(0); expect(restored).toBe(0); expect(restoredAfterClosedReset).toBe(0); expect(resets).toBe(1);
+        expect(root.querySelector('[data-map-clear-history]')!.getAttribute('aria-label')).toBe('Reset session');
+    } finally { view.dispose(); (globalThis as any).document = previous; (globalThis as any).Neutralino = oldNeutralino; dom.window.close(); }
+});

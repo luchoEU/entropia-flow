@@ -38,7 +38,7 @@ import { requestOverlayGeometry, requestRoleSwitch, requestConversationTarget } 
 import { SkillScannerUi } from './skillScannerUi';
 import { MINING_LAYOUT, MINING_LAYOUT_ID, MiningView } from './miningReader';
 import { MINING_RESOURCES_ID, MINING_RESOURCES_LAYOUT, MiningResourcesView } from './miningResources';
-import { MAP_LAYOUT, MAP_LAYOUT_ID, MiningMapView } from './miningMap';
+import { MAP_LAYOUT, MAP_LAYOUT_ID, MiningMapView, miningResetKey } from './miningMap';
 import { WindowsSkillScannerBackend } from './skillScannerBackend';
 import { ConversationController } from './conversationController';
 import { setupLiveVoice } from './liveVoiceControl';
@@ -471,7 +471,7 @@ let _lastOcrText = '';
 const _skillScannerUi = new SkillScannerUi(undefined, typeof NL_OS !== 'undefined' && NL_OS === 'Windows');
 const _windowsSkillScannerBackend = new WindowsSkillScannerBackend();
 let _skillScannerLayoutId = '';
-const _miningMapView = new MiningMapView();
+const _miningMapView = new MiningMapView(undefined, undefined, () => dispatchOnClick('flowSetLast'));
 const _miningView = new MiningView(undefined, undefined, reading => _miningMapView.setReading(reading), (active, detected, interval, found, empty) => _miningMapView.setProbeActive(active, detected, interval, found, empty), false);
 const _miningResourcesView = new MiningResourcesView();
 const _craftingView = new CraftingView(async reading => {
@@ -747,7 +747,8 @@ function dispatchOnClick(action: string) {
         });
         return;
     }
-    void sendMessageToMain('dispatch', action, 'chrome-extension').catch(error => showPopupError('Layout action failed', String(error), 'overlay'));
+    const signal = action === 'flowSetLast' ? Neutralino.storage.setData(miningResetKey, crypto.randomUUID()) : Promise.resolve();
+    void signal.then(() => sendMessageToMain('dispatch', action, 'chrome-extension')).catch(error => showPopupError('Layout action failed', String(error), 'overlay'));
 }
 
 const layoutTargetTracker = new LayoutTargetTracker(new URLSearchParams(location.search).has("launch"));
