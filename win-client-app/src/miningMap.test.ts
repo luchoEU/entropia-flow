@@ -975,3 +975,54 @@ it('clears open and restored drops when another layout resets the session', asyn
         expect(root.querySelector('[data-map-clear-history] svg.reset-icon circle')).not.toBeNull();
     } finally { view.dispose(); (globalThis as any).document = previous; (globalThis as any).Neutralino = oldNeutralino; dom.window.close(); }
 });
+
+it('restores views using native storage key limits', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const { JSDOM } = require('../../chrome-extension/node_modules/jsdom');
+    const { MiningMapView, MAP_LAYOUT } = await import('./miningMap');
+    const dom = new JSDOM(`<main data-mining>${MAP_LAYOUT.htmlTemplate}</main>`);
+    const previousDocument = (globalThis as any).document, previousNeutralino = (globalThis as any).Neutralino;
+    (globalThis as any).document = dom.window.document;
+    const saved = new Map<string,string>();
+    (globalThis as any).Neutralino = {storage:{getData:async(k:string)=>{if(!/^[a-zA-Z0-9_-]{1,50}$/.test(k) || !saved.has(k))throw Error('missing');return saved.get(k)},setData:async(k:string,v:string)=>{if(!/^[a-zA-Z0-9_-]{1,50}$/.test(k))throw Error('invalid key');saved.set(k,v)}}};
+    const root=dom.window.document.querySelector('[data-map]') as HTMLElement;
+    const viewport=root.querySelector('[data-map-viewport]') as HTMLElement;
+    Object.defineProperty(viewport,'clientWidth',{value:1000}); Object.defineProperty(viewport,'clientHeight',{value:800});
+    const catalog=['territories/calypsosystem/maps/06_aris/','territories/calypsosystem/maps/02_calypso/'];
+    const channel=()=>({open:async()=>{},close:()=>{},request:async(action:string)=>action==='map-catalog'?catalog:action==='map-list'?['x1/01_01.jpg']:'YWJj'});
+    const reading=(location:string)=>({location,longitude:'LON 131072',latitude:'LAT 131072'} as any);
+    const view=new MiningMapView(channel as any,async()=> '');
+    const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
+    try {
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        view.mount(root); view.setReading(reading('ARIS')); await tick();
+        root.querySelector<HTMLButtonElement>('[data-map-zoom-in]')!.click();
+        root.querySelector<HTMLButtonElement>('[data-map-center]')!.click(); await tick();
+        const arisTransform=root.querySelector<HTMLElement>('[data-map-plane]')!.style.transform;
+        const arisWidth=root.querySelector<HTMLElement>('[data-map-plane]')!.style.width;
+        view.setReading(undefined); await tick();
+        const detecting=root.querySelector('[data-map-status]')!.textContent;
+        const retained=root.querySelector<HTMLElement>('[data-map-plane]')!.style.transform;
+        const hidden=root.querySelector<HTMLElement>('[data-map-marker]')!.hidden;
+        view.setReading(reading('Calypso')); await tick(); view.setReading(reading('ARIS')); await tick();
+        const restored=root.querySelector<HTMLElement>('[data-map-plane]')!.style.transform;
+        const restoredWidth=root.querySelector<HTMLElement>('[data-map-plane]')!.style.width;
+        view.dispose();
+        const next=new MiningMapView(channel as any,async()=> ''); next.mount(root); next.setReading(reading('ARIS')); await tick();
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        expect(detecting).toContain('Detecting'); expect(retained).toBe(arisTransform); expect(hidden).toBe(true);
+        expect(restored).toBe(arisTransform); expect(restoredWidth).toBe(arisWidth);
+        expect(root.querySelector<HTMLElement>('[data-map-plane]')!.style.transform).toBe(arisTransform);
+        expect(root.querySelector<HTMLElement>('[data-map-plane]')!.style.width).toBe(arisWidth);
+        for (let i=0; i<12; i++) root.querySelector<HTMLButtonElement>('[data-map-zoom-in]')!.click();
+        expect(root.querySelector<HTMLElement>('[data-map-plane]')!.style.width).toBe('524288px');
+        next.dispose();
+    } finally { view.dispose(); (globalThis as any).document=previousDocument; (globalThis as any).Neutralino=previousNeutralino; dom.window.close(); }
+});
+

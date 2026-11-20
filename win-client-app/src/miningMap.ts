@@ -35,9 +35,10 @@ const miningLocationKey = (location:string) => location.trim().toLowerCase().rep
 export const miningResetKey = 'mining-map-reset';
 const miningStateKey = 'mining-map-state';
 let miningStateWrites: Promise<void> = Promise.resolve();
-const mapViewKey = (id:string) => 'mining-map-view-' + Array.from(id).map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+const mapViewKey = async (id:string) => { const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id)); return 'mining-map-view-' + Array.from(new Uint8Array(digest).slice(0, 16), byte=>byte.toString(16).padStart(2,'0')).join(''); };
+const mapViewWrites = new Map<string, Promise<void>>();
 export class MiningMapView {
-    private followLocation=false; private views = new Map<string, SavedMapView>(); private writes = new Map<string, Promise<void>>(); private radius=50; private radiusChanges: {at:number; value:number}[]=[{at:-Infinity,value:50}]; private probeActive=false; private probeMarked=false; private history: (ProbeCircle & {mapId:string})[]=[]; private pendingProbes: PendingProbe[]=[];
+    private followLocation=false; private views = new Map<string, SavedMapView>(); private radius=50; private radiusChanges: {at:number; value:number}[]=[{at:-Infinity,value:50}]; private probeActive=false; private probeMarked=false; private history: (ProbeCircle & {mapId:string})[]=[]; private pendingProbes: PendingProbe[]=[];
     private root?: HTMLElement; private channel?: Channel; private controller?: AbortController; private tiles: Tile[]=[]; private images = new Map<string, string>(); private pending = new Set<string>(); private scale=1; private left=0; private top=0; private observer?: ResizeObserver; private generation=0; private loadedPath=''; private mapId=''; private location=''; private reading?: MiningReading; private automatic=false; private mapState:'loading'|'ready'|'unavailable'='unavailable'; private settingsTimer?: ReturnType<typeof setInterval>; private settingsGeneration=0;
     private activeCircle?: ProbeCircle; private resetToken = ''; private resetTimer?: ReturnType<typeof setInterval>;
     private clearHistory() { this.historyCleared=true; this.history=[]; this.pendingProbes=[]; this.activeCircle=undefined; this.probeMarked=true; this.saveState(); this.paintMarker(); }
@@ -171,14 +172,14 @@ export class MiningMapView {
     private saveView() {
         const v=this.root?.querySelector<HTMLElement>('[data-map-viewport]'); if(!v || !this.mapId || !this.tiles.length || !this.scale)return;
         const id=this.mapId, view={scale:this.scale,x:(v.clientWidth/2-this.left)/this.scale,y:(v.clientHeight/2-this.top)/this.scale}; this.views.set(id,view);
-        const previous=this.writes.get(id) ?? Promise.resolve();
-        const next=previous.catch(()=>{}).then(async()=>{ if(typeof Neutralino !== 'undefined') await Neutralino.storage.setData(mapViewKey(id),JSON.stringify(view)); }).catch(()=>{});
-        this.writes.set(id,next);
+        const previous=mapViewWrites.get(id) ?? Promise.resolve();
+        const next=previous.catch(()=>{}).then(async()=>{ if(typeof Neutralino !== 'undefined') await Neutralino.storage.setData(await mapViewKey(id),JSON.stringify(view)); }).catch(()=>{});
+        mapViewWrites.set(id,next);
     }
     private async restoreView(gen:number) {
         const id=this.mapId, v=this.root?.querySelector<HTMLElement>('[data-map-viewport]'); if(!v)return;
         let view=this.views.get(id);
-        if(!view && id && typeof Neutralino !== 'undefined') try { const value=JSON.parse(await Neutralino.storage.getData(mapViewKey(id))); if(Number.isFinite(value.scale) && value.scale>0 && Number.isFinite(value.x) && Number.isFinite(value.y)) view=value; } catch { /* No saved view. */ }
+        if(!view && id && typeof Neutralino !== 'undefined') try { await mapViewWrites.get(id); const value=JSON.parse(await Neutralino.storage.getData(await mapViewKey(id))); if(Number.isFinite(value.scale) && value.scale>0 && Number.isFinite(value.x) && Number.isFinite(value.y)) view=value; } catch { /* No saved view. */ }
         if(gen!==this.generation)return;
         if(view) { this.scale=view.scale; this.left=v.clientWidth/2-view.x*view.scale; this.top=v.clientHeight/2-view.y*view.scale; this.paint(); } else this.fit();
     }
