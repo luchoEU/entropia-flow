@@ -23,6 +23,7 @@ function setTray() {
     // Define tray menu items
     let tray = {
         icon: trayIcon(NL_OS),
+        useTemplateIcon: NL_OS === 'Darwin',
         menuItems: trayMenuItems(showSignIn, clientVersion)
     };
 

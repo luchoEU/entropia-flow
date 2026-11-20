@@ -42,8 +42,12 @@ describe('tray menu updates', () => {
         // ============================================================================
         // ASSERT
         // ============================================================================
-        expect(image.readUInt32BE(16)).toBe(18);
-        expect(image.readUInt32BE(20)).toBe(18);
+        expect(image.readUInt32BE(16)).toBe(36);
+        expect(image.readUInt32BE(20)).toBe(36);
+        const phys = image.indexOf(Buffer.from('pHYs'));
+        expect(phys).toBeGreaterThan(0);
+        expect(image.readUInt32BE(phys + 4)).toBeCloseTo(5669, -1);
+        expect(image.readUInt32BE(phys + 8)).toBeCloseTo(5669, -1);
         expect(windowsIcon).toBe('/resources/img/appIcon.png');
     });
     it('finishes client cleanup and exits on Mac without invoking the crashing native window close', async () => {
