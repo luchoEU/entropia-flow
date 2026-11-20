@@ -3,6 +3,31 @@ import { createInitialStreamState } from './defaultLayouts'
 import { renderHtmlTemplate } from './template'
 
 describe('Mining layout', () => {
+    it('shows an accessible explosion reset in both session states', () => {
+        // ============================================================================
+        // ARRANGE
+        // ============================================================================
+        const layout = createInitialStreamState().layouts['entropiaflow.mining']
+        const container = document.createElement('div')
+
+        // ============================================================================
+        // ACT
+        // ============================================================================
+        const buttons = [true, false].map(miningValid => {
+            container.innerHTML = renderHtmlTemplate(layout.htmlTemplate!, { miningValid })
+            return container.querySelector('button.reset')!
+        })
+
+        // ============================================================================
+        // ASSERT
+        // ============================================================================
+        for (const button of buttons) {
+            expect(button.getAttribute('aria-label')).toBe('Reset session')
+            expect(button.getAttribute('data-click')).toBe('flowSetLast')
+            expect(button.querySelector('svg.reset-icon circle')).not.toBeNull()
+        }
+    })
+
     it('shows return, drops, and claims using mining session values', () => {
         // ============================================================================
         // ARRANGE
