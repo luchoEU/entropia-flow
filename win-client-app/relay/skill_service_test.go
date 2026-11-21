@@ -1359,6 +1359,74 @@ func TestPanelSafetyReusesConfirmWhenSkillTitleChanges(t *testing.T) {
 	}
 }
 
+func TestPanelSafetyTriesOriginalSizeWhenOnlyTitleChanges(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	service := newSkillService()
+	calls := 0
+	var retryWasOriginal bool
+	service.genericOCR = func(ctx context.Context, _ image.Image, _ skillPoint) ([]skillOCRLine, error) {
+		calls++
+		if calls <= 2 {
+			return nil, nil
+		}
+		if calls == 3 {
+			return []skillOCRLine{{"Select the amount of Aim skill", skillRect{10, 32, 80, 42}}, {"Confirm", skillRect{60, 80, 90, 90}}}, nil
+		}
+		retryWasOriginal, _ = ctx.Value(skillPanelSafetyOriginalSizeKey{}).(bool)
+		return []skillOCRLine{{"Select the amount of Aim skill", skillRect{10, 32, 80, 42}}}, nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	forbidden := skillRect{0, 70, 100, 100}
+	var cache [2]skillSafetyOCRCache
+	_, _, _, firstErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	img.SetRGBA(20, 35, color.RGBA{R: 255, A: 255})
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, _, hits, secondErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if firstErr != nil || secondErr != nil || hits != 1 || !retryWasOriginal {
+		t.Fatalf("calls=%d hits=%d original=%v errors=%v,%v", calls, hits, retryWasOriginal, firstErr, secondErr)
+	}
+}
+
+func TestPanelSafetyFallsBackToScaledTitleWhenOriginalMisses(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	service := newSkillService()
+	calls := 0
+	service.genericOCR = func(ctx context.Context, _ image.Image, _ skillPoint) ([]skillOCRLine, error) {
+		calls++
+		if calls <= 2 || calls == 4 {
+			return nil, nil
+		}
+		if calls == 3 {
+			return []skillOCRLine{{"Select the amount of Aim skill", skillRect{10, 32, 80, 42}}, {"Confirm", skillRect{60, 80, 90, 90}}}, nil
+		}
+		return []skillOCRLine{{"Select the amount of Aim skill", skillRect{10, 32, 80, 42}}}, nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	forbidden := skillRect{0, 70, 100, 100}
+	var cache [2]skillSafetyOCRCache
+	_, _, _, firstErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	img.SetRGBA(20, 35, color.RGBA{R: 255, A: 255})
+	// ============================================================================
+	// ACT
+	// ============================================================================
+	_, original, hits, secondErr := service.readPanelSafetyTextCached(context.Background(), img, skillPoint{}, forbidden, &cache)
+	// ============================================================================
+	// ASSERT
+	// ============================================================================
+	if firstErr != nil || secondErr != nil || hits != 1 || original || calls != 5 {
+		t.Fatalf("calls=%d hits=%d original=%v errors=%v,%v", calls, hits, original, firstErr, secondErr)
+	}
+}
+
 func TestSkillStepFrameUsesOneCaptureAndRejectsReusedInput(t *testing.T) {
 	// ARRANGE
 	var frame skillStepFrame

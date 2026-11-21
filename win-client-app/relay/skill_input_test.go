@@ -203,6 +203,21 @@ func TestMacWheelStepsPreserveDirectionAndReachTheGame(t *testing.T) {
 	}
 }
 
+func TestMacWheelRecoveryUsesSmallerSteps(t *testing.T) {
+	// ============================================================================
+	// ARRANGE
+	// ============================================================================
+	cases := []struct{ delta, want int }{{40, 1}, {-40, -1}, {80, 2}, {-80, -2}}
+	// ============================================================================
+	// ACT AND ASSERT
+	// ============================================================================
+	for _, tc := range cases {
+		if got := macSkillScrollLines(tc.delta); got != tc.want {
+			t.Errorf("delta %d: got %d lines, want %d", tc.delta, got, tc.want)
+		}
+	}
+}
+
 func TestSkillInputRecordsBlockedClick(t *testing.T) {
 	// ============================================================================
 	// ARRANGE

@@ -795,11 +795,17 @@ func (s *skillService) readPanelSafetyTextCached(ctx context.Context, img image.
 			nameRegion := skillRect{region.Left, r.Top, region.Right, r.Bottom}
 			if region.containsRect(nameRegion) {
 				if crop, cropErr := skillVerificationCrop(img, origin, nameRegion); cropErr == nil {
-					if fresh, ocrErr := s.genericOCR(ctx, crop, skillPoint{nameRegion.Left, nameRegion.Top}); ocrErr == nil {
-						lines := append(fresh, cached[1]...)
-						if _, _, labelsErr := findSkillPanelLabels(lines); labelsErr == nil {
-							cache[0].store(crop, nameRegion, forbidden, true, fresh)
-							return lines, false, 1, nil
+					for _, original := range []bool{true, false} {
+						ocrCtx := ctx
+						if original {
+							ocrCtx = context.WithValue(ctx, skillPanelSafetyOriginalSizeKey{}, true)
+						}
+						if fresh, ocrErr := s.genericOCR(ocrCtx, crop, skillPoint{nameRegion.Left, nameRegion.Top}); ocrErr == nil {
+							lines := append(fresh, cached[1]...)
+							if _, _, labelsErr := findSkillPanelLabels(lines); labelsErr == nil {
+								cache[0].store(crop, nameRegion, forbidden, true, fresh)
+								return lines, original, 1, nil
+							}
 						}
 					}
 				}

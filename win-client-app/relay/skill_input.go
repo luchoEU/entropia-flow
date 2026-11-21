@@ -49,13 +49,18 @@ type skillMouse interface {
 }
 
 func macSkillScrollLines(delta int) int {
-	if delta > 0 {
-		return 3
+	if delta == 0 {
+		return 0
 	}
-	if delta < 0 {
-		return -3
+	sign, magnitude := 1, delta
+	if magnitude < 0 {
+		sign, magnitude = -1, -magnitude
 	}
-	return 0
+	lines := 3
+	if magnitude >= 40 && magnitude < 120 {
+		lines = (magnitude + 39) / 40
+	}
+	return sign * lines
 }
 
 func skillPressRelease(down func() error, hold func(), up func() error) error {

@@ -2348,6 +2348,28 @@ it('parks the pointer away from the sortable skill headers', async () => {
     expect(park).toEqual({ x: 505, y: 13 });
 });
 
+it('keeps the pointer at a safe increase target between batches', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'proof', target: { x: 200, y: 200 }, forbidden: { left: 300, top: 300, right: 400, bottom: 400 }, afterInput: 'preparePanel', inputKind: 'click', batchRemaining: 10, clicks: 10, grid: { rectangle: { left: 0, top: 0, right: 1000, bottom: 700 }, buttons: { right: { left: 900, top: 650, right: 920, bottom: 670 } } }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, panel: { value: { left: 500, top: 400, right: 550, bottom: 420 }, forbidden: { left: 300, top: 300, right: 400, bottom: 400 }, rectangle: { left: 100, top: 100, right: 600, bottom: 500 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: { rgb: 'proof' } }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.responseInput.park).toBeUndefined();
+    const overlapping = { ...state, panel: { ...state.panel, value: { left: 210, top: 210, right: 250, bottom: 240 } } };
+    const guarded = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: overlapping, workflowResult: { rgb: 'proof' } }, 100000).map(item => [item.name, item.value])) as any;
+    expect(guarded.state.responseInput.park).toEqual({ x: 500, y: 8 });
+    const confirmation = { ...state, batchRemaining: 1 };
+    const parked = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: confirmation, workflowResult: { rgb: 'proof' } }, 100000).map(item => [item.name, item.value])) as any;
+    expect(parked.state.responseInput.park).toEqual({ x: 500, y: 8 });
+});
+
 it('stops after repeated scrolls do not move the thumb or reveal new rows', async () => {
     // ============================================================================
     // ARRANGE
@@ -2390,10 +2412,10 @@ it('uses the remapped position only when the intended skill is still next', asyn
     // ARRANGE
     // ============================================================================
     const body = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
-    const state = { phase: 'read', sub: {}, seen: ['Evade'], seenPages: [3], page: 3, previous: ['Evade', 'Aim'], selectionRecoveryName: 'Aim', selectionProbeDone: true, window: { bounds: { left: 0, top: 0, right: 300, bottom: 300 } }, grid: { rectangle: { left: 0, top: 0, right: 290, bottom: 290 }, nameHeader: { left: 10, top: 20 }, buttons: { right: { left: 250, top: 250, right: 270, bottom: 270 } } } };
+    const state = { phase: 'read', sub: {}, seen: ['Evade'], seenPages: [3], page: 3, previous: ['Evade', 'Aim'], selectionRecoveryName: 'Aim', selectionProbeDone: true, rows: { rows: [{ nameRegion: { left: 10, top: 60, right: 160, bottom: 100 } }, { nameRegion: { left: 10, top: 100, right: 160, bottom: 140 } }] }, window: { bounds: { left: 0, top: 0, right: 300, bottom: 300 } }, grid: { rectangle: { left: 0, top: 0, right: 290, bottom: 290 }, nameHeader: { left: 10, top: 20 }, buttons: { right: { left: 250, top: 250, right: 270, bottom: 270 } } } };
     const source = `function readMachine(){return {done:true,result:[{name:'Evade',position:{x:80,y:80}},{name:'Aim',position:{x:80,y:120}}]};}\n` + body;
     let region: any;
-    const operations = { wait: async () => null, step: async () => null, sample: async (args: any) => { region = args.region; throw new Error('remapped position'); } };
+    const operations = { wait: async () => null, step: async () => null, ocr: async () => ({ lines: [{ text: 'Aim' }] }), sample: async (args: any) => { region = args.region; throw new Error('remapped position'); } };
     // ============================================================================
     // ACT
     // ============================================================================
@@ -2442,6 +2464,61 @@ it('does not scroll forward past an unrecorded row during selection recovery', (
     // ============================================================================
     expect(result.state.afterInput).toBe('scrolledBack');
     expect(result.state.scrollDelta).toBe(120);
+});
+
+it('retries an unchanged forward scroll while remapping a selected skill', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function readMachine(){return {done:true,result:[{name:'Serendipity'},{name:'Engineering'}]};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const thumb = { left: 1, top: 2, right: 3, bottom: 4 };
+    const state = { phase: 'read', sub: {}, page: 2, started: true, sortVerified: true, seen: ['Serendipity', 'Engineering'], seenPages: [2, 2], previous: ['Serendipity', 'Engineering'], previousThumb: thumb, selectionRecoveryName: 'Combat Reflexes', selectionRecoveryScrolls: 1, scrollStep: 40, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1100, bottom: 700 } }, scroll: { point: { x: 530, y: 340 }, thumb, atBottom: false } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.afterInput).toBe('scrolled');
+    expect(result.state.scrollDelta).toBe(-40);
+    expect(result.state.selectionRecoveryScrolls).toBe(2);
+});
+
+it('rechecks the intended row on a fresh frame before clicking after a remap', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'nextRow', page: 1, sortVerified: true, seen: ['Athletics'], seenPages: [1], visible: [{ name: 'Ranged Damage Assessment', points: '8148', position: { x: 100, y: 200 } }], visibleNames: ['Athletics', 'Ranged Damage Assessment'], cursor: 0, selectionRecoveryName: 'Ranged Damage Assessment', selectionProbeDone: true, rows: { rows: [{ nameRegion: { left: 10, top: 180, right: 220, bottom: 220 } }] }, grid: { rectangle: { left: 0, top: 0, right: 1000, bottom: 700 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('step');
+    expect(result.state.phase).toBe('recoveryRowCapture');
+    expect(result.args.freshFrame).toBe(true);
+});
+
+it('remaps again without clicking when the recovered row moved', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'recoveryRowName', row: { name: 'Ranged Damage Assessment' }, selectionRecoveryName: 'Ranged Damage Assessment', selectionRecoveryAttempts: 1, visibleNames: ['Athletics', 'Ranged Damage Assessment', 'Rifle'], grid: { rectangle: { left: 0, top: 0, right: 1000, bottom: 700 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: { lines: [{ text: 'Rifle' }] } }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('wait');
+    expect(result.state.phase).toBe('rows');
+    expect(result.state.selectionRecoveryAttempts).toBe(2);
 });
 
 it('waits before the post-input capture and expands an unclear selection read', async () => {
@@ -2943,7 +3020,62 @@ it('accepts an already recorded prefix after scrolling back to an earlier viewpo
     expect(result.action).toBe('wait');
     expect(result.state.phase).toBe('nextRow');
     expect(result.state.visibleNames).toEqual(['A', 'B']);
-    expect(result.state.noProgressScrolls).toBe(1);
+    expect(result.state.noProgressScrolls).toBe(0);
+    expect(result.state.scrollStep).toBe(40);
+});
+
+it('resets the stall count and reduces the next downward step after recovering an overshoot', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = `function readMachine(){return {done:true,result:[{name:'Aim',points:'100'},{name:'Evade',points:'90'}]};}\n` + GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const thumb = { left: 1, top: 2, right: 3, bottom: 4 };
+    const state = { phase: 'read', sub: {}, page: 1, started: true, sortVerified: true, seen: ['Aim', 'Evade'], seenPages: [1, 1], previous: ['Aim', 'Evade'], previousThumb: thumb, rollback: 1, noProgressScrolls: 1, scroll: { point: { x: 530, y: 340 }, thumb, atBottom: false }, window: { bounds: { left: 0, top: 0, right: 1200, bottom: 800 } }, grid: { rectangle: { left: 0, top: 0, right: 1100, bottom: 700 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('wait');
+    expect(result.state.noProgressScrolls).toBe(0);
+    expect(result.state.scrollStep).toBe(40);
+});
+
+it('uses the reduced step for the next scroll after recovering an overshoot', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'nextRow', page: 1, seen: ['Aim'], seenPages: [1], visible: [{ name: 'Aim', points: '100' }], visibleNames: ['Aim'], cursor: 1, scrollStep: 40, grid: { rectangle: { left: 0, top: 0, right: 1000, bottom: 700 } }, scroll: { atBottom: false, point: { x: 530, y: 340 }, thumb: { left: 1, top: 2, right: 3, bottom: 4 } } };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: null }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.state.scrollDelta).toBe(-40);
+    expect(result.state.afterInput).toBe('scrolled');
+});
+
+it('samples a settling extraction value after a short interval', () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const source = GENERIC_SKILL_SCAN_BODY.replace(/CATALOG/g, '[]').replace(/REFERENCE/g, '"reference"');
+    const state = { phase: 'valueStableStart' };
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    const result = Object.fromEntries(executeLayoutJavaScript(source, { workflowState: state, workflowResult: { rgb: 'value-pixels' } }, 100000).map(item => [item.name, item.value])) as any;
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    expect(result.action).toBe('wait');
+    expect(result.args).toBe(100);
+    expect(result.state.phase).toBe('valueStableRefresh');
 });
 
 it('attaches prior viewport names and retry count to overlap OCR', () => {
