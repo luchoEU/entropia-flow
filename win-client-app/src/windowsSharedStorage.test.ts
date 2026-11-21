@@ -1,6 +1,35 @@
 import { expect, it } from 'bun:test';
 import { createWindowsSharedStorage } from './windowsSharedStorage';
 
+it('replaces a shorter value without exposing a partial write and preserves the old value on failure', async () => {
+    // ============================================================================
+    // ARRANGE
+    // ============================================================================
+    const files = new Map<string, string>([['storage/value.neustorage', 'a longer original value']]);
+    let failMove = false;
+    const fs = {
+        readFile: async (path: string) => files.get(path) ?? '',
+        writeFile: async (path: string, data: string) => { files.set(path, data); },
+        move: async (from: string, to: string) => { if (failMove) throw new Error('replace failed'); files.set(to, files.get(from)!); files.delete(from); },
+        remove: async (path: string) => { files.delete(path); },
+        getStats: async (path: string) => { if (!files.has(path)) throw { code: 'NE_FS_NOPATHE' }; return {}; },
+        readDirectory: async () => [],
+    };
+    const storage = createWindowsSharedStorage(async () => 'storage', fs);
+    // ============================================================================
+    // ACT
+    // ============================================================================
+    await storage.setData('value', 'short');
+    failMove = true;
+    const failure = storage.setData('value', 'next');
+    // ============================================================================
+    // ASSERT
+    // ============================================================================
+    await expect(failure).rejects.toThrow('replace failed');
+    expect(await storage.getData('value')).toBe('short');
+    expect([...files.keys()]).toEqual(['storage/value.neustorage']);
+});
+
 it('reads nonempty values without an existence check while distinguishing empty and missing files', async () => {
     // ============================================================================
     // ARRANGE
